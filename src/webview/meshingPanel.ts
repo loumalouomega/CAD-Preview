@@ -2113,7 +2113,11 @@ export class MeshingPanel {
       opt.textContent = p.name;
       this.regionFitPartSelect.appendChild(opt);
     });
-    if (parts.length > 0 && Number(prevFitPart) < parts.length) this.regionFitPartSelect.value = prevFitPart;
+    if (parts.length > 0 && prevFitPart !== "" && Number(prevFitPart) < parts.length) {
+      this.regionFitPartSelect.value = prevFitPart;
+    } else if (parts.length > 0) {
+      this.regionFitPartSelect.value = "0";
+    }
     this.partsBody.textContent = "";
     this.layerRows = [];
     parts.forEach((part, index) => {
