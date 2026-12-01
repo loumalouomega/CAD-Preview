@@ -176,6 +176,22 @@ describe("inspectorContent — analytic surface parameters", () => {
     expect(k.filter((x) => x === "On plane")).toHaveLength(1);
   });
 
+  it("renders Radius, Axis, and Circle centre for a circular edge with curveParams", () => {
+    const c = inspectorContent({
+      ...base,
+      entityId: "edge-7",
+      kind: "edge",
+      area: null,
+      length: 31.416,
+      curveType: "circle",
+      curveParams: { kind: "circle", center: [1, 2, 3], axisDirection: [0, 0, 1], radius: 5 },
+    });
+    expect(c.title).toBe("Circular edge");
+    expect(c.rows).toContainEqual({ key: "Radius", value: "5" });
+    expect(c.rows).toContainEqual({ key: "Axis", value: "0, 0, 1" });
+    expect(c.rows).toContainEqual({ key: "Circle centre", value: "1, 2, 3" });
+  });
+
   it("tolerates the field being absent entirely, rather than throwing", () => {
     // The webview harness hand-builds these payloads; an older or partial
     // object must render, not crash the card.

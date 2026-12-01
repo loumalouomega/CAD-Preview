@@ -103,6 +103,9 @@ import {
   type VolumeFilterId,
   type PointFilterId,
 } from "./selectFilters";
+import { parseSelectIdList } from "./selectIdList";
+import { axisFromEntityFacts, planeFromAxis, alignAxisRotation, type FeatureAxis, type PrincipalAxis } from "../axisFromFeature";
+import { fitRegionAroundBounds } from "../refinementRegionFit";
 import { unionSelectionBounds } from "./selectionBounds";
 import { captureExplodeBase, applyExplodePreview, resetExplodePreview, type ExplodeBase } from "./explodePreview";
 import { applyTranslateDelta, applyRotateDelta, applyScaleDelta, quaternionToAxisAngle, snapTranslateDelta, nearestSnapPoint, type TransformBase } from "./gizmoTransform";
@@ -1909,6 +1912,37 @@ const meshingPanel = new MeshingPanel(document.getElementById("meshing-panel")!,
     if (constraintLinksSource === "generated") setConstraintLinks(null, "generated", ""); // links of an opened .mdpa belong to the file, not the generated mesh
     meshingPanel.render(meshingModel.get());
   },
+  onFitRegionAroundPart: (partIndex, kind, marginMm) => {
+    const part = partsModel.list()[partIndex];
+    const model = viewer.getModel();
+    if (!part || !model) {
+      setStatus("No Part or model loaded to fit a refinement region around.", true);
+      return;
+    }
+    const entities: SelectedEntity[] = [
+      ...part.volumes.map((entityId) => ({ entityType: "volume" as const, entityId })),
+      ...part.surfaces.map((entityId) => ({ entityType: "surface" as const, entityId })),
+      ...part.lines.map((entityId) => ({ entityType: "line" as const, entityId })),
+      ...part.points.map((entityId) => ({ entityType: "point" as const, entityId })),
+    ];
+    const box = unionSelectionBounds(model, entities);
+    if (!box) {
+      setStatus(`Part "${part.name}" has no visible entities to fit a region around.`, true);
+      return;
+    }
+    const cur = meshingModel.get();
+    const diag = box.getSize(new THREE.Vector3()).length();
+    const modelDiag = viewer.getModelExtents()?.diagonal ?? diag;
+    const baseSize = cur.sizeMax < 1e20 && cur.sizeMax > 0 ? cur.sizeMax : modelDiag / 12;
+    const sizeIn = Math.max(1e-4, baseSize / 3);
+    const region = fitRegionAroundBounds(
+      { min: [box.min.x, box.min.y, box.min.z], max: [box.max.x, box.max.y, box.max.z] },
+      { kind, sizeIn, marginMm, name: part.name }
+    );
+    const next = [...(cur.refinementRegions ?? []), region];
+    meshingModel.update({ refinementRegions: next });
+    setStatus(`Added ${kind} refinement region around Part "${part.name}" (size ${Number(sizeIn.toPrecision(3))} mm).`);
+  },
 });
 
 // ── Mass properties ──────────────────────────────────────────────────────
@@ -2338,6 +2372,55 @@ async function copyTextToClipboard(text: string): Promise<boolean> {
   }
 }
 
+/** Shared actions for "Axis and centre from a round feature" (roadmap 2.57),
+ * used by both the B-rep inspector card and the mesh Region Fit panel. */
+function allVolumeIdsForModel(): string[] {
+  const model = viewer.getModel();
+  if (!model) return [];
+  return groupVolumes(collectTargets(model, "volume")).map((v) => v.groupId);
+}
+
+function handleAxisPlane(axis: FeatureAxis, mode: "normal" | "through"): void {
+  const label = mode === "normal" ? "Axis normal" : "Axis plane";
+  const plane = planeFromAxis(axis, mode, `${label} ${planesModel.size + 1}`);
+  planesModel.add(plane);
+  setStatus(`Created construction plane "${plane.name}" (${mode === "normal" ? "normal to" : "through"} ${axis.sourceLabel.toLowerCase()}).`);
+}
+
+function handleAxisUseRotate(axis: FeatureAxis): void {
+  const opened = openEditForm("rotate", { axisPoint: axis.point, axisDir: axis.direction }, true);
+  if (!opened) {
+    setStatus("Rotate form is not available for this document.", true);
+    return;
+  }
+  setStatus(`Rotate form prefilled with axis from ${axis.sourceLabel.toLowerCase()}.`);
+}
+
+function handleAxisAlign(axis: FeatureAxis, target: PrincipalAxis): void {
+  const targets = allVolumeIdsForModel();
+  if (targets.length === 0) {
+    setStatus("No solid or mesh body loaded to align.", true);
+    return;
+  }
+  const res = alignAxisRotation(axis, target, targets);
+  if (res.alreadyAligned) {
+    setStatus(`Axis is already aligned with ${target}.`);
+    return;
+  }
+  const validated = validateEditOp(res.op);
+  if (!validated) {
+    setStatus("Could not build a valid rotate op for this axis.", true);
+    return;
+  }
+  const locked = lockedOperandForOp(validated, layersModel.list());
+  if (locked) {
+    setStatus(`${locked.id} is on locked layer "${locked.layerName}" (${locked.layerId}) — unlock the layer to align it.`, true);
+    return;
+  }
+  editsModel.push(validated);
+  setStatus(`Aligned ${axis.sourceLabel.toLowerCase()} to ${target} (rotated ${Number(res.angleDeg.toFixed(3))}°).`);
+}
+
 let regionFitRequestId: string | null = null;
 let lastRegionFit: import("../fitMapping").MeshRegionFit | null = null;
 
@@ -2399,6 +2482,9 @@ const regionFitPanel = new RegionFitPanel(document.getElementById("region-fit-pa
     if (w) setStatus(w);
     editsModel.push(validated);
   },
+  onAxisPlane: (axis, mode) => handleAxisPlane(axis, mode),
+  onAxisUseRotate: (axis) => handleAxisUseRotate(axis),
+  onAxisAlign: (axis, target) => handleAxisAlign(axis, target),
 });
 
 // ── Primitives (Tier 1 "Primitive-recognition panel") ──────────────────────
@@ -3260,6 +3346,105 @@ function openEditForm(panelId: PanelOpId, body: Record<string, unknown> | null |
   return true;
 }
 
+// ── Select by typed/pasted id list (roadmap 2.54) ────────────────────────
+const resolveSelectorWaiters = new Map<string, (ids: string[] | null, error?: string) => void>();
+
+async function resolveSelectorFromHost(query: SelectorQuery): Promise<string[]> {
+  return new Promise<string[]>((resolve, reject) => {
+    const requestId = `selq-${Date.now()}-${Math.random()}`;
+    resolveSelectorWaiters.set(requestId, (ids, error) => (ids ? resolve(ids) : reject(new Error(error ?? "selector resolution failed"))));
+    post({ type: "resolveSelectorRequest", requestId, query });
+  });
+}
+
+async function selectByIdList(text: string, replace: boolean): Promise<void> {
+  const model = viewer.getModel();
+  if (!model) {
+    setStatus("No model loaded.", true);
+    return;
+  }
+  const { refs, invalid } = parseSelectIdList(text);
+  if (refs.length === 0) {
+    setStatus(
+      invalid.length > 0
+        ? `Unrecognized entity id(s): ${invalid.slice(0, 6).join(", ")}${invalid.length > 6 ? "…" : ""}.`
+        : "Enter entity ids (e.g. face-3 face-7..12) or paste a copied reference.",
+      true
+    );
+    return;
+  }
+
+  const currentOpCount = editsModel.list().length;
+  const resolvedTargets: Array<{ entityType: EntityType; entityId: string }> = [];
+  const missing: string[] = [];
+  const reresolvedNotes: string[] = [];
+
+  for (const ref of refs) {
+    const needsReResolve =
+      !!ref.query &&
+      sourceKind === "brep" &&
+      ((ref.opCount !== undefined && ref.opCount !== currentOpCount) || !viewer.hasEntity(ref.entityType, ref.entityId));
+
+    if (needsReResolve && ref.query) {
+      try {
+        const ids = await resolveSelectorFromHost(ref.query);
+        if (ids.length > 0) {
+          for (const id of ids) {
+            const type: EntityType =
+              /^solid-\d+$|^node-\d+$/.test(id) ? "volume" : /^edge-\d+$/.test(id) ? "line" : /^point-\d+$/.test(id) ? "point" : "surface";
+            if (viewer.hasEntity(type, id)) resolvedTargets.push({ entityType: type, entityId: id });
+            else missing.push(id);
+          }
+          reresolvedNotes.push(`${ref.entityId} → ${ids.join(", ")}`);
+          continue;
+        }
+      } catch {
+        // Fall through to missing if query resolution failed and positional id is gone.
+      }
+      missing.push(ref.entityId);
+      continue;
+    }
+
+    if (viewer.hasEntity(ref.entityType, ref.entityId)) {
+      resolvedTargets.push({ entityType: ref.entityType, entityId: ref.entityId });
+    } else {
+      missing.push(ref.entityId);
+    }
+  }
+
+  // Layer lock: refuse locked-layer entities with the existing lock message.
+  const lockedIds = layersModel.lockedEntityIds();
+  const accepted: Array<{ entityType: EntityType; entityId: string }> = [];
+  const lockedRefs: Array<{ id: string; layerName: string }> = [];
+  const allLayers = layersModel.list();
+  for (const t of resolvedTargets) {
+    if (lockedIds.has(t.entityId)) {
+      const layer = allLayers.find((l) => [...l.volumes, ...l.surfaces, ...l.lines, ...l.points].includes(t.entityId));
+      lockedRefs.push({ id: t.entityId, layerName: layer?.name ?? t.entityId });
+    } else {
+      accepted.push(t);
+    }
+  }
+
+  if (accepted.length > 0) {
+    if (replace) selection.clear();
+    for (const e of accepted) selection.add(e);
+    renderHighlight();
+  }
+
+  const parts: string[] = [];
+  if (accepted.length > 0) parts.push(`Selected ${accepted.length} ${accepted.length === 1 ? "entity" : "entities"}.`);
+  if (reresolvedNotes.length > 0) parts.push(`Re-resolved: ${reresolvedNotes.slice(0, 3).join("; ")}.`);
+  if (missing.length > 0) parts.push(`Unknown entity id(s): ${missing.slice(0, 6).join(", ")}${missing.length > 6 ? "…" : ""}.`);
+  if (invalid.length > 0) parts.push(`Unrecognized: ${invalid.slice(0, 6).join(", ")}${invalid.length > 6 ? "…" : ""}.`);
+  if (lockedRefs.length > 0) {
+    const first = lockedRefs[0];
+    parts.push(`${first.id} is on locked layer "${first.layerName}" — unlock the layer to select it.`);
+  }
+  const hasError = accepted.length === 0 || missing.length > 0 || invalid.length > 0 || lockedRefs.length > 0;
+  setStatus(parts.join(" "), hasError);
+}
+
 // Command search (Ctrl+K / "/") and the opt-in single-key commands; see commandPalette.ts.
 /** False for a B-rep-only op on a mesh source — shared by the command search and the ribbon. */
 const isOpAvailable = (id: PanelOpId): boolean => sourceKind === "brep" || !allCatalogEntries().find((e) => e.id === id)?.brepOnly;
@@ -3269,6 +3454,7 @@ const commandPalette = new CommandPalette({
   setStatus: (text, isError) => setStatus(text, isError ?? false),
   undo: () => performUndo(),
   redo: () => performRedo(),
+  selectByIds: (input) => { void selectByIdList(input, true); },
 });
 commandPalette.install();
 editsModel.onPush = (op) => {
@@ -4196,6 +4382,36 @@ function renderInspectorCard(entityId: string, facts: EntityFacts | null, error?
       line.append(k, v);
       details.append(line);
     }
+
+    const roundAxis = axisFromEntityFacts(facts);
+    if (roundAxis) {
+      const axisBox = document.createElement("div");
+      axisBox.className = "insp-axis-actions";
+      const heading = document.createElement("div");
+      heading.className = "insp-axis-heading";
+      heading.textContent = "Axis from selection";
+      axisBox.appendChild(heading);
+
+      const btns = document.createElement("div");
+      btns.className = "insp-axis-btns";
+      const mkBtn = (idAttr: string, text: string, titleText: string, onClick: () => void) => {
+        const b = document.createElement("button");
+        b.id = idAttr;
+        b.type = "button";
+        b.textContent = text;
+        b.title = titleText;
+        b.addEventListener("click", onClick);
+        btns.appendChild(b);
+      };
+      mkBtn("insp-axis-plane-normal", "Plane ⊥", "Create a construction plane normal to this axis", () => handleAxisPlane(roundAxis, "normal"));
+      mkBtn("insp-axis-plane-through", "Plane ∥", "Create a construction plane containing this axis", () => handleAxisPlane(roundAxis, "through"));
+      mkBtn("insp-axis-rotate", "Rotate axis", "Open the Rotate form prefilled with this axis", () => handleAxisUseRotate(roundAxis));
+      for (const t of ["X", "Y", "Z"] as const) {
+        mkBtn(`insp-axis-align-${t.toLowerCase()}`, `Align ${t}`, `Align this axis to ${t} (recorded rotate op)`, () => handleAxisAlign(roundAxis, t));
+      }
+      axisBox.appendChild(btns);
+      details.appendChild(axisBox);
+    }
   }
   inspectorEl.append(details);
   inspectorEl.classList.toggle("open", inspectorOpen);
@@ -4401,6 +4617,24 @@ function setupSelectionControls(): void {
   filterPred?.addEventListener("change", syncFilterUi);
   filterReplace?.addEventListener("click", () => runFilter(true));
   filterAdd?.addEventListener("click", () => runFilter(false));
+
+  // ── Select by typed or pasted id list (roadmap 2.54) ────────────────────
+  const selectIdsInput = document.getElementById("select-ids-input") as HTMLInputElement | null;
+  const selectIdsReplace = document.getElementById("select-ids-replace") as HTMLButtonElement | null;
+  const selectIdsAdd = document.getElementById("select-ids-add") as HTMLButtonElement | null;
+  const runIdList = (replace: boolean) => {
+    if (!selectIdsInput) return;
+    void selectByIdList(selectIdsInput.value, replace);
+  };
+  selectIdsReplace?.addEventListener("click", () => runIdList(true));
+  selectIdsAdd?.addEventListener("click", () => runIdList(false));
+  selectIdsInput?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      e.stopPropagation();
+      runIdList(true);
+    }
+  });
 
   // Expose the sync helper so `setSelectableModes` (outside this closure) can
   // keep the filter form's disabled state in sync when mesh sources restrict
@@ -6992,6 +7226,18 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
       if (msg.requestId !== entityFactsRequestId) break;
       // Keep the card, showing why — silently vanishing would read as a bug.
       renderInspectorCard(selection.list()[0]?.entityId ?? "", null, msg.message);
+      break;
+    }
+
+    case "resolveSelectorResult": {
+      const waiter = resolveSelectorWaiters.get(msg.requestId);
+      if (waiter) { resolveSelectorWaiters.delete(msg.requestId); waiter(msg.entityIds); }
+      break;
+    }
+
+    case "resolveSelectorError": {
+      const waiter = resolveSelectorWaiters.get(msg.requestId);
+      if (waiter) { resolveSelectorWaiters.delete(msg.requestId); waiter(null, msg.message); }
       break;
     }
 

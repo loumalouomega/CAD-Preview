@@ -497,6 +497,8 @@ type HostToWebview =
   | { type: 'macroApplyOps'; ops: EditOp[] }
   | { type: 'entityFactsResult'; requestId: string; facts: EntityFacts }
   | { type: 'entityFactsError'; requestId: string; message: string }
+  | { type: 'resolveSelectorResult'; requestId: string; entityIds: string[] }
+  | { type: 'resolveSelectorError'; requestId: string; message: string }
   | { type: 'selectorSynthesizeResult'; requestId: string; results: SelectorSynthesizeResultEntry[] }
   | { type: 'selectorSynthesizeError'; requestId: string; message: string }
   | { type: 'measureExactResult'; requestId: string; result: ExactMeasureResult }
@@ -931,6 +933,18 @@ Driven by **selection, not hover**: `getEntityFacts` has no shape cache, so ever
 { "type": "entityFactsError", "requestId": "1234-0.56", "message": "Geometry classification requires a B-rep source; a mesh has no analytic surface type." }
 ```
 
+### `resolveSelectorResult` / `resolveSelectorError`
+
+Sent in reply to `resolveSelectorRequest` — used by **Select by id list** when a pasted Copy-reference block carries a stored `SelectorQuery` whose positional id no longer matches the current edit stack (B-rep sources only). Re-resolves the query through `resolveBucketSelector` (rebasing `bucket.op` against `currentBakedThrough`) and returns the current `entityIds`.
+
+```json
+{ "type": "resolveSelectorRequest", "requestId": "selq-1", "query": { "version": 1, "source": { "kind": "bucket", "op": 2, "role": "endCap" } } }
+```
+
+```json
+{ "type": "resolveSelectorResult", "requestId": "selq-1", "entityIds": ["face-9"] }
+```
+
 ### `selectorSynthesizeResult` / `selectorSynthesizeError`
 
 Sent in reply to `selectorSynthesizeRequest` — the Edits panel's **Pin query** row (Extrude/Revolve/Shell/Draft forms), the interactive half of op-operand query persistence. The host loops the existing `synthesizeSelector` pipeline function once per requested id — one prefix+full replay each, capped at 25 ids per request — and stamps each result's `kind` from the producing op itself, so the stored `targetQueryKinds` tag is server-derived, never caller-supplied. A `null` query is an honest refusal (`reason` names why: not among the bucket's resolved faces, pattern producer, no exact query), never a guess; a malformed id degrades to a per-id reason rather than failing the whole batch. Only the B-rep gate fails the request as a whole (`selectorSynthesizeError`), same as `entityFactsRequest`.
@@ -943,7 +957,7 @@ Sent in reply to `selectorSynthesizeRequest` — the Edits panel's **Pin query**
 { "type": "selectorSynthesizeResult", "requestId": "1234-0.56", "results": [{ "entityId": "face-6", "query": { "version": 1, "source": { "kind": "bucket", "op": 2, "role": "endCap" } }, "kind": "extrude" }] }
 ```
 
-`curveType` is the edge-side counterpart of `surfaceType`, which had no analogue before this: `"line" | "circle" | "ellipse" | "hyperbola" | "parabola" | "bezier" | "bspline" | "other"`, set only for an edge. It uses the same `BRepAdaptor_Curve_2(edge).GetType()` call `measure_exact`'s `"radius"` kind already exercises against the live WASM, so it needed no new probing — and `inspect` gets it for free.
+`curveType` is the edge-side counterpart of `surfaceType`, which had no analogue before this: `"line" | "circle" | "ellipse" | "hyperbola" | "parabola" | "bezier" | "bspline" | "other"`, set only for an edge. When `curveType === "circle"`, `curveParams` carries `{ kind: "circle", center, axisDirection, radius }` (read from `BRepAdaptor_Curve_2(edge).Circle()`), feeding the inspector card's **Axis from selection** actions.
 
 ### `measureExactResult` / `measureExactError`
 
@@ -1172,6 +1186,7 @@ type WebviewToHost =
   | { type: 'macroSaveCurrent' }
   | { type: 'macroDelete'; name: string }
   | { type: 'entityFactsRequest'; requestId: string; entityId: string }
+  | { type: 'resolveSelectorRequest'; requestId: string; query: SelectorQuery }
   | { type: 'selectorSynthesizeRequest'; requestId: string; op: number; role: string; entityIds: string[] }
   | { type: 'measureExactRequest'; requestId: string; kind: ExactMeasureKind; entityIdA: string; entityIdB?: string }
   | { type: 'meshHealRequest'; requestId: string; autoDecimate?: boolean }

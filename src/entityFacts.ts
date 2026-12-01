@@ -121,6 +121,15 @@ const CURVE_TYPE_BY_VALUE: Record<number, CurveType> = {
   6: "bspline",
 };
 
+/** Analytic curve parameters for an edge — the edge-side counterpart of
+ * {@link SurfaceParams}. Currently populated for circular edges (`curveType === "circle"`). */
+export type CurveParams = {
+  kind: "circle";
+  center: Vec3;
+  axisDirection: Vec3;
+  radius: number;
+};
+
 export interface EntityFacts {
   entityId: string;
   kind: "solid" | "face" | "edge" | "point";
@@ -165,6 +174,9 @@ export interface EntityFacts {
    * probing — it is a new field on an existing function, not new kernel
    * surface. */
   curveType: CurveType | null;
+  /** Analytic parameters for a circular edge (`center`, `axisDirection`, `radius`);
+   * null/absent for non-circular edges and non-edge entities. */
+  curveParams?: CurveParams | null;
 }
 
 export type ExactMeasureKind = "distance" | "edgeLength" | "radius";
@@ -330,6 +342,7 @@ export async function getEntityFacts(
     let surfaceType: SurfaceType | null = null;
     let surfaceParams: SurfaceParams | null = null;
     let curveType: CurveType | null = null;
+    let curveParams: CurveParams | null = null;
 
     if (kind === "solid" || kind === "face") {
       const props = new oc.GProp_GProps_1();
@@ -345,7 +358,21 @@ export async function getEntityFacts(
       length = props.Mass();
       const curve = new oc.BRepAdaptor_Curve_2(handle);
       cleanup.push(curve);
-      curveType = CURVE_TYPE_BY_VALUE[curve.GetType().value] ?? "other";
+      const cTypeVal = curve.GetType().value;
+      curveType = CURVE_TYPE_BY_VALUE[cTypeVal] ?? "other";
+      if (cTypeVal === oc.GeomAbs_CurveType.GeomAbs_Circle.value) {
+        const circ = curve.Circle();
+        const ax = circ.Axis();
+        const loc = ax.Location();
+        const dir = ax.Direction();
+        cleanup.push(circ, ax, loc, dir);
+        curveParams = {
+          kind: "circle",
+          center: [loc.X(), loc.Y(), loc.Z()],
+          axisDirection: [dir.X(), dir.Y(), dir.Z()],
+          radius: circ.Radius(),
+        };
+      }
     }
 
     if (kind === "face") {
@@ -373,6 +400,7 @@ export async function getEntityFacts(
       surfaceType,
       surfaceParams,
       curveType,
+      curveParams,
     };
   } catch (err) {
     throw wrapOcctFault(err);

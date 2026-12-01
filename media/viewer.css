@@ -6024,6 +6024,86 @@ body.ribbon-compact #ribbon .ribbon-more-item .ribbon-label {
   font-size: var(--ui-fs-sm);
 }
 
+/* ── Select by id list (roadmap 2.54) ──────────────────────────────────── */
+#id-select-group #select-ids-input {
+  flex: 1 1 auto;
+  min-width: 170px;
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: var(--ui-fs-sm);
+}
+
+/* ── Axis from round feature (roadmap 2.57) ────────────────────────────── */
+.insp-axis-actions,
+.region-fit-axis-actions {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--vscode-panel-border, var(--ui-border));
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.insp-axis-heading,
+.region-fit-axis-summary {
+  font-size: var(--ui-fs-sm);
+  opacity: 0.85;
+}
+.insp-axis-btns,
+.region-fit-axis-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.insp-axis-btns button,
+.region-fit-axis-btns button {
+  font-size: var(--ui-fs-sm);
+  padding: 2px 6px;
+}
+
+/* ── Per-region cell breakdown & Fit around Part (roadmap 2.58) ────────── */
+.meshing-regions-breakdown {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 4px;
+  font-size: var(--ui-fs-sm);
+}
+.meshing-region-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 4px;
+  border-radius: var(--ui-radius-sm, 2px);
+}
+.meshing-region-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.meshing-region-est {
+  flex: 0 0 auto;
+}
+.meshing-region-warn {
+  color: var(--vscode-editorWarning-foreground);
+}
+.meshing-region-fit-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+  align-items: center;
+}
+.meshing-region-fit-row select,
+.meshing-region-fit-row input {
+  font-size: var(--ui-fs-sm);
+  min-width: 0;
+}
+.meshing-region-fit-row #meshing-region-fit-part {
+  flex: 1 1 80px;
+}
+.meshing-region-fit-row #meshing-region-fit-margin {
+  width: 78px;
+}
+
 /* ── Reduced motion ────────────────────────────────────────────────────────
  * The only motion in the chrome is the ribbon chevron's turn and the meshing
  * progress sweep; the camera's drag damping is switched off in `viewer.ts`.

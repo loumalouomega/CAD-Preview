@@ -795,6 +795,9 @@ export type HostToWebview =
   | { type: "macroApplyOps"; ops: EditOp[] }
   | { type: "entityFactsResult"; requestId: string; facts: EntityFacts }
   | { type: "entityFactsError"; requestId: string; message: string }
+  /** Selector re-resolution for pasted Copy-reference blocks (roadmap 2.54). */
+  | { type: "resolveSelectorResult"; requestId: string; entityIds: string[] }
+  | { type: "resolveSelectorError"; requestId: string; message: string }
   /** One induced query per requested entity, for the Edits panel's "pin as
    * query" row (roadmap "Selector synthesis" follow-up: the interactive half
    * of op-operand persistence). The host loops `synthesizeSelector` once per
@@ -1080,6 +1083,8 @@ export type WebviewToHost =
   | { type: "macroSaveCurrent" }
   | { type: "macroDelete"; name: string }
   | { type: "entityFactsRequest"; requestId: string; entityId: string }
+  /** Re-resolve a stored SelectorQuery from a pasted Copy-reference block (roadmap 2.54). */
+  | { type: "resolveSelectorRequest"; requestId: string; query: SelectorQuery }
   /** Pin the given entities as a stored operand query: the host induces one
    * query per id against op `op`'s `role` bucket (see `selectorSynthesizeResult`).
    * The webview sends the whole picked set in one round trip; the host answers

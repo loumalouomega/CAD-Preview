@@ -7,7 +7,7 @@ import { MESH_EXPORT_FORMATS, type MeshExportFormatId } from "../meshExportForma
 import { DISPLAY_UNITS, UNIT_LABELS, type DisplayUnit } from "../lengthUnits";
 import type { Part, MeshPresetSummary } from "../protocol";
 import { formatRefinementRegions, parseRefinementRegionText } from "../refinementRegionText";
-import { estimateMeshBudget, budgetWarning, formatBytes, formatCountRange } from "../meshBudget";
+import { estimateMeshBudget, budgetWarning, formatBytes, formatCount, formatCountRange, REGION_WARN_ELEMENTS, REGION_WARN_SHARE, type RegionBudgetEstimate } from "../meshBudget";
 import { MESHIO_OP_IDS, MESHIO_OP_LABELS, type MeshioOpId, type MeshioOpSpec } from "../meshioOps";
 import { validateMmgOptions, type MmgOptions } from "../mmgOptions";
 import { parseSweepSizes, sweepTsv, type MeshSweepRun } from "../meshSweep";
@@ -54,6 +54,8 @@ const OPS_EXTRA_FIELDS: Partial<Record<MeshioOpId, string[]>> = {
 };
 
 export interface ModelExtents {
+  min?: [number, number, number];
+  max?: [number, number, number];
   size: [number, number, number];
   diagonal: number;
 }
@@ -137,6 +139,8 @@ export interface MeshingPanelCallbacks {
   onSweep: (sizes: number[], writeOutputs: boolean) => void;
   /** Copy the last sweep's rows as the same TSV the MCP tool returns. */
   onSweepCopy: (tsv: string) => void;
+  /** Fit a refinement region (box or cylinder) around a Part's bounding box plus margin. */
+  onFitRegionAroundPart?: (partIndex: number, kind: "box" | "cylinder", marginMm?: number) => void;
 }
 
 /** Curated, well-known GMSH 2D algorithm ids (`Mesh.Algorithm`) — not exhaustive. */
@@ -218,6 +222,12 @@ export class MeshingPanel {
   private readonly mdpaMethodSelect: HTMLSelectElement;
   private readonly regionsInput: HTMLTextAreaElement;
   private readonly regionsNote: HTMLElement;
+  private readonly regionsBreakdown: HTMLElement;
+  private readonly regionFitRow: HTMLElement;
+  private readonly regionFitPartSelect: HTMLSelectElement;
+  private readonly regionFitKindSelect: HTMLSelectElement;
+  private readonly regionFitMarginInput: HTMLInputElement;
+  private readonly regionFitBtn: HTMLButtonElement;
   private deviationBtn: HTMLButtonElement | null = null;
   private deviationTolInput: HTMLInputElement | null = null;
   /** Displayed model's volume (null = not a closed volume) / area, for the budget estimate. */
@@ -729,6 +739,58 @@ export class MeshingPanel {
     this.regionsNote.className = "meshing-note";
     this.regionsNote.hidden = true;
     form.appendChild(this.regionsNote);
+
+    this.regionsBreakdown = document.createElement("div");
+    this.regionsBreakdown.id = "meshing-regions-breakdown";
+    this.regionsBreakdown.className = "meshing-regions-breakdown";
+    this.regionsBreakdown.hidden = true;
+    form.appendChild(this.regionsBreakdown);
+
+    this.regionFitRow = document.createElement("div");
+    this.regionFitRow.id = "meshing-region-fit-row";
+    this.regionFitRow.className = "meshing-region-fit-row";
+    this.regionFitRow.hidden = true;
+    this.regionFitPartSelect = document.createElement("select");
+    this.regionFitPartSelect.id = "meshing-region-fit-part";
+    this.regionFitPartSelect.setAttribute("aria-label", "Part to fit refinement region around");
+    this.regionFitPartSelect.title = "Choose a Part whose bounding box the refinement region should enclose";
+    this.regionFitKindSelect = document.createElement("select");
+    this.regionFitKindSelect.id = "meshing-region-fit-kind";
+    this.regionFitKindSelect.setAttribute("aria-label", "Fitted refinement region shape");
+    for (const [val, label] of [["box", "Box"], ["cylinder", "Cylinder"]] as const) {
+      const opt = document.createElement("option");
+      opt.value = val;
+      opt.textContent = label;
+      this.regionFitKindSelect.appendChild(opt);
+    }
+    this.regionFitMarginInput = document.createElement("input");
+    this.regionFitMarginInput.id = "meshing-region-fit-margin";
+    this.regionFitMarginInput.type = "text";
+    this.regionFitMarginInput.inputMode = "decimal";
+    this.regionFitMarginInput.placeholder = "margin (auto)";
+    this.regionFitMarginInput.setAttribute("aria-label", "Fit around Part margin in mm");
+    this.regionFitMarginInput.title = "Margin added on every side of the Part's bounding box (mm). Empty = 10% of the Part diagonal.";
+    this.regionFitBtn = document.createElement("button");
+    this.regionFitBtn.id = "meshing-region-fit-btn";
+    this.regionFitBtn.type = "button";
+    this.regionFitBtn.textContent = "Fit around Part";
+    this.regionFitBtn.title = "Append a refinement region enclosing the chosen Part plus margin";
+    this.regionFitBtn.addEventListener("click", () => {
+      if (!cb.onFitRegionAroundPart) return;
+      const idx = Number(this.regionFitPartSelect.value);
+      if (!Number.isInteger(idx) || idx < 0) return;
+      const kind = this.regionFitKindSelect.value === "cylinder" ? "cylinder" : "box";
+      const rawMargin = this.regionFitMarginInput.value.trim();
+      const marginMm = rawMargin === "" ? undefined : Number(rawMargin);
+      if (marginMm !== undefined && (!Number.isFinite(marginMm) || marginMm < 0)) {
+        this.showRegionsNote("Margin must be a non-negative number in mm.", true);
+        return;
+      }
+      cb.onFitRegionAroundPart(idx, kind, marginMm);
+    });
+    this.regionFitRow.append(this.regionFitPartSelect, this.regionFitKindSelect, this.regionFitMarginInput, this.regionFitBtn);
+    form.appendChild(this.regionFitRow);
+
     this.regionsInput.addEventListener("change", () => {
       const { regions, problems } = parseRefinementRegionText(this.regionsInput.value);
       this.showRegionsNote(problems.length > 0 ? problems.join(" ") : "", true);
@@ -1423,6 +1485,10 @@ export class MeshingPanel {
     const meshiopp = options.engine === "meshiopp";
     const notGmsh = ftetwild || octree || octreeMesh || meshcad || meshiopp;
     this.regionsInput.disabled = notGmsh;
+    this.regionFitPartSelect.disabled = notGmsh;
+    this.regionFitKindSelect.disabled = notGmsh;
+    this.regionFitMarginInput.disabled = notGmsh;
+    this.regionFitBtn.disabled = notGmsh;
     if (!this.regionsNoteIsParseError) {
       const n = options.refinementRegions?.length ?? 0;
       this.showRegionsNote(
@@ -2038,6 +2104,20 @@ export class MeshingPanel {
       this.syncSlider();
     }
     this.partsSection.hidden = parts.length === 0;
+    this.regionFitRow.hidden = parts.length === 0;
+    const prevFitPart = this.regionFitPartSelect.value;
+    this.regionFitPartSelect.textContent = "";
+    parts.forEach((p, idx) => {
+      const opt = document.createElement("option");
+      opt.value = String(idx);
+      opt.textContent = p.name;
+      this.regionFitPartSelect.appendChild(opt);
+    });
+    if (parts.length > 0 && prevFitPart !== "" && Number(prevFitPart) < parts.length) {
+      this.regionFitPartSelect.value = prevFitPart;
+    } else if (parts.length > 0) {
+      this.regionFitPartSelect.value = "0";
+    }
     this.partsBody.textContent = "";
     this.layerRows = [];
     parts.forEach((part, index) => {
@@ -2448,13 +2528,17 @@ export class MeshingPanel {
       volume: this.budgetFacts ? this.budgetFacts.volume : undefined,
       area: this.budgetFacts?.area,
       bboxSize: this.extents.size,
+      bboxMin: this.extents.min,
+      bboxMax: this.extents.max,
       sizeMax: size,
       dimension: o?.dimension ?? 3,
       elementOrder: o?.elementOrder ?? 1,
       elementShape: o?.elementShape ?? "simplex",
       engine: o?.engine ?? "gmsh",
-      localSizing: this.partsHaveLocalSizing,
+      localSizing: this.partsHaveLocalSizing || (o?.refinementRegions?.length ?? 0) > 0,
+      refinementRegions: o?.refinementRegions,
     });
+    this.renderRegionsBreakdown(budget.regions);
     if (budget.status !== "ok") {
       this.sliderReadout.textContent = `${formatSize(size)} mm`;
       this.sliderReadout.title = budget.reason ?? "";
@@ -2475,6 +2559,37 @@ export class MeshingPanel {
       this.warningEl.hidden = false;
     } else {
       this.warningEl.hidden = true;
+    }
+  }
+
+  private renderRegionsBreakdown(regions: RegionBudgetEstimate[] | undefined): void {
+    this.regionsBreakdown.textContent = "";
+    if (!regions || regions.length === 0) {
+      this.regionsBreakdown.hidden = true;
+      return;
+    }
+    this.regionsBreakdown.hidden = false;
+    const pctThreshold = Math.round(REGION_WARN_SHARE * 100);
+    for (const r of regions) {
+      const row = document.createElement("div");
+      row.className = r.highImpact ? "meshing-region-row meshing-region-warn" : "meshing-region-row";
+      const label = document.createElement("span");
+      label.className = "meshing-region-label";
+      label.textContent = `#${r.index + 1} ${r.name ? `${r.name} (${r.kind})` : r.kind}`;
+      const val = document.createElement("span");
+      val.className = "meshing-region-est ui-num";
+      if (r.outsideBounds) {
+        val.textContent = "outside model";
+        row.title = "This region lies wholly outside the model's bounding box and adds 0 elements.";
+      } else {
+        const pct = Math.round(r.share * 100);
+        val.textContent = `+${formatCount(r.addedElements.mid)} el (${pct}%)`;
+        row.title =
+          `Estimated +${formatCountRange(r.addedElements)} added elements (~${pct}% of total). ` +
+          `Highlighted when ≥${pctThreshold}% of total or ≥${formatCount(REGION_WARN_ELEMENTS)} added elements.`;
+      }
+      row.append(label, val);
+      this.regionsBreakdown.appendChild(row);
     }
   }
 

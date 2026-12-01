@@ -127,6 +127,12 @@ export function inspectorContent(facts: EntityFacts): InspectorContent {
     }
   }
 
+  if (facts.curveParams && facts.curveParams.kind === "circle") {
+    rows.push({ key: "Radius", value: num(facts.curveParams.radius) });
+    rows.push({ key: "Axis", value: vec(facts.curveParams.axisDirection) });
+    rows.push({ key: "Circle centre", value: vec(facts.curveParams.center) });
+  }
+
   rows.push({ key: "Centre", value: vec(facts.center) });
   if (facts.bbox !== null && facts.kind !== "point") {
     // A vertex's bbox is degenerate — its diagonal is always 0, which is noise.

@@ -549,6 +549,16 @@ export function viewerBodyHtml(): string {
             <button id="filter-add" title="Add the filtered result to the current selection">Add</button>
           </div>
         </div>
+        <div class="tb-sep"></div>
+        <div id="id-select-group" class="tb-filter" title="Select by entity id list, ranges (e.g. face-3 face-7..12), or a pasted Copy-reference block">
+          <div class="tb-row">
+            <input id="select-ids-input" type="text" spellcheck="false" autocomplete="off" placeholder="face-3 face-7..12 or paste ref" aria-label="Select by entity ids or copied reference">
+          </div>
+          <div class="tb-row">
+            <button id="select-ids-replace" title="Replace the current selection with the listed entities">Select</button>
+            <button id="select-ids-add" title="Add the listed entities to the current selection">Add</button>
+          </div>
+        </div>
       </div>
     </div>
     <div class="tb-menu-wrap">

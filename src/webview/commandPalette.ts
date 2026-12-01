@@ -30,6 +30,7 @@ import {
 import { REPEAT_LAST_KEY, allCatalogEntries, type PanelOpId } from "./opCatalog";
 import { OP_ICONS } from "./opIcons";
 import { ShortcutSheet } from "./shortcutSheet";
+import { parseSelectCommand } from "./selectIdList";
 
 export interface PaletteHost {
   /** Opens the op's form (prefilled from `body` when given) without applying; false when it cannot open now. */
@@ -40,6 +41,8 @@ export interface PaletteHost {
   /** Ctrl+Z / Ctrl+Y — the Edits panel's own undo and redo (the save-point refusal included). */
   undo(): void;
   redo(): void;
+  /** Select entities by a typed id/range list from command search ("select face-3 face-7..12"). */
+  selectByIds?: (input: string) => void;
 }
 
 interface Entry {
@@ -53,7 +56,7 @@ interface Entry {
 const MAX_ROWS = 50;
 
 /** Elements inside dropdowns that are not commands (dynamic lists, inline forms). */
-const NOT_COMMANDS = "#context-menu, #bookmark-list, #bookmark-name-row, #annotations-list, #filter-group, #markup-color";
+const NOT_COMMANDS = "#context-menu, #bookmark-list, #bookmark-name-row, #annotations-list, #filter-group, #id-select-group, #markup-color";
 
 const isHiddenEl = (el: HTMLElement): boolean => {
   if (el.hidden || el.style.display === "none") return true;
@@ -279,6 +282,21 @@ export class CommandPalette {
     const byId = new Map(this.entries.map((e) => [e.item.id, e]));
     const ranked = rankItems(this.entries.map((e) => e.item), query, { limit: MAX_ROWS, recent: this.tracker.recent() });
     this.shown = ranked.map((i) => byId.get(i.id)!).filter(Boolean);
+    const selectCmd = this.host.selectByIds ? parseSelectCommand(query) : null;
+    if (selectCmd) {
+      const n = selectCmd.parsed.refs.length;
+      const preview = selectCmd.parsed.refs.slice(0, 3).map((r) => r.entityId).join(", ") + (n > 3 ? ` +${n - 3}` : "");
+      this.shown.unshift({
+        item: {
+          id: "select-by-ids-dynamic",
+          kind: "action",
+          label: `Select ${preview}`,
+          group: "Selection",
+          keywords: [],
+        },
+        run: () => this.host.selectByIds!(selectCmd.tail),
+      });
+    }
     this.selected = 0;
     const list = this.list!;
     list.textContent = "";
