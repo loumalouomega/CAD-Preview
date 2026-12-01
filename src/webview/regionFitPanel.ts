@@ -1,10 +1,14 @@
 import type { MeshRegionFit } from "../fitMapping";
+import { axisFromMeshRegionFit, type FeatureAxis, type PrincipalAxis } from "../axisFromFeature";
 
 export interface RegionFitPanelCallbacks {
   onPickSeed: () => void;
   onSavePlane: () => void;
   onAddCylinder: () => void;
   onAddSphere: () => void;
+  onAxisPlane?: (axis: FeatureAxis, mode: "normal" | "through") => void;
+  onAxisUseRotate?: (axis: FeatureAxis) => void;
+  onAxisAlign?: (axis: FeatureAxis, target: PrincipalAxis) => void;
 }
 
 function fmt(n: number): string {
@@ -19,9 +23,11 @@ export class RegionFitPanel {
   private readonly savePlaneButton: HTMLButtonElement | null;
   private readonly addCylinderButton: HTMLButtonElement | null;
   private readonly addSphereButton: HTMLButtonElement | null;
+  private readonly cb: RegionFitPanelCallbacks;
 
   constructor(panel: HTMLElement, cb: RegionFitPanelCallbacks) {
     this.panel = panel;
+    this.cb = cb;
     this.body = panel.querySelector("#region-fit-body")!;
     this.pickButton = panel.querySelector("#region-fit-pick");
     this.savePlaneButton = panel.querySelector("#region-fit-save-plane");
@@ -99,6 +105,43 @@ export class RegionFitPanel {
       row.appendChild(label);
       row.appendChild(v);
       this.body.appendChild(row);
+    }
+
+    // Roadmap 2.57: fitted cylinder axis + actions (labelled as fitted with residual).
+    const axis = axisFromMeshRegionFit(fit);
+    if (axis && (this.cb.onAxisPlane || this.cb.onAxisUseRotate || this.cb.onAxisAlign)) {
+      const block = document.createElement("div");
+      block.className = "region-fit-axis-actions";
+      const info = document.createElement("div");
+      info.className = "region-fit-axis-summary";
+      const resTxt = axis.residual !== null && axis.residual !== undefined ? `residual ${fmt(axis.residual)} mm` : "residual —";
+      info.textContent = `Fitted axis: pt [${axis.point.map(fmt).join(", ")}] · dir [${axis.direction.map(fmt).join(", ")}] · r=${fmt(axis.radius)} (${resTxt})`;
+      block.appendChild(info);
+
+      const btnRow = document.createElement("div");
+      btnRow.className = "region-fit-axis-btns";
+      const mk = (text: string, title: string, onClick: () => void) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.textContent = text;
+        b.title = title;
+        b.addEventListener("click", onClick);
+        btnRow.appendChild(b);
+      };
+      if (this.cb.onAxisPlane) {
+        mk("Plane ⊥", "Create a construction plane normal to this fitted axis", () => this.cb.onAxisPlane!(axis, "normal"));
+        mk("Plane ∥", "Create a construction plane containing this fitted axis", () => this.cb.onAxisPlane!(axis, "through"));
+      }
+      if (this.cb.onAxisUseRotate) {
+        mk("Rotate axis", "Open the Rotate form prefilled with this fitted axis", () => this.cb.onAxisUseRotate!(axis));
+      }
+      if (this.cb.onAxisAlign) {
+        for (const t of ["X", "Y", "Z"] as const) {
+          mk(`Align ${t}`, `Rotate the model to align this fitted axis to ${t}`, () => this.cb.onAxisAlign!(axis, t));
+        }
+      }
+      block.appendChild(btnRow);
+      this.body.appendChild(block);
     }
   }
 }

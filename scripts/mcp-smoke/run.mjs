@@ -10358,6 +10358,69 @@ try {
     assert(badRes.rejected === 1 && /addLine/.test(badRes.report[0].reason), "a non-point id in a coordinate slot is rejected with the op's shape");
   }
 
+  // Roadmap 2.57: circular edge curveParams + aligning a 7°-tilted bore axis to Z within 1e-6.
+  {
+    const axModel = path.join(dir, "axis-align.stp");
+    fs.copyFileSync(model, axModel);
+    await call("apply_edit_ops", {
+      path: axModel,
+      ops: [
+        { op: "addCylinder", center: [1.5, 2, 0], axis: [0, 0, 1], radius: 1, height: 5 },
+        { op: "rotate", targets: ["solid-1"], axisPoint: [1.5, 2, 0], axisDir: [1, 0, 0], angleDeg: 7 },
+      ],
+    });
+    const loaded = await call("load_model", { path: axModel });
+    const allFaceIds = loaded.solids.flatMap((s) => s.faceIds ?? []);
+    let cylFacts = null;
+    for (const fid of allFaceIds) {
+      const f = await call("inspect", { path: axModel, entityId: fid });
+      if (f.surfaceParams?.kind === "cylinder") { cylFacts = f; break; }
+    }
+    assert(cylFacts !== null, "2.57: found cylindrical face on tilted cylinder");
+    let circEdgeFacts = null;
+    for (let i = 0; i < loaded.edgeCount; i++) {
+      const e = await call("inspect", { path: axModel, entityId: `edge-${i}` });
+      if (e.curveParams?.kind === "circle") { circEdgeFacts = e; break; }
+    }
+    assert(circEdgeFacts !== null && Math.abs(circEdgeFacts.curveParams.radius - 1) < 1e-6,
+      "2.57: circular edge inspect returns curveParams with radius 1");
+    // Align the tilted cylinder axis back to Z (same Rodrigues cross-product math as alignAxisRotation).
+    const d = cylFacts.surfaceParams.axisDirection;
+    const goal = d[2] >= 0 ? [0, 0, 1] : [0, 0, -1];
+    const cx = d[1] * goal[2] - d[2] * goal[1];
+    const cy = d[2] * goal[0] - d[0] * goal[2];
+    const cz = d[0] * goal[1] - d[1] * goal[0];
+    const clen = Math.hypot(cx, cy, cz);
+    const angleDeg = (Math.acos(Math.min(1, Math.max(-1, d[0] * goal[0] + d[1] * goal[1] + d[2] * goal[2]))) * 180) / Math.PI;
+    await call("apply_edit_ops", {
+      path: axModel,
+      ops: [{ op: "rotate", targets: ["solid-1"], axisPoint: cylFacts.surfaceParams.axisLocation, axisDir: [cx / clen, cy / clen, cz / clen], angleDeg }],
+    });
+    const afterAlign = await call("inspect", { path: axModel, entityId: cylFacts.entityId });
+    const dAfter = afterAlign.surfaceParams.axisDirection;
+    assert(Math.hypot(dAfter[0], dAfter[1]) < 1e-6 && Math.abs(Math.abs(dAfter[2]) - 1) < 1e-6,
+      `2.57: aligned bore axis within 1e-6 of Z (got ${JSON.stringify(dAfter)})`);
+  }
+
+  // Roadmap 2.58: per-region refinement estimate in estimate_mesh_budget vs actual Gmsh cell increase.
+  {
+    const regModel = path.join(dir, "region-budget.stp");
+    fs.copyFileSync(model, regModel);
+    const sphere = { kind: "sphere", center: [0, 0, 0], radius: 1.2, sizeIn: 0.3, thickness: 0.3, name: "core" };
+    const bud = await call("estimate_mesh_budget", {
+      path: regModel,
+      options: { sizeMax: 1.0, dimension: 3, refinementRegions: [sphere] },
+    });
+    assert(Array.isArray(bud.estimate.regions) && bud.estimate.regions.length === 1, "2.58: estimate_mesh_budget returns per-region breakdown");
+    const r0 = bud.estimate.regions[0];
+    assert(r0.name === "core" && !r0.outsideBounds && r0.highImpact, `2.58: region breakdown metadata (${JSON.stringify(r0)})`);
+    const baseGen = await call("generate_mesh", { path: regModel, options: { sizeMax: 1.0, dimension: 3 } });
+    const regGen = await call("generate_mesh", { path: regModel, options: { sizeMax: 1.0, dimension: 3, refinementRegions: [sphere] } });
+    const actualDelta = regGen.elementCount - baseGen.elementCount;
+    assert(actualDelta >= r0.addedElements.low && actualDelta <= r0.addedElements.high,
+      `2.58: actual region cell increase (${actualDelta}) sits inside estimated [${r0.addedElements.low}, ${r0.addedElements.high}]`);
+  }
+
   assert(Buffer.compare(fs.readFileSync(model), originalBytes) === 0, "CAD source file is byte-identical");
 
   console.log("\nMCP smoke test passed.");

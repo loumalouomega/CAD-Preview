@@ -685,12 +685,14 @@ export class Viewer {
    * Feeds the FE Mesh panel's bbox-derived default size and element-count
    * estimate — display-only, never mutates geometry.
    */
-  getModelExtents(): { size: [number, number, number]; diagonal: number } | null {
+  getModelExtents(): { min: [number, number, number]; max: [number, number, number]; size: [number, number, number]; diagonal: number } | null {
     if (!this.model) return null;
     const box = new THREE.Box3().setFromObject(this.model);
     if (box.isEmpty()) return null;
     const size = box.getSize(new THREE.Vector3());
     return {
+      min: [box.min.x, box.min.y, box.min.z],
+      max: [box.max.x, box.max.y, box.max.z],
       size: [size.x, size.y, size.z],
       diagonal: size.length(),
     };

@@ -93,3 +93,62 @@ describe("budgetWarning / formatting", () => {
     expect(formatBytes(2_500_000)).toBe("2.5 MB");
   });
 });
+
+describe("estimateMeshBudget per-region refinement breakdown", () => {
+  it("computes added elements, share, and highImpact for a sphere region inside block.stp", () => {
+    const base = estimateMeshBudget({
+      volume: 60,
+      area: 94,
+      bboxSize: [3, 4, 5],
+      bboxMin: [-1.5, -2, -2.5],
+      bboxMax: [1.5, 2, 2.5],
+      sizeMax: 1.0,
+      dimension: 3,
+    });
+    const withRegion = estimateMeshBudget({
+      volume: 60,
+      area: 94,
+      bboxSize: [3, 4, 5],
+      bboxMin: [-1.5, -2, -2.5],
+      bboxMax: [1.5, 2, 2.5],
+      sizeMax: 1.0,
+      dimension: 3,
+      localSizing: true,
+      refinementRegions: [
+        { kind: "sphere", center: [0, 0, 0], radius: 1.2, sizeIn: 0.3, thickness: 0.3, name: "core" },
+      ],
+    });
+    expect(withRegion.regions).toHaveLength(1);
+    const r = withRegion.regions![0];
+    expect(r.name).toBe("core");
+    expect(r.outsideBounds).toBe(false);
+    // Live Gmsh run on block.stp measured +1126 elements (mid estimate ~1035)
+    expect(r.addedElements.low).toBeLessThanOrEqual(1126);
+    expect(r.addedElements.high).toBeGreaterThanOrEqual(1126);
+    expect(r.share).toBeGreaterThan(0.25);
+    expect(r.highImpact).toBe(true);
+    expect(withRegion.elements.mid).toBeGreaterThan(base.elements.mid);
+  });
+
+  it("marks outside-bounds and coarser-than-global regions as 0 added elements", () => {
+    const b = estimateMeshBudget({
+      volume: 60,
+      area: 94,
+      bboxSize: [3, 4, 5],
+      bboxMin: [0, 0, 0],
+      bboxMax: [3, 4, 5],
+      sizeMax: 1.0,
+      dimension: 3,
+      refinementRegions: [
+        { kind: "box", min: [50, 50, 50], max: [60, 60, 60], sizeIn: 0.2, thickness: 0 },
+        { kind: "cylinder", center: [1.5, 2, 2.5], axis: [0, 0, 1], radius: 1, sizeIn: 2.0 },
+      ],
+    });
+    expect(b.regions).toHaveLength(2);
+    expect(b.regions![0].outsideBounds).toBe(true);
+    expect(b.regions![0].addedElements.mid).toBe(0);
+    expect(b.regions![0].highImpact).toBe(false);
+    expect(b.regions![1].outsideBounds).toBe(false);
+    expect(b.regions![1].addedElements.mid).toBe(0);
+  });
+});

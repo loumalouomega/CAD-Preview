@@ -24,7 +24,8 @@
  * the kernel's own mesh, the MSH text the pipeline builds (measured per
  * element above), and the host/viewport overlay copies.
  */
-import type { MeshElementShape, MeshEngine } from "./meshOptions";
+import { regionOutsideBounds, type MeshElementShape, type MeshEngine, type RefinementRegion } from "./meshOptions";
+import type { Vec3 } from "./editOps";
 
 export interface MeshBudgetInput {
   /** Closed volume in mm³ (null/undefined when unknown or not watertight). */
@@ -33,6 +34,9 @@ export interface MeshBudgetInput {
   area?: number | null;
   /** Bounding-box extents in mm — the fallback when volume/area are unknown. */
   bboxSize: [number, number, number];
+  /** Optional world-space bounding-box corners in mm — used to clip/screen refinement regions. */
+  bboxMin?: Vec3;
+  bboxMax?: Vec3;
   /** Target (max) element size in mm. */
   sizeMax: number;
   dimension: 1 | 2 | 3;
@@ -41,9 +45,33 @@ export interface MeshBudgetInput {
   engine?: MeshEngine;
   /** Any Part carries meshSize/meshGrading (local refinement). */
   localSizing?: boolean;
+  /** Optional geometry-free refinement regions (Gmsh Ball/Box/Cylinder fields). */
+  refinementRegions?: readonly RefinementRegion[];
 }
 
 export type BudgetConfidence = "calibrated" | "rough" | "uncertain";
+
+/** Share of total estimated elements above which a refinement region is flagged high-impact. */
+export const REGION_WARN_SHARE = 0.25;
+/** Absolute estimated added elements above which a refinement region is flagged high-impact. */
+export const REGION_WARN_ELEMENTS = 100_000;
+
+export interface RegionBudgetEstimate {
+  /** 0-based index in `refinementRegions`. */
+  index: number;
+  kind: RefinementRegion["kind"];
+  name?: string;
+  /** True when the region lies wholly outside the model's bounding box. */
+  outsideBounds: boolean;
+  /** Effective volume (3D, mm³) or area proxy (2D, mm²) contributing to the estimate. */
+  regionVolume: number;
+  /** Estimated added elements (region at `sizeIn` minus background at `sizeMax`), clamped ≥ 0. */
+  addedElements: { low: number; high: number; mid: number };
+  /** Fraction of total estimated mid elements (`addedMid / totalMid`, in `[0, 1]`). */
+  share: number;
+  /** True when `share >= REGION_WARN_SHARE` or `addedElements.mid >= REGION_WARN_ELEMENTS`. */
+  highImpact: boolean;
+}
 
 export interface MeshBudget {
   status: "ok" | "unavailable";
@@ -54,6 +82,8 @@ export interface MeshBudget {
   basis: "volume+area" | "area" | "bbox";
   confidence: BudgetConfidence;
   assumptions: string[];
+  /** Per-region breakdown when `refinementRegions` was non-empty. */
+  regions?: RegionBudgetEstimate[];
 }
 
 /** Least-squares coefficients (see the module comment). */
@@ -77,10 +107,57 @@ const EMPTY: Omit<MeshBudget, "status" | "reason" | "assumptions"> = {
   confidence: "uncertain",
 };
 
+function regionAabb(r: RefinementRegion): { min: Vec3; max: Vec3 } {
+  if (r.kind === "box") return { min: r.min, max: r.max };
+  if (r.kind === "sphere") {
+    return {
+      min: [r.center[0] - r.radius, r.center[1] - r.radius, r.center[2] - r.radius],
+      max: [r.center[0] + r.radius, r.center[1] + r.radius, r.center[2] + r.radius],
+    };
+  }
+  const e = [Math.abs(r.axis[0]) + r.radius, Math.abs(r.axis[1]) + r.radius, Math.abs(r.axis[2]) + r.radius];
+  return {
+    min: [r.center[0] - e[0], r.center[1] - e[1], r.center[2] - e[2]],
+    max: [r.center[0] + e[0], r.center[1] + e[1], r.center[2] + e[2]],
+  };
+}
+
+function aabbIntersectionVolume(aMin: Vec3, aMax: Vec3, bMin: Vec3, bMax: Vec3): number {
+  const dx = Math.max(0, Math.min(aMax[0], bMax[0]) - Math.max(aMin[0], bMin[0]));
+  const dy = Math.max(0, Math.min(aMax[1], bMax[1]) - Math.max(aMin[1], bMin[1]));
+  const dz = Math.max(0, Math.min(aMax[2], bMax[2]) - Math.max(aMin[2], bMin[2]));
+  return dx * dy * dz;
+}
+
+function regionGeometricVolume(r: RefinementRegion): number {
+  if (r.kind === "box") {
+    return Math.max(0, (r.max[0] - r.min[0]) * (r.max[1] - r.min[1]) * (r.max[2] - r.min[2]));
+  }
+  if (r.kind === "sphere") {
+    return (4 / 3) * Math.PI * r.radius ** 3;
+  }
+  // Cylinder `axis` is the half-length vector from the centre.
+  const halfLen = Math.hypot(r.axis[0], r.axis[1], r.axis[2]);
+  return Math.PI * r.radius ** 2 * (2 * halfLen);
+}
+
+function regionAreaProxy(r: RefinementRegion): number {
+  if (r.kind === "box") {
+    const dx = Math.max(0, r.max[0] - r.min[0]);
+    const dy = Math.max(0, r.max[1] - r.min[1]);
+    const dz = Math.max(0, r.max[2] - r.min[2]);
+    return 2 * (dx * dy + dy * dz + dz * dx);
+  }
+  if (r.kind === "sphere") return 4 * Math.PI * r.radius ** 2;
+  const halfLen = Math.hypot(r.axis[0], r.axis[1], r.axis[2]);
+  return 2 * Math.PI * r.radius * (2 * halfLen + r.radius);
+}
+
 export function estimateMeshBudget(input: MeshBudgetInput): MeshBudget {
   const h = input.sizeMax;
   const order = input.elementOrder ?? 1;
   const shape = input.elementShape ?? "simplex";
+  const engine = input.engine ?? "gmsh";
   const assumptions: string[] = [];
   if (!(Number.isFinite(h) && h > 0 && h < 1e20)) {
     return { ...EMPTY, status: "unavailable", reason: "No explicit target size yet (sizeMax is unbounded).", assumptions };
@@ -96,6 +173,8 @@ export function estimateMeshBudget(input: MeshBudgetInput): MeshBudget {
 
   let mid: number;
   let basis: MeshBudget["basis"];
+  let effectiveVolume = 0;
+  let effectiveArea = 0;
   const dim = input.dimension;
   if (dim === 1) {
     mid = Math.hypot(x, y, z) / h;
@@ -112,6 +191,7 @@ export function estimateMeshBudget(input: MeshBudgetInput): MeshBudget {
       downgrade("rough");
       assumptions.push("Surface area unknown — using the bounding box's (overestimates non-boxy parts).");
     }
+    effectiveArea = area;
     if (dim === 3) {
       if (!(volume !== null && Number.isFinite(volume) && volume > 0)) {
         if (input.volume === null) {
@@ -126,6 +206,7 @@ export function estimateMeshBudget(input: MeshBudgetInput): MeshBudget {
         downgrade("rough");
         assumptions.push("Volume unknown — using the bounding box's (overestimates non-boxy parts).");
       }
+      effectiveVolume = volume;
       mid = c.a * (volume / h ** 3) + c.b * (area / h ** 2);
       basis = input.volume ? "volume+area" : "bbox";
     } else {
@@ -145,26 +226,27 @@ export function estimateMeshBudget(input: MeshBudgetInput): MeshBudget {
     downgrade("uncertain");
     assumptions.push("Hex-dominant output is uncalibrated (mixed tet/hex/transition elements).");
   }
-  if ((input.engine ?? "gmsh") === "ftetwild") {
+  if (engine === "ftetwild") {
     downgrade("uncertain");
     assumptions.push("fTetWild sizes by its own edge-length rule — uncalibrated here.");
   }
-  if ((input.engine ?? "gmsh") === "octree") {
+  if (engine === "octree") {
     downgrade("uncertain");
     assumptions.push("Octree sizes by octreeMaxLevel, not by the target size — this estimate does not model it.");
   }
-  if ((input.engine ?? "gmsh") === "meshcad") {
+  if (engine === "meshcad") {
     downgrade("uncertain");
     assumptions.push("Mesh-CAD triangulates the B-rep's surface faces to the target size (a 2D mesh) — this volumetric estimate does not model it.");
   }
-  if ((input.engine ?? "gmsh") === "octreemesh") {
+  if (engine === "octreemesh") {
     downgrade("uncertain");
     assumptions.push("Octree-mesh sizes by octreeMeshMaxSize and octreeMeshLevels, not by the target size — this estimate does not model it.");
   }
-  if ((input.engine ?? "gmsh") === "meshiopp") {
+  if (engine === "meshiopp") {
     downgrade("uncertain");
     assumptions.push("meshio++ meshes its target size but grades the interior up to sizeMax × 2^octreeMeshLevels, and adaptation can add or remove tetrahedra — this uniform estimate does not model it.");
   }
+  const hasRegions = (input.refinementRegions?.length ?? 0) > 0;
   if (input.localSizing) {
     downgrade("uncertain");
     assumptions.push("Part sizing/grading refines locally — the uniform estimate is a lower bound.");
@@ -172,7 +254,95 @@ export function estimateMeshBudget(input: MeshBudgetInput): MeshBudget {
 
   const coarse = assumptions.some((a) => a.includes("coarse relative"));
   const lowFactor = BAND[0];
-  const highFactor = confidence === "calibrated" ? BAND[1] : coarse || input.localSizing ? 3 : 2;
+  const highFactor = confidence === "calibrated" ? BAND[1] : coarse || input.localSizing || hasRegions ? 3 : 2;
+
+  // Per-region added cell breakdown (roadmap 2.58): region volume at its
+  // achieved size (~1.4× sizeIn) minus what the background sizeMax would place
+  // there, clamped to the model's bounds/volume.
+  let regions: RegionBudgetEstimate[] | undefined;
+  if (hasRegions && input.refinementRegions) {
+    const c = dim >= 2 ? COEF[`${dim}/${shape === "subdivided" ? "subdivided" : "simplex"}` as keyof typeof COEF] : null;
+    const rawAdded: Array<{
+      index: number;
+      kind: RefinementRegion["kind"];
+      name?: string;
+      outsideBounds: boolean;
+      regionVolume: number;
+      addedMid: number;
+    }> = [];
+    let totalAddedMid = 0;
+
+    for (let i = 0; i < input.refinementRegions.length; i++) {
+      const r = input.refinementRegions[i];
+      const outside =
+        input.bboxMin && input.bboxMax ? regionOutsideBounds(r, input.bboxMin, input.bboxMax) : false;
+      if (outside || engine !== "gmsh" || !c) {
+        rawAdded.push({ index: i, kind: r.kind, ...(r.name ? { name: r.name } : {}), outsideBounds: outside, regionVolume: 0, addedMid: 0 });
+        continue;
+      }
+      let measure = 0;
+      let addedMid = 0;
+      const hIn = r.sizeIn;
+      if (dim === 3) {
+        let vol = regionGeometricVolume(r);
+        if (input.bboxMin && input.bboxMax) {
+          const aabb = regionAabb(r);
+          const overlapVol = aabbIntersectionVolume(aabb.min, aabb.max, input.bboxMin, input.bboxMax);
+          vol = Math.min(vol, overlapVol);
+        }
+        if (effectiveVolume > 0) vol = Math.min(vol, effectiveVolume);
+        measure = vol;
+        if (hIn > 0 && hIn < h) {
+          addedMid = Math.max(0, c.a * vol * (1 / hIn ** 3 - 1 / h ** 3));
+        }
+      } else if (dim === 2) {
+        let areaEst = regionAreaProxy(r);
+        if (effectiveArea > 0) areaEst = Math.min(areaEst, effectiveArea);
+        measure = areaEst;
+        if (hIn > 0 && hIn < h) {
+          addedMid = Math.max(0, c.a * areaEst * (1 / hIn ** 2 - 1 / h ** 2));
+        }
+      }
+      totalAddedMid += addedMid;
+      rawAdded.push({
+        index: i,
+        kind: r.kind,
+        ...(r.name ? { name: r.name } : {}),
+        outsideBounds: false,
+        regionVolume: measure,
+        addedMid,
+      });
+    }
+
+    if (engine === "gmsh" && totalAddedMid > 0) {
+      mid += totalAddedMid;
+      assumptions.push(
+        "Per-region estimates model each refinement region's volume at sizeIn minus the background density (overlap between regions is not subtracted)."
+      );
+    }
+
+    const totalMidForShare = mid > 0 ? mid : 1;
+    regions = rawAdded.map((entry) => {
+      const added = {
+        low: Math.round(entry.addedMid * lowFactor),
+        high: Math.round(entry.addedMid * highFactor),
+        mid: Math.round(entry.addedMid),
+      };
+      const share = entry.addedMid > 0 ? Math.min(1, entry.addedMid / totalMidForShare) : 0;
+      const highImpact = share >= REGION_WARN_SHARE || added.mid >= REGION_WARN_ELEMENTS;
+      return {
+        index: entry.index,
+        kind: entry.kind,
+        ...(entry.name ? { name: entry.name } : {}),
+        outsideBounds: entry.outsideBounds,
+        regionVolume: entry.regionVolume,
+        addedElements: added,
+        share,
+        highImpact,
+      };
+    });
+  }
+
   const elements = { low: Math.round(mid * lowFactor), high: Math.round(mid * highFactor), mid: Math.round(mid) };
 
   let npe: readonly number[];
@@ -183,7 +353,7 @@ export function estimateMeshBudget(input: MeshBudgetInput): MeshBudget {
   const bpe = BYTES_PER_ELEMENT[order];
   const memoryBytes = { low: Math.round(elements.low * bpe[0]), high: Math.round(elements.high * bpe[1]) };
   assumptions.push("Memory is an order-of-magnitude range (kernel mesh + MSH text + host/viewport copies), not a measurement.");
-  return { status: "ok", elements, nodes, memoryBytes, basis, confidence, assumptions };
+  return { status: "ok", elements, nodes, memoryBytes, basis, confidence, assumptions, ...(regions ? { regions } : {}) };
 }
 
 /** Advisory budget check — never blocks; `null` when within budget or no budget set. */

@@ -3357,6 +3357,37 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
         return;
       }
 
+      if (msg.type === "resolveSelectorRequest") {
+        try {
+          if (!route || route.strategy !== "occt") {
+            throw new Error("Selector re-resolution requires a B-rep source.");
+          }
+          const scadWarnings: string[] = [];
+          const src = await this.readOcctSource(document.uri, route.format, scadWarnings);
+          for (const w of scadWarnings) post({ type: "status", text: w });
+          const tailEdits = replayTail(effectiveEdits(), currentBakedThrough);
+          let query = msg.query;
+          if (query.source.kind === "bucket") {
+            const replayOp = query.source.op - currentBakedThrough;
+            if (!Number.isInteger(replayOp) || replayOp < 0 || replayOp >= tailEdits.length) {
+              throw new Error(`Selector op ${query.source.op} is outside the replayable edit tail.`);
+            }
+            query = { ...query, source: { ...query.source, op: replayOp } };
+          }
+          const resolved = await docPipeline.resolveBucketSelector(
+            this.context.extensionPath,
+            src.bytes,
+            src.format as Extract<CadFormat, "step" | "iges" | "brep" | "csg">,
+            tailEdits,
+            query
+          );
+          post({ type: "resolveSelectorResult", requestId: msg.requestId, entityIds: resolved.ids });
+        } catch (err) {
+          post({ type: "resolveSelectorError", requestId: msg.requestId, message: (err as Error).message });
+        }
+        return;
+      }
+
       if (msg.type === "selectorSynthesizeRequest") {
         try {
           if (!route || route.strategy !== "occt") {

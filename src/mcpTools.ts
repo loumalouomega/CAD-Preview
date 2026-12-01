@@ -6561,17 +6561,29 @@ export async function generateMeshTool(
 async function budgetFactsForInput(
   ctx: ToolContext,
   input: MeshGenerationInput
-): Promise<{ volume: number | null | undefined; area: number | undefined; bboxSize: [number, number, number] } | null> {
+): Promise<{
+  volume: number | null | undefined;
+  area: number | undefined;
+  bboxSize: [number, number, number];
+  bboxMin?: [number, number, number];
+  bboxMax?: [number, number, number];
+} | null> {
   if (input.kind === "brep") {
     const mp = await ctx.pipeline.computeMassProperties(ctx.extensionPath, input.stepBytes, "step", [], null);
     if (!mp.bbox) return null;
     const size = [0, 1, 2].map((a) => mp.bbox!.max[a] - mp.bbox!.min[a]) as [number, number, number];
-    return { volume: mp.volume !== null && mp.volume > 0 ? mp.volume : null, area: mp.area ?? undefined, bboxSize: size };
+    return {
+      volume: mp.volume !== null && mp.volume > 0 ? mp.volume : null,
+      area: mp.area ?? undefined,
+      bboxSize: size,
+      bboxMin: mp.bbox.min,
+      bboxMax: mp.bbox.max,
+    };
   }
   const soup = parseStlForBudget(input.stlBytes);
   if (soup.length === 0) return null;
-  const min = [Infinity, Infinity, Infinity];
-  const max = [-Infinity, -Infinity, -Infinity];
+  const min: [number, number, number] = [Infinity, Infinity, Infinity];
+  const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
   for (let i = 0; i < soup.length; i += 3)
     for (let a = 0; a < 3; a++) {
       if (soup[i + a] < min[a]) min[a] = soup[i + a];
@@ -6582,6 +6594,8 @@ async function budgetFactsForInput(
     volume: mp.watertight && mp.volume > 0 ? mp.volume : null,
     area: mp.area,
     bboxSize: [max[0] - min[0], max[1] - min[1], max[2] - min[2]],
+    bboxMin: min,
+    bboxMax: max,
   };
 }
 
@@ -6607,12 +6621,15 @@ function budgetFor(
     volume: facts.volume,
     area: facts.area,
     bboxSize: facts.bboxSize,
+    bboxMin: facts.bboxMin,
+    bboxMax: facts.bboxMax,
     sizeMax,
     dimension: options.dimension,
     elementOrder: options.elementOrder,
     elementShape: options.elementShape,
     engine: options.engine,
     localSizing: parts.some((p) => p.meshSize != null || p.meshGrading != null || p.meshBoundaryLayer != null) || (options.sizeField?.length ?? 0) > 0 || (options.refinementRegions?.length ?? 0) > 0,
+    refinementRegions: options.refinementRegions,
   });
 }
 
