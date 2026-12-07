@@ -557,6 +557,14 @@
           "type": "boolean",
           "default": false,
           "description": "Enable single-letter command keys in the viewer: E Extrude, R Revolve, F Fillet, C Chamfer, H Hole, M Move, S Shell, P Linear Pattern, Q Measure mode, and Shift+R to repeat the last command (reopens its form with the last values, without applying). Off by default because single keys collide with typing habits; they never fire while focus is in a text field and never replace the view snaps (1-6, i). Ctrl+K (or / outside a field) opens the command search regardless of this setting. Read when a viewer opens."
+        },
+        "cadPreview.keymap": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "description": "Optional overrides for single-key command shortcuts, mapping a command id (e.g. \"extrude\", \"fillet\", \"measure-toggle\") to a single-character key, or \"\" to unbind. Unknown command ids and duplicate keys are reported in the Keyboard shortcuts sheet (?). Read when a viewer opens."
         }
       }
     }
@@ -578,6 +586,7 @@
     "compat": "npm run build && node scripts/compat/run.mjs",
     "compat:vsix": "node scripts/compat/vsix-check.mjs",
     "docs:dev": "vitepress dev doc",
+    "docs:gen": "node scripts/generate-doc-refs.mjs",
     "ui:drift": "node scripts/ui-drift-check.mjs",
     "icons:check": "node icons/icon-sheet.mjs --no-write",
     "icons:sheet": "node icons/icon-sheet.mjs",

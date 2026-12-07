@@ -320,6 +320,7 @@ interface ViewerDefaults {
   singleKeyCommands: boolean   // cadPreview.singleKeyCommands (default false)
   ribbon: boolean              // cadPreview.ribbon (default true): initial ribbon visibility; a sidecar ribbonHidden wins
   navigationPreset: "default" | "fusion" | "touchpad"   // cadPreview.navigationPreset (default "default")
+  keymap: Record<string, string>                       // cadPreview.keymap (default {})
 }
 
 const DEFAULT_VIEWER_DEFAULTS: ViewerDefaults

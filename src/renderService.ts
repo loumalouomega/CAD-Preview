@@ -269,6 +269,10 @@ export async function renderSnapshot(
      * (`"standard"`), which is byte-for-byte the density this path always used.
      */
     quality?: TessellationQuality;
+    /** Draw decluttered entity id labels on every rendered view. */
+    entityLabels?: boolean | import("./protocol").EntityType;
+    /** Draw decluttered Part simulation role glyphs on every rendered view. */
+    roleGlyphs?: boolean;
   }
 ): Promise<RenderResult> {
   if (!nodeSupportsPlaywright()) return { supported: false, reason: NODE_TOO_OLD_REASON };
@@ -380,6 +384,8 @@ export async function renderSnapshot(
         displayMode: opts.displayMode,
         clip: opts.clip,
         frameBox: view.frameBox,
+        ...(opts.entityLabels !== undefined ? { entityLabels: opts.entityLabels } : {}),
+        ...(opts.roleGlyphs !== undefined ? { roleGlyphs: opts.roleGlyphs } : {}),
       });
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const result = await page.waitForFunction(

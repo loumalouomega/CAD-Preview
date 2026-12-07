@@ -1,4 +1,4 @@
-import type { Part } from "../protocol";
+import { PART_ROLES, type Part, type PartRole } from "../protocol";
 import { UI_GLYPHS } from "../uiGlyphs";
 import type { VisibilityState } from "./visibilityState";
 import { MATERIALS, materialLabel } from "../materialDensity";
@@ -12,8 +12,12 @@ export interface PartsPanelCallbacks {
   onRecolor: (index: number, color: string) => void;
   /** Sets (a positive g/cm³ number) or clears (`undefined`) the part's material density. */
   onSetDensity: (index: number, density: number | undefined) => void;
-  /** Picks a named material: stores its density (never the name) and offers its suggested colour. */
-  onPickMaterial: (index: number, density: number, color: string) => void;
+  /** Picks a named material: stores its density + simulation-intent snapshot and offers its suggested colour. */
+  onPickMaterial: (index: number, density: number, color: string, name?: string) => void;
+  /** Sets or clears the part's simulation role. */
+  onSetRole: (index: number, role: PartRole | undefined) => void;
+  /** Sets or clears the part's local coordinate system name. */
+  onSetAxes: (index: number, axes: string | undefined) => void;
   onRemoveEntity: (index: number, entityType: "volume" | "surface" | "line" | "point", entityId: string) => void;
   /** Defines the part's rule from the current face selection, or clears it (`"clear"`). */
   onDefineRule: (index: number, kind: RuleKind | "clear") => void;
@@ -105,6 +109,11 @@ export class PartsPanel {
 
   /** Session-only presentation of the picked material name, by part index. */
   private readonly shownMaterial = new Map<number, { name: string; density: number }>();
+  private availableAxes: string[] = [];
+
+  setAvailableAxes(axesNames: string[]): void {
+    this.availableAxes = [...axesNames];
+  }
 
   private buildPart(part: Part, index: number): HTMLElement {
     const item = document.createElement("div");
@@ -136,6 +145,7 @@ export class PartsPanel {
     const name = document.createElement("input");
     name.type = "text";
     name.className = "part-name";
+    name.setAttribute("aria-label", `Part name (${part.name})`);
     name.value = part.name;
     name.addEventListener("change", () => this.cb.onRename(index, name.value));
     // Keyboard audit (roadmap "Sidebar layout and keyboard usability"):
@@ -189,10 +199,10 @@ export class PartsPanel {
     // Part's density still equals the density it was picked with, so editing
     // the density by hand (or any other path) clears it.
     const shown = this.shownMaterial.get(index);
-    const shownName = shown && part.density === shown.density ? shown.name : "";
+    const shownName = part.material?.name ?? (shown && part.density === shown.density ? shown.name : "");
     const material = document.createElement("select");
     material.className = "part-material";
-    material.title = "Named material — sets the density (and a suggested colour); only the number is saved";
+    material.title = "Named material — sets the density (and a suggested colour) and records material intent";
     material.setAttribute("aria-label", "Material");
     const none = document.createElement("option");
     none.value = "";
@@ -210,10 +220,56 @@ export class PartsPanel {
       const m = MATERIALS.find((x) => x.name === material.value);
       if (!m) return;
       this.shownMaterial.set(index, { name: m.name, density: m.density });
-      this.cb.onPickMaterial(index, m.density, m.color);
+      this.cb.onPickMaterial(index, m.density, m.color, m.name);
     });
     material.addEventListener("click", (e) => e.stopPropagation());
     row.appendChild(material);
+
+    const role = document.createElement("select");
+    role.className = "part-role";
+    role.title = "Simulation role (boundary/domain intent for case builders)";
+    role.setAttribute("aria-label", "Role");
+    role.classList.toggle("has-role", Boolean(part.role));
+    const noRole = document.createElement("option");
+    noRole.value = "";
+    noRole.textContent = "Role…";
+    role.appendChild(noRole);
+    for (const r of PART_ROLES) {
+      const o = document.createElement("option");
+      o.value = r;
+      o.textContent = r;
+      role.appendChild(o);
+    }
+    role.value = part.role ?? "";
+    role.addEventListener("change", () => {
+      this.cb.onSetRole(index, role.value ? (role.value as PartRole) : undefined);
+    });
+    role.addEventListener("click", (e) => e.stopPropagation());
+    row.appendChild(role);
+
+    const axes = document.createElement("select");
+    axes.className = "part-axes";
+    axes.title = "Local coordinate system for this part";
+    axes.setAttribute("aria-label", "Axes");
+    axes.classList.toggle("has-axes", Boolean(part.axes));
+    const noAxes = document.createElement("option");
+    noAxes.value = "";
+    noAxes.textContent = "Axes…";
+    axes.appendChild(noAxes);
+    const axisNames = new Set(this.availableAxes);
+    if (part.axes) axisNames.add(part.axes);
+    for (const nameOpt of axisNames) {
+      const o = document.createElement("option");
+      o.value = nameOpt;
+      o.textContent = nameOpt;
+      axes.appendChild(o);
+    }
+    axes.value = part.axes ?? "";
+    axes.addEventListener("change", () => {
+      this.cb.onSetAxes(index, axes.value || undefined);
+    });
+    axes.addEventListener("click", (e) => e.stopPropagation());
+    row.appendChild(axes);
 
     const rule = document.createElement("select");
     rule.className = "part-rule";

@@ -499,6 +499,7 @@ type HostToWebview =
   | { type: 'entityFactsError'; requestId: string; message: string }
   | { type: 'resolveSelectorResult'; requestId: string; entityIds: string[] }
   | { type: 'resolveSelectorError'; requestId: string; message: string }
+  | { type: 'selectEntitiesReply'; requestId: string; entityIds: string[]; warnings?: string[]; error?: string }
   | { type: 'selectorSynthesizeResult'; requestId: string; results: SelectorSynthesizeResultEntry[] }
   | { type: 'selectorSynthesizeError'; requestId: string; message: string }
   | { type: 'measureExactResult'; requestId: string; result: ExactMeasureResult }
@@ -821,10 +822,10 @@ Undo or redo the last op on the webview's edit stack — exactly what Ctrl+Z, Ct
 
 ### `viewerDefaults`
 
-Sent once, alongside `parts`/`meshingOptions` in the `ready` handshake, reading `workspace.getConfiguration("cadPreview")` (`src/viewerDefaults.ts`'s `normalizeViewerDefaults` is the tolerance gate — same clamp-per-field style as `validateMeshOptions`). Arrives in no deterministic order relative to `geometry`/`loadUrl` (B-rep tessellation is async), so the webview's handler must tolerate either order — `background`/`showGridAndAxes` apply immediately (scene-level), `upAxis` is stored and applied at the next `Viewer.setModel()` call, and `meshSizePreset` feeds the same bbox-derived seed `syncMeshSizeSeed()` already computes. `navigationPreset` (`"default"`, `"fusion"` or `"touchpad"`; anything else falls back to `"default"`) maps the mouse buttons on every pane's `OrbitControls` through the one table in `src/navigationPresets. `touchpad` also gives the table a `wheel: "pan"` field: `Viewer.onTouchpadWheel` (capture, non-passive, before OrbitControls) pans the pane under the pointer by `wheelPanOffset` for a plain wheel event and leaves a Ctrl-wheel pinch to OrbitControls' zoom.ts`. `singleKeyCommands` mirrors `cadPreview.singleKeyCommands` (default `false`; anything but a real boolean falls back to it) and gates the webview's single-letter command keys and Shift+R; Ctrl+K / `/` command search is always on. `ribbon` mirrors `cadPreview.ribbon` (default `true`) and sets the ribbon's *initial* hidden state; a `ribbonHidden` boolean restored from the sidecar (written only when it differs from this default) wins, in either arrival order. `tessellationQuality` mirrors `cadPreview.tessellationQuality` (`"draft"`, `"standard"`, or `"fine"`) so the Browser's Document group can display it. These are cross-document **defaults only** — a persisted per-document `.mesh.json` value or the toolbar Grid toggle always wins once set.
+Sent once, alongside `parts`/`meshingOptions` in the `ready` handshake, reading `workspace.getConfiguration("cadPreview")` (`src/viewerDefaults.ts`'s `normalizeViewerDefaults` is the tolerance gate — same clamp-per-field style as `validateMeshOptions`). Arrives in no deterministic order relative to `geometry`/`loadUrl` (B-rep tessellation is async), so the webview's handler must tolerate either order — `background`/`showGridAndAxes` apply immediately (scene-level), `upAxis` is stored and applied at the next `Viewer.setModel()` call, and `meshSizePreset` feeds the same bbox-derived seed `syncMeshSizeSeed()` already computes. `navigationPreset` (`"default"`, `"fusion"` or `"touchpad"`; anything else falls back to `"default"`) maps the mouse buttons on every pane's `OrbitControls` through the one table in `src/navigationPresets. `touchpad` also gives the table a `wheel: "pan"` field: `Viewer.onTouchpadWheel` (capture, non-passive, before OrbitControls) pans the pane under the pointer by `wheelPanOffset` for a plain wheel event and leaves a Ctrl-wheel pinch to OrbitControls' zoom.ts`. `singleKeyCommands` mirrors `cadPreview.singleKeyCommands` (default `false`; anything but a real boolean falls back to it) and gates the webview's single-letter command keys and Shift+R; Ctrl+K / `/` command search is always on. `keymap` mirrors `cadPreview.keymap` (default `{}`; non-object or non-string entries are dropped) as command-id to single-key overrides (or `""` to unbind), validated in the webview with any unknown ids or duplicate keys shown in the `?` shortcuts sheet. `ribbon` mirrors `cadPreview.ribbon` (default `true`) and sets the ribbon's *initial* hidden state; a `ribbonHidden` boolean restored from the sidecar (written only when it differs from this default) wins, in either arrival order. `tessellationQuality` mirrors `cadPreview.tessellationQuality` (`"draft"`, `"standard"`, or `"fine"`) so the Browser's Document group can display it. These are cross-document **defaults only** — a persisted per-document `.mesh.json` value or the toolbar Grid toggle always wins once set.
 
 ```json
-{ "type": "viewerDefaults", "background": "#1e1e1e", "meshSizePreset": "medium", "showGridAndAxes": true, "upAxis": "y", "singleKeyCommands": false, "ribbon": true, "tessellationQuality": "standard" }
+{ "type": "viewerDefaults", "background": "#1e1e1e", "meshSizePreset": "medium", "showGridAndAxes": true, "upAxis": "y", "singleKeyCommands": false, "ribbon": true, "tessellationQuality": "standard", "keymap": {} }
 ```
 
 ### `documentInfo`
@@ -943,6 +944,18 @@ Sent in reply to `resolveSelectorRequest` — used by **Select by id list** when
 
 ```json
 { "type": "resolveSelectorResult", "requestId": "selq-1", "entityIds": ["face-9"] }
+```
+
+### `selectEntitiesRequest` / `selectEntitiesReply`
+
+Sent from the face right-click context menu (**Smooth surface ≤ N°** and **Same type and radius**) on B-rep sources. The host runs `selectEntitiesBRep` against the current model + edit tail and returns the matching `face-N` ids (plus any non-fatal warnings, or `error` on failure).
+
+```json
+{ "type": "selectEntitiesRequest", "requestId": "1234-0.56", "entityId": "face-3", "mode": "grow", "maxAngleDeg": 20 }
+```
+
+```json
+{ "type": "selectEntitiesReply", "requestId": "1234-0.56", "entityIds": ["face-3", "face-7", "face-8"] }
 ```
 
 ### `selectorSynthesizeResult` / `selectorSynthesizeError`
@@ -1187,6 +1200,7 @@ type WebviewToHost =
   | { type: 'macroDelete'; name: string }
   | { type: 'entityFactsRequest'; requestId: string; entityId: string }
   | { type: 'resolveSelectorRequest'; requestId: string; query: SelectorQuery }
+  | { type: 'selectEntitiesRequest'; requestId: string; entityId: string; mode: 'grow' | 'similar'; maxAngleDeg?: number }
   | { type: 'selectorSynthesizeRequest'; requestId: string; op: number; role: string; entityIds: string[] }
   | { type: 'measureExactRequest'; requestId: string; kind: ExactMeasureKind; entityIdA: string; entityIdB?: string }
   | { type: 'meshHealRequest'; requestId: string; autoDecimate?: boolean }
@@ -1808,3 +1822,14 @@ function decodeU32(b64: string): Uint32Array {
 ```
 
 Uses browser `atob` (not available in Node.js).
+
+## Embedder Contracts
+
+Additive messages for embedders hosting the viewer alongside other panels:
+
+- `requestCommandCatalogue { requestId? }` → `commandCatalogue { requestId?, commands: CommandCatalogueEntry[] }` (every command in the Ctrl+K palette with `id`, `title`, `category`, `shortcut?`, `available`, `reason?`).
+- `runCommand { id, requestId? }` → `runCommandResult { requestId?, id, ok, reason? }`.
+- `selectionChanged { counts, parts, sample }` (debounced 80 ms): entity counts by `EntityType`, owning Part names, and up to 16 `{ entityType, entityId }` entries.
+- `panelFocused { panelId }`: emitted when an expanded sidebar `.side-section` receives focus or a click (stable ids listed in `doc/webview-api.md`).
+- `cameraChanged { camera }` (debounced 100 ms) and `setCamera { camera }` (`{ position, target, up, orthographic }` in model units).
+

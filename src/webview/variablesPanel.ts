@@ -108,6 +108,7 @@ export class VariablesPanel {
         const input = document.createElement("input");
         input.type = "text";
         input.className = "mp-value";
+        input.setAttribute("aria-label", `${label.textContent || f.path} value`);
         input.value = String(Math.round(f.value * 1e6) / 1e6);
         input.disabled = locked || f.expr !== undefined;
         input.spellcheck = false;

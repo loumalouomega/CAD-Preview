@@ -26,6 +26,7 @@ import {
   faceArea,
   faceNormal,
 } from "./selectFilters";
+import { growFaceIds, type FaceAdjacencyNeighbor } from "../faceSimilarity";
 
 /** One menu row: a label with its member count, and the selection it would make. */
 export interface SelectionGroup {
@@ -153,4 +154,107 @@ export function selectionGroupsFor(
   }
 
   return groups.filter((g) => g.entities.length > 1);
+}
+
+/**
+ * Grow a surface selection across edge-adjacent mesh facets whose dihedral
+ * angle (angle between face normals) is `<= maxAngleDeg`. Used for mesh
+ * sources where no B-rep topology exists; B-rep sources ask the host for
+ * exact OCCT pcurve normals via `selectEntitiesRequest`.
+ */
+export function growSurfaceFacets(
+  targets: Object3D[],
+  seedEntityId: string,
+  maxAngleDeg: number
+): SelectedEntity[] {
+  const faceMap = new Map<string, THREE.Mesh>();
+  const normals = new Map<string, THREE.Vector3>();
+  for (const obj of targets) {
+    if (!(obj instanceof THREE.Mesh)) continue;
+    const ent = entityOf(obj);
+    if (!ent || ent.entityType !== "surface") continue;
+    faceMap.set(ent.entityId, obj);
+    const n = faceNormal(obj);
+    if (n) normals.set(ent.entityId, n);
+  }
+  const seedMesh = faceMap.get(seedEntityId);
+  if (!seedMesh) return [];
+  const seedEnt = entityOf(seedMesh);
+  if (!seedEnt) return [];
+  if (!Number.isFinite(maxAngleDeg) || maxAngleDeg <= 0) return [seedEnt];
+
+  const qKey = (pos: THREE.BufferAttribute | THREE.InterleavedBufferAttribute, idx: number): string => {
+    const x = Math.round(pos.getX(idx) * 1e4) + 0;
+    const y = Math.round(pos.getY(idx) * 1e4) + 0;
+    const z = Math.round(pos.getZ(idx) * 1e4) + 0;
+    return `${x},${y},${z}`;
+  };
+
+  const edgeToFaces = new Map<string, Set<string>>();
+  for (const [id, mesh] of faceMap) {
+    const geo = mesh.geometry;
+    const pos = geo.getAttribute("position");
+    if (!pos) continue;
+    const idx = geo.getIndex();
+    const triCount = idx ? Math.floor(idx.count / 3) : Math.floor(pos.count / 3);
+    for (let t = 0; t < triCount; t++) {
+      const i0 = idx ? idx.getX(t * 3) : t * 3;
+      const i1 = idx ? idx.getX(t * 3 + 1) : t * 3 + 1;
+      const i2 = idx ? idx.getX(t * 3 + 2) : t * 3 + 2;
+      const k0 = qKey(pos, i0);
+      const k1 = qKey(pos, i1);
+      const k2 = qKey(pos, i2);
+      const pairs: Array<[string, string]> = [
+        [k0, k1],
+        [k1, k2],
+        [k2, k0],
+      ];
+      for (const [a, b] of pairs) {
+        if (a === b) continue;
+        const ek = a < b ? `${a}|${b}` : `${b}|${a}`;
+        let set = edgeToFaces.get(ek);
+        if (!set) {
+          set = new Set();
+          edgeToFaces.set(ek, set);
+        }
+        set.add(id);
+      }
+    }
+  }
+
+  const adj = new Map<string, FaceAdjacencyNeighbor[]>();
+  for (const id of faceMap.keys()) adj.set(id, []);
+  const seenPairs = new Set<string>();
+  const RAD_TO_DEG = 180 / Math.PI;
+
+  for (const faces of edgeToFaces.values()) {
+    if (faces.size < 2) continue;
+    const list = Array.from(faces);
+    for (let i = 0; i < list.length; i++) {
+      const a = list[i];
+      const na = normals.get(a);
+      if (!na) continue;
+      for (let j = i + 1; j < list.length; j++) {
+        const b = list[j];
+        const nb = normals.get(b);
+        if (!nb) continue;
+        const pk = a < b ? `${a}\0${b}` : `${b}\0${a}`;
+        if (seenPairs.has(pk)) continue;
+        seenPairs.add(pk);
+        const dot = Math.max(-1, Math.min(1, na.dot(nb)));
+        const angleDeg = Math.acos(dot) * RAD_TO_DEG;
+        adj.get(a)!.push({ neighbor: b, angleDeg });
+        adj.get(b)!.push({ neighbor: a, angleDeg });
+      }
+    }
+  }
+
+  const grownIds = growFaceIds(adj, seedEntityId, maxAngleDeg);
+  const out: SelectedEntity[] = [];
+  for (const id of grownIds) {
+    const m = faceMap.get(id);
+    const e = m ? entityOf(m) : null;
+    if (e) out.push(e);
+  }
+  return out;
 }

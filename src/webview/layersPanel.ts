@@ -78,6 +78,7 @@ export class LayersPanel {
     const name = document.createElement("input");
     name.type = "text";
     name.className = "part-name";
+    name.setAttribute("aria-label", `Layer name (${layer.name})`);
     name.value = layer.name;
     name.addEventListener("change", () => this.cb.onRename(layer.id, name.value));
     name.addEventListener("keydown", (e) => {

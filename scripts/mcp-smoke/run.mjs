@@ -375,8 +375,8 @@ try {
   assert(capsText.length > 100, "resources/read cad-preview://capabilities returns JSON text");
 
   const tools = (await request("tools/list", {})).tools.map((t) => t.name);
-  assert(tools.length === 113, `tools/list exposes 113 tools (got ${tools.length}: ${tools.join(", ")})`);
-  for (const t of ["check_draft", "check_printability", "list_workspace_models", "check_interference_all", "generate_bom", "generate_hole_table", "render_ops_prefix", "check_tolerance", "inspect_meshio_fields", "pin_annotation", "import_svg", "save_mesh_preset", "list_mesh_presets", "apply_mesh_preset", "compare_mesh_refinement", "export_tessellated_stl", "estimate_mesh_budget", "analyze_passages", "measure_mesh_deviation", "save_sheet_template", "list_sheet_templates", "batch_export", "check_handoff_manifest", "generate_prep_report", "job_status", "job_cancel", "check_brep_health", "list_scad_parameters", "convert_scad", "list_layers", "set_layer", "assign_layer", "segment_mesh_surface", "fit_mesh_to_cad", "mesh_cad_surface", "check_mesh_conformity", "find_mesh_intersections", "measure_mesh_thickness", "select_mesh_region", "analyze_surface_geometry", "mesh_adjacency", "register_meshes", "measure_mesh", "analyze_deviation", "register_landmarks", "find_symmetry_plane", "auto_align_scan", "mesh_sections", "mesh_silhouette", "fit_mesh_curves", "clip_mesh", "offset_mesh_surface", "flip_mesh_normals", "remove_mesh_islands", "constrain_primitives", "write_step_elements", "profile_to_solid", "fit_cad_iterate", "project_to_cad", "grow_prism_layers", "iga_sample", "iga_refine", "iga_evaluate", "check_mesh_quality", "set_configuration"]) {
+  assert(tools.length === 114, `tools/list exposes 114 tools (got ${tools.length}: ${tools.join(", ")})`);
+  for (const t of ["select_entities", "check_draft", "check_printability", "list_workspace_models", "check_interference_all", "generate_bom", "generate_hole_table", "render_ops_prefix", "check_tolerance", "inspect_meshio_fields", "pin_annotation", "import_svg", "save_mesh_preset", "list_mesh_presets", "apply_mesh_preset", "compare_mesh_refinement", "export_tessellated_stl", "estimate_mesh_budget", "analyze_passages", "measure_mesh_deviation", "save_sheet_template", "list_sheet_templates", "batch_export", "check_handoff_manifest", "generate_prep_report", "job_status", "job_cancel", "check_brep_health", "list_scad_parameters", "convert_scad", "list_layers", "set_layer", "assign_layer", "segment_mesh_surface", "fit_mesh_to_cad", "mesh_cad_surface", "check_mesh_conformity", "find_mesh_intersections", "measure_mesh_thickness", "select_mesh_region", "analyze_surface_geometry", "mesh_adjacency", "register_meshes", "measure_mesh", "analyze_deviation", "register_landmarks", "find_symmetry_plane", "auto_align_scan", "mesh_sections", "mesh_silhouette", "fit_mesh_curves", "clip_mesh", "offset_mesh_surface", "flip_mesh_normals", "remove_mesh_islands", "constrain_primitives", "write_step_elements", "profile_to_solid", "fit_cad_iterate", "project_to_cad", "grow_prism_layers", "iga_sample", "iga_refine", "iga_evaluate", "check_mesh_quality", "set_configuration"]) {
     assert(tools.includes(t), `tools/list exposes ${t}`);
   }
 
@@ -10419,6 +10419,52 @@ try {
     const actualDelta = regGen.elementCount - baseGen.elementCount;
     assert(actualDelta >= r0.addedElements.low && actualDelta <= r0.addedElements.high,
       `2.58: actual region cell increase (${actualDelta}) sits inside estimated [${r0.addedElements.low}, ${r0.addedElements.high}]`);
+  }
+
+  // Roadmap 2.56: select_entities (growFrom across tangent fillets + 0° = seed only + similarTo).
+  {
+    const selModel = path.join(dir, "select-entities.stp");
+    fs.copyFileSync(model, selModel);
+    // Add a filleted box so we have a guaranteed tangent fillet chain + matching cylindrical fillets.
+    const box = await call("apply_edit_ops", {
+      path: selModel,
+      ops: [{ op: "addBox", center: [bbox.max[0] + 4 * s, 0, 0], size: [10, 10, 10] }],
+    });
+    assert(box.applied === 1, "2.56: addBox for select_entities smoke test");
+    const boxEdgeCount = box.model.edgeCount;
+    // Fillet two edges of the added box to create cylindrical fillet faces.
+    const filleted = await call("apply_edit_ops", {
+      path: selModel,
+      ops: [{ op: "fillet", edges: [`edge-${boxEdgeCount - 1}`, `edge-${boxEdgeCount - 2}`], radius: 1 }],
+    });
+    assert(filleted.applied === 1, "2.56: fillet applied");
+    const infoAfter = await call("load_model", { path: selModel });
+    const allFaces = infoAfter.solids.flatMap((s) => s.faceIds);
+    // Find a cylindrical face from the filleted box.
+    let cylId = null;
+    for (let i = allFaces.length - 1; i >= 0; i--) {
+      const f = await call("inspect", { path: selModel, entityId: allFaces[i] });
+      if (f.surfaceType === "cylinder" && f.surfaceParams && Math.abs(f.surfaceParams.radius - 1) < 1e-4) {
+        cylId = allFaces[i];
+        break;
+      }
+    }
+    assert(cylId !== null, "2.56: found r=1 fillet cylindrical face");
+    const zeroGrow = await call("select_entities", { path: selModel, growFrom: cylId, maxAngleDeg: 0 });
+    assert(
+      zeroGrow.entityIds.length === 1 && zeroGrow.entityIds[0] === cylId,
+      `2.56: growFrom at 0° returns only seed (got ${JSON.stringify(zeroGrow.entityIds)})`
+    );
+    const tangentGrow = await call("select_entities", { path: selModel, growFrom: cylId, maxAngleDeg: 5 });
+    assert(
+      tangentGrow.entityIds.includes(cylId) && tangentGrow.entityIds.length >= 2,
+      `2.56: growFrom at 5° grows across tangent faces (got ${JSON.stringify(tangentGrow.entityIds)})`
+    );
+    const sim = await call("select_entities", { path: selModel, similarTo: cylId });
+    assert(
+      sim.entityIds.includes(cylId) && sim.entityIds.length >= 2,
+      `2.56: similarTo finds both r=1 fillet cylinders (got ${JSON.stringify(sim.entityIds)})`
+    );
   }
 
   assert(Buffer.compare(fs.readFileSync(model), originalBytes) === 0, "CAD source file is byte-identical");

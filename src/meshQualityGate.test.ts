@@ -41,3 +41,44 @@ describe("describeGateCheck", () => {
     expect(describeGateCheck(v)).toMatch(/vacuous/);
   });
 });
+
+import { computePartQualityGates } from "./meshQualityGate";
+
+describe("computePartQualityGates", () => {
+  it("breaks down metrics, histogram, and inverted count per physical Part", () => {
+    const [chk] = normalizeQualityGate(
+      raw({ name: "scaled_jacobian >= 0.2", min: 0.2, max: null, maxFraction: 0 })
+    ).checks;
+    const parts = computePartQualityGates({
+      fieldData: { GoodPart: [1, 3], BadPart: [2, 3] },
+      physicalBlocks: [[1, 1, 2]],
+      cellData: {
+        "quality:scaled_jacobian": [[0.85, 0.72, -0.1]],
+        "quality:inverted": [[0, 0, 1]],
+        "quality:degenerate": [[0, 0, 0]],
+      },
+      checks: [chk],
+      maxInverted: 0,
+      maxDegenerate: 0,
+    });
+    expect(parts).toHaveLength(2);
+    expect(parts[0]).toMatchObject({
+      name: "GoodPart",
+      numCells: 2,
+      numInverted: 0,
+      passed: true,
+      worstScaledJacobian: 0.72,
+      worstCell: 1,
+    });
+    expect(parts[0].histogram[7]).toBe(1);
+    expect(parts[0].histogram[8]).toBe(1);
+    expect(parts[1]).toMatchObject({
+      name: "BadPart",
+      numCells: 1,
+      numInverted: 1,
+      passed: false,
+      worstScaledJacobian: -0.1,
+      worstCell: 2,
+    });
+  });
+});

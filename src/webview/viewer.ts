@@ -18,7 +18,11 @@ import {
 import type { MeasurementPick } from "./measurementState";
 import { drawLabel } from "./labelOverlay";
 import { compositeCanvas } from "./canvasComposite";
+import type { EntityLabelCandidate } from "./entityLabels";
+import type { RoleGlyphSpec } from "./roleGlyphs";
 import { type DisplayMode, type ZebraSettings, ZEBRA_DEFAULT } from "./displayMode";
+import { coordSystemAxes } from "../planeFrame";
+import type { CoordSystemType } from "../protocol";
 import { GEOMETRY_FACE_OPACITY, GEOMETRY_POINT_SCALE, solidColor, solidIndexOf } from "./geometryStyle";
 import {
   computePaneRects,
@@ -39,6 +43,7 @@ import { createRenderScheduler, type FrameTick } from "./renderScheduler";
 import { paletteColor, refreshPalette } from "./palette";
 import { shouldSkipAutoReframe, type FitSphere } from "./reframePolicy";
 import { applyNativeColor, copyNativeColor, isNativeColor, nativeBaseHex } from "./nativeColor";
+import { regionOutsideBounds, type RefinementRegion } from "../meshOptions";
 
 /** Emissive tint applied to the transiently-selected entities. Theme-reactive
  * (`palette.ts`); resolved per call so a theme change takes effect on the next
@@ -140,6 +145,7 @@ export class Viewer {
   private readonly originPlaneMeshes: Record<"xy" | "xz" | "yz", THREE.Group>;
   private readonly constructionPlanesGroup: THREE.Group;
   private readonly constructionPlaneNodes = new Map<string, THREE.Group>();
+  private readonly roleGlyphsGroup: THREE.Group;
   private lastModelRadius = 1;
   private readonly hemiLight: THREE.HemisphereLight;
   private readonly keyLight: THREE.DirectionalLight;
@@ -250,12 +256,10 @@ export class Viewer {
   /** The live clipping plane (or `null` when clipping is off) — session-only,
    * display-only, re-applied to `model`/`meshOverlay` materials whenever
    * either is (re)built, since fresh materials carry no clipping state. */
-  private activeClippingPlane: THREE.Plane | null = null;
-  /** The solid stencil-buffer cap over `activeClippingPlane`'s cross-section
-   * (`null` when clipping is off, or nothing is currently clipped) — a scene
-   * sibling of `model`, same pattern as `meshOverlay`/`hiddenLineGhosts`. See
-   * `rebuildClipCap`/`updateClipCapPlane`. */
+  private activeClippingPlanes: THREE.Plane[] = [];
+  /** The solid stencil-buffer cap over `activeClippingPlanes[0]`'s cross-section */
   private clipCap: THREE.Group | null = null;
+  private extraClipCaps: THREE.Group[] = [];
   /** The single mutable `Plane` instance every clip-cap material's
    * `clippingPlanes` array references. An offset-slider drag or axis switch
    * mutates this IN PLACE (`updateClipCapPlane`) instead of rebuilding the
@@ -308,6 +312,8 @@ export class Viewer {
    * composite it into a screenshot; see `captureScreenshotBase64()`). `null`
    * until `setMarkupCanvas()` is called once at webview setup. */
   private markupCanvas: HTMLCanvasElement | null = null;
+  private entityLabelsCanvas: HTMLCanvasElement | null = null;
+  private refinementRegionGroup: THREE.Group | null = null;
 
   constructor(private readonly container: HTMLElement) {
     const width = container.clientWidth;
@@ -379,6 +385,8 @@ export class Viewer {
     this.scene.add(this.originPlanesGroup);
     this.constructionPlanesGroup = new THREE.Group();
     this.scene.add(this.constructionPlanesGroup);
+    this.roleGlyphsGroup = new THREE.Group();
+    this.scene.add(this.roleGlyphsGroup);
 
     // Capture phase, registered BEFORE the cube's own capture listener so the
     // pane gate (focus + per-pane OrbitControls enable) has run before either
@@ -779,6 +787,7 @@ export class Viewer {
     this.axisLines.z.visible = d.showGridAndAxes;
     this.upAxis = d.upAxis;
     this.constructionPlanesGroup.rotation.x = this.upAxis === "z" ? -Math.PI / 2 : 0;
+    this.roleGlyphsGroup.rotation.x = this.constructionPlanesGroup.rotation.x;
     this.requestRender();
   }
 
@@ -1300,6 +1309,39 @@ export class Viewer {
     this.controls.update();
   }
 
+  getEmbedderCamera(): {
+    position: [number, number, number];
+    target: [number, number, number];
+    up: [number, number, number];
+    orthographic: boolean;
+  } {
+    const p = this.activeCamera.position;
+    const t = this.controls.target;
+    const u = this.activeCamera.up;
+    return {
+      position: [p.x, p.y, p.z],
+      target: [t.x, t.y, t.z],
+      up: [u.x, u.y, u.z],
+      orthographic: this.isOrthographic(),
+    };
+  }
+
+  setEmbedderCamera(camera: {
+    position: readonly [number, number, number];
+    target: readonly [number, number, number];
+    up: readonly [number, number, number];
+    orthographic: boolean;
+  }): void {
+    if (camera.orthographic !== this.isOrthographic()) {
+      this.setOrthographic(camera.orthographic);
+    }
+    this.activeCamera.position.set(camera.position[0], camera.position[1], camera.position[2]);
+    this.controls.target.set(camera.target[0], camera.target[1], camera.target[2]);
+    this.activeCamera.up.set(camera.up[0], camera.up[1], camera.up[2]);
+    this.controls.update();
+    this.requestRender();
+  }
+
   /**
    * Registers a callback for every camera movement in ANY pane — orbit/pan/
    * dolly (drag or the stepped toolbar buttons), `fitView`/`resetView`/
@@ -1542,11 +1584,18 @@ export class Viewer {
    * rather than reallocating it every tick.
    */
   setClippingPlane(plane: THREE.Plane | null): void {
-    this.activeClippingPlane = plane;
-    this.renderer.localClippingEnabled = plane !== null;
+    this.setClippingPlanes(plane ? [plane] : []);
+  }
+
+  setClippingPlanes(planes: THREE.Plane[]): void {
+    this.activeClippingPlanes = planes;
+    this.renderer.localClippingEnabled = planes.length > 0;
     this.applyClippingPlane();
-    if (plane && this.clipCap && this.clipCapPlane) this.updateClipCapPlane(plane);
-    else this.rebuildClipCap();
+    if (planes.length === 1 && this.extraClipCaps.length === 0 && this.clipCap && this.clipCapPlane) {
+      this.updateClipCapPlane(planes[0]);
+    } else {
+      this.rebuildClipCap();
+    }
     this.requestRender();
   }
 
@@ -1560,7 +1609,7 @@ export class Viewer {
    * (before the next scheduled frame), then renders.
    */
   private requestClipCapRebuild(): void {
-    if (!this.activeClippingPlane || !this.model) return;
+    if (this.activeClippingPlanes.length === 0 || !this.model) return;
     if (this.clipCapRebuildQueued) return;
     this.clipCapRebuildQueued = true;
     const gen = this.clipCapRebuildGen;
@@ -1591,7 +1640,7 @@ export class Viewer {
   private rebuildClipCap(): void {
     this.clipCapRebuildGen++;
     this.clearClipCap();
-    if (!this.activeClippingPlane || !this.model) return;
+    if (this.activeClippingPlanes.length === 0 || !this.model) return;
 
     // `matrixWorld` is only kept current by the render loop; force it here so
     // a rebuild triggered mid-frame (e.g. synchronously inside setModel(),
@@ -1624,11 +1673,20 @@ export class Viewer {
     if (this.colorFieldOverlay?.visible) box.union(new THREE.Box3().setFromObject(this.colorFieldOverlay));
     if (box.isEmpty()) return;
 
-    this.clipCapPlane = this.activeClippingPlane.clone();
     this.clipCapBox = box;
-    const { center, size } = capCenterAndSize(this.clipCapPlane, box);
-    this.clipCap = buildClipCap(targets, this.clipCapPlane, center, size, defaultFaceColor());
-    this.scene.add(this.clipCap);
+    for (let i = 0; i < this.activeClippingPlanes.length; i++) {
+      const p = this.activeClippingPlanes[i].clone();
+      const otherPlanes = this.activeClippingPlanes.filter((_, j) => j !== i);
+      const { center, size } = capCenterAndSize(p, box);
+      const cap = buildClipCap(targets, p, center, size, defaultFaceColor(), otherPlanes, 1 + i * 2);
+      if (i === 0) {
+        this.clipCapPlane = p;
+        this.clipCap = cap;
+      } else {
+        this.extraClipCaps.push(cap);
+      }
+      this.scene.add(cap);
+    }
   }
 
   /** Moves the existing cap to a new plane WITHOUT rebuilding its meshes —
@@ -1643,16 +1701,22 @@ export class Viewer {
   }
 
   private clearClipCap(): void {
-    if (!this.clipCap) return;
-    this.scene.remove(this.clipCap);
-    disposeClipCap(this.clipCap);
-    this.clipCap = null;
+    if (this.clipCap) {
+      this.scene.remove(this.clipCap);
+      disposeClipCap(this.clipCap);
+      this.clipCap = null;
+    }
+    for (const cap of this.extraClipCaps) {
+      this.scene.remove(cap);
+      disposeClipCap(cap);
+    }
+    this.extraClipCaps = [];
     this.clipCapPlane = null;
     this.clipCapBox = null;
   }
 
   private applyClippingPlane(): void {
-    const planes = this.activeClippingPlane ? [this.activeClippingPlane] : [];
+    const planes = this.activeClippingPlanes;
     const apply = (obj: THREE.Object3D) => {
       const mat = (obj as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
       const mats = Array.isArray(mat) ? mat : mat ? [mat] : [];
@@ -2079,6 +2143,99 @@ export class Viewer {
     this.onGizmoDraggingChanged = onDraggingChanged;
   }
 
+  getModelWorldBounds(): { min: [number, number, number]; max: [number, number, number] } | null {
+    if (!this.model) return null;
+    this.model.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(this.model);
+    if (box.isEmpty()) return null;
+    return {
+      min: [box.min.x, box.min.y, box.min.z],
+      max: [box.max.x, box.max.y, box.max.z],
+    };
+  }
+
+  /**
+   * Renders translucent 3D overlays (sphere/box/cylinder) for `MeshOptions.refinementRegions`
+   * as an unpickable scene sibling of `model`. Regions outside `modelBounds` are drawn dimmed.
+   */
+  setRefinementRegions(
+    regions: readonly RefinementRegion[],
+    selectedIndex: number | null,
+    modelBounds: { min: [number, number, number]; max: [number, number, number] } | null
+  ): void {
+    if (this.refinementRegionGroup) {
+      this.scene.remove(this.refinementRegionGroup);
+      this.refinementRegionGroup.traverse((obj) => {
+        if (obj instanceof THREE.Mesh || obj instanceof THREE.LineSegments) {
+          obj.geometry.dispose();
+          if (Array.isArray(obj.material)) obj.material.forEach((m) => m.dispose());
+          else obj.material.dispose();
+        }
+      });
+      this.refinementRegionGroup = null;
+    }
+    if (regions.length === 0) {
+      this.requestRender();
+      return;
+    }
+    const group = new THREE.Group();
+    group.name = "refinementRegionsOverlay";
+    for (let i = 0; i < regions.length; i++) {
+      const r = regions[i];
+      const outside = modelBounds ? regionOutsideBounds(r, modelBounds.min, modelBounds.max) : false;
+      const isSelected = selectedIndex === i;
+      const color = outside ? 0x71717a : isSelected ? 0xff9f0a : 0x38bdf8;
+      const fillOpacity = outside ? 0.08 : isSelected ? 0.28 : 0.16;
+      const wireOpacity = outside ? 0.35 : isSelected ? 0.95 : 0.65;
+      let geom: THREE.BufferGeometry;
+      const pos = new THREE.Vector3();
+      const quat = new THREE.Quaternion();
+      if (r.kind === "sphere") {
+        geom = new THREE.SphereGeometry(r.radius, 24, 16);
+        pos.set(r.center[0], r.center[1], r.center[2]);
+      } else if (r.kind === "box") {
+        const dx = Math.max(1e-4, r.max[0] - r.min[0]);
+        const dy = Math.max(1e-4, r.max[1] - r.min[1]);
+        const dz = Math.max(1e-4, r.max[2] - r.min[2]);
+        geom = new THREE.BoxGeometry(dx, dy, dz);
+        pos.set((r.min[0] + r.max[0]) * 0.5, (r.min[1] + r.max[1]) * 0.5, (r.min[2] + r.max[2]) * 0.5);
+      } else {
+        const ax = new THREE.Vector3(r.axis[0], r.axis[1], r.axis[2]);
+        const halfLen = ax.length();
+        const height = Math.max(1e-4, halfLen * 2);
+        geom = new THREE.CylinderGeometry(r.radius, r.radius, height, 24, 1);
+        pos.set(r.center[0], r.center[1], r.center[2]);
+        if (halfLen > 1e-6) {
+          quat.setFromUnitVectors(new THREE.Vector3(0, 1, 0), ax.normalize());
+        }
+      }
+      const meshMat = new THREE.MeshBasicMaterial({
+        color,
+        transparent: true,
+        opacity: fillOpacity,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      const mesh = new THREE.Mesh(geom, meshMat);
+      mesh.position.copy(pos);
+      mesh.quaternion.copy(quat);
+      mesh.userData = { refinementRegionIndex: i, outside };
+      const edges = new THREE.EdgesGeometry(geom);
+      const wireMat = new THREE.LineBasicMaterial({
+        color,
+        transparent: true,
+        opacity: wireOpacity,
+      });
+      const wire = new THREE.LineSegments(edges, wireMat);
+      wire.position.copy(pos);
+      wire.quaternion.copy(quat);
+      group.add(mesh, wire);
+    }
+    this.refinementRegionGroup = group;
+    this.scene.add(group);
+    this.requestRender();
+  }
+
   // ── Measurement (display-only overlay, never an edit op, never persisted) ──
 
   /** Toggles measurement picking. Takes priority over `selectionMode` for a
@@ -2305,6 +2462,105 @@ export class Viewer {
     this.markupCanvas = canvas;
   }
 
+  setEntityLabelsCanvas(canvas: HTMLCanvasElement | null): void {
+    this.entityLabelsCanvas = canvas;
+  }
+
+  getViewportCssSize(): { width: number; height: number } {
+    return { width: this.container.clientWidth, height: this.container.clientHeight };
+  }
+
+  /**
+   * Projects visible entities of `mode` to CSS-pixel label candidates in the
+   * active pane, skipping entities hidden by Part visibility or occluded by
+   * closer geometry via a camera-to-center raycast.
+   */
+  getEntityLabelCandidates(mode: EntityType, filterIds?: ReadonlySet<string>): EntityLabelCandidate[] {
+    if (!this.model) return [];
+    const rect = this.paneRects[this.focusedPane];
+    if (!rect || rect.width <= 0 || rect.height <= 0) return [];
+    const camera = this.activeCamera;
+    this.model.updateMatrixWorld(true);
+    camera.updateMatrixWorld(true);
+
+    const occluders: THREE.Mesh[] = [];
+    this.model.traverseVisible((obj) => {
+      if (obj instanceof THREE.Mesh && obj.userData?.entityType === "surface") {
+        occluders.push(obj);
+      }
+    });
+
+    const entries: Array<{ entityId: string; entityType: EntityType; center: THREE.Vector3; ownObj?: THREE.Object3D }> = [];
+    const modelBox = new THREE.Box3().setFromObject(this.model);
+    const diag = modelBox.isEmpty() ? 1 : modelBox.getSize(new THREE.Vector3()).length();
+    const eps = Math.max(1e-4, diag * 0.015);
+
+    if (mode === "volume") {
+      const boxes = new Map<string, THREE.Box3>();
+      for (const m of occluders) {
+        const gid = m.userData?.groupId;
+        if (typeof gid !== "string" || !gid) continue;
+        if (filterIds && !filterIds.has(gid)) continue;
+        let b = boxes.get(gid);
+        if (!b) {
+          b = new THREE.Box3();
+          boxes.set(gid, b);
+        }
+        b.expandByObject(m);
+      }
+      for (const [gid, b] of boxes) {
+        if (!b.isEmpty()) {
+          entries.push({ entityId: gid, entityType: "volume", center: b.getCenter(new THREE.Vector3()) });
+        }
+      }
+    } else {
+      const targets = collectTargets(this.model, mode);
+      const tmpBox = new THREE.Box3();
+      for (const obj of targets) {
+        const id = obj.userData?.entityId;
+        if (typeof id !== "string" || !id) continue;
+        if (filterIds && !filterIds.has(id)) continue;
+        tmpBox.setFromObject(obj);
+        if (tmpBox.isEmpty()) continue;
+        entries.push({ entityId: id, entityType: mode, center: tmpBox.getCenter(new THREE.Vector3()), ownObj: obj });
+      }
+    }
+
+    const raycaster = new THREE.Raycaster();
+    const camPos = new THREE.Vector3();
+    camera.getWorldPosition(camPos);
+    const out: EntityLabelCandidate[] = [];
+
+    for (const ent of entries) {
+      const ndc = ent.center.clone().project(camera);
+      if (ndc.z < -1 || ndc.z > 1 || Math.abs(ndc.x) > 1 || Math.abs(ndc.y) > 1) continue;
+      if (occluders.length > 0) {
+        const dir = ent.center.clone().sub(camPos);
+        const dist = dir.length();
+        if (dist > 1e-6) {
+          raycaster.set(camPos, dir.normalize());
+          raycaster.far = dist;
+          const hits = raycaster.intersectObjects(occluders, false);
+          if (hits.length > 0 && hits[0].distance < dist - eps) {
+            const hitObj = hits[0].object;
+            const sameEntity =
+              (ent.ownObj && hitObj === ent.ownObj) ||
+              (ent.entityType === "volume" && hitObj.userData?.groupId === ent.entityId);
+            if (!sameEntity) continue;
+          }
+        }
+      }
+      out.push({
+        entityId: ent.entityId,
+        entityType: ent.entityType,
+        x: rect.x + ((ndc.x + 1) * 0.5) * rect.width,
+        y: rect.y + ((1 - ndc.y) * 0.5) * rect.height,
+        depth: ndc.z,
+      });
+    }
+    return out;
+  }
+
   /**
    * Captures the current framebuffer — with the Markup annotation overlay
    * composited on top, if any strokes exist (`canvasComposite.ts`) — as a
@@ -2314,7 +2570,8 @@ export class Viewer {
    * drawn most recently.
    */
   captureScreenshotBase64(): string {
-    const merged = compositeCanvas(this.renderer.domElement, this.markupCanvas);
+    const withMarkup = compositeCanvas(this.renderer.domElement, this.markupCanvas);
+    const merged = compositeCanvas(withMarkup, this.entityLabelsCanvas);
     const dataUrl = merged.toDataURL("image/png");
     return dataUrl.slice(dataUrl.indexOf(",") + 1);
   }
@@ -2325,7 +2582,8 @@ export class Viewer {
    * `render_snapshot` MCP tool, which returns several same-shaped images and
    * needs each one self-identifying. */
   captureLabeledScreenshotBase64(label: string): string {
-    const merged = compositeCanvas(this.renderer.domElement, this.markupCanvas);
+    const withMarkup = compositeCanvas(this.renderer.domElement, this.markupCanvas);
+    const merged = compositeCanvas(withMarkup, this.entityLabelsCanvas);
     const labeled = drawLabel(merged, label);
     const dataUrl = labeled.toDataURL("image/png");
     return dataUrl.slice(dataUrl.indexOf(",") + 1);
@@ -2375,23 +2633,54 @@ export class Viewer {
     return this.originPlaneMeshes[plane].visible;
   }
 
-  /** Replaces the 3D construction-plane reference quads from the current list. */
+  /** Replaces the 3D construction-plane reference quads and coordinate triads from the current list. */
   setConstructionPlanes(
-    planes: ReadonlyArray<{ id: string; point: readonly [number, number, number]; normal: readonly [number, number, number]; visible: boolean }>
+    planes: ReadonlyArray<{
+      id: string;
+      point: readonly [number, number, number];
+      normal: readonly [number, number, number];
+      coordType?: CoordSystemType;
+      xAxis?: readonly [number, number, number];
+      visible: boolean;
+    }>
   ): void {
     this.clearObjectGroup(this.constructionPlanesGroup);
     this.constructionPlaneNodes.clear();
     this.constructionPlanesGroup.rotation.x = this.upAxis === "z" ? -Math.PI / 2 : 0;
     const zUnit = new THREE.Vector3(0, 0, 1);
+    const triadLen = Math.max(this.lastModelRadius * 0.35, 1e-3);
     for (const p of planes) {
-      const node = this.makePlaneQuad(0x38bdf8);
-      node.position.set(p.point[0], p.point[1], p.point[2]);
+      const container = new THREE.Group();
+      const quad = this.makePlaneQuad(0x38bdf8);
+      quad.position.set(p.point[0], p.point[1], p.point[2]);
       const n = new THREE.Vector3(p.normal[0], p.normal[1], p.normal[2]);
-      if (n.lengthSq() > 0) node.quaternion.setFromUnitVectors(zUnit, n.normalize());
-      node.scale.setScalar(this.lastModelRadius);
-      node.visible = p.visible;
-      this.constructionPlanesGroup.add(node);
-      this.constructionPlaneNodes.set(p.id, node);
+      if (n.lengthSq() > 0) quad.quaternion.setFromUnitVectors(zUnit, n.normalize());
+      quad.scale.setScalar(this.lastModelRadius);
+      container.add(quad);
+
+      const axes = coordSystemAxes({
+        point: [p.point[0], p.point[1], p.point[2]],
+        normal: [p.normal[0], p.normal[1], p.normal[2]],
+        ...(p.xAxis ? { xAxis: [p.xAxis[0], p.xAxis[1], p.xAxis[2]] as [number, number, number] } : {}),
+      });
+      if (axes) {
+        const origin = new THREE.Vector3(...axes.origin);
+        const addAxis = (dir: [number, number, number], color: number) => {
+          const end = origin.clone().addScaledVector(new THREE.Vector3(...dir), triadLen);
+          const geom = new THREE.BufferGeometry().setFromPoints([origin, end]);
+          const mat = new THREE.LineBasicMaterial({ color, depthTest: false });
+          const line = new THREE.Line(geom, mat);
+          line.renderOrder = 2;
+          container.add(line);
+        };
+        addAxis(axes.xAxis, 0xef4444);
+        addAxis(axes.yAxis, 0x22c55e);
+        addAxis(axes.zAxis, 0x3b82f6);
+      }
+
+      container.visible = p.visible;
+      this.constructionPlanesGroup.add(container);
+      this.constructionPlaneNodes.set(p.id, container);
     }
     this.requestRender();
   }
@@ -2401,6 +2690,189 @@ export class Viewer {
     const node = this.constructionPlaneNodes.get(id);
     if (!node) return;
     node.visible = visible;
+    this.requestRender();
+  }
+
+  /**
+   * Computes world-space centroid, area-weighted outward normal, surface area,
+   * and screen pixel position for a surface entity id (`face-N`), or null if
+   * not found/hidden. Used by Part role glyphs and the hover card.
+   */
+  getSurfaceGlyphAnchor(entityId: string): {
+    position: [number, number, number];
+    normal: [number, number, number];
+    area: number;
+    screenX: number;
+    screenY: number;
+  } | null {
+    if (!this.model) return null;
+    let foundMesh: THREE.Mesh | null = null;
+    this.model.traverseVisible((obj) => {
+      if (foundMesh) return;
+      if ((obj as THREE.Mesh).isMesh && obj.userData?.entityId === entityId) {
+        foundMesh = obj as THREE.Mesh;
+      }
+    });
+    if (!foundMesh) return null;
+    const mesh = foundMesh as THREE.Mesh;
+    const posAttr = mesh.geometry?.getAttribute("position");
+    if (!posAttr || posAttr.count < 3) return null;
+    mesh.updateWorldMatrix(true, false);
+    const index = mesh.geometry.getIndex();
+    const triCount = index ? Math.floor(index.count / 3) : Math.floor(posAttr.count / 3);
+    if (triCount === 0) return null;
+
+    const a = new THREE.Vector3();
+    const b = new THREE.Vector3();
+    const c = new THREE.Vector3();
+    const ab = new THREE.Vector3();
+    const ac = new THREE.Vector3();
+    const cross = new THREE.Vector3();
+    const weightedCenter = new THREE.Vector3();
+    const weightedNormal = new THREE.Vector3();
+    let totalArea = 0;
+
+    for (let t = 0; t < triCount; t++) {
+      const i0 = index ? index.getX(t * 3) : t * 3;
+      const i1 = index ? index.getX(t * 3 + 1) : t * 3 + 1;
+      const i2 = index ? index.getX(t * 3 + 2) : t * 3 + 2;
+      a.fromBufferAttribute(posAttr, i0).applyMatrix4(mesh.matrixWorld);
+      b.fromBufferAttribute(posAttr, i1).applyMatrix4(mesh.matrixWorld);
+      c.fromBufferAttribute(posAttr, i2).applyMatrix4(mesh.matrixWorld);
+      ab.subVectors(b, a);
+      ac.subVectors(c, a);
+      cross.crossVectors(ab, ac);
+      const area = 0.5 * cross.length();
+      if (area <= 0) continue;
+      totalArea += area;
+      weightedCenter.addScaledVector(a.add(b).add(c).multiplyScalar(1 / 3), area);
+      weightedNormal.add(cross);
+    }
+    if (totalArea <= 0) return null;
+    weightedCenter.divideScalar(totalArea);
+    if (weightedNormal.lengthSq() > 0) weightedNormal.normalize();
+    else weightedNormal.set(0, 0, 1);
+
+    const cam = this.activeCamera;
+    const ndc = weightedCenter.clone().project(cam);
+    const w = this.renderer.domElement.clientWidth || 1;
+    const h = this.renderer.domElement.clientHeight || 1;
+    const screenX = (ndc.x * 0.5 + 0.5) * w;
+    const screenY = (-ndc.y * 0.5 + 0.5) * h;
+
+    // Convert world-space center/normal into model-local space when upAxis === "z"
+    // because `roleGlyphsGroup` carries the same `-Math.PI / 2` rotation as `model`.
+    const localPos = weightedCenter.clone();
+    const localNorm = weightedNormal.clone();
+    if (this.upAxis === "z") {
+      const inv = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2);
+      localPos.applyQuaternion(inv);
+      localNorm.applyQuaternion(inv);
+    }
+
+    return {
+      position: [localPos.x, localPos.y, localPos.z],
+      normal: [localNorm.x, localNorm.y, localNorm.z],
+      area: totalArea,
+      screenX,
+      screenY,
+    };
+  }
+
+  /** Replaces the non-pickable Part simulation role glyph overlay. */
+  setRoleGlyphs(glyphs: readonly RoleGlyphSpec[]): void {
+    this.clearObjectGroup(this.roleGlyphsGroup);
+    this.roleGlyphsGroup.rotation.x = this.upAxis === "z" ? -Math.PI / 2 : 0;
+    if (glyphs.length === 0) {
+      this.requestRender();
+      return;
+    }
+    const len = Math.max(this.lastModelRadius * 0.14, 1e-3);
+    const head = len * 0.28;
+    const zUnit = new THREE.Vector3(0, 0, 1);
+    const noopRaycast = () => {};
+
+    for (const g of glyphs) {
+      const group = new THREE.Group();
+      group.position.set(g.position[0], g.position[1], g.position[2]);
+      const n = new THREE.Vector3(g.normal[0], g.normal[1], g.normal[2]);
+      if (n.lengthSq() > 0) group.quaternion.setFromUnitVectors(zUnit, n.normalize());
+
+      const mat = new THREE.LineBasicMaterial({ color: g.color, depthTest: false });
+      const addSegs = (pts: THREE.Vector3[]) => {
+        const geom = new THREE.BufferGeometry().setFromPoints(pts);
+        const seg = new THREE.LineSegments(geom, mat);
+        seg.renderOrder = 3;
+        seg.raycast = noopRaycast;
+        group.add(seg);
+      };
+
+      if (g.kind === "inward-arrow" || g.kind === "outward-arrow") {
+        const dir = g.kind === "outward-arrow" ? 1 : -1;
+        const tip = new THREE.Vector3(0, 0, dir > 0 ? len : 0);
+        const tail = new THREE.Vector3(0, 0, dir > 0 ? 0 : len);
+        const neck = tip.z - dir * head;
+        addSegs([
+          tail,
+          tip,
+          tip,
+          new THREE.Vector3(head * 0.55, 0, neck),
+          tip,
+          new THREE.Vector3(-head * 0.55, 0, neck),
+          tip,
+          new THREE.Vector3(0, head * 0.55, neck),
+          tip,
+          new THREE.Vector3(0, -head * 0.55, neck),
+        ]);
+      } else if (g.kind === "support") {
+        const r = len * 0.45;
+        addSegs([
+          new THREE.Vector3(0, 0, 0),
+          new THREE.Vector3(-r, -r, -r),
+          new THREE.Vector3(0, 0, 0),
+          new THREE.Vector3(r, -r, -r),
+          new THREE.Vector3(-r, -r, -r),
+          new THREE.Vector3(r, -r, -r),
+          new THREE.Vector3(-r * 1.1, -r * 1.25, -r),
+          new THREE.Vector3(r * 1.1, -r * 1.25, -r),
+        ]);
+      } else if (g.kind === "wall") {
+        const r = len * 0.45;
+        addSegs([
+          new THREE.Vector3(-r, -r * 0.5, 0),
+          new THREE.Vector3(r, -r * 0.5, 0),
+          new THREE.Vector3(-r * 0.8, -r * 0.5, 0),
+          new THREE.Vector3(-r, -r, 0),
+          new THREE.Vector3(0, -r * 0.5, 0),
+          new THREE.Vector3(-r * 0.2, -r, 0),
+          new THREE.Vector3(r * 0.8, -r * 0.5, 0),
+          new THREE.Vector3(r * 0.6, -r, 0),
+        ]);
+      } else if (g.kind === "symmetry") {
+        const r = len * 0.45;
+        addSegs([
+          new THREE.Vector3(-r, r * 0.2, 0),
+          new THREE.Vector3(r, r * 0.2, 0),
+          new THREE.Vector3(-r, -r * 0.2, 0),
+          new THREE.Vector3(r, -r * 0.2, 0),
+        ]);
+      } else {
+        const r = len * 0.45;
+        addSegs([
+          new THREE.Vector3(0, r, 0),
+          new THREE.Vector3(r, 0, 0),
+          new THREE.Vector3(r, 0, 0),
+          new THREE.Vector3(0, -r, 0),
+          new THREE.Vector3(0, -r, 0),
+          new THREE.Vector3(-r, 0, 0),
+          new THREE.Vector3(-r, 0, 0),
+          new THREE.Vector3(0, r, 0),
+        ]);
+      }
+
+      group.raycast = noopRaycast;
+      this.roleGlyphsGroup.add(group);
+    }
     this.requestRender();
   }
 

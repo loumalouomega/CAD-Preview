@@ -71,14 +71,23 @@
     {
       "id": "volume-and-point-selection-predicates",
       "section": "Volume and point selection predicates (roadmap Tier 1, closed)",
-      "gap": "no real Extension Development Host session was run here \u2014 the new dropdown options in a live webview need the F5 checklist below (Vol smallest \u2192 one solid assigned; Point",
-      "status": "open"
+      "gap": "Point and Volume selection filter predicates in the live webview.",
+      "status": "closed",
+      "closedBy": [
+        "filters: Point mode nearXY matches a strict subset; an empty reference explains itself"
+      ]
     },
     {
       "id": "zoom-to-selection",
       "section": "Zoom to selection (roadmap Tier 1, closed)",
-      "gap": "no real Extension Development Host session was run here \u2014 the Command Palette entry and the menu click-through in a live webview need the F5 checklist below (select a fac",
-      "status": "open"
+      "gap": "Zoom to selection frames a selection, reports empty/hidden selections, and works under ortho.",
+      "status": "closed",
+      "closedBy": [
+        "zoom to selection: framing a small face increases its fill and stays centred; Fit restores the whole model",
+        "zoom to selection: empty selection shows guidance and moves nothing",
+        "zoom to selection: hidden selection is reported, not framed",
+        "zoom to selection: works under orthographic projection"
+      ]
     },
     {
       "id": "transform-gizmo",
@@ -627,7 +636,7 @@
       "id": "mark-agent-made-edits-flash",
       "section": "Mark agent-made edits in the viewer (roadmap Tier 2 item, closed)",
       "gap": "An external append badges only the appended history rows, a later local edit clears the badge, and the next replay flashes the appended op's produced faces once, then restores the unhighlighted model.",
-      "status": "test-written",
+      "status": "closed",
       "closedBy": [
         "external edits: appended rows are badged, earlier rows are not, a local edit clears it",
         "external edits: the appended op flashes its produced faces once, then restores"

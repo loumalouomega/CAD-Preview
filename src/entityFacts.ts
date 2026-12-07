@@ -12,6 +12,8 @@ import {
   faceSurfaceInfo,
   combineSolids,
 } from "./occtOperations";
+import { buildFaceAdjacency } from "./edgeEnumeration";
+import { findSimilarFaces, growFaceIds } from "./faceSimilarity";
 import { rebindEntities, remapPartEntityIds, type EntityRebindMatch, type EntitySignature } from "./entityRebind";
 import {
   bucketReferenceIds,
@@ -19,7 +21,7 @@ import {
   validateSelectorQuery,
   type SelectorQuery,
 } from "./selectorQuery";
-import { applyFaceFilter, rankFaces, type FilterableFace } from "./selectorPredicate";
+import { applyFaceFilter, rankFaces, type FacePredicate, type FilterContext, type FilterableFace } from "./selectorPredicate";
 import { induceSelector } from "./selectorInduce";
 import { ROLE_LABELS, type OpBucket } from "./opBuckets";
 import { TOPOLOGY_CHANGING_OPS } from "./editOps";
@@ -1681,6 +1683,33 @@ function allFaceFilterableFacts(oc: any, shape: any, cleanup: Array<{ delete(): 
  * out-of-range op indices throw (caller-input-shape misuse, failing fast
  * like every other tool).
  */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function allFaceSurfaceParams(oc: any, shape: any, cleanup: Array<{ delete(): void }>): Array<{ id: string; surfaceParams: SurfaceParams | null }> {
+  return collectFaces(oc, shape, cleanup).map((face, i) => {
+    const info = faceSurfaceInfo(oc, face, cleanup);
+    return { id: `face-${i}`, surfaceParams: info.params };
+  });
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function buildFilterContext(
+  oc: any,
+  shape: any,
+  filter: FacePredicate | FacePredicate[] | undefined,
+  cleanup: Array<{ delete(): void }>,
+  baseDiagonal?: number
+): FilterContext {
+  const diagonal = baseDiagonal ?? bboxDiagonal(oc, shape, cleanup);
+  const leaves = filter === undefined ? [] : Array.isArray(filter) ? filter : [filter];
+  const needsAdj = leaves.some((l) => l.kind === "growToAngle");
+  const needsSim = leaves.some((l) => l.kind === "similarTo");
+  return {
+    diagonal,
+    ...(needsAdj ? { adjacency: buildFaceAdjacency(oc, shape, cleanup) } : {}),
+    ...(needsSim ? { allFaces: allFaceSurfaceParams(oc, shape, cleanup) } : {}),
+  };
+}
+
 export async function resolveBucketSelector(
   extensionPath: string,
   bytes: Uint8Array,
@@ -1712,7 +1741,7 @@ export async function resolveBucketSelector(
       const shape = applyEditsBRep(oc, readShape(oc, tmpName, format, cleanup), ops, cleanup);
       let survivors = allFaceFilterableFacts(oc, shape, cleanup);
       const { filter, rank } = query.source;
-      if (filter !== undefined) survivors = applyFaceFilter(survivors, filter, { diagonal: bboxDiagonal(oc, shape, cleanup) });
+      if (filter !== undefined) survivors = applyFaceFilter(survivors, filter, buildFilterContext(oc, shape, filter, cleanup));
       if (rank !== undefined) survivors = rankFaces(survivors, rank);
       return { ids: survivors.map((f) => f.id), unresolved: [], matches: [], bindable: true };
     } catch (err) {
@@ -1796,7 +1825,7 @@ export async function resolveBucketSelector(
     // in this file, never a fabricated predicate evaluation.
     let survivors = matches.filter((m) => byId.has(m.newId));
     if (filter !== undefined) {
-      const kept = new Set(applyFaceFilter([...byId.values()], filter, { diagonal: bboxDiagonal(oc, fullShape, cleanupFull) }).map((f) => f.id));
+      const kept = new Set(applyFaceFilter([...byId.values()], filter, buildFilterContext(oc, fullShape, filter, cleanupFull)).map((f) => f.id));
       survivors = survivors.filter((m) => kept.has(m.newId));
     }
     if (rank !== undefined) {
@@ -2112,7 +2141,9 @@ export async function resolvePartSelectors(
       if (!query) return freeze("stored selector is malformed");
       if (query.source.kind === "scene") {
         const { filter, rank } = query.source;
-        let survivors = filter !== undefined ? applyFaceFilter(allFacts, filter, filterCtx) : [...allFacts];
+        let survivors = filter !== undefined
+          ? applyFaceFilter(allFacts, filter, buildFilterContext(oc, fullShape, filter, cleanupFull, filterCtx.diagonal))
+          : [...allFacts];
         if (rank !== undefined) survivors = rankFaces(survivors, rank);
         if (survivors.length === 0) return freeze("scene query currently selects nothing");
         const ids = survivors.map((f) => f.id);
@@ -2152,7 +2183,9 @@ export async function resolvePartSelectors(
         const byId = new Map(facts.map((f) => [f.id, f]));
         survivors = survivors.filter((id) => byId.has(id));
         if (filter !== undefined) {
-          const kept = new Set(applyFaceFilter([...byId.values()], filter, filterCtx).map((f) => f.id));
+          const kept = new Set(
+            applyFaceFilter([...byId.values()], filter, buildFilterContext(oc, fullShape, filter, cleanupFull, filterCtx.diagonal)).map((f) => f.id)
+          );
           survivors = survivors.filter((id) => kept.has(id));
         }
         if (rank !== undefined) {
@@ -2190,6 +2223,88 @@ export async function resolvePartSelectors(
         } catch {
           /* ignore */
         }
+      }
+    }
+    try {
+      oc.FS.unlink(tmpName);
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+export interface SelectEntitiesOptions {
+  growFrom?: string;
+  maxAngleDeg?: number;
+  similarTo?: string;
+  tol?: number;
+}
+
+export interface SelectEntitiesResult {
+  entityIds: string[];
+  warnings: string[];
+}
+
+/**
+ * Selects B-rep faces by growing across tangent/smooth edges (`growFrom` +
+ * `maxAngleDeg`, using `BRepAdaptor_Curve2d` pcurve normals) or by matching
+ * surface type and analytic parameters (`similarTo`).
+ */
+export async function selectEntitiesBRep(
+  extensionPath: string,
+  bytes: Uint8Array,
+  format: BRepFormat,
+  ops: EditOp[],
+  opts: SelectEntitiesOptions
+): Promise<SelectEntitiesResult> {
+  const hasGrow = typeof opts.growFrom === "string" && opts.growFrom.length > 0;
+  const hasSim = typeof opts.similarTo === "string" && opts.similarTo.length > 0;
+  if (hasGrow === hasSim) {
+    throw new Error("Provide exactly one of growFrom or similarTo.");
+  }
+
+  const oc = await getOcct(extensionPath);
+  const tmpName = `/se.${format}`;
+  oc.FS.writeFile(tmpName, bytes);
+  const cleanup: Array<{ delete(): void }> = [];
+  const warnings: string[] = [];
+  try {
+    const shape = applyEditsBRep(oc, readShape(oc, tmpName, format, cleanup), ops, cleanup);
+    if (hasGrow) {
+      const seed = opts.growFrom!;
+      const maxAngleDeg = opts.maxAngleDeg ?? 20;
+      if (!Number.isFinite(maxAngleDeg) || maxAngleDeg < 0 || maxAngleDeg > 180) {
+        throw new Error(`Invalid maxAngleDeg (${maxAngleDeg}): expected a finite number in [0, 180].`);
+      }
+      const adj = buildFaceAdjacency(oc, shape, cleanup);
+      if (!adj.has(seed)) {
+        warnings.push(`Unknown face id "${seed}" — no faces selected.`);
+        return { entityIds: [], warnings };
+      }
+      return { entityIds: growFaceIds(adj, seed, maxAngleDeg), warnings };
+    }
+    const seed = opts.similarTo!;
+    const faces = allFaceSurfaceParams(oc, shape, cleanup);
+    const seedFace = faces.find((f) => f.id === seed);
+    if (!seedFace) {
+      warnings.push(`Unknown face id "${seed}" — no faces selected.`);
+      return { entityIds: [], warnings };
+    }
+    if (!seedFace.surfaceParams) {
+      warnings.push(`Face "${seed}" has a non-analytic surface — selecting only the seed.`);
+      return { entityIds: [seed], warnings };
+    }
+    const diagonal = bboxDiagonal(oc, shape, cleanup);
+    const tol = opts.tol ?? Math.max(1e-3, 1e-4 * diagonal);
+    return { entityIds: findSimilarFaces(faces, seed, tol), warnings };
+  } catch (err) {
+    throw wrapOcctFault(err);
+  } finally {
+    for (let i = cleanup.length - 1; i >= 0; i--) {
+      try {
+        cleanup[i].delete();
+      } catch {
+        /* ignore */
       }
     }
     try {

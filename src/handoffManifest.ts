@@ -17,7 +17,8 @@ import type { BoundaryLayerAchieved } from "./boundaryLayerMeasurement";
 import type { HandoffFacts } from "./gmshService";
 import type { KernelVersions } from "./kernelVersions";
 import type { MeshOptions, OctreeStats, OctreeMeshStats, MeshCadStats, MeshioppStats } from "./meshOptions";
-import type { Part } from "./protocol";
+import type { ConstructionPlane, CoordSystemType, Part, PartMaterial, PartRole } from "./protocol";
+import { coordSystemAxes } from "./planeFrame";
 
 export const HANDOFF_MANIFEST_VERSION = 1;
 export const HANDOFF_MANIFEST_SUFFIX = ".handoff.json";
@@ -32,6 +33,20 @@ export interface ManifestPart {
   /** The Part's stored re-executable selector (a rule such as "planar faces on x = -50"), beside the ids it resolved to —
    * so a downstream reader can say why a SubModelPart changed size. Absent for a plain id bag (additive field, no version bump). */
   rule?: unknown;
+  material?: PartMaterial;
+  role?: PartRole;
+  axes?: string;
+}
+
+export interface ManifestCoordinateSystem {
+  id: string;
+  name: string;
+  type: CoordSystemType;
+  /** Origin in export units (scaled by `scaleFactor`). */
+  origin: [number, number, number];
+  xAxis: [number, number, number];
+  yAxis: [number, number, number];
+  zAxis: [number, number, number];
 }
 
 export interface HandoffManifest {
@@ -65,6 +80,8 @@ export interface HandoffManifest {
   /** meshio++ volume-chain facts — present only for an `engineUsed: "meshiopp"` export (no Parts or physical groups). */
   meshiopp?: MeshioppStats;
   parts: ManifestPart[];
+  /** Named local coordinate systems (from `<model>.planes.json`), with origins scaled to export units. */
+  coordinateSystems?: ManifestCoordinateSystem[];
   coverage: {
     emptyParts: string[];
     unresolvedParts: string[];
@@ -94,6 +111,7 @@ export interface ManifestInput {
   kernels: KernelVersions;
   outputs: Array<{ path: string; format: string; bytes: Uint8Array }>;
   parts: readonly Part[];
+  planes?: readonly ConstructionPlane[];
   facts: HandoffFacts;
   notes?: string[];
 }
@@ -113,6 +131,9 @@ export function buildHandoffManifest(input: ManifestInput): HandoffManifest {
       status: total === 0 ? "empty" : groups.length === 0 ? "unresolved" : "resolved",
       groups,
       ...(p.selector ? { rule: p.selector } : {}),
+      ...(p.material ? { material: p.material } : {}),
+      ...(p.role ? { role: p.role } : {}),
+      ...(p.axes ? { axes: p.axes } : {}),
       ...(smp ? { subModelPart: { nodeCount: smp.nodeCount, volumeCellCount: smp.volumeCellCount, surfaceCellCount: smp.surfaceCellCount } } : {}),
     };
   });
@@ -144,6 +165,24 @@ export function buildHandoffManifest(input: ManifestInput): HandoffManifest {
   if (input.scaleFactor !== 1) {
     notes.push(`Geometry and mesh sizes were scaled by ${input.scaleFactor} (mm → ${input.unit}) at export; meshOptions are recorded in native mm.`);
   }
+  const coordinateSystems: ManifestCoordinateSystem[] = [];
+  for (const pl of input.planes ?? []) {
+    const axes = coordSystemAxes(pl);
+    if (!axes) continue;
+    coordinateSystems.push({
+      id: pl.id,
+      name: pl.name,
+      type: pl.coordType ?? "cartesian",
+      origin: [
+        axes.origin[0] * input.scaleFactor,
+        axes.origin[1] * input.scaleFactor,
+        axes.origin[2] * input.scaleFactor,
+      ],
+      xAxis: axes.xAxis,
+      yAxis: axes.yAxis,
+      zAxis: axes.zAxis,
+    });
+  }
   return {
     version: HANDOFF_MANIFEST_VERSION,
     kind: "cad-preview-handoff",
@@ -167,6 +206,7 @@ export function buildHandoffManifest(input: ManifestInput): HandoffManifest {
     ...(facts.meshcad ? { meshcad: facts.meshcad } : {}),
     ...(facts.meshiopp ? { meshiopp: facts.meshiopp } : {}),
     parts,
+    ...(coordinateSystems.length > 0 ? { coordinateSystems } : {}),
     coverage: {
       emptyParts: parts.filter((p) => p.status === "empty").map((p) => p.name),
       unresolvedParts: parts.filter((p) => p.status === "unresolved").map((p) => p.name),

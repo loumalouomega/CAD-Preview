@@ -192,4 +192,48 @@ describe("rule leaves", () => {
     const out = aff(faces, [{ kind: "plane", point: [-50, 0, 0], normal: [1, 0, 0] }, { kind: "areaGte", value: 0.5 }], ctx);
     expect(out.map((f) => f.id)).toEqual(["face-1"]);
   });
+
+  it("growToAngle leaf validates and grows across adjacent faces within maxAngleDeg", () => {
+    expect(vfp({ kind: "growToAngle", seed: "", maxAngleDeg: 20 })).toBeNull();
+    expect(vfp({ kind: "growToAngle", seed: "face-0", maxAngleDeg: -1 })).toBeNull();
+    expect(vfp({ kind: "growToAngle", seed: "face-0", maxAngleDeg: 181 })).toBeNull();
+    expect(vfp({ kind: "growToAngle", seed: "face-0", maxAngleDeg: 20 })).toEqual({
+      kind: "growToAngle", seed: "face-0", maxAngleDeg: 20,
+    });
+
+    const adj = new Map([
+      ["face-0", [{ neighbor: "face-1", angleDeg: 10 }, { neighbor: "face-2", angleDeg: 45 }]],
+      ["face-1", [{ neighbor: "face-0", angleDeg: 10 }]],
+      ["face-2", [{ neighbor: "face-0", angleDeg: 45 }]],
+    ]);
+    const faces = [face({ id: "face-0" }), face({ id: "face-1" }), face({ id: "face-2" })];
+    expect(aff(faces, [{ kind: "growToAngle", seed: "face-0", maxAngleDeg: 20 }], { ...ctx, adjacency: adj }).map((f) => f.id)).toEqual([
+      "face-0",
+      "face-1",
+    ]);
+    expect(aff(faces, [{ kind: "growToAngle", seed: "face-0", maxAngleDeg: 0 }], { ...ctx, adjacency: adj }).map((f) => f.id)).toEqual([
+      "face-0",
+    ]);
+  });
+
+  it("similarTo leaf validates and matches analytic faces via FilterContext.allFaces", () => {
+    expect(vfp({ kind: "similarTo", seed: "" })).toBeNull();
+    expect(vfp({ kind: "similarTo", seed: "face-0", tol: -1 })).toBeNull();
+    expect(vfp({ kind: "similarTo", seed: "face-0" })).toEqual({ kind: "similarTo", seed: "face-0" });
+
+    const faces = [
+      face({ id: "face-0", surfaceType: "cylinder", radius: 5 }),
+      face({ id: "face-1", surfaceType: "cylinder", radius: 5.02 }),
+      face({ id: "face-2", surfaceType: "cylinder", radius: 8 }),
+    ];
+    const allFaces = [
+      { id: "face-0", surfaceParams: { kind: "cylinder" as const, radius: 5, axisLocation: [0, 0, 0] as [number, number, number], axisDirection: [0, 0, 1] as [number, number, number] } },
+      { id: "face-1", surfaceParams: { kind: "cylinder" as const, radius: 5.02, axisLocation: [10, 0, 0] as [number, number, number], axisDirection: [0, 1, 0] as [number, number, number] } },
+      { id: "face-2", surfaceParams: { kind: "cylinder" as const, radius: 8, axisLocation: [0, 0, 0] as [number, number, number], axisDirection: [0, 0, 1] as [number, number, number] } },
+    ];
+    expect(aff(faces, [{ kind: "similarTo", seed: "face-0" }], { ...ctx, allFaces }).map((f) => f.id)).toEqual([
+      "face-0",
+      "face-1",
+    ]);
+  });
 });

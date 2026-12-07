@@ -63,6 +63,27 @@ export class PlanesModel {
     this.onChange();
   }
 
+  update(
+    id: string,
+    patch: Partial<Pick<ConstructionPlane, "name" | "coordType" | "xAxis" | "point" | "normal">>
+  ): void {
+    const p = this.planes.find((x) => x.id === id);
+    if (!p) return;
+    if (patch.name !== undefined) {
+      const trimmed = patch.name.trim();
+      if (trimmed) p.name = trimmed;
+    }
+    if (patch.coordType !== undefined) {
+      p.coordType = patch.coordType === "cartesian" ? undefined : patch.coordType;
+    }
+    if ("xAxis" in patch) {
+      p.xAxis = patch.xAxis ? [...patch.xAxis] : undefined;
+    }
+    if (patch.point) p.point = [...patch.point];
+    if (patch.normal) p.normal = [...patch.normal];
+    this.onChange();
+  }
+
   remove(id: string): void {
     const at = this.planes.findIndex((x) => x.id === id);
     if (at === -1) return;
@@ -78,5 +99,7 @@ function clone(p: ConstructionPlane): ConstructionPlane {
     point: [...p.point],
     normal: [...p.normal],
     derivedFrom: p.derivedFrom,
+    ...(p.coordType && p.coordType !== "cartesian" ? { coordType: p.coordType } : {}),
+    ...(p.xAxis ? { xAxis: [...p.xAxis] } : {}),
   };
 }

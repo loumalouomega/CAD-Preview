@@ -10,7 +10,10 @@ import { formatEntityReferences, producingBucketFor } from "./entityReference";
 import { UI_GLYPHS } from "../uiGlyphs";
 import { isTextEntryTarget, viewForKey } from "../viewShortcuts";
 import { MacrosPanel } from "./macrosPanel";
-import { selectionGroupsFor } from "./selectionGroups";
+import { growSurfaceFacets, selectionGroupsFor } from "./selectionGroups";
+import { declutterEntityLabels, renderEntityLabelsCanvas } from "./entityLabels";
+import { declutterRoleGlyphs, type RoleGlyphCandidate } from "./roleGlyphs";
+import { applyGizmoDeltaToRegion, regionCenter } from "./refinementRegionGizmos";
 import { loadMeshFromUrl } from "./meshLoaders";
 import { tagMeshEntities } from "./meshObject";
 import { COMPARABLE_MESH_FORMATS, type CadFormat, type MeshParseFormat } from "../fileRouter";
@@ -35,6 +38,8 @@ import { DEFAULT_RIBBON_TAB, sanitizeRibbonTab } from "./ribbonTabs";
 import type { CommandRow, SelectionIds } from "../opCommands";
 import { AnnotationsModel } from "./annotationsModel";
 import { PlanesModel } from "./planesModel";
+import { coordSystemAxes, transformPointToSystem } from "../planeFrame";
+import type { CoordSystemType } from "../protocol";
 import { TOOLBAR_ICONS } from "../toolbarIcons";
 import { EditsModel } from "./editsModel";
 import { findCoincidentPoint } from "../coincidentPoint";
@@ -111,10 +116,13 @@ import { captureExplodeBase, applyExplodePreview, resetExplodePreview, type Expl
 import { applyTranslateDelta, applyRotateDelta, applyScaleDelta, quaternionToAxisAngle, snapTranslateDelta, nearestSnapPoint, type TransformBase } from "./gizmoTransform";
 import {
   planeForClip,
+  planesForClipBox,
   orientTowardBulk,
   planeFromThreePoints,
   dominantAxis,
+  MAX_CLIP_PLANES,
   type ClipAxis,
+  type ClipBoxState,
   type ClipPlaneState,
 } from "./clipping";
 import { MeasurementState, type MeasureTool, type MeasurementPick } from "./measurementState";
@@ -122,7 +130,8 @@ import { pointDistance, polylineLength, angleBetweenVectors, circleRadiusFromArc
 import { convertLength, convertLengthBasedProperties, convertVolume, displayUnitFromUnitName, type DisplayUnit, type LengthBasedProperties } from "./units";
 import type { EntityFacts, ExactMeasureKind } from "../entityFacts";
 import { isDisplayMode, parseZebra, ZEBRA_DEFAULT, type DisplayMode, type ZebraSettings } from "./displayMode";
-import { setupCollapsiblePanels, setupAdvancedGroupCount, type CollapsiblePanelsHandle } from "./collapsiblePanels";
+import { COLLAPSIBLE_PANELS, setupCollapsiblePanels, setupAdvancedGroupCount, type CollapsiblePanelsHandle } from "./collapsiblePanels";
+import { summarizeSelectionForEmbedder } from "./embedderEvents";
 import {
   formatEntityCounts,
   formatMeshStats,
@@ -277,7 +286,9 @@ const partsPanel = new PartsPanel(
     onRename: (index, name) => partsModel.rename(index, name),
     onRecolor: (index, color) => partsModel.recolor(index, color),
     onSetDensity: (index, density) => partsModel.setDensity(index, density),
-    onPickMaterial: (index, density, color) => partsModel.setMaterial(index, density, color),
+    onPickMaterial: (index, density, color, name) => partsModel.setMaterial(index, density, color, name),
+    onSetRole: (index, role) => partsModel.setRole(index, role),
+    onSetAxes: (index, axes) => partsModel.setAxes(index, axes),
     onRemoveEntity: (index, type, id) => partsModel.removeEntity(index, type, id),
     onSelectPart: (index) => {
       previewPartIndex = index;
@@ -423,18 +434,25 @@ const annotationsModel = new AnnotationsModel(() => {
 // A plane stores RESOLVED vectors, never a live face reference, so nothing
 // here participates in entity rebinding: a plane is not renumbered by replay
 // the way `face-N` is, which is the whole point of naming one.
+let activeCoordSystemId: string | null = null;
+
 function syncConstructionPlanesInViewer(): void {
   viewer.setConstructionPlanes(
     planesModel.list().map((p) => ({
       id: p.id,
       point: p.point,
       normal: p.normal,
+      coordType: p.coordType,
+      xAxis: p.xAxis,
       visible: !visibilityState.isPlaneHidden(p.id),
     }))
   );
 }
 
 const planesModel = new PlanesModel(() => {
+  if (activeCoordSystemId && !planesModel.find(activeCoordSystemId)) {
+    activeCoordSystemId = null;
+  }
   post({ type: "planesChanged", planes: planesModel.list() });
   syncConstructionPlanesInViewer();
   renderPlanesList();
@@ -447,6 +465,10 @@ let planesClipHandle: { applyDerivedPlane(n: THREE.Vector3, p: THREE.Vector3, la
 function renderPlanesList(): void {
   refreshMidplanePickers(); // the midplane creator's pickers must never offer a stale plane
   try { (editsPanel as unknown as { setPlanes: (p: unknown[]) => void })?.setPlanes?.(planesModel.list()); } catch {}
+  try {
+    partsPanel.setAvailableAxes(planesModel.list().map((p) => p.name));
+    partsPanel.render(partsModel.list());
+  } catch {}
   const container = document.getElementById("planes-list");
   if (!container) return;
   container.innerHTML = "";
@@ -462,6 +484,49 @@ function renderPlanesList(): void {
       plane.derivedFrom ? ` · from ${plane.derivedFrom}` : ""
     }`;
     row.appendChild(name);
+
+    const typeSel = document.createElement("select");
+    typeSel.className = "plane-row-type";
+    typeSel.title = "Coordinate system type";
+    typeSel.setAttribute("aria-label", `Coordinate system type for ${plane.name}`);
+    for (const [val, label] of [
+      ["cartesian", "Cart"],
+      ["cylindrical", "Cyl"],
+      ["spherical", "Sph"],
+    ] as const) {
+      const opt = document.createElement("option");
+      opt.value = val;
+      opt.textContent = label;
+      typeSel.appendChild(opt);
+    }
+    typeSel.value = plane.coordType ?? "cartesian";
+    typeSel.addEventListener("change", () => {
+      planesModel.update(plane.id, { coordType: typeSel.value as CoordSystemType });
+    });
+    row.appendChild(typeSel);
+
+    const swapAxis = document.createElement("button");
+    swapAxis.textContent = "X↔Y";
+    swapAxis.title = "Swap first in-plane axis (X ↔ Y)";
+    swapAxis.addEventListener("click", () => {
+      const axes = coordSystemAxes(plane);
+      if (!axes) return;
+      planesModel.update(plane.id, { xAxis: axes.yAxis });
+    });
+    row.appendChild(swapAxis);
+
+    const activeBtn = document.createElement("button");
+    const isActive = activeCoordSystemId === plane.id;
+    activeBtn.textContent = isActive ? "CS ✓" : "CS";
+    activeBtn.classList.toggle("active", isActive);
+    activeBtn.title = isActive
+      ? "Active measurement coordinate system (click to return to world)"
+      : "Report Measure coordinates in this system";
+    activeBtn.addEventListener("click", () => {
+      activeCoordSystemId = activeCoordSystemId === plane.id ? null : plane.id;
+      renderPlanesList();
+    });
+    row.appendChild(activeBtn);
 
     const use = document.createElement("button");
     use.textContent = "Use";
@@ -557,6 +622,7 @@ function setupPlanesControls(): void {
   const entry = document.getElementById("plane-entry");
   const pointField = document.getElementById("plane-entry-point") as HTMLInputElement | null;
   const normalField = document.getElementById("plane-entry-normal") as HTMLInputElement | null;
+  const typeField = document.getElementById("plane-entry-type") as HTMLSelectElement | null;
   const okBtn = document.getElementById("plane-entry-ok");
 
   saveBtn?.addEventListener("click", () => {
@@ -601,7 +667,14 @@ function setupPlanesControls(): void {
       setStatus("That normal is zero-length — it describes no plane.", true);
       return;
     }
-    planesModel.add({ name: `Plane ${planesModel.size + 1}`, point, normal, derivedFrom: "entered" });
+    const coordType = (typeField?.value as CoordSystemType | undefined) ?? "cartesian";
+    planesModel.add({
+      name: `Plane ${planesModel.size + 1}`,
+      point,
+      normal,
+      derivedFrom: "entered",
+      ...(coordType !== "cartesian" ? { coordType } : {}),
+    });
     if (pointField) pointField.value = "";
     if (normalField) normalField.value = "";
     if (entry) entry.hidden = true;
@@ -1345,8 +1418,36 @@ function updateGizmoForForm(id: PanelOpId | null): void {
   refreshGizmoAttachment(); // also discards any preview from the PREVIOUS form/mode
 }
 
+let activeRegionGizmo: {
+  index: number;
+  mode: "translate" | "scale";
+  baseRegion: import("../meshOptions").RefinementRegion;
+  liveRegion?: import("../meshOptions").RefinementRegion;
+} | null = null;
+
+function syncRefinementRegionOverlay(): void {
+  const regions = meshingModel.get().refinementRegions ?? [];
+  if (activeRegionGizmo && activeRegionGizmo.index >= regions.length) {
+    activeRegionGizmo = null;
+    viewer.detachTransformGizmo();
+  }
+  viewer.setRefinementRegions(regions, activeRegionGizmo?.index ?? null, viewer.getModelWorldBounds());
+}
+
 viewer.setGizmoHandlers(
   () => {
+    if (activeRegionGizmo) {
+      const d = viewer.getGizmoDelta();
+      const updated = applyGizmoDeltaToRegion(activeRegionGizmo.baseRegion, {
+        positionDelta: [d.positionDelta.x, d.positionDelta.y, d.positionDelta.z],
+        scaleDelta: [d.scaleDelta.x, d.scaleDelta.y, d.scaleDelta.z],
+      });
+      activeRegionGizmo.liveRegion = updated;
+      const regions = [...(meshingModel.get().refinementRegions ?? [])];
+      regions[activeRegionGizmo.index] = updated;
+      viewer.setRefinementRegions(regions, activeRegionGizmo.index, viewer.getModelWorldBounds());
+      return;
+    }
     // Fires continuously while dragging ("objectChange"). `gizmoTargets` is
     // guaranteed non-null here (set on drag-start, just below) — Three.js
     // never fires this event outside an active drag.
@@ -1412,6 +1513,17 @@ viewer.setGizmoHandlers(
     }
   },
   (dragging) => {
+    if (activeRegionGizmo) {
+      if (!dragging && activeRegionGizmo.liveRegion) {
+        const regions = [...(meshingModel.get().refinementRegions ?? [])];
+        regions[activeRegionGizmo.index] = activeRegionGizmo.liveRegion;
+        activeRegionGizmo.baseRegion = activeRegionGizmo.liveRegion;
+        activeRegionGizmo.liveRegion = undefined;
+        meshingModel.update({ refinementRegions: regions });
+        viewer.attachTransformGizmo(new THREE.Vector3(...regionCenter(activeRegionGizmo.baseRegion)), activeRegionGizmo.mode);
+      }
+      return;
+    }
     if (dragging) {
       // Drag start: capture a FRESH pristine base from wherever targets
       // currently sit — usually their true pristine position, but starting
@@ -1801,6 +1913,7 @@ const meshingModel = new MeshingModel(() => {
   // Options changed but nothing has been (re)generated yet — clear the stale
   // stats/error readout rather than showing a result for the old options.
   meshingPanel.render(meshingModel.get());
+  syncRefinementRegionOverlay();
 });
 let activeMeshingRequestId: string | null = null;
 let remeshRequestId: string | null = null;
@@ -1942,6 +2055,20 @@ const meshingPanel = new MeshingPanel(document.getElementById("meshing-panel")!,
     const next = [...(cur.refinementRegions ?? []), region];
     meshingModel.update({ refinementRegions: next });
     setStatus(`Added ${kind} refinement region around Part "${part.name}" (size ${Number(sizeIn.toPrecision(3))} mm).`);
+  },
+  onEditRegionGizmo: (index, mode) => {
+    if (index === null || mode === null) {
+      activeRegionGizmo = null;
+      viewer.detachTransformGizmo();
+      syncRefinementRegionOverlay();
+      return;
+    }
+    const regions = meshingModel.get().refinementRegions ?? [];
+    const target = regions[index];
+    if (!target) return;
+    activeRegionGizmo = { index, mode, baseRegion: target };
+    viewer.attachTransformGizmo(new THREE.Vector3(...regionCenter(target)), mode);
+    syncRefinementRegionOverlay();
   },
 });
 
@@ -2955,6 +3082,18 @@ function applyVisibilityState(): void {
     });
   if (hiddenTreeLeaves.length > 0) viewer.setGroupsVisible(hiddenTreeLeaves, false);
   refreshBrowser();
+  refreshEntityLabels();
+  syncRoleGlyphs();
+}
+
+let selectionChangedTimer: ReturnType<typeof setTimeout> | null = null;
+function scheduleSelectionChanged(): void {
+  if (selectionChangedTimer) clearTimeout(selectionChangedTimer);
+  selectionChangedTimer = setTimeout(() => {
+    selectionChangedTimer = null;
+    const summary = summarizeSelectionForEmbedder(selection.list(), partsModel.list());
+    post({ type: "selectionChanged", ...summary });
+  }, 80);
 }
 
 /** Draws either the previewed part's/layer's entities or the working selection. */
@@ -2966,6 +3105,7 @@ function renderHighlight(): void {
         ? layersModel.entitiesOf(previewLayerId)
         : selection.list();
   viewer.renderSelection(entities);
+  scheduleSelectionChanged();
   refreshGizmoAttachment(); // no-op unless a translate/rotate/scale form is open
   clippingControls?.reflectSelection(); // Clip ▸ Face / 3 Pts gate on the selection
   // A selection change re-aims every selection-dependent op (boolean B,
@@ -3343,6 +3483,8 @@ function openEditForm(panelId: PanelOpId, body: Record<string, unknown> | null |
     const { skipped } = editsPanel.prefillFromBody(body);
     if (skipped.length > 0 && !quiet) setStatus(`Form opened; these body fields were not prefilled: ${skipped.join(", ")}.`);
   }
+  const firstField = document.querySelector<HTMLElement>("#edits-params input:not([disabled]), #edits-params select:not([disabled]), #edits-params button:not([disabled])");
+  firstField?.focus();
   return true;
 }
 
@@ -3354,6 +3496,33 @@ async function resolveSelectorFromHost(query: SelectorQuery): Promise<string[]> 
     const requestId = `selq-${Date.now()}-${Math.random()}`;
     resolveSelectorWaiters.set(requestId, (ids, error) => (ids ? resolve(ids) : reject(new Error(error ?? "selector resolution failed"))));
     post({ type: "resolveSelectorRequest", requestId, query });
+  });
+}
+
+let growAngleDeg = 20;
+const selectEntitiesWaiters = new Map<
+  string,
+  (reply: { entityIds: string[]; warnings?: string[]; error?: string }) => void
+>();
+
+async function requestSelectEntities(
+  entityId: string,
+  mode: "grow" | "similar",
+  maxAngleDeg?: number
+): Promise<{ entityIds: string[]; warnings?: string[] }> {
+  return new Promise((resolve, reject) => {
+    const requestId = `sele-${Date.now()}-${Math.random()}`;
+    selectEntitiesWaiters.set(requestId, (reply) => {
+      if (reply.error) reject(new Error(reply.error));
+      else resolve({ entityIds: reply.entityIds, warnings: reply.warnings });
+    });
+    post({
+      type: "selectEntitiesRequest",
+      requestId,
+      entityId,
+      mode,
+      ...(maxAngleDeg !== undefined ? { maxAngleDeg } : {}),
+    });
   });
 }
 
@@ -4116,6 +4285,7 @@ function rebuildMeshModel(opts?: { autoFit?: boolean }): void {
   hideHoverTip();
   resetColorFieldSelection(); // any edit invalidates the field values' triangle correlation, same as importedRegionInfo above
   refreshColors();
+  refreshEntityLabels();
   renderAnnotationsList(); // detached status may have changed
   // Edits can change the bounding box; keep the FE Mesh panel's element-count
   // estimate honest. (B-rep sources get the equivalent via the re-posted
@@ -4182,7 +4352,21 @@ function showHoverTip(entityId: string, x: number, y: number): void {
   idEl.textContent = id;
   const opsEl = document.createElement("span");
   opsEl.className = "hover-ops";
-  opsEl.textContent = `\n${ops}`;
+  const partMatch = partsModel.list().find(
+    (p) =>
+      p.surfaces.includes(entityId) ||
+      p.volumes.includes(entityId) ||
+      p.lines.includes(entityId) ||
+      p.points.includes(entityId)
+  );
+  let partLine = "";
+  if (partMatch?.role) {
+    const segs = [partMatch.name, partMatch.role];
+    const anchor = entityId.startsWith("face-") ? viewer.getSurfaceGlyphAnchor(entityId) : null;
+    if (anchor && anchor.area > 0) segs.push(`${anchor.area.toFixed(2)} mm²`);
+    partLine = `\n${segs.join(" · ")}`;
+  }
+  opsEl.textContent = `\n${ops}${partLine}`;
   hoverTipEl.append(idEl, opsEl);
   hoverTipEl.classList.remove("hidden");
 
@@ -4486,12 +4670,20 @@ function setupSelectionControls(): void {
       if (selecting) apply();
       reflect();
       syncFilterUi();
+      refreshEntityLabels();
     });
   }
   // One-shot action (the `#screenshot` precedent): run, then dismiss the menu
   // so the next canvas click reaches the viewport, not the open panel.
   document.getElementById("select-zoom")?.addEventListener("click", () => {
     zoomToSelection();
+    menu?.close();
+  });
+
+  const labelsLayer = document.getElementById("entity-labels-layer") as HTMLElement | null;
+  const labelsToggleBtn = document.getElementById("select-labels-toggle") as HTMLElement | null;
+  labelsToggleBtn?.addEventListener("click", () => {
+    setEntityLabelsEnabled(!entityLabelsOn, true);
     menu?.close();
   });
 
@@ -4735,6 +4927,87 @@ function setupSelectionControls(): void {
         lookAtFace(result.entityId);
       });
       ctxMenu.append(lookBtn);
+    }
+
+    if (selectMode === "surface" && result.entityType === "surface") {
+      const growBtn = document.createElement("button");
+      growBtn.id = "ctx-grow-face";
+      growBtn.setAttribute("role", "menuitem");
+      growBtn.title = "Grow selection across tangent/smooth faces up to this dihedral angle";
+      growBtn.append("Smooth surface ≤ ");
+      const angleInput = document.createElement("input");
+      angleInput.id = "ctx-grow-angle";
+      angleInput.type = "number";
+      angleInput.min = "0";
+      angleInput.max = "180";
+      angleInput.step = "1";
+      angleInput.value = String(growAngleDeg);
+      angleInput.style.width = "46px";
+      angleInput.style.margin = "0 2px";
+      angleInput.setAttribute("aria-label", "Grow angle in degrees");
+      angleInput.addEventListener("click", (e) => e.stopPropagation());
+      angleInput.addEventListener("input", () => {
+        const parsed = Number(angleInput.value);
+        if (Number.isFinite(parsed) && parsed >= 0 && parsed <= 180) growAngleDeg = parsed;
+      });
+      const runGrow = async () => {
+        const parsed = Number(angleInput.value);
+        const angle = Number.isFinite(parsed) ? Math.max(0, Math.min(180, parsed)) : growAngleDeg;
+        growAngleDeg = angle;
+        closeMenu();
+        if (sourceKind === "brep") {
+          try {
+            const reply = await requestSelectEntities(result.entityId, "grow", angle);
+            for (const id of reply.entityIds) selection.add({ entityType: "surface", entityId: id });
+            renderHighlight();
+            const warn = reply.warnings?.length ? ` (${reply.warnings[0]})` : "";
+            setStatus(`Added ${reply.entityIds.length} smooth face${reply.entityIds.length === 1 ? "" : "s"} (≤ ${angle}°)${warn}.`);
+          } catch (err) {
+            setStatus(`Grow selection failed: ${(err as Error).message}`, true);
+          }
+        } else {
+          const grown = growSurfaceFacets(collectTargets(model, "surface"), result.entityId, angle);
+          for (const e of grown) selection.add(e);
+          renderHighlight();
+          setStatus(`Added ${grown.length} smooth facet${grown.length === 1 ? "" : "s"} (≤ ${angle}°).`);
+        }
+      };
+      angleInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          e.stopPropagation();
+          void runGrow();
+        } else if (e.key === "Escape") {
+          e.preventDefault();
+          closeMenu();
+        }
+      });
+      growBtn.append(angleInput, "°");
+      growBtn.addEventListener("click", () => { void runGrow(); });
+      ctxMenu.append(growBtn);
+
+      if (sourceKind === "brep") {
+        const simBtn = document.createElement("button");
+        simBtn.id = "ctx-similar-face";
+        simBtn.setAttribute("role", "menuitem");
+        simBtn.textContent = "Same type and radius";
+        simBtn.title = `Select faces with the same surface type and parameters as ${result.entityId}`;
+        simBtn.addEventListener("click", () => {
+          closeMenu();
+          void (async () => {
+            try {
+              const reply = await requestSelectEntities(result.entityId, "similar");
+              for (const id of reply.entityIds) selection.add({ entityType: "surface", entityId: id });
+              renderHighlight();
+              const warn = reply.warnings?.length ? ` (${reply.warnings[0]})` : "";
+              setStatus(`Added ${reply.entityIds.length} similar face${reply.entityIds.length === 1 ? "" : "s"}${warn}.`);
+            } catch (err) {
+              setStatus(`Similar face selection failed: ${(err as Error).message}`, true);
+            }
+          })();
+        });
+        ctxMenu.append(simBtn);
+      }
     }
 
     // Copy reference (roadmap "Quotable entity references"): the MCP server runs
@@ -5113,11 +5386,26 @@ function setupMeasureControls(): void {
       : "Measure distances, lengths, angles, and radii";
   };
 
+  const formatPointInActiveSystem = (point: readonly [number, number, number]): string => {
+    if (!activeCoordSystemId) return "";
+    const sys = planesModel.find(activeCoordSystemId);
+    if (!sys) return "";
+    const t = transformPointToSystem(sys, [point[0], point[1], point[2]]);
+    if (!t) return "";
+    if (t.type === "cylindrical") {
+      return ` · ${sys.name}: r=${formatMeasureLength(t.coords[0])}, θ=${formatMeasure(t.coords[1])}°, z=${formatMeasureLength(t.coords[2])}`;
+    }
+    if (t.type === "spherical") {
+      return ` · ${sys.name}: r=${formatMeasureLength(t.coords[0])}, θ=${formatMeasure(t.coords[1])}°, φ=${formatMeasure(t.coords[2])}°`;
+    }
+    return ` · ${sys.name}: (${formatMeasureLength(t.coords[0])}, ${formatMeasureLength(t.coords[1])}, ${formatMeasureLength(t.coords[2])})`;
+  };
+
   viewer.setOnMeasurePick((pick) => {
     const { done, picks } = measurementState.addPick(pick);
     if (!done) {
       viewer.showMeasurementMarker(new THREE.Vector3(...pick.point));
-      setMeasureReadout("Pick another point…");
+      setMeasureReadout(`Pick another point…${formatPointInActiveSystem(pick.point)}`);
       return;
     }
     const tool = measurementState.getTool();
@@ -5135,7 +5423,7 @@ function setupMeasureControls(): void {
       new THREE.Vector3(...result.anchor),
       result.text
     );
-    setMeasureReadout(result.text);
+    setMeasureReadout(`${result.text}${formatPointInActiveSystem(pick.point)}`);
     lastMeasurement = { tool, picks, result };
     refreshExactButton();
     refreshPinButton();
@@ -5583,6 +5871,11 @@ function setupAppearanceControls(): AppearanceControlsHandle {
     hideSmoothEdgesBtn.setAttribute("aria-checked", String(!smoothEdgesShown));
   });
 
+  const roleGlyphsBtn = document.getElementById("role-glyphs");
+  roleGlyphsBtn?.addEventListener("click", () => {
+    setRoleGlyphsEnabled(!roleGlyphsOn, true);
+  });
+
   document.getElementById("vc-background")?.addEventListener("input", (e) => {
     viewer.setBackground((e.target as HTMLInputElement).value);
   });
@@ -5673,8 +5966,10 @@ type ClipState = ClipPlaneState | null;
  * (`clipAxis`/`clipEnabled`/`offsetFrac` are this function's own closure
  * state, with no other way to read them from outside). */
 interface ClippingControlsHandle {
-  applyState(state: ClipState): void;
+  applyState(state: ClipState, extra?: { clipPlanes?: ClipPlaneState[]; clipBox?: ClipBoxState | null }): void;
   getState(): ClipState;
+  getPlanes(): ClipPlaneState[] | undefined;
+  getBox(): ClipBoxState | null;
   /** Enables/disables the two derive buttons for the current selection.
    * Called from `renderHighlight()`, the single choke point every selection
    * mutation already funnels through. */
@@ -5685,38 +5980,28 @@ interface ClippingControlsHandle {
 }
 
 /**
- * Live clipping/section plane — display-only, distinct from the `section`
- * edit op. Every slider `input` applies immediately (no commit-gating, unlike
- * the meshing size slider). Persisted (roadmap "View-state persistence",
- * closed) as `{axis, offsetFrac}` — the offset is a FRACTION of the model's
- * current bbox (`planeForAxis`'s own convention), which is what makes it
- * meaningful to restore against a possibly-different-sized model on reopen,
- * unlike a raw plane constant.
+ * Live clipping/section planes (up to 3) and optional 6-plane section box —
+ * display-only, distinct from the `section` edit op.
  */
 function setupClippingControls(): ClippingControlsHandle {
   let clipAxis: ClipAxis = "x";
   let clipEnabled = false;
-  /** The custom normal, or `null` while an axis preset is active. Kept even
-   * while a preset is selected, so the `N` segment can switch back to it
-   * without the user re-picking the geometry. */
   let customNormal: THREE.Vector3 | null = null;
   let customLabel = "";
   let usingCustom = false;
-  /**
-   * The source of truth for the cut position. The slider is a VIEW of this,
-   * not the other way round: its integer -100..100 range quantizes to 0.01,
-   * which used to silently round `offsetFrac` on every restore (0.333 → 0.33,
-   * rewriting the sidecar). Harmless for a hand-dragged axis clip; a real
-   * correctness problem for "clip exactly at this face", where 0.5% of the
-   * bbox extent is enough to leave a visible sliver of the face behind.
-   */
   let offsetFrac = 0;
+  let extraPlanes: ClipPlaneState[] = [];
+  let activeSlot = 0;
+  let boxState: ClipBoxState | null = null;
 
   const allSegments = [...document.querySelectorAll<HTMLButtonElement>(".clip-axis")];
   const customBtn = document.getElementById("clip-custom") as HTMLButtonElement | null;
   const axisBtns = allSegments.filter((b) => b.dataset.axis !== undefined);
   const offsetSlider = document.getElementById("clip-offset") as HTMLInputElement | null;
   const toggleBtn = document.getElementById("clip-toggle");
+  const slotsWrap = document.getElementById("clip-slots") as HTMLElement | null;
+  const addPlaneBtn = document.getElementById("clip-add-plane") as HTMLButtonElement | null;
+  const boxToggleBtn = document.getElementById("clip-box-toggle") as HTMLButtonElement | null;
   const faceBtn = document.getElementById("clip-from-face") as HTMLButtonElement | null;
   const pointsBtn = document.getElementById("clip-from-points") as HTMLButtonElement | null;
 
@@ -5727,48 +6012,113 @@ function setupClippingControls(): ClippingControlsHandle {
     return box.isEmpty() ? null : box;
   };
 
-  const currentState = (): ClipPlaneState => ({
+  const slot0State = (): ClipPlaneState => ({
     axis: clipAxis,
     offsetFrac,
     ...(usingCustom && customNormal ? { normal: customNormal.toArray() as [number, number, number] } : {}),
   });
 
-  const applyClip = () => {
-    const box = clipEnabled ? modelBox() : null;
-    viewer.setClippingPlane(box ? planeForClip(currentState(), box) : null);
+  const activePlaneState = (): ClipPlaneState =>
+    activeSlot === 0 ? slot0State() : (extraPlanes[activeSlot - 1] ?? slot0State());
+
+  const updateActiveSlot = (patch: Partial<ClipPlaneState>, clearNormal = false) => {
+    if (activeSlot === 0) {
+      if (patch.axis !== undefined) clipAxis = patch.axis;
+      if (patch.offsetFrac !== undefined) offsetFrac = patch.offsetFrac;
+      if (clearNormal) usingCustom = false;
+      else if (patch.normal) {
+        customNormal = new THREE.Vector3(...patch.normal);
+        usingCustom = true;
+      }
+      return;
+    }
+    const idx = activeSlot - 1;
+    const cur = extraPlanes[idx];
+    if (!cur) return;
+    const next: ClipPlaneState = {
+      axis: patch.axis ?? cur.axis,
+      offsetFrac: patch.offsetFrac ?? cur.offsetFrac,
+    };
+    if (!clearNormal && (patch.normal ?? cur.normal)) {
+      next.normal = patch.normal ?? cur.normal;
+    }
+    extraPlanes[idx] = next;
   };
 
-  /** Keeps the four segments, the slider and the toggle showing the truth. */
+  const applyClip = () => {
+    const box = modelBox();
+    if (!box) {
+      viewer.setClippingPlanes([]);
+      return;
+    }
+    const planes: THREE.Plane[] = [];
+    if (clipEnabled) {
+      planes.push(planeForClip(slot0State(), box));
+      for (const ep of extraPlanes) planes.push(planeForClip(ep, box));
+    }
+    if (boxState) planes.push(...planesForClipBox(boxState, box));
+    viewer.setClippingPlanes(planes);
+  };
+
+  const reflectSlots = () => {
+    if (!slotsWrap) return;
+    const total = 1 + extraPlanes.length;
+    slotsWrap.hidden = total <= 1;
+    slotsWrap.textContent = "";
+    if (total > 1) {
+      for (let i = 0; i < total; i++) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = `clip-slot${i === activeSlot ? " active" : ""}`;
+        const st = i === 0 ? slot0State() : extraPlanes[i - 1];
+        b.textContent = `${i + 1}:${st.axis.toUpperCase()}`;
+        b.title = `Select section plane ${i + 1}`;
+        b.addEventListener("click", () => {
+          activeSlot = i;
+          reflectUi();
+        });
+        slotsWrap.append(b);
+      }
+    }
+    if (addPlaneBtn) {
+      addPlaneBtn.disabled = total >= MAX_CLIP_PLANES;
+    }
+  };
+
+  /** Keeps the four segments, the slider, slots, box toggle, and the toggle showing the truth. */
   const reflectUi = () => {
-    axisBtns.forEach((b) => b.classList.toggle("active", !usingCustom && b.dataset.axis === clipAxis));
+    const cur = activePlaneState();
+    const curCustom = activeSlot === 0 ? usingCustom : Boolean(cur.normal);
+    axisBtns.forEach((b) => b.classList.toggle("active", !curCustom && b.dataset.axis === cur.axis));
     if (customBtn) {
-      customBtn.hidden = customNormal === null;
-      customBtn.classList.toggle("active", usingCustom);
+      customBtn.hidden = activeSlot !== 0 || customNormal === null;
+      customBtn.classList.toggle("active", activeSlot === 0 && usingCustom);
       if (customNormal) {
         const n = customNormal.toArray().map((c) => c.toFixed(3)).join(", ");
         customBtn.title = customLabel ? `Custom normal (${n}) — from ${customLabel}` : `Custom normal (${n})`;
       }
     }
-    if (offsetSlider) offsetSlider.value = String(Math.round(offsetFrac * 100));
+    if (offsetSlider) offsetSlider.value = String(Math.round(cur.offsetFrac * 100));
     if (toggleBtn) {
       toggleBtn.classList.toggle("active", clipEnabled);
       toggleBtn.textContent = clipEnabled ? "On" : "Off";
     }
+    if (boxToggleBtn) {
+      boxToggleBtn.classList.toggle("active", boxState !== null);
+    }
+    reflectSlots();
   };
 
   for (const btn of axisBtns) {
     btn.addEventListener("click", () => {
-      clipAxis = btn.dataset.axis as ClipAxis;
-      usingCustom = false;
+      updateActiveSlot({ axis: btn.dataset.axis as ClipAxis }, true);
       reflectUi();
       applyClip();
       scheduleViewSave();
     });
   }
-  // Re-selects the stored custom normal, so X/Y/Z/N is a genuine four-way
-  // control — flip to an axis, look at something, flip back without re-picking.
   customBtn?.addEventListener("click", () => {
-    if (!customNormal) return;
+    if (!customNormal || activeSlot !== 0) return;
     usingCustom = true;
     reflectUi();
     applyClip();
@@ -5776,11 +6126,32 @@ function setupClippingControls(): ClippingControlsHandle {
   });
   offsetSlider?.addEventListener("change", scheduleViewSave); // commit on release, not every drag tick
   offsetSlider?.addEventListener("input", () => {
-    offsetFrac = Number(offsetSlider.value) / 100;
+    updateActiveSlot({ offsetFrac: Number(offsetSlider.value) / 100 });
     applyClip();
   });
   toggleBtn?.addEventListener("click", () => {
     clipEnabled = !clipEnabled;
+    if (!clipEnabled) {
+      extraPlanes = [];
+      activeSlot = 0;
+    }
+    reflectUi();
+    applyClip();
+    scheduleViewSave();
+  });
+  addPlaneBtn?.addEventListener("click", () => {
+    if (1 + extraPlanes.length >= MAX_CLIP_PLANES) return;
+    const cycle: ClipAxis[] = ["y", "z", "x"];
+    const nextAxis = cycle[extraPlanes.length % cycle.length];
+    extraPlanes.push({ axis: nextAxis, offsetFrac: 0 });
+    clipEnabled = true;
+    activeSlot = extraPlanes.length;
+    reflectUi();
+    applyClip();
+    scheduleViewSave();
+  });
+  boxToggleBtn?.addEventListener("click", () => {
+    boxState = boxState ? null : { minFrac: [-0.6, -0.6, -0.6], maxFrac: [0.6, 0.6, 0.6] };
     reflectUi();
     applyClip();
     scheduleViewSave();
@@ -5792,16 +6163,13 @@ function setupClippingControls(): ClippingControlsHandle {
       setStatus("No model to clip.", true);
       return;
     }
-    // Orient toward the bulk, or a face's own outward normal would keep the
-    // EMPTY half and the model would appear to vanish.
     const oriented = orientTowardBulk(normal, throughPoint, box);
     customNormal = oriented.normal;
     customLabel = label;
     usingCustom = true;
     clipAxis = dominantAxis(oriented.normal);
     offsetFrac = oriented.offsetFrac;
-    // Turning clipping on is part of the action: clicking "Face" while clipping
-    // is off and seeing nothing happen is a bug-shaped experience.
+    activeSlot = 0;
     clipEnabled = true;
     reflectUi();
     applyClip();
@@ -5818,8 +6186,6 @@ function setupClippingControls(): ClippingControlsHandle {
     const faces = picked.filter((e) => e.entityType === "surface");
     const points = picked.filter((e) => e.entityType === "point");
     if (faceBtn) {
-      // Mesh sources have no analytic surface, so the host can only answer the
-      // facts request with an error — don't offer the button at all.
       const ok = sourceKind === "brep" && faces.length === 1 && picked.length === 1;
       faceBtn.disabled = !ok;
       faceBtn.title = ok
@@ -5829,7 +6195,6 @@ function setupClippingControls(): ClippingControlsHandle {
           : "Cutting along a face needs a B-rep source";
     }
     if (pointsBtn) {
-      // Self-gating for mesh sources: they build no `point-N` sprites at all.
       const ok = points.length === 3 && picked.length === 3;
       pointsBtn.disabled = !ok;
       pointsBtn.title = ok ? "Cut through the three selected points" : "Select exactly three points";
@@ -5840,25 +6205,39 @@ function setupClippingControls(): ClippingControlsHandle {
   pointsBtn?.addEventListener("click", () => applyClipFromPoints());
   reflectSelection();
 
-  const applyState = (state: ClipState) => {
-    clipEnabled = state !== null;
-    if (state) {
-      clipAxis = state.axis;
-      offsetFrac = state.offsetFrac;
-      if (state.normal) {
-        customNormal = new THREE.Vector3(...state.normal);
+  const applyState = (state: ClipState, extra?: { clipPlanes?: ClipPlaneState[]; clipBox?: ClipBoxState | null }) => {
+    const list = extra?.clipPlanes && extra.clipPlanes.length > 0 ? extra.clipPlanes : state ? [state] : [];
+    clipEnabled = list.length > 0;
+    extraPlanes = list.slice(1, MAX_CLIP_PLANES);
+    activeSlot = 0;
+    const first = list[0] ?? null;
+    if (first) {
+      clipAxis = first.axis;
+      offsetFrac = first.offsetFrac;
+      if (first.normal) {
+        customNormal = new THREE.Vector3(...first.normal);
         customLabel = customLabel || "the saved view";
         usingCustom = true;
       } else {
         usingCustom = false;
       }
     }
+    if (extra && "clipBox" in extra) {
+      boxState = extra.clipBox ?? null;
+    } else if (!state) {
+      boxState = null;
+    }
     reflectUi();
     applyClip();
   };
-  const getState = (): ClipState => (clipEnabled ? currentState() : null);
+  const getState = (): ClipState => (clipEnabled ? slot0State() : null);
+  const getPlanes = (): ClipPlaneState[] | undefined => {
+    if (!clipEnabled || extraPlanes.length === 0) return undefined;
+    return [slot0State(), ...extraPlanes];
+  };
+  const getBox = (): ClipBoxState | null => boxState;
 
-  return { applyState, getState, reflectSelection, applyDerivedPlane };
+  return { applyState, getState, getPlanes, getBox, reflectSelection, applyDerivedPlane };
 }
 
 /**
@@ -6113,6 +6492,32 @@ try {
   }
   collapsiblePanels = setupCollapsiblePanels(scheduleViewSave);
   setupAdvancedGroupCount();
+  {
+    const knownPanels = new Set(COLLAPSIBLE_PANELS.map((p) => p.panel));
+    let lastFocusedPanel: string | null = null;
+    const emitPanelFocus = (target: EventTarget | null) => {
+      const el = target instanceof Element ? target.closest<HTMLElement>(".side-section") : null;
+      if (!el || !el.id || !knownPanels.has(el.id)) return;
+      if (el.classList.contains("collapsed")) return;
+      if (lastFocusedPanel === el.id) return;
+      lastFocusedPanel = el.id;
+      post({ type: "panelFocused", panelId: el.id });
+    };
+    const sideEl = document.getElementById("side");
+    sideEl?.addEventListener("focusin", (e) => emitPanelFocus(e.target));
+    sideEl?.addEventListener("click", (e) => emitPanelFocus(e.target));
+  }
+  {
+    let cameraChangedTimer: ReturnType<typeof setTimeout> | null = null;
+    viewer.onViewChanged(() => {
+      if (applyingSetCamera) return;
+      if (cameraChangedTimer) clearTimeout(cameraChangedTimer);
+      cameraChangedTimer = setTimeout(() => {
+        cameraChangedTimer = null;
+        post({ type: "cameraChanged", camera: viewer.getEmbedderCamera() });
+      }, 100);
+    });
+  }
   // The ribbon command strip. A user-driven tab / compact / grid-toggle change
   // asks for the save itself (no camera moved); `ribbon.setState` is the silent
   // restore path and never calls back.
@@ -6228,6 +6633,113 @@ let lastSpaceMouseButtons = 0;
  * state is present (old sidecar, single-pane session) the original
  * focused-pane-only path runs as before. Global display mode + clip stay
  * once, not per pane. */
+let entityLabelsOn = false;
+let entityLabelsFilterIds: Set<string> | null = null;
+
+function setEntityLabelsEnabled(on: boolean, save = true): void {
+  entityLabelsOn = on;
+  const btn = document.getElementById("select-labels-toggle");
+  if (btn) btn.setAttribute("aria-checked", on ? "true" : "false");
+  refreshEntityLabels();
+  if (save) scheduleViewSave();
+}
+
+let roleGlyphsOn = false;
+
+function setRoleGlyphsEnabled(on: boolean, save = true): void {
+  roleGlyphsOn = on;
+  const btn = document.getElementById("role-glyphs");
+  if (btn) btn.setAttribute("aria-checked", on ? "true" : "false");
+  syncRoleGlyphs();
+  if (save) scheduleViewSave();
+}
+
+function syncRoleGlyphs(): void {
+  if (!roleGlyphsOn) {
+    viewer.setRoleGlyphs([]);
+    return;
+  }
+  const parts = partsModel.list();
+  const isolated = visibilityState.isolatedPartIndex();
+  const candidates: RoleGlyphCandidate[] = [];
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i];
+    if (!part.role) continue;
+    if (visibilityState.isPartHidden(i)) continue;
+    if (isolated !== null && isolated !== i) continue;
+    for (const faceId of part.surfaces) {
+      const anchor = viewer.getSurfaceGlyphAnchor(faceId);
+      if (!anchor) continue;
+      candidates.push({
+        position: anchor.position,
+        normal: anchor.normal,
+        role: part.role,
+        screenX: anchor.screenX,
+        screenY: anchor.screenY,
+      });
+    }
+  }
+  viewer.setRoleGlyphs(declutterRoleGlyphs(candidates));
+}
+
+function refreshEntityLabels(): void {
+  const layer = document.getElementById("entity-labels-layer");
+  if (!layer) return;
+  if (!entityLabelsOn && !entityLabelsFilterIds) {
+    layer.classList.add("hidden");
+    layer.textContent = "";
+    return;
+  }
+  const { width, height } = viewer.getViewportCssSize();
+  const candidates = viewer.getEntityLabelCandidates(selectMode, entityLabelsFilterIds ?? undefined);
+  const { labels, total, capped } = declutterEntityLabels(candidates, width, height);
+  layer.textContent = "";
+  if (labels.length === 0) {
+    layer.classList.add("hidden");
+    return;
+  }
+  layer.classList.remove("hidden");
+  const selectedIds = new Set(selection.list().map((s) => `${s.entityType}:${s.entityId}`));
+  for (const l of labels) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "entity-label";
+    if (selectedIds.has(`${l.entityType}:${l.entityId}`)) btn.classList.add("selected");
+    btn.textContent = l.entityId;
+    btn.dataset.entityId = l.entityId;
+    btn.dataset.entityType = l.entityType;
+    btn.style.left = `${l.x}px`;
+    btn.style.top = `${l.y}px`;
+    btn.addEventListener("pointerenter", () => {
+      viewer.renderSelection([...selection.list(), { entityType: l.entityType, entityId: l.entityId }]);
+    });
+    btn.addEventListener("pointerleave", () => {
+      renderHighlight();
+    });
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const ent = { entityType: l.entityType, entityId: l.entityId };
+      if (!e.shiftKey) selection.clear();
+      selection.add(ent);
+      renderHighlight();
+      refreshEntityLabels();
+      setStatus(`Selected ${l.entityId}.`);
+      const single = selection.list();
+      if (single.length === 1) requestEntityFacts(single[0].entityId);
+    });
+    layer.append(btn);
+  }
+  if (capped) {
+    const cap = document.createElement("div");
+    cap.className = "entity-labels-cap";
+    cap.textContent = `Showing ${labels.length} of ${total} labels`;
+    layer.append(cap);
+  }
+}
+
+/** Applies a saved/reconciled ViewState (also called when the sidecar changes on disk).
+ * Note: per-pane layout/cameras are only applied when `state.layout` is set and
+ * non-"1x1" (`"1x1"` is the default, omitted on write). */
 function applyViewState(state: ViewState): void {
   const layout = state.layout ?? "1x1";
   if (layout !== viewer.getPaneLayout()) viewer.setPaneLayout(layout as ReturnType<typeof viewer.getPaneLayout>);
@@ -6248,7 +6760,9 @@ function applyViewState(state: ViewState): void {
   }
   appearanceControls?.reflectZebra(state.zebra ?? ZEBRA_DEFAULT);
   appearanceControls?.applyDisplayMode(state.displayMode);
-  clippingControls?.applyState(state.clip);
+  clippingControls?.applyState(state.clip, { clipPlanes: state.clipPlanes, clipBox: state.clipBox });
+  setEntityLabelsEnabled(state.entityLabels === true, false);
+  setRoleGlyphsEnabled(state.roleGlyphs === true, false);
   // Restore, not echo: `setCollapsed` deliberately never fires the toggle's
   // `onChange`, so reopening a document can't rewrite the sidecar it just read
   // (the same silent-`load()` contract `PartsModel`/`PlanesModel` follow).
@@ -6306,6 +6820,7 @@ let viewSaveTimer: ReturnType<typeof setTimeout> | undefined;
 /** While applying a linked camera from another tab, suppress the echo that
  * would otherwise relay it back (roadmap "Split view", Phase 3). */
 let applyingLinkedCamera = false;
+let applyingSetCamera = false;
 
 function applyLinkedCamera(camera: import("../protocol").LinkedCameraState): void {
   if (viewSaveTimer) clearTimeout(viewSaveTimer);
@@ -6510,6 +7025,12 @@ function scheduleViewSave(): void {
     }
     if (editsPanel.isDocked()) view.formsDocked = true;
     if (document.getElementById("browser-panel")?.hidden === false) view.browserOpen = true;
+    if (entityLabelsOn) view.entityLabels = true;
+    if (roleGlyphsOn) view.roleGlyphs = true;
+    const extraPlanes = clippingControls?.getPlanes();
+    if (extraPlanes && extraPlanes.length > 1) view.clipPlanes = extraPlanes;
+    const box = clippingControls?.getBox();
+    if (box) view.clipBox = box;
     // The webview is the single writer of the bookmark list (save/rename/
     // replace/delete below mutate `viewBookmarks` in place); every view save
     // carries the current list, omitted when empty like every other additive
@@ -6525,6 +7046,7 @@ try {
   // `Viewer`'s internal `controls.update()`, so this single hook is enough;
   // see `onViewChanged`'s doc comment in `viewer.ts`.
   viewer.onViewChanged(scheduleViewSave);
+  viewer.onViewChanged(refreshEntityLabels);
 } catch (err) {
   const message = `View-state autosave failed to initialize: ${(err as Error).message}`;
   console.error(message, err);
@@ -6616,6 +7138,8 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
         setStatus("Building geometry…");
         const group = buildGroupFromEncoded(msg.meshes, msg.edges, msg.points);
         viewer.setModel(group, { autoFit: msg.autoFit });
+        refreshEntityLabels();
+        syncRefinementRegionOverlay();
         renderDockEntityCounts({ faces: msg.meshes.length, edges: msg.edges.length, points: msg.points?.length ?? 0 });
         renderDockMeshStats(null); // setModel() disposed the FE-mesh overlay these described
         lastCursorMm = null;
@@ -6921,6 +7445,7 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
       meshingModel.load(msg.options);
       syncMeshSizeSeed();
       meshingPanel.render(meshingModel.get());
+      syncRefinementRegionOverlay();
       break;
 
     case "meshingPresets":
@@ -6958,6 +7483,7 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
       meshSizePreset = msg.meshSizePreset;
       browserTessellation = normalizeTessellationQuality(msg.tessellationQuality);
       commandPalette.setSingleKeys(msg.singleKeyCommands);
+      commandPalette.setKeymap(msg.keymap);
       ribbonDefaultHidden = msg.ribbon === false;
       if (!ribbonHiddenExplicit) ribbon?.setState({ hidden: ribbonDefaultHidden });
       viewer.applyDefaults(msg);
@@ -7072,8 +7598,26 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
         if (msg.displayMode !== undefined) appearanceControls?.applyDisplayMode(msg.displayMode);
         // Section: the same handle view-state restore uses, so the stencil cap
         // and plane maths are the interactive viewer's, not a second copy.
-        if (msg.clip !== undefined) clippingControls?.applyState(msg.clip);
+        if (msg.clip !== undefined || msg.clipPlanes !== undefined || msg.clipBox !== undefined) {
+          clippingControls?.applyState(msg.clip ?? null, {
+            ...(msg.clipPlanes !== undefined ? { clipPlanes: msg.clipPlanes } : {}),
+            ...(msg.clipBox !== undefined ? { clipBox: msg.clipBox } : {}),
+          });
+        }
+        if (msg.roleGlyphs !== undefined) {
+          setRoleGlyphsEnabled(msg.roleGlyphs === true, false);
+        }
         viewer.render();
+        if (msg.entityLabels) {
+          const labelMode = typeof msg.entityLabels === "string" ? msg.entityLabels : "surface";
+          const { width, height } = viewer.getViewportCssSize();
+          const decl = declutterEntityLabels(viewer.getEntityLabelCandidates(labelMode), width, height);
+          viewer.setEntityLabelsCanvas(
+            renderEntityLabelsCanvas(decl.labels, width, height, window.devicePixelRatio || 1)
+          );
+        } else {
+          viewer.setEntityLabelsCanvas(null);
+        }
         const data = viewer.captureLabeledScreenshotBase64(msg.label);
         post({ type: "renderViewResult", requestId: msg.requestId, data });
       } catch (err) {
@@ -7238,6 +7782,15 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
     case "resolveSelectorError": {
       const waiter = resolveSelectorWaiters.get(msg.requestId);
       if (waiter) { resolveSelectorWaiters.delete(msg.requestId); waiter(null, msg.message); }
+      break;
+    }
+
+    case "selectEntitiesReply": {
+      const waiter = selectEntitiesWaiters.get(msg.requestId);
+      if (waiter) {
+        selectEntitiesWaiters.delete(msg.requestId);
+        waiter({ entityIds: msg.entityIds, warnings: msg.warnings, error: msg.error });
+      }
       break;
     }
 
@@ -7615,6 +8168,26 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
 
     case "camerasLinked":
       document.getElementById("link-cameras")?.setAttribute("aria-checked", String(msg.enabled));
+      break;
+
+    case "requestCommandCatalogue":
+      post({ type: "commandCatalogue", requestId: msg.requestId, commands: commandPalette.getCatalogue() });
+      break;
+
+    case "runCommand": {
+      const res = commandPalette.runCommandById(msg.id);
+      post({ type: "runCommandResult", requestId: msg.requestId, id: msg.id, ...res });
+      break;
+    }
+
+    case "setCamera":
+      applyingSetCamera = true;
+      try {
+        viewer.setEmbedderCamera(msg.camera);
+        appearanceControls?.reflectOrtho();
+      } finally {
+        applyingSetCamera = false;
+      }
       break;
 
     case "meshingResult":

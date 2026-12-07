@@ -47,13 +47,32 @@ export function diffIds(here, there) {
   return { onlyHere: [...a].filter((x) => !b.has(x)).sort(), onlyThere: [...b].filter((x) => !a.has(x)).sort() };
 }
 
-export function formatReport(tokens, icons) {
+export const ALLOWED_TOKEN_DRIFT = Object.freeze({
+  "--ui-cmdbar-h": "Lower command bar height; CAD-Preview-only (VSCode-MDPA-Preview has no parametric command bar).",
+  "--ui-icon-accent": "Two-tone op icon accent fill; CAD-Preview-only (VSCode-MDPA-Preview uses one-tone toolbar icons).",
+});
+
+export function unallowedTokenDrift(tokens, allowList = ALLOWED_TOKEN_DRIFT) {
+  const unallowed = [];
+  for (const n of tokens.onlyHere) {
+    if (!(n in allowList)) unallowed.push(`only here: ${n}`);
+  }
+  for (const n of tokens.onlyThere) {
+    if (!(n in allowList)) unallowed.push(`only there: ${n}`);
+  }
+  for (const c of tokens.changed) {
+    if (!(c.name in allowList)) unallowed.push(`changed: ${c.name} (here=${c.here}, there=${c.there})`);
+  }
+  return unallowed;
+}
+
+export function formatReport(tokens, icons, allowList = ALLOWED_TOKEN_DRIFT) {
   const lines = [];
   const tokenDrift = tokens.onlyHere.length + tokens.onlyThere.length + tokens.changed.length;
   const iconDrift = icons.onlyHere.length + icons.onlyThere.length;
   lines.push(`Tokens: ${tokenDrift === 0 ? "in sync" : `${tokenDrift} difference(s)`}`);
-  for (const n of tokens.onlyHere) lines.push(`  only here:  ${n}`);
-  for (const n of tokens.onlyThere) lines.push(`  only there: ${n}`);
+  for (const n of tokens.onlyHere) lines.push(`  only here:  ${n}${n in allowList ? ` (allowed: ${allowList[n]})` : ""}`);
+  for (const n of tokens.onlyThere) lines.push(`  only there: ${n}${n in allowList ? ` (allowed: ${allowList[n]})` : ""}`);
   for (const c of tokens.changed) lines.push(`  changed:    ${c.name}  here=${c.here}  there=${c.there}`);
   lines.push(`Icons: ${iconDrift === 0 ? "in sync" : `${iconDrift} difference(s)`}`);
   for (const n of icons.onlyHere) lines.push(`  only here:  ${n}`);
@@ -88,7 +107,14 @@ export async function run(argv, root = new URL("../", import.meta.url)) {
     console.log(`ui-drift-check: skipped (${err instanceof Error ? err.message : err})`);
     return 0;
   }
-  console.log(formatReport(diffTokens(extractUiTokens(here.css), extractUiTokens(there.css)), diffIds(extractIconIds(here.icons), extractIconIds(there.icons))));
+  const tokenDiff = diffTokens(extractUiTokens(here.css), extractUiTokens(there.css));
+  const iconDiff = diffIds(extractIconIds(here.icons), extractIconIds(there.icons));
+  console.log(formatReport(tokenDiff, iconDiff));
+  const bad = unallowedTokenDrift(tokenDiff);
+  if (bad.length > 0) {
+    console.error(`ui-drift-check: ${bad.length} unallowed token difference(s):\n  ${bad.join("\n  ")}`);
+    return 1;
+  }
   return 0;
 }
 

@@ -27,6 +27,8 @@ export interface ViewerDefaults {
   ribbon: boolean;
   /** `cadPreview.tessellationQuality`: B-rep display tessellation density. */
   tessellationQuality: TessellationQuality;
+  /** `cadPreview.keymap`: optional command-id -> key overrides for single-key shortcuts. */
+  keymap: Record<string, string>;
 }
 
 export const DEFAULT_VIEWER_DEFAULTS: ViewerDefaults = {
@@ -38,9 +40,19 @@ export const DEFAULT_VIEWER_DEFAULTS: ViewerDefaults = {
   navigationPreset: "default",
   ribbon: true,
   tessellationQuality: DEFAULT_TESSELLATION_QUALITY,
+  keymap: {},
 };
 
 const HEX_COLOR_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
+
+function normalizeKeymap(raw: unknown): Record<string, string> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof v === "string") out[k] = v;
+  }
+  return out;
+}
 
 /**
  * Validates a raw `workspace.getConfiguration("cadPreview")` snapshot into a
@@ -80,5 +92,6 @@ export function normalizeViewerDefaults(raw: unknown): ViewerDefaults {
     navigationPreset: normalizeNavigationPreset(o.navigationPreset),
     ribbon,
     tessellationQuality: normalizeTessellationQuality(o.tessellationQuality),
+    keymap: normalizeKeymap(o.keymap),
   };
 }

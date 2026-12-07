@@ -78,6 +78,20 @@ describe("serializePlanesJson", () => {
     expect(parsed.version).toBe(PLANES_SIDECAR_VERSION);
     expect(parsed.source).toBe("bull.stp");
   });
+
+  it("omits coordType when cartesian and preserves cylindrical/spherical + orthogonalized xAxis", () => {
+    const text = serializePlanesJson("shaft.stp", [
+      plane({ id: "plane-0", coordType: "cartesian" }),
+      plane({ id: "plane-1", coordType: "cylindrical", xAxis: [2, 0, 5] }),
+    ]);
+    const parsedJson = JSON.parse(text);
+    expect(parsedJson.planes[0].coordType).toBeUndefined();
+    expect(parsedJson.planes[1].coordType).toBe("cylindrical");
+    const roundTripped = parsePlanesJson(text);
+    expect(roundTripped[0].coordType).toBeUndefined();
+    expect(roundTripped[1].coordType).toBe("cylindrical");
+    expect(roundTripped[1].xAxis).toEqual([1, 0, 0]);
+  });
 });
 
 describe("nextPlaneId", () => {

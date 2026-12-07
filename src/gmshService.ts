@@ -2012,25 +2012,53 @@ export function computeQualityAndWorstElements(
     // needs no per-element pairing, so whole-model tag=-1 ordering is
     // irrelevant. Any failure (or length mismatch) omits the field rather
     // than failing the generate — the minSICN summary is unaffected.
-    if (dimension === 3 && elementOrder === 2) {
-      try {
-        const ti = els.elementTypes.findIndex((t) => t === 11);
-        if (ti >= 0 && els.elementTags[ti].length > 0) {
-          const jac = gmsh.model.mesh.getJacobians(11, TET10_SAMPLE_POINTS, -1) as { determinants: number[] };
-          const perPoint = TET10_SAMPLE_POINTS.length / 3;
-          if (Array.isArray(jac.determinants) && jac.determinants.length === els.elementTags[ti].length * perPoint) {
-            let invalid = 0;
-            for (let e = 0; e < els.elementTags[ti].length; e++) {
-              for (let p = 0; p < perPoint; p++) {
-                if (jac.determinants[e * perPoint + p] < 0) { invalid++; break; }
+    if ((dimension === 2 || dimension === 3) && elementOrder === 2) {
+      let invalid = 0;
+      let checkedAny = false;
+      for (let t = 0; t < els.elementTypes.length; t++) {
+        const elType = els.elementTypes[t];
+        const info = GMSH_ELEMENT_TYPES.get(elType);
+        if (!info || info.dim !== dim || info.order !== 2) continue;
+        const tagsForType = els.elementTags[t];
+        if (!tagsForType || tagsForType.length === 0) continue;
+        try {
+          let pts: number[] | null = null;
+          let perPoint = 0;
+          if (typeof gmsh.model.mesh.getElementProperties === "function") {
+            const props = gmsh.model.mesh.getElementProperties(elType) as { numNodes: number; localNodeCoord: number[] };
+            const lc = props?.localNodeCoord;
+            if (Array.isArray(lc) && props.numNodes > 0) {
+              const stride = Math.floor(lc.length / props.numNodes);
+              if (stride >= 2) {
+                pts = [];
+                for (let n = 0; n < props.numNodes; n++) {
+                  pts.push(lc[n * stride], lc[n * stride + 1], stride >= 3 ? lc[n * stride + 2] : 0);
+                }
+                perPoint = props.numNodes;
               }
             }
-            quality.invalidElements = invalid;
+          } else if (elType === 11) {
+            pts = TET10_SAMPLE_POINTS;
+            perPoint = TET10_SAMPLE_POINTS.length / 3;
           }
+          if (!pts || perPoint <= 0) continue;
+          const jac = gmsh.model.mesh.getJacobians(elType, pts, -1) as { determinants: number[] };
+          if (Array.isArray(jac.determinants) && jac.determinants.length === tagsForType.length * perPoint) {
+            checkedAny = true;
+            for (let e = 0; e < tagsForType.length; e++) {
+              for (let p = 0; p < perPoint; p++) {
+                if (jac.determinants[e * perPoint + p] <= 0) {
+                  invalid++;
+                  break;
+                }
+              }
+            }
+          }
+        } catch {
+          /* Jacobian unavailable for this element type — continue with remaining types */
         }
-      } catch {
-        /* Jacobian unavailable — quality summary stands without the count */
       }
+      if (checkedAny) quality.invalidElements = invalid;
     }
     if (dimension !== 3) return { quality };
 

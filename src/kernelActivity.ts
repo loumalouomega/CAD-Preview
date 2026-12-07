@@ -64,6 +64,7 @@ export const KERNELS_BY_FUNCTION: Record<keyof DocumentPipeline, readonly Kernel
   rebindPartsAcrossOps: O,
   rebindPartsAcrossSave: O,
   resolveBucketSelector: O,
+  selectEntitiesBRep: O,
   synthesizeSelector: O,
   resolvePartSelectors: O,
   // Browser render + an in-process B-rep load; no separate WASM kernel of its own.

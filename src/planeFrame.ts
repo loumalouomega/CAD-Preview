@@ -1,6 +1,10 @@
-import type { ConstructionPlane } from "./protocol";
+import type { ConstructionPlane, CoordSystemType } from "./protocol";
 
 export type Vec3 = [number, number, number];
+
+function dot(a: Vec3, b: Vec3): number {
+  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+}
 
 /**
  * Deterministic 2D frame for authoring profiles on a named construction
@@ -97,3 +101,90 @@ export function profilePlacementFromPlane(
   if (!upN) return null;
   return { center, normal: n, up: upN };
 }
+
+export interface CoordSystemAxes {
+  origin: Vec3;
+  xAxis: Vec3;
+  yAxis: Vec3;
+  zAxis: Vec3;
+}
+
+/**
+ * Resolves the right-handed orthonormal triad `(xAxis, yAxis, zAxis)` at
+ * `plane.point`. `zAxis` is `norm(plane.normal)`. When `plane.xAxis` is
+ * present, it is orthogonalized against `zAxis` and normalized; otherwise the
+ * deterministic `planeBasis(zAxis)[0]` is used.
+ */
+export function coordSystemAxes(
+  plane: Pick<ConstructionPlane, "point" | "normal" | "xAxis">
+): CoordSystemAxes | null {
+  if (!plane.point.every(Number.isFinite)) return null;
+  const zAxis = norm(plane.normal);
+  if (!zAxis) return null;
+  let xAxis: Vec3 | null = null;
+  if (plane.xAxis && plane.xAxis.every(Number.isFinite)) {
+    const d = dot(plane.xAxis, zAxis);
+    xAxis = norm([
+      plane.xAxis[0] - d * zAxis[0],
+      plane.xAxis[1] - d * zAxis[1],
+      plane.xAxis[2] - d * zAxis[2],
+    ]);
+  }
+  if (!xAxis) {
+    const basis = planeBasis(zAxis);
+    if (!basis) return null;
+    xAxis = basis[0];
+  }
+  const yAxis = norm(cross(zAxis, xAxis));
+  if (!yAxis) return null;
+  return { origin: [...plane.point], xAxis, yAxis, zAxis };
+}
+
+export interface TransformedCoordPoint {
+  type: CoordSystemType;
+  /** Local Cartesian coordinates `[x, y, z]` in model units. */
+  cartesian: Vec3;
+  /** Coordinates in the system's own convention:
+   *  - cartesian: `[x, y, z]`
+   *  - cylindrical: `[r, thetaDeg, z]`
+   *  - spherical: `[r, thetaDeg, phiDeg]` */
+  coords: Vec3;
+}
+
+/**
+ * Transforms a world-space point into a named local coordinate system.
+ * Cylindrical uses `(r, thetaDeg, z)` with `thetaDeg = atan2(y, x)` in `[-180, 180]`.
+ * Spherical uses `(r, thetaDeg, phiDeg)` with `thetaDeg = atan2(y, x)` and
+ * `phiDeg = acos(z / r)` in `[0, 180]` (`0` when `r ≈ 0`).
+ */
+export function transformPointToSystem(
+  plane: Pick<ConstructionPlane, "point" | "normal" | "xAxis" | "coordType">,
+  worldPoint: Vec3
+): TransformedCoordPoint | null {
+  if (!worldPoint.every(Number.isFinite)) return null;
+  const axes = coordSystemAxes(plane);
+  if (!axes) return null;
+  const d: Vec3 = [
+    worldPoint[0] - axes.origin[0],
+    worldPoint[1] - axes.origin[1],
+    worldPoint[2] - axes.origin[2],
+  ];
+  const x = dot(d, axes.xAxis);
+  const y = dot(d, axes.yAxis);
+  const z = dot(d, axes.zAxis);
+  const type: CoordSystemType = plane.coordType ?? "cartesian";
+  if (type === "cylindrical") {
+    const r = Math.hypot(x, y);
+    const thetaDeg = r > 1e-12 ? (Math.atan2(y, x) * 180) / Math.PI : 0;
+    return { type, cartesian: [x, y, z], coords: [r, thetaDeg, z] };
+  }
+  if (type === "spherical") {
+    const r = Math.hypot(x, y, z);
+    const rho = Math.hypot(x, y);
+    const thetaDeg = rho > 1e-12 ? (Math.atan2(y, x) * 180) / Math.PI : 0;
+    const phiDeg = r > 1e-12 ? (Math.acos(Math.max(-1, Math.min(1, z / r))) * 180) / Math.PI : 0;
+    return { type, cartesian: [x, y, z], coords: [r, thetaDeg, phiDeg] };
+  }
+  return { type: "cartesian", cartesian: [x, y, z], coords: [x, y, z] };
+}
+

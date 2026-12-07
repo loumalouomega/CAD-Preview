@@ -1,5 +1,5 @@
 import { importRuntimePackage } from "./runtimePackage";
-import { normalizeQualityGate } from "./meshQualityGate";
+import { computePartQualityGates, normalizeQualityGate } from "./meshQualityGate";
 import type { QualityGateResult } from "./meshQualityGate";
 import { remeshMmg } from "./mmgService";
 import { prepareMmgMesh, harvestMmgMesh } from "./mmgMesh";
@@ -1885,7 +1885,24 @@ export async function checkMeshQuality(
   m.FS.writeFile(inPath, Buffer.from(gmshMshText, "utf8"));
   try {
     const mesh = m.readMesh(inPath, "gmsh");
-    return normalizeQualityGate(m.checkQuality(mesh, spec, options.maxInverted ?? 0, options.maxDegenerate ?? 0));
+    const gate = normalizeQualityGate(m.checkQuality(mesh, spec, options.maxInverted ?? 0, options.maxDegenerate ?? 0));
+    if (mesh.field_data && Object.keys(mesh.field_data).length > 0 && mesh.cell_data?.["gmsh:physical"]) {
+      try {
+        const qmesh = m.attachQuality(mesh, []);
+        const parts = computePartQualityGates({
+          fieldData: qmesh.field_data ?? mesh.field_data,
+          physicalBlocks: qmesh.cell_data?.["gmsh:physical"] ?? mesh.cell_data["gmsh:physical"],
+          cellData: qmesh.cell_data ?? {},
+          checks: gate.checks,
+          maxInverted: options.maxInverted,
+          maxDegenerate: options.maxDegenerate,
+        });
+        if (parts.length > 0) gate.parts = parts;
+      } catch {
+        /* per-Part attachQuality unavailable — whole-mesh gate stands */
+      }
+    }
+    return gate;
   } catch (err) {
     throw wrapMeshioFault(err);
   } finally {

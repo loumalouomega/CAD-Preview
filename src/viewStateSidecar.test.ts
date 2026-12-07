@@ -423,3 +423,42 @@ describe("view-state: Browser section open flag", () => {
     expect(parseViewStateJson(bad)?.browserOpen).toBeUndefined();
   });
 });
+
+describe("view-state: entityLabels flag", () => {
+  it("round-trips true as a top-level sibling and omits when false", () => {
+    const text = serializeViewStateJson("a.stp", { ...validView, entityLabels: true });
+    const file = JSON.parse(text);
+    expect(file.entityLabels).toBe(true);
+    expect(file.view.entityLabels).toBeUndefined();
+    expect(parseViewStateJson(text)?.entityLabels).toBe(true);
+    expect(JSON.parse(serializeViewStateJson("a.stp", validView)).entityLabels).toBeUndefined();
+  });
+});
+
+describe("view-state: roleGlyphs flag", () => {
+  it("round-trips true as a top-level sibling and omits when false", () => {
+    const text = serializeViewStateJson("a.stp", { ...validView, roleGlyphs: true });
+    const file = JSON.parse(text);
+    expect(file.roleGlyphs).toBe(true);
+    expect(file.view.roleGlyphs).toBeUndefined();
+    expect(parseViewStateJson(text)?.roleGlyphs).toBe(true);
+    expect(JSON.parse(serializeViewStateJson("a.stp", validView)).roleGlyphs).toBeUndefined();
+  });
+});
+
+describe("view-state: multi-plane clipPlanes and clipBox", () => {
+  it("round-trips multiple section planes and section box as top-level siblings, omitting when absent", () => {
+    const text = serializeViewStateJson("a.stp", {
+      ...validView,
+      clip: { axis: "x", offsetFrac: 0.2 },
+      clipPlanes: [{ axis: "x", offsetFrac: 0.2 }, { axis: "y", offsetFrac: -0.3 }],
+      clipBox: { minFrac: [-0.5, -0.5, -0.5], maxFrac: [0.5, 0.5, 0.5] },
+    });
+    const parsed = parseViewStateJson(text);
+    expect(parsed?.clipPlanes).toEqual([{ axis: "x", offsetFrac: 0.2 }, { axis: "y", offsetFrac: -0.3 }]);
+    expect(parsed?.clipBox).toEqual({ minFrac: [-0.5, -0.5, -0.5], maxFrac: [0.5, 0.5, 0.5] });
+    const plain = JSON.parse(serializeViewStateJson("a.stp", validView));
+    expect(plain.clipPlanes).toBeUndefined();
+    expect(plain.clipBox).toBeUndefined();
+  });
+});

@@ -10,15 +10,24 @@
 // protocol stream the instant a model loads. Rebind them to stderr BEFORE
 // anything can initialize a WASM factory. StdioServerTransport writes to
 // process.stdout directly, so it is unaffected.
-/* eslint-disable no-console */
-console.log = console.error.bind(console);
-console.info = console.error.bind(console);
-console.warn = console.error.bind(console);
-console.debug = console.error.bind(console);
-/* eslint-enable no-console */
+const IS_CLI_ENTRY =
+  typeof require !== "undefined" &&
+  typeof module !== "undefined" &&
+  require.main === module &&
+  process.env.CAD_PREVIEW_MCP_NO_START !== "1";
+
+if (IS_CLI_ENTRY) {
+  /* eslint-disable no-console */
+  console.log = console.error.bind(console);
+  console.info = console.error.bind(console);
+  console.warn = console.error.bind(console);
+  console.debug = console.error.bind(console);
+  /* eslint-enable no-console */
+}
 
 import * as path from "path";
 import { randomUUID } from "node:crypto";
+import { summarizeZodParam, type RegisteredToolMeta } from "./docRefGenerator";
 import { McpServer, ResourceTemplate } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import type { RequestHandlerExtra } from "@modelcontextprotocol/sdk/shared/protocol.js";
@@ -64,6 +73,7 @@ import {
   checkInterferenceTool,
   checkInterferenceAllTool,
   resolveSelectorTool,
+  selectEntitiesTool,
   synthesizeSelectorTool,
   renderSnapshotTool,
   renderOpsPrefixTool,
@@ -279,12 +289,53 @@ const server = new McpServer({ name: "cad-preview", version: "1.0.0" }, { instru
 // survive parsing), hand the handler exactly the declared keys it always got,
 // and report the rest as a warning with the nearest declared key. Warn-only on
 // purpose: some clients add keys of their own (see src/mcpErrors.ts).
+export const REGISTERED_TOOLS: RegisteredToolMeta[] = [];
+
+export const MCP_WRITE_TOOLS: ReadonlySet<string> = new Set([
+  ...Object.keys(REVISION_GUARDED_TOOLS),
+  "save_model",
+  "export_brep",
+  "export_mesh",
+  "export_tessellated_stl",
+  "export_svg_silhouette",
+  "export_technical_drawing",
+  "export_drawing_sheet",
+  "batch_export",
+  "generate_mesh",
+  "remesh_mesh",
+  "transform_mesh",
+  "promote_mesh_to_brep",
+  "repair_mesh",
+  "fit_mesh_to_cad",
+  "mesh_cad_surface",
+  "iga_refine",
+  "decompose_to_primitives",
+  "download_standard_part",
+  "save_preprocess",
+  "load_preprocess",
+  "save_parametric_script",
+  "save_mesh_preset",
+  "save_sheet_template",
+]);
+
+function recordToolMeta(name: string, description: string, shape: Record<string, unknown> | undefined): void {
+  const params = shape
+    ? Object.entries(shape).map(([paramName, schema]) => ({
+        name: paramName,
+        ...summarizeZodParam(schema),
+      }))
+    : [];
+  REGISTERED_TOOLS.push({ name, description, params });
+}
+
 {
   const baseRegisterTool = server.registerTool.bind(server) as (name: string, config: any, cb: any) => unknown;
   (server as unknown as { registerTool: typeof baseRegisterTool }).registerTool = (name, config, cb) => {
     const shape = config?.inputSchema;
+    const desc = typeof config?.description === "string" ? config.description : "";
     // No schema (describe_capabilities) or an already-built zod schema: untouched.
     if (!shape || typeof shape !== "object" || typeof shape.safeParse === "function" || "_zod" in shape) {
+      recordToolMeta(name, desc, undefined);
       return baseRegisterTool(name, config, cb);
     }
     // Revision guard (src/mcpRevision.ts): a tool that writes a sidecar gains
@@ -320,6 +371,7 @@ const server = new McpServer({ name: "cad-preview", version: "1.0.0" }, { instru
             ),
         }
       : fullShape;
+    recordToolMeta(name, desc, shapeWithConfiguration as Record<string, unknown>);
     const known = Object.keys(shapeWithConfiguration);
     return baseRegisterTool(name, { ...config, inputSchema: z.looseObject(shapeWithConfiguration) }, async (rawArgs: unknown, extra: unknown) => {
       let args = rawArgs;
@@ -615,9 +667,13 @@ server.registerTool(
         .tuple([z.number(), z.number(), z.number()])
         .optional()
         .describe("Direction vector for the signed axis component; need not be unit length"),
+      coordSystem: z
+        .string()
+        .optional()
+        .describe("Optional named local coordinate system (plane id or name); reports fromPoint/toPoint in that system (Cartesian, cylindrical [r, thetaDeg, z], or spherical [r, thetaDeg, phiDeg])"),
     },
   },
-  wrap((args: { path: string; from: string; to: string; axis?: [number, number, number] }) => measureTool(ctx, args))
+  wrap((args: { path: string; from: string; to: string; axis?: [number, number, number]; coordSystem?: string }) => measureTool(ctx, args))
 );
 
 server.registerTool(
@@ -735,6 +791,22 @@ server.registerTool(
 );
 
 server.registerTool(
+  "select_entities",
+  {
+    description:
+      "Select B-rep faces by growing across tangent/smooth edges from a seed face (growFrom + maxAngleDeg, default 20°, using exact OCCT pcurve normals; 0° selects only the seed) or by matching surface type and analytic parameters (similarTo — cylinders/spheres by radius, cones by radius + half-angle, tori by major + minor radii, planes by normal + offset). Facts only; never silently includes a face beyond the angle. Read-only, never mutates the model. B-rep sources only headless.",
+    inputSchema: {
+      path: modelPath,
+      growFrom: z.string().optional().describe("Seed face id (e.g. face-0) to grow across edges whose dihedral angle is <= maxAngleDeg"),
+      maxAngleDeg: z.number().min(0).max(180).optional().describe("Maximum dihedral angle in degrees for growFrom (default 20; 0 selects only the seed)"),
+      similarTo: z.string().optional().describe("Seed face id (e.g. face-0) to match all faces with the same surface type and analytic parameters"),
+      tol: z.number().min(0).optional().describe("Optional geometric tolerance in model units for similarTo (defaults to max(1e-3, 1e-4 * bboxDiagonal))"),
+    },
+  },
+  wrap((args: { path: string; growFrom?: string; maxAngleDeg?: number; similarTo?: string; tol?: number }) => selectEntitiesTool(ctx, args))
+);
+
+server.registerTool(
   "synthesize_selector",
   {
     description:
@@ -800,6 +872,14 @@ server.registerTool(
       tessellationQuality: z.string().optional().describe(
         "B-rep only: draft | standard | fine. Omit for today's density (`standard` — omitting is indistinguishable from passing it). `fine` is ~3x the triangles of `standard` and `draft` roughly half, so it costs real time on a large model. An unrecognized value warns and falls back. The response reports the `tessellation` actually used (quality + deflections + triangleCount). Most visible under the wireframe displayMode, where the tessellation structure IS the picture; under shading, faceting is partly hidden either way."
       ),
+      entityLabels: z
+        .union([z.boolean(), z.enum(["surface", "line", "volume", "point"])])
+        .optional()
+        .describe("Draw decluttered entity id labels on each rendered view (true = surfaces, or specify surface/line/volume/point)."),
+      roleGlyphs: z
+        .boolean()
+        .optional()
+        .describe("Draw decluttered Part simulation role glyphs (inlet/outlet/load arrows, fixed supports, walls, symmetry) on each rendered view."),
     },
   },
   wrap(
@@ -812,6 +892,8 @@ server.registerTool(
       view?: SnapshotView;
       composite?: boolean;
       tessellationQuality?: string;
+      entityLabels?: boolean | "surface" | "line" | "volume" | "point";
+      roleGlyphs?: boolean;
     }) => renderSnapshotTool(ctx, args)
   )
 );
@@ -2262,7 +2344,13 @@ server.registerTool(
       points: z.array(z.string()).optional().describe("point-N ids"),
       meshSize: z.number().nullable().optional().describe("Target element size for local refinement; null clears"),
       density: z.number().nullable().optional().describe("Material density in g/cm3 (> 0); drives generate_bom mass and get_mass_properties mass for a solid-N in the Part; null clears"),
-      material: z.string().optional().describe("Bundled material name (steel, stainless steel, aluminium, copper, brass, titanium, abs, pla, petg, nylon, water) resolved to a density NUMBER on write; ignored when density is given"),
+      material: z.string().nullable().optional().describe("Bundled material name (steel, stainless steel, aluminium, copper, brass, titanium, abs, pla, petg, nylon, water) resolved to a density NUMBER + material intent snapshot on write; null clears material"),
+      role: z
+        .enum(["inlet", "outlet", "wall", "symmetry", "fixed", "loaded", "interface", "contact-primary", "contact-secondary", "far-field", "free"])
+        .nullable()
+        .optional()
+        .describe("Simulation boundary/domain role for downstream case builders; null clears"),
+      axes: z.string().nullable().optional().describe("Name (or id) of a local coordinate system from <model>.planes.json; null clears"),
       meshGrading: z
         .object({
           sizeAtWall: z.number().describe("Element size at/within distNear of the part's entities (> 0)"),
@@ -2305,7 +2393,9 @@ server.registerTool(
       points?: string[];
       meshSize?: number | null;
       density?: number | null;
-      material?: string;
+      material?: string | null;
+      role?: import("./protocol").PartRole | null;
+      axes?: string | null;
       meshGrading?: { sizeAtWall: number; sizeFar: number; distNear: number; distFar: number } | null;
       meshStructured?: { divisions: number } | null;
       meshBoundaryLayer?: { wallSize: number; growthRatio: number; thickness: number; quads?: boolean } | null;
@@ -2326,6 +2416,8 @@ server.registerTool(
       point: z.array(z.number()).length(3).optional().describe("A point ON the plane, e.g. inspect's planeOrigin"),
       normal: z.array(z.number()).length(3).optional().describe("Plane normal (normalized on write), e.g. inspect's normal"),
       derivedFrom: z.string().optional().describe("Display-only provenance, e.g. \"face-12\" — never resolved back to geometry"),
+      coordType: z.enum(["cartesian", "cylindrical", "spherical"]).optional().describe("Local coordinate system type (default cartesian; cylindrical reports [r, thetaDeg, z], spherical reports [r, thetaDeg, phiDeg])"),
+      xAxis: z.array(z.number()).length(3).optional().describe("Optional in-plane first axis (orthogonalized to normal); omit for deterministic default"),
       midplaneOf: z.array(z.string()).length(2).optional().describe("Two plane-N ids; create a midplane halfway between them (normals must be parallel)"),
       remove: z.boolean().optional().describe("Remove the plane with this id instead of upserting"),
     },
@@ -2338,6 +2430,9 @@ server.registerTool(
       point?: number[];
       normal?: number[];
       derivedFrom?: string;
+      coordType?: "cartesian" | "cylindrical" | "spherical";
+      xAxis?: number[];
+      midplaneOf?: string[];
       remove?: boolean;
     }) => setPlane(args)
   )
@@ -2915,7 +3010,9 @@ async function main(): Promise<void> {
   console.error(`cad-preview MCP server ready (extensionPath: ${extensionPath})`);
 }
 
-main().catch((err) => {
-  console.error("cad-preview MCP server failed to start:", err);
-  process.exit(1);
-});
+if (IS_CLI_ENTRY) {
+  main().catch((err) => {
+    console.error("cad-preview MCP server failed to start:", err);
+    process.exit(1);
+  });
+}

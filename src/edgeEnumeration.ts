@@ -321,3 +321,53 @@ function dihedralAngleDeg(oc: any, edge: any, faceA: any, faceB: any, cleanup: A
   const clamped = Math.max(-1, Math.min(1, dot));
   return (Math.acos(clamped) * 180) / Math.PI;
 }
+
+export interface FaceNeighbor {
+  neighbor: string;
+  angleDeg: number;
+}
+
+/**
+ * Builds an undirected face-adjacency graph (`face-N` -> neighbors with
+ * minimum dihedral angle in degrees) using the same `BRepAdaptor_Curve2d`
+ * pcurve normal lookup as {@link classifyEdgeSmoothness}.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function buildFaceAdjacency(
+  oc: any,
+  shape: any,
+  cleanup: Array<{ delete(): void }>
+): Map<string, FaceNeighbor[]> {
+  const { faces, edgeFaces } = buildEdgeFaceAdjacency(oc, shape, cleanup);
+  const adj = new Map<number, Map<number, number>>();
+  const addEdge = (a: number, b: number, angle: number): void => {
+    let row = adj.get(a);
+    if (!row) {
+      row = new Map<number, number>();
+      adj.set(a, row);
+    }
+    const prev = row.get(b);
+    if (prev === undefined || angle < prev) row.set(b, angle);
+  };
+  for (const bucket of edgeFaces.values()) {
+    for (const entry of bucket) {
+      const unique = [...new Set(entry.faceIdxs)];
+      if (unique.length !== 2) continue;
+      const [a, b] = unique;
+      const angle = dihedralAngleDeg(oc, entry.edge, faces[a], faces[b], cleanup);
+      if (angle === null) continue;
+      addEdge(a, b, angle);
+      addEdge(b, a, angle);
+    }
+  }
+  const out = new Map<string, FaceNeighbor[]>();
+  for (let i = 0; i < faces.length; i++) {
+    const row = adj.get(i);
+    const list: FaceNeighbor[] = [];
+    if (row) {
+      for (const [n, angleDeg] of row) list.push({ neighbor: `face-${n}`, angleDeg });
+    }
+    out.set(`face-${i}`, list);
+  }
+  return out;
+}

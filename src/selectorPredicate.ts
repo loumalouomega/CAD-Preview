@@ -26,7 +26,8 @@
  * disagree on what "planar" or "area ≥ X" means.
  */
 
-import type { SurfaceType } from "./entityFacts";
+import type { EntityFacts, SurfaceType } from "./entityFacts";
+import { findSimilarFaces, growFaceIds, type FaceAdjacencyNeighbor } from "./faceSimilarity";
 import type { Vec3 } from "./editOps";
 
 /** Shared by value with `selectFilters.ts`'s `DEFAULT_DIRECTION_TOLERANCE_DEG`
@@ -48,7 +49,11 @@ export type FacePredicate =
   | { kind: "plane"; point: Vec3; normal: Vec3; tol?: number }
   | { kind: "normal"; dir: Vec3; toleranceDeg?: number }
   | { kind: "areaGte"; value: number }
-  | { kind: "areaLte"; value: number };
+  | { kind: "areaLte"; value: number }
+  /** Rule: connected faces reachable from `seed` across edges with dihedral angle <= `maxAngleDeg`. */
+  | { kind: "growToAngle"; seed: string; maxAngleDeg: number }
+  /** Rule: faces of the same surface type and analytic parameters as `seed`. */
+  | { kind: "similarTo"; seed: string; tol?: number };
 
 export type SelectorRank = { by: "area"; order: "max" | "min"; n: number };
 
@@ -76,6 +81,10 @@ export interface FilterableFace {
  */
 export interface FilterContext {
   diagonal: number;
+  /** Face adjacency graph (`face-N` -> neighbors with dihedral angle), for `growToAngle`. */
+  adjacency?: ReadonlyMap<string, ReadonlyArray<FaceAdjacencyNeighbor>>;
+  /** All faces with `surfaceParams`, for `similarTo`. */
+  allFaces?: ReadonlyArray<import("./faceSimilarity").FaceSurfaceEntry>;
 }
 
 /** Default relative tolerance of rule leaves (shared by value with `entityRebind`'s `1e-3 × bboxDiagonal`). */
@@ -166,6 +175,16 @@ export function validateFacePredicate(raw: unknown): FacePredicate | null {
     case "areaLte":
       if (typeof r.value !== "number" || !Number.isFinite(r.value)) return null;
       return { kind: r.kind, value: r.value };
+    case "growToAngle":
+      if (typeof r.seed !== "string" || !/^face-\d+$/.test(r.seed)) return null;
+      if (typeof r.maxAngleDeg !== "number" || !Number.isFinite(r.maxAngleDeg) || r.maxAngleDeg < 0 || r.maxAngleDeg > 180) return null;
+      return { kind: "growToAngle", seed: r.seed, maxAngleDeg: r.maxAngleDeg };
+    case "similarTo": {
+      if (typeof r.seed !== "string" || !/^face-\d+$/.test(r.seed)) return null;
+      const tol = validTol(r.tol);
+      if (tol === null) return null;
+      return { kind: "similarTo", seed: r.seed, ...(tol !== undefined ? { tol } : {}) };
+    }
     default:
       return null;
   }
@@ -244,12 +263,16 @@ export function matchesFacePredicate(face: FilterableFace, predicate: FacePredic
       return face.area !== null && face.area >= predicate.value - 1e-9;
     case "areaLte":
       return face.area !== null && face.area <= predicate.value + 1e-9;
+    case "growToAngle":
+      return ctx?.adjacency ? growFaceIds(ctx.adjacency, predicate.seed, predicate.maxAngleDeg).includes(face.id) : false;
+    case "similarTo":
+      return ctx?.allFaces ? findSimilarFaces(ctx.allFaces, predicate.seed, tolOf(predicate.tol, ctx)).includes(face.id) : false;
   }
 }
 
 /** Applies one predicate to a face list, preserving input order. */
 export function filterFaces(faces: FilterableFace[], predicate: FacePredicate, ctx?: FilterContext): FilterableFace[] {
-  return faces.filter((f) => matchesFacePredicate(f, predicate, ctx));
+  return applyFaceFilter(faces, predicate, ctx);
 }
 
 /** Applies an induced filter layer — one leaf or an AND-conjunction — to a
@@ -261,7 +284,20 @@ export function applyFaceFilter(
   ctx?: FilterContext
 ): FilterableFace[] {
   const leaves = Array.isArray(filter) ? filter : [filter];
-  return faces.filter((f) => leaves.every((leaf) => matchesFacePredicate(f, leaf, ctx)));
+  const precomputed = new Map<FacePredicate, Set<string>>();
+  for (const leaf of leaves) {
+    if (leaf.kind === "growToAngle") {
+      precomputed.set(leaf, new Set(ctx?.adjacency ? growFaceIds(ctx.adjacency, leaf.seed, leaf.maxAngleDeg) : []));
+    } else if (leaf.kind === "similarTo") {
+      precomputed.set(leaf, new Set(ctx?.allFaces ? findSimilarFaces(ctx.allFaces, leaf.seed, tolOf(leaf.tol, ctx)) : []));
+    }
+  }
+  return faces.filter((f) =>
+    leaves.every((leaf) => {
+      const set = precomputed.get(leaf);
+      return set ? set.has(f.id) : matchesFacePredicate(f, leaf, ctx);
+    })
+  );
 }
 
 /**

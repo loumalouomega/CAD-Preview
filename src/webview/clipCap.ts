@@ -81,10 +81,12 @@ export function buildClipCap(
   plane: THREE.Plane,
   center: THREE.Vector3,
   size: number,
-  color: number
+  color: number,
+  otherPlanes: THREE.Plane[] = [],
+  renderOrderBase = 1
 ): THREE.Group {
-  const MARK_ORDER = 1;
-  const CAP_ORDER = 2;
+  const MARK_ORDER = renderOrderBase;
+  const CAP_ORDER = renderOrderBase + 1;
 
   const group = new THREE.Group();
   for (const target of targets) {
@@ -99,6 +101,7 @@ export function buildClipCap(
     metalness: 0.1,
     roughness: 0.75,
     side: THREE.DoubleSide,
+    clippingPlanes: otherPlanes,
     stencilWrite: true,
     stencilRef: 0,
     stencilFunc: THREE.NotEqualStencilFunc,

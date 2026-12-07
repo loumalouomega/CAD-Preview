@@ -3388,6 +3388,41 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
         return;
       }
 
+      if (msg.type === "selectEntitiesRequest") {
+        try {
+          if (!route || route.strategy !== "occt") {
+            throw new Error("Face grow / similarity selection requires a B-rep source.");
+          }
+          const scadWarnings: string[] = [];
+          const src = await this.readOcctSource(document.uri, route.format, scadWarnings);
+          for (const w of scadWarnings) post({ type: "status", text: w });
+          const tailEdits = replayTail(effectiveEdits(), currentBakedThrough);
+          const result = await docPipeline.selectEntitiesBRep(
+            this.context.extensionPath,
+            src.bytes,
+            src.format as Extract<CadFormat, "step" | "iges" | "brep" | "csg">,
+            tailEdits,
+            msg.mode === "grow"
+              ? { growFrom: msg.entityId, maxAngleDeg: msg.maxAngleDeg }
+              : { similarTo: msg.entityId }
+          );
+          post({
+            type: "selectEntitiesReply",
+            requestId: msg.requestId,
+            entityIds: result.entityIds,
+            ...(result.warnings.length > 0 ? { warnings: result.warnings } : {}),
+          });
+        } catch (err) {
+          post({
+            type: "selectEntitiesReply",
+            requestId: msg.requestId,
+            entityIds: [],
+            error: (err as Error).message,
+          });
+        }
+        return;
+      }
+
       if (msg.type === "selectorSynthesizeRequest") {
         try {
           if (!route || route.strategy !== "occt") {
@@ -4497,6 +4532,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
       navigationPreset: cfg.get("navigationPreset"),
       ribbon: cfg.get("ribbon"),
       tessellationQuality: cfg.get("tessellationQuality"),
+      keymap: cfg.get("keymap"),
     });
     post({ type: "viewerDefaults", ...defaults });
   }
