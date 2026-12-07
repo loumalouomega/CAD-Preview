@@ -4360,9 +4360,8 @@ function showHoverTip(entityId: string, x: number, y: number): void {
       p.points.includes(entityId)
   );
   let partLine = "";
-  if (partMatch) {
-    const segs = [partMatch.name];
-    if (partMatch.role) segs.push(partMatch.role);
+  if (partMatch?.role) {
+    const segs = [partMatch.name, partMatch.role];
     const anchor = entityId.startsWith("face-") ? viewer.getSurfaceGlyphAnchor(entityId) : null;
     if (anchor && anchor.area > 0) segs.push(`${anchor.area.toFixed(2)} mm²`);
     partLine = `\n${segs.join(" · ")}`;

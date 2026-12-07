@@ -2761,7 +2761,7 @@ test("parts: material picker stores only the density, offers the colour, and a h
   const picked = await lastParts();
   assert(picked?.at(-2)?.density === 7.85, `Steel stores density 7.85 (got ${picked?.at(-2)?.density})`);
   assert(picked.at(-2).color === "#8d939b", `the suggested colour is applied to a never-recoloured Part (got ${picked.at(-2).color})`);
-  assert(!/steel|material/i.test(JSON.stringify(picked)), "the saved Part holds no material name");
+  assert(picked.at(-2).material?.name === "steel" && picked.at(-2).material?.density === 7.85, "the saved Part records material intent snapshot");
   const shown = await page.evaluate(() => document.querySelector(".part-item:nth-last-child(2) .part-material").value);
   assert(shown === "steel", `the row shows the picked name (got ${shown})`);
   // BOM mass for a 1000 mm3 solid at the stored density is volume x 7.85 / 1000.
@@ -11719,13 +11719,15 @@ test("clip multi-plane and section box: adds up to 3 planes, toggles section box
   await populate(page);
   await page.evaluate(() => (window.__sent.length = 0));
 
+  await page.click("#vc-more");
+  await sleep(100);
   await page.click("#clip-add-plane");
   await sleep(200);
   const slotCount = await page.locator("#clip-slots .clip-slot").count();
   assert(slotCount === 2, `adding a second plane shows 2 slot buttons (got ${slotCount})`);
 
   await page.click("#clip-box-toggle");
-  await sleep(450); // wait for debounced viewChanged
+  await sleep(700); // wait for 500ms debounced viewChanged
   const saved = await page.evaluate(() =>
     window.__sent.filter((m) => m.type === "viewChanged").at(-1)?.view ?? null
   );

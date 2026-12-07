@@ -654,9 +654,6 @@ export function viewerBodyHtml(): string {
           <button class="clip-axis" id="clip-custom" hidden title="Custom cut plane normal">N</button>
         </div>
         <input type="range" id="clip-offset" class="meshing-slider" min="-100" max="100" value="0" title="Cut plane offset along the active normal">
-        <div id="clip-slots" class="vc-segments" role="group" aria-label="Section planes" hidden></div>
-        <button id="clip-add-plane" title="Add another section plane (up to 3)">+ Plane</button>
-        <button id="clip-box-toggle" title="Toggle 6-plane section box">Box</button>
       </div>
       <span class="vc-div" aria-hidden="true"></span>
       <button id="vc-ortho" title="Toggle orthographic/perspective projection">Persp</button>
@@ -728,7 +725,10 @@ export function viewerBodyHtml(): string {
             <div class="vc-row">
               <button id="clip-from-face" title="Cut along the selected planar face">Face</button>
               <button id="clip-from-points" title="Cut through three selected points">3 Pts</button>
+              <button id="clip-add-plane" title="Add another section plane (up to 3)">+ Plane</button>
+              <button id="clip-box-toggle" title="Toggle 6-plane section box">Box</button>
             </div>
+            <div id="clip-slots" class="vc-row" role="group" aria-label="Section planes" hidden></div>
           </div>
           <!-- Saved construction planes. They sat INSIDE the Clip group back when
                the dock was a row of column groups, because a sixth top-level group
