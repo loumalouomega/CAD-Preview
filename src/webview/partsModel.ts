@@ -95,20 +95,41 @@ export class PartsModel {
     const p = this.parts[index];
     if (!p) return;
     p.density = density;
+    if (density === undefined || p.material?.density !== density) {
+      delete p.material;
+    }
     this.onChange();
   }
 
   /**
-   * Picks a named material: stores ONLY the density (the name is presentation,
-   * as for headless `set_part`). `suggestedColor` replaces the Part's colour
-   * only while it is still the auto-assigned palette colour, so a colour the
-   * user chose is never overwritten. One `onChange`, so it is one persist.
+   * Picks a named material: stores its density (for BOM/mass) and records the
+   * `{ name, density }` simulation-intent snapshot when `name` is supplied.
+   * `suggestedColor` replaces the Part's colour only while it is still the
+   * auto-assigned palette colour.
    */
-  setMaterial(index: number, density: number, suggestedColor?: string): void {
+  setMaterial(index: number, density: number, suggestedColor?: string, name?: string): void {
     const p = this.parts[index];
     if (!p) return;
     p.density = density;
+    if (name) p.material = { name, density };
     if (suggestedColor && PALETTE.includes(p.color)) p.color = suggestedColor;
+    this.onChange();
+  }
+
+  setRole(index: number, role: import("../protocol").PartRole | undefined): void {
+    const p = this.parts[index];
+    if (!p) return;
+    if (role) p.role = role;
+    else delete p.role;
+    this.onChange();
+  }
+
+  setAxes(index: number, axes: string | undefined): void {
+    const p = this.parts[index];
+    if (!p) return;
+    const trimmed = axes?.trim();
+    if (trimmed) p.axes = trimmed;
+    else delete p.axes;
     this.onChange();
   }
 
@@ -218,5 +239,8 @@ function clone(p: Part): Part {
     // object itself is treated as immutable downstream (never mutated in
     // place — resolution returns new arrays), so a shared reference is safe.
     ...(p.selector && p.selectorOpKind ? { selector: p.selector, selectorOpKind: p.selectorOpKind } : {}),
+    ...(p.material ? { material: { ...p.material } } : {}),
+    ...(p.role ? { role: p.role } : {}),
+    ...(p.axes ? { axes: p.axes } : {}),
   };
 }

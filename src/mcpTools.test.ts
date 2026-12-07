@@ -703,6 +703,7 @@ function fakePipeline(overrides: Partial<Pipeline> = {}): Pipeline {
       layerStats: { considered: 0, rebound: 0, dropped: 0 },
     })),
     resolveBucketSelector: vi.fn(async () => ({ ids: [], unresolved: [], matches: [], bindable: true })),
+    selectEntitiesBRep: vi.fn(async () => ({ entityIds: [], warnings: [] })),
     synthesizeSelector: vi.fn(async () => ({ query: null, ids: [], matches: [], bindable: true, reason: "fake" })),
     resolvePartSelectors: vi.fn(async (_ext: string, _bytes: Uint8Array, _format: string, _ops: unknown[], parts: Part[]) => ({
       parts, // identity pass-through by default — matches the real "no selectors / nothing changed" no-op contract
@@ -6908,5 +6909,33 @@ describe("set_configuration (design table)", () => {
     // Without the new options the table keeps its previous shape.
     const plain = await batchExportTool(c, { inputs: [stpModel2], target: "brep", outDir: path.join(dir, "cfg-batch4") });
     expect(plain.table.split("\n")[0]).toBe("input\tstatus\toutputs\tedits_baked\terror\twarnings");
+  });
+});
+
+describe("selectEntitiesTool", () => {
+  it("delegates growFrom and similarTo to pipeline.selectEntitiesBRep and rejects invalid inputs", async () => {
+    const { selectEntitiesTool } = await import("./mcpTools");
+    const c = ctx(
+      fakePipeline({
+        selectEntitiesBRep: vi.fn(async (_ext, _bytes, _fmt, _ops, opts) => ({
+          entityIds: opts.growFrom ? [opts.growFrom, "face-2"] : [opts.similarTo!, "face-5"],
+          warnings: [],
+        })),
+      })
+    );
+
+    const grown = await selectEntitiesTool(c, { path: stpModel, growFrom: "face-1", maxAngleDeg: 15 });
+    expect(grown.supported).toBe(true);
+    expect(grown.entityIds).toEqual(["face-1", "face-2"]);
+    expect(grown.count).toBe(2);
+
+    const sim = await selectEntitiesTool(c, { path: stpModel, similarTo: "face-3", tol: 0.05 });
+    expect(sim.entityIds).toEqual(["face-3", "face-5"]);
+
+    await expect(selectEntitiesTool(c, { path: stpModel })).rejects.toThrow(/exactly one/i);
+    await expect(selectEntitiesTool(c, { path: stpModel, growFrom: "face-1", similarTo: "face-2" })).rejects.toThrow(/exactly one/i);
+    const meshRes = await selectEntitiesTool(c, { path: stlModel, growFrom: "face-1" });
+    expect(meshRes.supported).toBe(false);
+    expect(String((meshRes.warnings as string[])[0])).toMatch(/B-rep/i);
   });
 });

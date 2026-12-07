@@ -852,6 +852,7 @@ Computed "select everything like this one" groups for the right-click context me
 ```typescript
 interface SelectionGroup { id: string; label: string; entities: SelectedEntity[] }
 function selectionGroupsFor(targets: Object3D[], mode: EntityType, entityId: string, toleranceDeg?): SelectionGroup[];
+function growSurfaceFacets(targets: Object3D[], seedEntityId: string, maxAngleDeg: number): SelectedEntity[];
 function facesWithNormalLike(targets: Object3D[], reference: THREE.Vector3, toleranceDeg?): SelectedEntity[];
 function edgesParallelTo(targets: Object3D[], reference: THREE.Vector3, toleranceDeg?): SelectedEntity[];
 ```
@@ -1247,13 +1248,14 @@ interface SearchItem { id; kind: "op" | "action" | "panel"; label; group; keywor
 function fuzzyScore(query: string, text: string): number | null   // every whitespace token must match; prefix > word start > mid-word > subsequence; shorter text wins a tie
 function rankItems(items, query, { limit?, recent? }): SearchItem[] // best of label (1.0) / keywords (0.7) / group (0.4); empty query = recents first
 function opSearchItems(): SearchItem[]                              // one per catalog button; keywords = panel id, COMMAND_TABLE name + aliases, op kinds
+function buildKeymapTable(keymap?): { table: Map<string, KeyCommand>; problems: string[] }
 function resolveKey(e, singleKeys, table?): KeyCommand | null       // search | op | action | repeat
 class LastCommandTracker { opened(id); applied(op); get(); recent(); touch(id) }
 ```
 
-`resolveKey` is the one decision point for keys: Ctrl/Cmd+K opens the search anywhere, `/` only outside a text field; the letters and Shift+R need `singleKeys` and are ignored while typing (`isTextEntryTarget`), with Ctrl/Cmd/Alt held, on auto-repeat and for the view snaps (`viewShortcuts.ts`). The letters come from `CatalogEntry.key` and `ACTION_KEYS` in `opCatalog.ts` — the only place a shortcut is declared.
+`resolveKey` is the one decision point for keys: Ctrl/Cmd+K opens the search anywhere, `/` only outside a text field; the letters and Shift+R need `singleKeys` and are ignored while typing (`isTextEntryTarget`), with Ctrl/Cmd/Alt held, on auto-repeat and for the view snaps (`viewShortcuts.ts`). The letters come from `CatalogEntry.key` and `ACTION_KEYS` in `opCatalog.ts` — the only place a shortcut is declared — and `buildKeymapTable` layers `cadPreview.keymap` overrides on top, reporting unknown ids, built-in shortcut collisions, and duplicate keys (omitting ambiguous keys rather than picking a winner).
 
-`new CommandPalette(host)` takes `openOp(id, body?)`, `isOpAvailable(id)` and `setStatus(text, isError?)`; `main.ts` supplies them (`openOp` is the same `openEditForm` the command bar uses: expand the Edits section, `EditsPanel.openOp`, `prefillFromBody`). `install()` adds one capture-phase `keydown` listener on `window`. `setSingleKeys(on)` is fed from the `"viewerDefaults"` message; `noteApplied(op)` is called from `EditsModel.onPush` so the last applied op's values are what Shift+R refills. The overlay (`#cmd-palette`) is built lazily on first open — no DOM at module scope — and has an explicit `#cmd-palette[hidden]` rule. Toolbar and panel entries are read from the live DOM each time the search opens (every `button` with an id in `#toolbar`, `#file-dropdown` and the dropdown menus, and every visible `#side .side-section` with a `.panel-title`), so a new menu item or panel is searchable with no second list; running one clicks the same element. It draws no canvas (the single WebGL context is untouched), closes any open dropdown when it opens, and on Escape returns focus to the element that had it.
+`new CommandPalette(host)` takes `openOp(id, body?)`, `isOpAvailable(id)` and `setStatus(text, isError?)`; `main.ts` supplies them (`openOp` is the same `openEditForm` the command bar uses: expand the Edits section, `EditsPanel.openOp`, `prefillFromBody`). `install()` adds one capture-phase `keydown` listener on `window`. `setSingleKeys(on)` and `setKeymap(keymap)` are fed from the `"viewerDefaults"` message; `noteApplied(op)` is called from `EditsModel.onPush` so the last applied op's values are what Shift+R refills. The overlay (`#cmd-palette`) is built lazily on first open — no DOM at module scope — and has an explicit `#cmd-palette[hidden]` rule. Toolbar and panel entries are read from the live DOM each time the search opens (every `button` with an id in `#toolbar`, `#file-dropdown` and the dropdown menus, and every visible `#side .side-section` with a `.panel-title`), so a new menu item or panel is searchable with no second list; running one clicks the same element. It draws no canvas (the single WebGL context is untouched), closes any open dropdown when it opens, and on Escape returns focus to the element that had it.
 
 ## `src/webview/ribbon.ts`, `src/webview/ribbonStrip.ts` and `src/webview/ribbonTabs.ts`
 
@@ -1889,3 +1891,13 @@ function redrawAll(canvas: HTMLCanvasElement, strokes: readonly MarkupStroke[], 
 `markupCanvas.ts` is the DOM-touching half — `redrawAll` clears then redraws every committed stroke plus an optional in-progress `preview` stroke on top (used for the live freehand/shape preview while the pointer is still down). Not realistically unit-testable under this repo's vitest setup (no jsdom/ canvas polyfill) — verified only via manual F5, same caveat as `labelOverlay.ts`.
 
 `main.ts`'s `setupMarkupControls()` owns the `#markup-canvas` element (`viewerDom.ts`) and all pointer-event wiring: `pointerdown` starts a stroke (or, in eraser mode, calls `eraseAt` immediately); `pointermove` extends a freehand stroke or updates a shape stroke's second point, redrawing a live preview each time; `pointerup` commits the finished stroke via `model.push()`. The canvas is `pointer-events:none` by default (see `viewer.css`) so it never intercepts orbit/pick input — toggling **✎ Markup** flips it to `"auto"` for the duration markup mode is active. `viewer. setMarkupCanvas(canvas)` registers it once at setup so `captureScreenshotBase64()`/`captureLabeledScreenshotBase64()` can composite it into every future screenshot.
+
+---
+
+## Embedder Events & Stable Panel IDs
+
+`src/webview/embedderEvents.ts` provides `summarizeSelectionForEmbedder()`, and `CommandPalette` exposes `getCatalogue()` / `runCommandById()`.
+
+Stable `panelId` values emitted by `panelFocused` (from `COLLAPSIBLE_PANELS` in `src/webview/collapsiblePanels.ts`):
+`tree-panel`, `parts-panel`, `layers-panel`, `edits-panel`, `scad-panel`, `meshing-panel`, `advanced-group`, `mass-panel`, `clash-panel`, `brep-health-panel`, `mesh-health-panel`, `surface-tools-panel`, `region-fit-panel`, `primitives-panel`, `passages-panel`, `printability-panel`, `draft-panel`, `macros-panel`, `standard-parts-panel`.
+

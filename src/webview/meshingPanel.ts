@@ -1,4 +1,4 @@
-import { SIZE_MAX_SENTINEL, DEFAULT_PRISM_LAYERS, PRISM_LAYERS_LIMIT, validateMeshPrismLayers, DEFAULT_MESH_OPTIONS, boundaryLayerPlan, validateMeshBoundaryLayer, validateMeshGrading, validateMeshStructured, octreeSummary, octreeMeshSummary, meshcadSummary, meshioppSummary, validateMpcVariables, OCTREE_MAX_LEVEL_LIMIT, OCTREE_MESH_LEVELS_LIMIT, MAX_MDPA_RANKS, type MdpaPartitionMethod, MESHCAD_SMOOTH_LIMIT, type OctreeStats, type OctreeMeshStats, type MeshCadStats, type MeshioppStats, type MeshOptions, type MeshGrading, type MeshStructured, type MeshBoundaryLayer } from "../meshOptions";
+import { SIZE_MAX_SENTINEL, DEFAULT_PRISM_LAYERS, PRISM_LAYERS_LIMIT, validateMeshPrismLayers, DEFAULT_MESH_OPTIONS, boundaryLayerPlan, validateMeshBoundaryLayer, validateMeshGrading, validateMeshStructured, octreeSummary, octreeMeshSummary, meshcadSummary, meshioppSummary, validateMpcVariables, OCTREE_MAX_LEVEL_LIMIT, OCTREE_MESH_LEVELS_LIMIT, MAX_MDPA_RANKS, regionOutsideBounds, type MdpaPartitionMethod, MESHCAD_SMOOTH_LIMIT, type OctreeStats, type OctreeMeshStats, type MeshCadStats, type MeshioppStats, type MeshOptions, type MeshGrading, type MeshStructured, type MeshBoundaryLayer } from "../meshOptions";
 import type { QualitySummary } from "../meshQuality";
 import type { BoundaryLayerAchieved } from "../boundaryLayerMeasurement";
 import { describeGateCheck, type QualityGateResult } from "../meshQualityGate";
@@ -7,6 +7,7 @@ import { MESH_EXPORT_FORMATS, type MeshExportFormatId } from "../meshExportForma
 import { DISPLAY_UNITS, UNIT_LABELS, type DisplayUnit } from "../lengthUnits";
 import type { Part, MeshPresetSummary } from "../protocol";
 import { formatRefinementRegions, parseRefinementRegionText } from "../refinementRegionText";
+import { formatRegionLabel } from "./refinementRegionGizmos";
 import { estimateMeshBudget, budgetWarning, formatBytes, formatCount, formatCountRange, REGION_WARN_ELEMENTS, REGION_WARN_SHARE, type RegionBudgetEstimate } from "../meshBudget";
 import { MESHIO_OP_IDS, MESHIO_OP_LABELS, type MeshioOpId, type MeshioOpSpec } from "../meshioOps";
 import { validateMmgOptions, type MmgOptions } from "../mmgOptions";
@@ -141,6 +142,8 @@ export interface MeshingPanelCallbacks {
   onSweepCopy: (tsv: string) => void;
   /** Fit a refinement region (box or cylinder) around a Part's bounding box plus margin. */
   onFitRegionAroundPart?: (partIndex: number, kind: "box" | "cylinder", marginMm?: number) => void;
+  /** Attach/detach the viewport transform gizmo on a refinement region (`null` = detach). */
+  onEditRegionGizmo?: (index: number | null, mode: "translate" | "scale" | null) => void;
 }
 
 /** Curated, well-known GMSH 2D algorithm ids (`Mesh.Algorithm`) — not exhaustive. */
@@ -300,6 +303,12 @@ export class MeshingPanel {
   private readonly presetDeleteBtn: HTMLButtonElement;
   private presets: MeshPresetSummary[] = [];
 
+  private regionHandlesRow!: HTMLElement;
+  private regionHandleSelect!: HTMLSelectElement;
+  private regionMoveBtn!: HTMLButtonElement;
+  private regionResizeBtn!: HTMLButtonElement;
+  private regionDoneBtn!: HTMLButtonElement;
+
   /** Model bounding box, pushed by the wiring after each model load. */
   private extents: ModelExtents | null = null;
   /** Options as of the last `render()` — the slider/estimate math needs them between renders. */
@@ -407,6 +416,7 @@ export class MeshingPanel {
     this.sizeSlider = document.createElement("input");
     this.sizeSlider.type = "range";
     this.sizeSlider.className = "meshing-slider";
+    this.sizeSlider.setAttribute("aria-label", "Mesh size");
     this.sizeSlider.min = "0";
     this.sizeSlider.max = "1000";
     this.sizeSlider.step = "1";
@@ -505,7 +515,7 @@ export class MeshingPanel {
     this.presetSelect.id = "meshing-preset-select";
     this.presetSelect.title = "A saved preset — sizes convert from its authored unit on apply; names describe density intent, never a quality guarantee";
     const presetBtnRow = document.createElement("div");
-    presetBtnRow.className = "meshing-field meshing-preset-actions";
+    presetBtnRow.className = "ui-field meshing-preset-actions";
     this.presetApplyBtn = document.createElement("button");
     this.presetApplyBtn.type = "button";
     this.presetApplyBtn.textContent = "Apply";
@@ -654,7 +664,7 @@ export class MeshingPanel {
     });
 
     const conformalRow = document.createElement("label");
-    conformalRow.className = "meshing-field meshing-checkbox";
+    conformalRow.className = "ui-field meshing-checkbox";
     const conformalLabel = document.createElement("span");
     conformalLabel.className = "meshing-label";
     conformalLabel.textContent = "Conformal";
@@ -717,7 +727,7 @@ export class MeshingPanel {
 
     // Refinement regions: one box/sphere/cylinder per line (see refinementRegionText.ts).
     const regionsRow = document.createElement("label");
-    regionsRow.className = "meshing-field meshing-field-block";
+    regionsRow.className = "ui-field ui-field-block";
     const regionsLabel = document.createElement("span");
     regionsLabel.className = "meshing-label";
     regionsLabel.textContent = "Refinement regions";
@@ -790,6 +800,45 @@ export class MeshingPanel {
     });
     this.regionFitRow.append(this.regionFitPartSelect, this.regionFitKindSelect, this.regionFitMarginInput, this.regionFitBtn);
     form.appendChild(this.regionFitRow);
+
+    this.regionHandlesRow = document.createElement("div");
+    this.regionHandlesRow.id = "meshing-regions-handles";
+    this.regionHandlesRow.className = "meshing-row meshing-region-fit";
+    this.regionHandlesRow.hidden = true;
+    this.regionHandleSelect = document.createElement("select");
+    this.regionHandleSelect.id = "meshing-region-select";
+    this.regionHandleSelect.title = "Pick a refinement region to move or resize in the viewport";
+    this.regionMoveBtn = document.createElement("button");
+    this.regionMoveBtn.id = "meshing-region-move";
+    this.regionMoveBtn.type = "button";
+    this.regionMoveBtn.textContent = "Move";
+    this.regionMoveBtn.title = "Attach the 3D move gizmo to this refinement region";
+    this.regionResizeBtn = document.createElement("button");
+    this.regionResizeBtn.id = "meshing-region-resize";
+    this.regionResizeBtn.type = "button";
+    this.regionResizeBtn.textContent = "Resize";
+    this.regionResizeBtn.title = "Attach the 3D resize gizmo to this refinement region";
+    this.regionDoneBtn = document.createElement("button");
+    this.regionDoneBtn.id = "meshing-region-done";
+    this.regionDoneBtn.type = "button";
+    this.regionDoneBtn.textContent = "Done";
+    this.regionDoneBtn.hidden = true;
+    this.regionDoneBtn.title = "Detach the refinement region gizmo";
+
+    const startGizmo = (mode: "translate" | "scale") => {
+      const idx = Number(this.regionHandleSelect.value);
+      if (!Number.isInteger(idx) || idx < 0) return;
+      this.regionDoneBtn.hidden = false;
+      cb.onEditRegionGizmo?.(idx, mode);
+    };
+    this.regionMoveBtn.addEventListener("click", () => startGizmo("translate"));
+    this.regionResizeBtn.addEventListener("click", () => startGizmo("scale"));
+    this.regionDoneBtn.addEventListener("click", () => {
+      this.regionDoneBtn.hidden = true;
+      cb.onEditRegionGizmo?.(null, null);
+    });
+    this.regionHandlesRow.append(this.regionHandleSelect, this.regionMoveBtn, this.regionResizeBtn, this.regionDoneBtn);
+    form.appendChild(this.regionHandlesRow);
 
     this.regionsInput.addEventListener("change", () => {
       const { regions, problems } = parseRefinementRegionText(this.regionsInput.value);
@@ -1040,7 +1089,7 @@ export class MeshingPanel {
     const sweepForm = document.createElement("div");
     sweepForm.className = "meshing-form meshing-section-body";
     const sizesRow = document.createElement("label");
-    sizesRow.className = "meshing-field";
+    sizesRow.className = "ui-field";
     const sizesLabel = document.createElement("span");
     sizesLabel.className = "meshing-label";
     sizesLabel.textContent = "Sizes (mm)";
@@ -1054,7 +1103,7 @@ export class MeshingPanel {
     sizesRow.appendChild(this.sweepSizes);
     sweepForm.appendChild(sizesRow);
     const writeRow = document.createElement("label");
-    writeRow.className = "meshing-field";
+    writeRow.className = "ui-field";
     this.sweepWrite = document.createElement("input");
     this.sweepWrite.type = "checkbox";
     this.sweepWrite.id = "meshing-sweep-write";
@@ -1064,7 +1113,7 @@ export class MeshingPanel {
     writeRow.appendChild(writeLabel);
     sweepForm.appendChild(writeRow);
     const sweepBtns = document.createElement("div");
-    sweepBtns.className = "meshing-field";
+    sweepBtns.className = "ui-field";
     this.sweepRun = document.createElement("button");
     this.sweepRun.type = "button";
     this.sweepRun.id = "meshing-sweep-run";
@@ -1246,7 +1295,7 @@ export class MeshingPanel {
     extra.scale = this.numberField(opsForm, "Scale", 10);
     extra.scale.title = "Exaggerate: displacement per unit of deviation";
     const opsRunRow = document.createElement("div");
-    opsRunRow.className = "meshing-field";
+    opsRunRow.className = "ui-field";
     this.meshOpsRun = document.createElement("button");
     this.meshOpsRun.type = "button";
     this.meshOpsRun.id = "meshing-ops-run";
@@ -1489,6 +1538,18 @@ export class MeshingPanel {
     this.regionFitKindSelect.disabled = notGmsh;
     this.regionFitMarginInput.disabled = notGmsh;
     this.regionFitBtn.disabled = notGmsh;
+    const regs = options.refinementRegions ?? [];
+    this.regionHandlesRow.hidden = regs.length === 0 || notGmsh || this.sourceKind === "mesh";
+    const prevRegIdx = this.regionHandleSelect.value;
+    this.regionHandleSelect.innerHTML = "";
+    for (let i = 0; i < regs.length; i++) {
+      const opt = document.createElement("option");
+      opt.value = String(i);
+      opt.textContent = formatRegionLabel(regs[i], i, false);
+      this.regionHandleSelect.appendChild(opt);
+    }
+    if (prevRegIdx && Number(prevRegIdx) < regs.length) this.regionHandleSelect.value = prevRegIdx;
+    if (regs.length === 0) this.regionDoneBtn.hidden = true;
     if (!this.regionsNoteIsParseError) {
       const n = options.refinementRegions?.length ?? 0;
       this.showRegionsNote(
@@ -1649,6 +1710,19 @@ export class MeshingPanel {
       line.className = "meshing-gate-check";
       line.textContent = `${c.passed ? "✓" : "✗"} ${describeGateCheck(c)}`;
       this.gateResultEl.appendChild(line);
+    }
+    if (result.parts && result.parts.length > 0) {
+      const partsBox = document.createElement("div");
+      partsBox.className = "meshing-gate-parts";
+      for (const p of result.parts) {
+        const row = document.createElement("div");
+        row.className = "meshing-gate-part";
+        const sj = p.worstScaledJacobian === null ? "n/a" : Number(p.worstScaledJacobian.toPrecision(3));
+        const inv = p.numInverted > 0 ? `, ${p.numInverted} inverted` : "";
+        row.textContent = `${p.passed ? "✓" : "✗"} ${p.name}: ${p.numCells} cells, min SJ ${sj}${inv}`;
+        partsBox.appendChild(row);
+      }
+      this.gateResultEl.appendChild(partsBox);
     }
   }
 
@@ -2619,7 +2693,7 @@ export class MeshingPanel {
 
   private select(parent: HTMLElement, label: string, options: Array<[string, string]>): HTMLSelectElement {
     const row = document.createElement("label");
-    row.className = "meshing-field";
+    row.className = "ui-field";
     const span = document.createElement("span");
     span.className = "meshing-label";
     span.textContent = label;
@@ -2640,7 +2714,7 @@ export class MeshingPanel {
 
   private textField(parent: HTMLElement, label: string, def: string): HTMLInputElement {
     const row = document.createElement("label");
-    row.className = "meshing-field";
+    row.className = "ui-field";
     const span = document.createElement("span");
     span.className = "meshing-label";
     span.textContent = label;
@@ -2672,7 +2746,7 @@ export class MeshingPanel {
 
   private numberField(parent: HTMLElement, label: string, def: number): HTMLInputElement {
     const row = document.createElement("label");
-    row.className = "meshing-field";
+    row.className = "ui-field";
     const span = document.createElement("span");
     span.className = "meshing-label";
     span.textContent = label;
@@ -2691,7 +2765,7 @@ export class MeshingPanel {
 
   private checkboxField(parent: HTMLElement, label: string, title: string): HTMLInputElement {
     const row = document.createElement("label");
-    row.className = "meshing-field meshing-checkbox";
+    row.className = "ui-field meshing-checkbox";
     const span = document.createElement("span");
     span.className = "meshing-label";
     span.textContent = label;

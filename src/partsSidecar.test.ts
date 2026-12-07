@@ -124,6 +124,29 @@ describe("parsePartsJson", () => {
     }
     expect(parsePartsJson(JSON.stringify({ parts: [{ ...base }] }))[0].meshStructured).toBeUndefined();
   });
+
+  it("parses valid material, role, and axes and drops invalid ones", () => {
+    const base = { name: "P", color: "#fff", volumes: [], surfaces: [], lines: [], points: [] };
+    const text = JSON.stringify({
+      parts: [{
+        ...base,
+        material: { name: "steel", density: 7.85 },
+        role: "inlet",
+        axes: "ShaftCS",
+      }],
+    });
+    const parsed = parsePartsJson(text);
+    expect(parsed[0].material).toEqual({ name: "steel", density: 7.85 });
+    expect(parsed[0].role).toBe("inlet");
+    expect(parsed[0].axes).toBe("ShaftCS");
+
+    const invalid = parsePartsJson(JSON.stringify({
+      parts: [{ ...base, material: { name: "" }, role: "bogus", axes: "   " }],
+    }));
+    expect(invalid[0].material).toBeUndefined();
+    expect(invalid[0].role).toBeUndefined();
+    expect(invalid[0].axes).toBeUndefined();
+  });
 });
 
 describe("serializePartsJson", () => {

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { planeBasis, profilePlacementFromPlane, type Vec3 } from "./planeFrame";
+import { coordSystemAxes, planeBasis, profilePlacementFromPlane, transformPointToSystem, type Vec3 } from "./planeFrame";
 
 const close = (a: Vec3, b: Vec3) => {
   expect(a[0]).toBeCloseTo(b[0], 9);
@@ -65,3 +65,41 @@ describe("profilePlacementFromPlane", () => {
     expect(profilePlacementFromPlane(plane, 0, 0, Infinity)).toBeNull();
   });
 });
+
+describe("coordSystemAxes", () => {
+  it("builds a right-handed orthonormal triad with custom xAxis orthogonalized to normal", () => {
+    const axes = coordSystemAxes({ point: [10, 20, 30], normal: [0, 0, 2], xAxis: [1, 0, 5] });
+    expect(axes).not.toBeNull();
+    close(axes!.origin, [10, 20, 30]);
+    close(axes!.xAxis, [1, 0, 0]);
+    close(axes!.yAxis, [0, 1, 0]);
+    close(axes!.zAxis, [0, 0, 1]);
+  });
+});
+
+describe("transformPointToSystem", () => {
+  const sys = { point: [10, 0, 0] as Vec3, normal: [0, 0, 1] as Vec3, xAxis: [1, 0, 0] as Vec3 };
+
+  it("reports cartesian coordinates relative to origin and axes", () => {
+    const res = transformPointToSystem(sys, [13, 4, 5]);
+    expect(res?.type).toBe("cartesian");
+    close(res!.coords, [3, 4, 5]);
+  });
+
+  it("reports cylindrical [r, thetaDeg, z] on a cylinder axis", () => {
+    const res = transformPointToSystem({ ...sys, coordType: "cylindrical" }, [10, 5, 12]);
+    expect(res?.type).toBe("cylindrical");
+    expect(res!.coords[0]).toBeCloseTo(5, 9);
+    expect(res!.coords[1]).toBeCloseTo(90, 9);
+    expect(res!.coords[2]).toBeCloseTo(12, 9);
+  });
+
+  it("reports spherical [r, thetaDeg, phiDeg]", () => {
+    const res = transformPointToSystem({ ...sys, coordType: "spherical" }, [10, 0, 7]);
+    expect(res?.type).toBe("spherical");
+    expect(res!.coords[0]).toBeCloseTo(7, 9);
+    expect(res!.coords[1]).toBeCloseTo(0, 9);
+    expect(res!.coords[2]).toBeCloseTo(0, 9);
+  });
+});
+

@@ -96,6 +96,21 @@ describe("buildHandoffManifest", () => {
     expect(parseHandoffManifest('{"kind":"other"}')).toBeNull();
     expect(parseHandoffManifest("not json")).toBeNull();
   });
+
+  it("carries Part simulation intent and scaled coordinateSystems when present", () => {
+    const m = build({
+      unit: "m",
+      scaleFactor: 0.001,
+      parts: [{ ...part("Inlet", ["face-1"]), material: { name: "steel", density: 7.85 }, role: "inlet", axes: "Shaft" }],
+      planes: [{ id: "plane-0", name: "Shaft", point: [100, 0, 0], normal: [0, 0, 1], coordType: "cylindrical" }],
+    });
+    expect(m.parts[0].material).toEqual({ name: "steel", density: 7.85 });
+    expect(m.parts[0].role).toBe("inlet");
+    expect(m.parts[0].axes).toBe("Shaft");
+    expect(m.coordinateSystems).toHaveLength(1);
+    expect(m.coordinateSystems![0].type).toBe("cylindrical");
+    expect(m.coordinateSystems![0].origin).toEqual([0.1, 0, 0]);
+  });
 });
 
 describe("checkHandoffManifest", () => {

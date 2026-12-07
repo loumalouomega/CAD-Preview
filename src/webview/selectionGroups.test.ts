@@ -120,3 +120,37 @@ describe("selectionGroupsFor", () => {
     }
   });
 });
+
+import { growSurfaceFacets } from "./selectionGroups";
+
+describe("growSurfaceFacets", () => {
+  it("grows across shared edges within maxAngleDeg and stops at sharp corners", () => {
+    // Three strip quads along X:
+    // face-0: z=0 horizontal (+Z normal)
+    // face-1: tilted 15° around Y (shares edge x=1 with face-0)
+    // face-2: vertical wall at x=2 (90° from face-0, 75° from face-1)
+    const rad15 = (15 * Math.PI) / 180;
+    const dx1 = Math.cos(rad15);
+    const dz1 = Math.sin(rad15);
+    const f0 = faceMesh([0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0], [0, 1, 2, 0, 2, 3], "face-0");
+    const f1 = faceMesh(
+      [1, 0, 0, 1 + dx1, 0, dz1, 1 + dx1, 1, dz1, 1, 1, 0],
+      [0, 1, 2, 0, 2, 3],
+      "face-1"
+    );
+    const f2 = faceMesh(
+      [1 + dx1, 0, dz1, 1 + dx1, 0, dz1 + 1, 1 + dx1, 1, dz1 + 1, 1 + dx1, 1, dz1],
+      [0, 1, 2, 0, 2, 3],
+      "face-2"
+    );
+
+    expect(ids(growSurfaceFacets([f0, f1, f2], "face-0", 20))).toEqual(["face-0", "face-1"]);
+    expect(ids(growSurfaceFacets([f0, f1, f2], "face-0", 10))).toEqual(["face-0"]);
+    expect(ids(growSurfaceFacets([f0, f1, f2], "face-0", 0))).toEqual(["face-0"]);
+    expect(ids(growSurfaceFacets([f0, f1, f2], "face-0", 90))).toEqual(["face-0", "face-1", "face-2"]);
+  });
+
+  it("returns empty for unknown seed id", () => {
+    expect(growSurfaceFacets([squareUp("face-0")], "face-404", 20)).toEqual([]);
+  });
+});

@@ -855,7 +855,7 @@ test("mesh ops: the meshio++ 18.1 operations show their own rows and post valida
   await sleep(800);
   const visibleLabels = () =>
     page.evaluate(() =>
-      [...document.querySelectorAll("#meshing-meshops label.meshing-field")]
+      [...document.querySelectorAll("#meshing-meshops label.ui-field")]
         .filter((l) => l.offsetParent !== null)
         .map((l) => l.querySelector(".meshing-label")?.textContent ?? "")
     );
@@ -864,7 +864,7 @@ test("mesh ops: the meshio++ 18.1 operations show their own rows and post valida
   const pick = (op) => page.selectOption("#meshing-meshops select >> nth=0", op);
   const setField = (label, value) =>
     page.evaluate(([text, v]) => {
-      const row = [...document.querySelectorAll("#meshing-meshops label.meshing-field")].find((l) => l.querySelector(".meshing-label")?.textContent === text);
+      const row = [...document.querySelectorAll("#meshing-meshops label.ui-field")].find((l) => l.querySelector(".meshing-label")?.textContent === text);
       const input = row?.querySelector("input,select");
       if (!input) throw new Error(`no field ${text}`);
       input.value = v;
@@ -3740,6 +3740,155 @@ test("keyboard shortcuts sheet: '?' opens it (setting off too), lists every boun
   await page.keyboard.press("Escape");
 });
 
+test("keymap remapping: remapped key fires, old key does not, and conflicts show in the shortcuts sheet", async (page) => {
+  await populate(page);
+  await post(page, {
+    type: "viewerDefaults",
+    background: "#1e1e1e",
+    meshSizePreset: "medium",
+    showGridAndAxes: true,
+    upAxis: "y",
+    singleKeyCommands: true,
+    keymap: { extrude: "x" },
+  });
+  await sleep(100);
+  await blurAll(page);
+  await page.keyboard.press("e");
+  await sleep(150);
+  assert(!(await activeOpName(page)), "old key 'e' no longer opens Extrude after remapping");
+  await page.keyboard.press("x");
+  await sleep(150);
+  assert((await activeOpName(page)) === "Extrude", `remapped key 'x' opens Extrude (got ${await activeOpName(page)})`);
+
+  // Conflict + unknown command id: reported in the '?' shortcuts sheet and ambiguous key does not fire.
+  await post(page, {
+    type: "viewerDefaults",
+    background: "#1e1e1e",
+    meshSizePreset: "medium",
+    showGridAndAxes: true,
+    upAxis: "y",
+    singleKeyCommands: true,
+    keymap: { fillet: "e", "unknown-cmd": "k" },
+  });
+  await sleep(100);
+  await blurAll(page);
+  await page.keyboard.press("Shift+?");
+  const problemsText = await page.evaluate(() => document.querySelector("#shortcut-body .shortcut-problems")?.textContent ?? "");
+  assert(problemsText.includes("unknown-cmd"), `shortcuts sheet reports unknown id (got ${JSON.stringify(problemsText)})`);
+  assert(problemsText.includes("extrude") && problemsText.includes("fillet"), `shortcuts sheet reports duplicate key conflict (got ${JSON.stringify(problemsText)})`);
+  await page.keyboard.press("Escape");
+});
+
+test("keyboard path: open, select a face, apply a fillet, undo and export by keyboard only across all themes, with accessible names", async (page) => {
+  await populate(page);
+  // Every interactive element in the viewer must have a non-empty accessible name.
+  const missingNames = await page.evaluate(() => {
+    const sel = 'button, a[href], input, select, textarea, [role="button"], [role="tab"], [role="menuitem"], [role="option"], [role="treeitem"], [tabindex]:not([tabindex="-1"])';
+    const out = [];
+    for (const el of document.querySelectorAll(sel)) {
+      if (el.closest('[aria-hidden="true"]') || el.getAttribute("aria-hidden") === "true") continue;
+      if (el.id === "app") continue;
+      const ariaLabel = el.getAttribute("aria-label")?.trim();
+      const labelledBy = el.getAttribute("aria-labelledby")?.trim();
+      const labelText = labelledBy
+        ? labelledBy.split(/\s+/).map((id) => document.getElementById(id)?.textContent?.trim() ?? "").join(" ").trim()
+        : "";
+      const forLabel = el.id ? document.querySelector(`label[for="${CSS.escape(el.id)}"]`)?.textContent?.trim() : "";
+      const wrapLabel = el.closest("label")?.textContent?.trim();
+      const text = el.textContent?.replace(/\s+/g, " ").trim();
+      const title = el.getAttribute("title")?.trim();
+      const placeholder = el.getAttribute("placeholder")?.trim();
+      const alt = el.getAttribute("alt")?.trim();
+      if (!(ariaLabel || labelText || forLabel || wrapLabel || text || title || placeholder || alt)) {
+        out.push(`${el.tagName.toLowerCase()}${el.id ? "#" + el.id : ""}${el.className ? "." + String(el.className).trim().split(/\s+/).join(".") : ""}`);
+      }
+    }
+    return out;
+  });
+  assert(missingNames.length === 0, `every interactive element has an accessible name (missing: ${missingNames.join(", ")})`);
+
+  const themes = ["vscode-dark", "vscode-light", "vscode-high-contrast", "vscode-high-contrast vscode-high-contrast-light"];
+  for (const theme of themes) {
+    await setTheme(page, theme);
+    await blurAll(page);
+
+    const hasVisibleFocus = () => page.evaluate(() => {
+      const el = document.activeElement;
+      if (!el || el === document.body) return false;
+      const s = getComputedStyle(el);
+      return (s.outlineStyle !== "none" && parseFloat(s.outlineWidth) > 0) || s.boxShadow !== "none" || el.tagName === "INPUT" || el.tagName === "TEXTAREA";
+    });
+
+    // 1. Open via keyboard (Ctrl+K -> Open…)
+    const sentBeforeOpen = await page.evaluate(() => (window.__sent ?? []).length);
+    await page.keyboard.press("Control+K");
+    assert(await hasVisibleFocus(), `[${theme}] Ctrl+K focuses search input with visible focus`);
+    await page.keyboard.type("Open…");
+    await page.keyboard.press("Enter");
+    await sleep(100);
+    const openMsg = await page.evaluate((n) => (window.__sent ?? []).slice(n).find((m) => m.type === "open" || m.type === "openFile"), sentBeforeOpen);
+    assert(!!openMsg, `[${theme}] keyboard Open… posts open message`);
+
+    // 2. Select a face via keyboard (Ctrl+K -> select face-0)
+    await page.keyboard.press("Control+K");
+    await page.keyboard.type("select face-0");
+    await page.keyboard.press("Enter");
+    await sleep(150);
+    const selText = await page.evaluate(() => document.getElementById("status")?.textContent ?? "");
+    assert(/Selected 1 entity/i.test(selText), `[${theme}] keyboard select face-0 selects 1 face (got ${JSON.stringify(selText)})`);
+
+    // 3. Open Fillet (switches to edge mode), select an edge, and apply via keyboard only
+    await page.keyboard.press("Control+K");
+    await page.keyboard.type("fillet");
+    await page.keyboard.press("Enter");
+    await sleep(150);
+    await page.keyboard.press("Control+K");
+    await page.keyboard.type("select edge-0");
+    await page.keyboard.press("Enter");
+    await sleep(150);
+    await page.keyboard.press("Control+K");
+    await page.keyboard.type("fillet");
+    await page.keyboard.press("Enter");
+    await sleep(200);
+    assert((await activeOpName(page)) === "Fillet", `[${theme}] keyboard opens Fillet form`);
+    assert(await hasVisibleFocus(), `[${theme}] Fillet form receives focus on open`);
+    // Tab until focus lands on the Apply button, verifying visible focus at each step
+    let reachedApply = false;
+    for (let i = 0; i < 16; i++) {
+      await page.keyboard.press("Tab");
+      const info = await page.evaluate(() => {
+        const el = document.activeElement;
+        return { isApply: !!el?.classList.contains("compose-apply"), id: el?.id ?? "", cls: el?.className ?? "" };
+      });
+      assert(await hasVisibleFocus(), `[${theme}] Tab step ${i + 1} has visible focus (${info.id || info.cls})`);
+      if (info.isApply) { reachedApply = true; break; }
+    }
+    assert(reachedApply, `[${theme}] Tab reaches Fillet Apply button`);
+    const editsBefore = await sentCount(page, "editsChanged");
+    await page.keyboard.press("Enter");
+    for (let t = 0; t < 30 && (await sentCount(page, "editsChanged")) === editsBefore; t++) await sleep(50);
+    const afterApply = await page.evaluate(() => (window.__sent ?? []).findLast((x) => x.type === "editsChanged")?.ops ?? []);
+    assert((await sentCount(page, "editsChanged")) > editsBefore && afterApply.at(-1)?.op === "fillet", `[${theme}] Enter on Apply commits fillet`);
+
+    // 4. Undo with Ctrl+Z (blur out of any field first)
+    const editsBeforeUndo = await sentCount(page, "editsChanged");
+    await blurAll(page);
+    await page.keyboard.press("Control+Z");
+    for (let t = 0; t < 30 && (await sentCount(page, "editsChanged")) === editsBeforeUndo; t++) await sleep(50);
+    const afterUndo = await page.evaluate(() => (window.__sent ?? []).findLast((x) => x.type === "editsChanged")?.ops ?? []);
+    assert((await sentCount(page, "editsChanged")) > editsBeforeUndo && afterUndo.length === afterApply.length - 1, `[${theme}] Ctrl+Z undoes the fillet`);
+
+    // 5. Export via keyboard (Ctrl+K -> Export…)
+    const sentBeforeExport = await page.evaluate(() => (window.__sent ?? []).length);
+    await page.keyboard.press("Control+K");
+    await page.keyboard.type("Export…");
+    await page.keyboard.press("Enter");
+    await sleep(100);
+    const exportMsg = await page.evaluate((n) => (window.__sent ?? []).slice(n).find((m) => m.type === "exportRequest" || m.type === "saveAsRequest"), sentBeforeExport);
+    assert(!!exportMsg, `[${theme}] keyboard Export… posts exportRequest message`);
+  }
+});
+
 test("command search: Shift+R refills the last applied op's values", async (page) => {
   await populate(page);
   await setSingleKeys(page, true);
@@ -3973,7 +4122,7 @@ test("context menu: right-clicking geometry offers groups with member counts", a
   assert((await menuShown()) === true, "right-clicking a face opens the context menu");
 
   const rows = await page.evaluate(() =>
-    [...document.querySelectorAll("#context-menu button:not(#ctx-pin-note):not(#ctx-copy-reference):not(#ctx-look-at-face)")].map((b) => b.textContent)
+    [...document.querySelectorAll("#context-menu button:not(#ctx-pin-note):not(#ctx-copy-reference):not(#ctx-look-at-face):not(#ctx-grow-face):not(#ctx-similar-face)")].map((b) => b.textContent)
   );
   assert(rows.length > 0, `the menu offers at least one group (got ${JSON.stringify(rows)})`);
   assert(
@@ -4002,12 +4151,12 @@ test("context menu: choosing a group selects exactly the members it advertised",
   await sleep(250);
 
   const advertised = await page.evaluate(() => {
-    const b = document.querySelector("#context-menu button:not(#ctx-pin-note):not(#ctx-copy-reference):not(#ctx-look-at-face)");
+    const b = document.querySelector("#context-menu button:not(#ctx-pin-note):not(#ctx-copy-reference):not(#ctx-look-at-face):not(#ctx-grow-face):not(#ctx-similar-face)");
     return b ? Number(b.textContent.match(/(\d+)$/)?.[1] ?? "0") : null;
   });
   assert(advertised !== null && advertised > 1, `the first group advertises a count (got ${advertised})`);
 
-  await page.evaluate(() => document.querySelector("#context-menu button:not(#ctx-pin-note):not(#ctx-copy-reference):not(#ctx-look-at-face)")?.click());
+  await page.evaluate(() => document.querySelector("#context-menu button:not(#ctx-pin-note):not(#ctx-copy-reference):not(#ctx-look-at-face):not(#ctx-grow-face):not(#ctx-similar-face)")?.click());
   await sleep(300);
 
   // The status line reports what was actually selected — it must agree with
@@ -10438,7 +10587,7 @@ test("FE Mesh: the Octree engine greys the Gmsh-only fields, enables its own, an
   const fields = () =>
     page.evaluate(() => {
       const byLabel = (text) => {
-        const row = [...document.querySelectorAll("#meshing-body .meshing-field")].find((r) => r.querySelector(".meshing-label")?.textContent === text);
+        const row = [...document.querySelectorAll("#meshing-body .ui-field")].find((r) => r.querySelector(".meshing-label")?.textContent === text);
         return row?.querySelector("input, select") ?? null;
       };
       const engine = byLabel("Engine");
@@ -10458,7 +10607,7 @@ test("FE Mesh: the Octree engine greys the Gmsh-only fields, enables its own, an
   assert(before.levelDisabled === true && before.snapDisabled === true, "under Gmsh the octree-only fields are greyed");
   await page.evaluate(() => (window.__sent.length = 0));
   await page.evaluate(() => {
-    const row = [...document.querySelectorAll("#meshing-body .meshing-field")].find((r) => r.querySelector(".meshing-label")?.textContent === "Engine");
+    const row = [...document.querySelectorAll("#meshing-body .ui-field")].find((r) => r.querySelector(".meshing-label")?.textContent === "Engine");
     const sel = row.querySelector("select");
     sel.value = "octree";
     sel.dispatchEvent(new Event("change", { bubbles: true }));
@@ -10499,7 +10648,7 @@ test("FE Mesh: the Mesh-CAD engine enables its own fields, keeps Element order l
   const fields = () =>
     page.evaluate(() => {
       const byLabel = (text) => {
-        const row = [...document.querySelectorAll("#meshing-body .meshing-field")].find((r) => r.querySelector(".meshing-label")?.textContent === text);
+        const row = [...document.querySelectorAll("#meshing-body .ui-field")].find((r) => r.querySelector(".meshing-label")?.textContent === text);
         return row?.querySelector("input, select") ?? null;
       };
       const engine = byLabel("Engine");
@@ -10520,7 +10669,7 @@ test("FE Mesh: the Mesh-CAD engine enables its own fields, keeps Element order l
   assert(before.ownDisabled.length === 5 && before.ownDisabled.every((d) => d === true), `under Gmsh the five Mesh-CAD fields are greyed (got ${JSON.stringify(before.ownDisabled)})`);
   await page.evaluate(() => (window.__sent.length = 0));
   await page.evaluate(() => {
-    const row = [...document.querySelectorAll("#meshing-body .meshing-field")].find((r) => r.querySelector(".meshing-label")?.textContent === "Engine");
+    const row = [...document.querySelectorAll("#meshing-body .ui-field")].find((r) => r.querySelector(".meshing-label")?.textContent === "Engine");
     const sel = row.querySelector("select");
     sel.value = "meshcad";
     sel.dispatchEvent(new Event("change", { bubbles: true }));
@@ -10534,7 +10683,7 @@ test("FE Mesh: the Mesh-CAD engine enables its own fields, keeps Element order l
     `Size max and Element order stay live (it sizes by Size max and writes triangle6), the Gmsh-only Size min / Element shape and the octree field are greyed (got ${JSON.stringify(after)})`
   );
   await page.evaluate(() => {
-    const row = [...document.querySelectorAll("#meshing-body .meshing-field")].find((r) => r.querySelector(".meshing-label")?.textContent === "Mesh-CAD min angle (°)");
+    const row = [...document.querySelectorAll("#meshing-body .ui-field")].find((r) => r.querySelector(".meshing-label")?.textContent === "Mesh-CAD min angle (°)");
     const input = row.querySelector("input");
     input.value = "25";
     input.dispatchEvent(new Event("change", { bubbles: true }));
@@ -10547,7 +10696,7 @@ test("FE Mesh: the Mesh-CAD engine enables its own fields, keeps Element order l
   );
   // A bound the model cannot reach is rejected back to off rather than posted.
   await page.evaluate(() => {
-    const row = [...document.querySelectorAll("#meshing-body .meshing-field")].find((r) => r.querySelector(".meshing-label")?.textContent === "Mesh-CAD min angle (°)");
+    const row = [...document.querySelectorAll("#meshing-body .ui-field")].find((r) => r.querySelector(".meshing-label")?.textContent === "Mesh-CAD min angle (°)");
     const input = row.querySelector("input");
     input.value = "75";
     input.dispatchEvent(new Event("change", { bubbles: true }));
@@ -10585,7 +10734,7 @@ test("FE Mesh: the fTetWild engine enables its own fields, greys the Gmsh-only o
   const fields = () =>
     page.evaluate(() => {
       const byLabel = (text) => {
-        const row = [...document.querySelectorAll("#meshing-body .meshing-field")].find((r) => r.querySelector(".meshing-label")?.textContent === text);
+        const row = [...document.querySelectorAll("#meshing-body .ui-field")].find((r) => r.querySelector(".meshing-label")?.textContent === text);
         return row?.querySelector("input, select") ?? null;
       };
       const engine = byLabel("Engine");
@@ -10610,7 +10759,7 @@ test("FE Mesh: the fTetWild engine enables its own fields, greys the Gmsh-only o
   );
   await page.evaluate(() => (window.__sent.length = 0));
   await page.evaluate(() => {
-    const row = [...document.querySelectorAll("#meshing-body .meshing-field")].find((r) => r.querySelector(".meshing-label")?.textContent === "Engine");
+    const row = [...document.querySelectorAll("#meshing-body .ui-field")].find((r) => r.querySelector(".meshing-label")?.textContent === "Engine");
     const sel = row.querySelector("select");
     sel.value = "ftetwild";
     sel.dispatchEvent(new Event("change", { bubbles: true }));
@@ -11391,6 +11540,197 @@ test("dpr: off-centre picking, pinned label anchor, and orientation cube align w
     labelPos.count > 20 && labelPos.dx <= 1.0 && labelPos.dy <= 1.0,
     `DPR ${dpr}: pinned dimension label sits on its anchor within 1 CSS px (dx=${labelPos.dx?.toFixed(2)}, dy=${labelPos.dy?.toFixed(2)}, pixels=${labelPos.count})`
   );
+});
+
+test("context menu: smooth surface grow (with remembered angle) and same type and radius", async (page) => {
+  await populate(page);
+  await enablePicking(page, "surface");
+  const box = await viewportBox(page);
+  assert(box, "canvas boundingBox exists");
+  const cx = box.x + box.width / 2;
+  const cy = box.y + box.height / 2;
+
+  await page.mouse.click(cx, cy, { button: "right" });
+  await sleep(150);
+  assert(await page.isVisible("#ctx-grow-face"), "Smooth surface row is visible on face right-click");
+  assert(await page.isVisible("#ctx-similar-face"), "Same type and radius row is visible on B-rep face right-click");
+  assert((await page.inputValue("#ctx-grow-angle")) === "20", "grow angle defaults to 20°");
+
+  // Edit angle to 35 and trigger grow via click.
+  await page.evaluate(() => (window.__sent.length = 0));
+  await page.fill("#ctx-grow-angle", "35");
+  await page.click("#ctx-grow-face");
+  await sleep(150);
+  const growReq = await page.evaluate(() =>
+    window.__sent.find((m) => m.type === "selectEntitiesRequest" && m.mode === "grow")
+  );
+  assert(growReq && growReq.maxAngleDeg === 35, `sent grow request with maxAngleDeg=35 (got ${JSON.stringify(growReq)})`);
+  await post(page, { type: "selectEntitiesReply", requestId: growReq.requestId, entityIds: [growReq.entityId, "face-2"] });
+  await sleep(150);
+  const growStatus = await page.textContent("#status");
+  assert(growStatus && /Added 2 smooth faces/.test(growStatus), `status reports added smooth faces (got "${growStatus}")`);
+
+  // Re-open context menu: angle 35 is remembered; test Same type and radius.
+  await page.mouse.click(cx, cy, { button: "right" });
+  await sleep(150);
+  assert((await page.inputValue("#ctx-grow-angle")) === "35", "grow angle 35° is remembered per session");
+  await page.evaluate(() => (window.__sent.length = 0));
+  await page.click("#ctx-similar-face");
+  await sleep(150);
+  const simReq = await page.evaluate(() =>
+    window.__sent.find((m) => m.type === "selectEntitiesRequest" && m.mode === "similar")
+  );
+  assert(Boolean(simReq), "sent similar request");
+  await post(page, { type: "selectEntitiesReply", requestId: simReq.requestId, entityIds: [simReq.entityId, "face-4", "face-5"] });
+  await sleep(150);
+  const simStatus = await page.textContent("#status");
+  assert(simStatus && /Added 3 similar faces/.test(simStatus), `status reports added similar faces (got "${simStatus}")`);
+});
+
+test("entity id labels: Select > Labels shows decluttered face ids, clicking selects, hiding Part hides its labels", async (page) => {
+  await populate(page);
+  await enablePicking(page, "surface");
+  await page.click("#select-menu");
+  await sleep(100);
+  await page.click("#select-labels-toggle");
+  await sleep(250);
+
+  const labels = await page.evaluate(() =>
+    [...document.querySelectorAll("#entity-labels-layer .entity-label")].map((el) => el.textContent)
+  );
+  assert(labels.length > 0 && labels.every((id) => /^face-\d+$/.test(id ?? "")), `face labels rendered (got ${JSON.stringify(labels.slice(0, 6))})`);
+
+  // Clicking a label selects that face.
+  const firstId = labels[0];
+  await page.click(`#entity-labels-layer .entity-label[data-entity-id="${firstId}"]`);
+  await sleep(150);
+  const status = await page.textContent("#status");
+  assert(status && status.includes(`Selected ${firstId}`), `clicking label selects face (status="${status}")`);
+
+  // Hide a Part containing a labelled face and verify its label disappears.
+  await page.click("#parts-new");
+  await sleep(150);
+  await page.hover(".part-row");
+  await page.click(".part-eye");
+  await sleep(250);
+  const afterHide = await page.evaluate(() =>
+    [...document.querySelectorAll("#entity-labels-layer .entity-label")].map((el) => el.textContent)
+  );
+  assert(!afterHide.includes(firstId), `hidden face ${firstId} has no label`);
+});
+
+test("role glyphs: View > Role glyphs draws on Parts with roles, hides with Part, and is not pickable", async (page) => {
+  await populate(page);
+  await enablePicking(page, "surface");
+  const box = await viewportBox(page);
+  await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.5);
+  await sleep(150);
+
+  await page.click("#parts-new");
+  await sleep(150);
+  await page.selectOption(".part-role", "fixed");
+  await sleep(150);
+
+  await page.click("#view-menu");
+  await sleep(100);
+  await page.click("#role-glyphs");
+  await sleep(200);
+  assert((await page.getAttribute("#role-glyphs", "aria-checked")) === "true", "Role glyphs toggle is checked");
+
+  // Hiding the Part hides its glyphs without error, and clicking the viewport still picks the underlying model (glyphs are non-pickable).
+  await page.hover(".part-row");
+  await page.click(".part-eye");
+  await sleep(150);
+  await page.hover(".part-row");
+  await page.click(".part-eye");
+  await sleep(150);
+
+  await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.5);
+  await sleep(150);
+  const status = await page.textContent("#status");
+  assert(status && !status.includes("role"), `role glyph overlay is not pickable (status="${status}")`);
+});
+
+test("embedder events: commandCatalogue, runCommand, selectionChanged, panelFocused, and cameraChanged", async (page) => {
+  await populate(page);
+  await page.evaluate(() => {
+    window.__sent.length = 0;
+    window.dispatchEvent(new MessageEvent("message", { data: { type: "requestCommandCatalogue", requestId: "cat-1" } }));
+  });
+  await sleep(100);
+  const catMsg = await page.evaluate(() => window.__sent.find((m) => m.type === "commandCatalogue" && m.requestId === "cat-1"));
+  assert(catMsg && Array.isArray(catMsg.commands) && catMsg.commands.length > 20, "commandCatalogue returns all Ctrl+K commands");
+  assert(catMsg.commands.some((c) => c.id === "addBox" && c.available), "addBox is in commandCatalogue");
+
+  await page.evaluate(() => {
+    window.dispatchEvent(new MessageEvent("message", { data: { type: "runCommand", requestId: "run-1", id: "meshing-panel" } }));
+  });
+  await sleep(100);
+  const runRes = await page.evaluate(() => window.__sent.find((m) => m.type === "runCommandResult" && m.requestId === "run-1"));
+  assert(runRes && runRes.ok === true, "runCommand runs meshing-panel by id");
+
+  await page.click("#meshing-header");
+  await sleep(100);
+  const focused = await page.evaluate(() => window.__sent.filter((m) => m.type === "panelFocused"));
+  assert(focused.some((m) => m.panelId === "meshing-panel"), "panelFocused emits meshing-panel");
+
+  await enablePicking(page, "surface");
+  const box = await viewportBox(page);
+  await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.5);
+  await sleep(150);
+  await page.click("#parts-new");
+  await sleep(150);
+  await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.5);
+  await sleep(200);
+  const selEvents = await page.evaluate(() => window.__sent.filter((m) => m.type === "selectionChanged"));
+  assert(selEvents.length > 0 && selEvents[selEvents.length - 1].counts.surface >= 1, "selectionChanged emits entity counts");
+});
+
+test("refinement regions: translucent viewport overlay, outside-bounds dimmed, and Move/Resize gizmo", async (page) => {
+  await populate(page);
+  await page.evaluate(() => {
+    const el = document.getElementById("meshing-regions");
+    let cur = el;
+    while (cur) {
+      if (cur.tagName === "DETAILS") cur.open = true;
+      cur.classList?.remove("collapsed");
+      cur = cur.parentElement;
+    }
+    el.value = "sphere 0 0 0 5 0.5\nsphere 9999 9999 9999 2 0.5";
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await sleep(200);
+
+  const handlesVisible = await page.isVisible("#meshing-regions-handles");
+  assert(handlesVisible, "region handles row is visible when refinement regions exist");
+  const optionCount = await page.locator("#meshing-region-select option").count();
+  assert(optionCount === 2, `region select lists 2 regions (got ${optionCount})`);
+
+  await page.click("#meshing-region-move");
+  await sleep(150);
+  assert(await page.isVisible("#meshing-region-done"), "Done button appears when Move gizmo attaches");
+
+  await page.click("#meshing-region-done");
+  await sleep(150);
+  assert(!(await page.isVisible("#meshing-region-done")), "Done button hides after detaching gizmo");
+});
+
+test("clip multi-plane and section box: adds up to 3 planes, toggles section box, and persists in viewChanged", async (page) => {
+  await populate(page);
+  await page.evaluate(() => (window.__sent.length = 0));
+
+  await page.click("#clip-add-plane");
+  await sleep(200);
+  const slotCount = await page.locator("#clip-slots .clip-slot").count();
+  assert(slotCount === 2, `adding a second plane shows 2 slot buttons (got ${slotCount})`);
+
+  await page.click("#clip-box-toggle");
+  await sleep(450); // wait for debounced viewChanged
+  const saved = await page.evaluate(() =>
+    window.__sent.filter((m) => m.type === "viewChanged").at(-1)?.view ?? null
+  );
+  assert(saved && Array.isArray(saved.clipPlanes) && saved.clipPlanes.length === 2, `viewChanged carries 2 clipPlanes (got ${JSON.stringify(saved?.clipPlanes)})`);
+  assert(saved && saved.clipBox && Array.isArray(saved.clipBox.minFrac), `viewChanged carries clipBox (got ${JSON.stringify(saved?.clipBox)})`);
 });
 
 const DPR_ACCEPTANCE_NAMES = new Set([

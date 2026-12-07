@@ -3,6 +3,7 @@ import { COMMAND_TABLE } from "../opCommands";
 import type { EditOp } from "../editOps";
 import {
   LastCommandTracker,
+  buildKeymapTable,
   fuzzyScore,
   opSearchItems,
   panelIdForOp,
@@ -199,5 +200,53 @@ describe("shortcutSections", () => {
     expect(named.find((r) => r.keys === "Q")!.label).toBe("Measure");
     const bare = shortcutSections().flatMap((s) => s.rows);
     expect(bare.find((r) => r.keys === "Q")!.label).toBe("measure-toggle");
+  });
+});
+
+describe("buildKeymapTable", () => {
+  it("remaps an op key and stops the old key from firing", () => {
+    const { table, problems } = buildKeymapTable({ extrude: "x" });
+    expect(problems).toEqual([]);
+    expect(resolveKey({ key: "x" }, true, table)).toEqual({ type: "op", id: "extrude" });
+    expect(resolveKey({ key: "e" }, true, table)).toBeNull();
+  });
+
+  it("allows swapping two keys and binding an unbound command", () => {
+    const { table, problems } = buildKeymapTable({ extrude: "f", fillet: "e", addBox: "b" });
+    expect(problems).toEqual([]);
+    expect(resolveKey({ key: "f" }, true, table)).toEqual({ type: "op", id: "extrude" });
+    expect(resolveKey({ key: "e" }, true, table)).toEqual({ type: "op", id: "fillet" });
+    expect(resolveKey({ key: "b" }, true, table)).toEqual({ type: "op", id: "addBox" });
+  });
+
+  it("unbinds a command when mapped to empty string", () => {
+    const { table, problems } = buildKeymapTable({ extrude: "" });
+    expect(problems).toEqual([]);
+    expect(resolveKey({ key: "e" }, true, table)).toBeNull();
+  });
+
+  it("reports unknown command ids, invalid keys, and built-in shortcut conflicts", () => {
+    const { problems } = buildKeymapTable({
+      "no-such-cmd": "k",
+      extrude: "ctrl+x",
+      fillet: "i",
+      chamfer: "3",
+      revolve: "?",
+    });
+    expect(problems.length).toBe(5);
+    expect(problems[0]).toContain("no-such-cmd");
+    expect(problems[1]).toContain("ctrl+x");
+    expect(problems[2]).toContain("I");
+    expect(problems[3]).toContain("3");
+    expect(problems[4]).toContain("?");
+  });
+
+  it("reports duplicate keys and omits the ambiguous binding rather than silently picking a winner", () => {
+    const { table, problems } = buildKeymapTable({ fillet: "e" });
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain("E");
+    expect(problems[0]).toContain("extrude");
+    expect(problems[0]).toContain("fillet");
+    expect(resolveKey({ key: "e" }, true, table)).toBeNull();
   });
 });

@@ -29,7 +29,7 @@ import { loadBRep, exportBRep, loadBRepCached, disposeBRepCache, resolveAssembly
 import type { TreeNode } from "./protocol";
 import { generateMesh, exportMeshFormat, exportMdpa, exportMdpaPartitioned, computeHandoffFacts, exportGeoUnrolled, repairMesh } from "./gmshService";
 import { computeMassProperties, computeBom, computeHoleTable } from "./massProperties";
-import { getEntityFacts, measureEntities, measureExact, checkInterference, checkInterferenceAll, rebindPartsAcrossOps, rebindPartsAcrossSave, resolveBucketSelector, synthesizeSelector, resolvePartSelectors } from "./entityFacts";
+import { getEntityFacts, measureEntities, measureExact, checkInterference, checkInterferenceAll, rebindPartsAcrossOps, rebindPartsAcrossSave, resolveBucketSelector, selectEntitiesBRep, synthesizeSelector, resolvePartSelectors } from "./entityFacts";
 import { renderSnapshot, isRenderAvailable } from "./renderService";
 import { searchStandardParts, downloadStandardPart } from "./stepPartsService";
 import { compareModels } from "./modelDiffHost";
@@ -166,6 +166,7 @@ const handlers: Record<keyof DocumentPipeline, Handler> = {
   rebindPartsAcrossOps: rebindPartsAcrossOps as Handler,
   rebindPartsAcrossSave: rebindPartsAcrossSave as Handler,
   resolveBucketSelector: resolveBucketSelector as Handler,
+  selectEntitiesBRep: selectEntitiesBRep as Handler,
   synthesizeSelector: synthesizeSelector as Handler,
   resolvePartSelectors: resolvePartSelectors as Handler,
   renderSnapshot: renderSnapshot as Handler,

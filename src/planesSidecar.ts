@@ -60,12 +60,26 @@ export function parsePlanesJson(text: string): ConstructionPlane[] {
     if (!point) continue;
     const normal = asUnitNormal(p.normal);
     if (!normal) continue;
+    const coordType =
+      p.coordType === "cylindrical" || p.coordType === "spherical" ? p.coordType : undefined;
+    let xAxis: [number, number, number] | undefined;
+    const rawX = asVec3(p.xAxis);
+    if (rawX) {
+      const dot = rawX[0] * normal[0] + rawX[1] * normal[1] + rawX[2] * normal[2];
+      const rx = rawX[0] - dot * normal[0];
+      const ry = rawX[1] - dot * normal[1];
+      const rz = rawX[2] - dot * normal[2];
+      const rlen = Math.hypot(rx, ry, rz);
+      if (rlen >= 1e-12) xAxis = [rx / rlen, ry / rlen, rz / rlen];
+    }
     planes.push({
       id: p.id,
       name: typeof p.name === "string" && p.name ? p.name : p.id,
       point,
       normal,
       derivedFrom: typeof p.derivedFrom === "string" && p.derivedFrom ? p.derivedFrom : undefined,
+      ...(coordType ? { coordType } : {}),
+      ...(xAxis ? { xAxis } : {}),
     });
   }
   return planes;
@@ -73,7 +87,16 @@ export function parsePlanesJson(text: string): ConstructionPlane[] {
 
 /** Serializes planes to the sidecar JSON text (pretty-printed, trailing newline). */
 export function serializePlanesJson(sourceName: string, planes: ConstructionPlane[]): string {
-  const file: SidecarFile = { version: PLANES_SIDECAR_VERSION, source: sourceName, planes };
+  const normalized = planes.map((p) => ({
+    id: p.id,
+    name: p.name,
+    point: p.point,
+    normal: p.normal,
+    ...(p.derivedFrom !== undefined ? { derivedFrom: p.derivedFrom } : {}),
+    ...(p.coordType && p.coordType !== "cartesian" ? { coordType: p.coordType } : {}),
+    ...(p.xAxis ? { xAxis: p.xAxis } : {}),
+  }));
+  const file: SidecarFile = { version: PLANES_SIDECAR_VERSION, source: sourceName, planes: normalized };
   return JSON.stringify(file, null, 2) + "\n";
 }
 

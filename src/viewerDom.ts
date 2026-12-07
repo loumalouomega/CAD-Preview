@@ -145,7 +145,7 @@ export function viewerBodyHtml(): string {
             <div id="variables-tools">
               <input id="variables-filter" type="text" placeholder="Filter" spellcheck="false" title="Filter variables by name, expression or comment">
               <button id="variables-import" title="Import variables from a CSV or JSON file (Name, Expression, Comment)">Import…</button>
-              <input id="variables-import-file" type="file" accept=".csv,.json,text/csv,application/json" hidden>
+              <input id="variables-import-file" type="file" accept=".csv,.json,text/csv,application/json" aria-label="Import variables file" hidden>
               <button id="variables-export-csv" title="Export variables as CSV">CSV…</button>
               <button id="variables-export-json" title="Export variables as JSON">JSON…</button>
             </div>
@@ -302,17 +302,17 @@ export function viewerBodyHtml(): string {
           <div class="surface-tool">
             <div class="surface-tool-title">Project a mesh onto this model</div>
             <div class="surface-tool-hint">Snaps a surface mesh that carries cad:face (a mesh_cad_surface .msh/.vtk/.vtu) onto this STEP/IGES file's exact faces and writes a new mesh. Reads the file as saved — pending edits are not baked.</div>
-            <label class="surface-field">Max distance (mm) <input id="surface-project-maxdist" type="number" min="0" step="any" placeholder="no limit" title="A point farther than this from its face stays where it is; empty is no limit"></label>
+            <label class="ui-field">Max distance (mm) <input id="surface-project-maxdist" type="number" min="0" step="any" placeholder="no limit" title="A point farther than this from its face stays where it is; empty is no limit"></label>
             <button id="surface-project" title="Pick a surface mesh, then a new file to write the snapped mesh to — neither input is overwritten">Project mesh…</button>
           </div>
           <div class="surface-tool">
             <div class="surface-tool-title">Grow prism layers</div>
             <div class="surface-tool-hint">Meshes this model's exact surface, grows wedge layers over it and writes a new .vtu/.vtk/.msh (layers plus the base skin and outer cap; the interior is not meshed). Not the Gmsh Part boundary layer.</div>
-            <label class="surface-field">Surface size (mm) <input id="surface-prism-size" type="number" min="0" step="any" value="1" title="Edge length of the surface the layers grow from"></label>
-            <label class="surface-field">First height (mm) <input id="surface-prism-height" type="number" min="0" step="any" value="0.1" title="Thickness of the first layer"></label>
-            <label class="surface-field">Layers <input id="surface-prism-layers" type="number" min="1" max="1000" step="1" value="3"></label>
-            <label class="surface-field">Growth ratio <input id="surface-prism-growth" type="number" min="1" max="10" step="any" value="1.2" title="Each layer's thickness over the one before"></label>
-            <label class="surface-field"><input id="surface-prism-reverse" type="checkbox"> Grow inward</label>
+            <label class="ui-field">Surface size (mm) <input id="surface-prism-size" type="number" min="0" step="any" value="1" title="Edge length of the surface the layers grow from"></label>
+            <label class="ui-field">First height (mm) <input id="surface-prism-height" type="number" min="0" step="any" value="0.1" title="Thickness of the first layer"></label>
+            <label class="ui-field">Layers <input id="surface-prism-layers" type="number" min="1" max="1000" step="1" value="3"></label>
+            <label class="ui-field">Growth ratio <input id="surface-prism-growth" type="number" min="1" max="10" step="any" value="1.2" title="Each layer's thickness over the one before"></label>
+            <label class="ui-field"><input id="surface-prism-reverse" type="checkbox"> Grow inward</label>
             <button id="surface-prism" title="Choose a new file to write the layered mesh to — the CAD file is never overwritten">Grow layers…</button>
           </div>
           <div id="surface-tools-result"></div>
@@ -426,6 +426,7 @@ export function viewerBodyHtml(): string {
     <button id="sidebar-resize" type="button" role="separator" title="Drag or press ArrowLeft/ArrowRight to resize the sidebar"></button>
     <div id="app">
       <canvas id="markup-canvas"></canvas>
+      <div id="entity-labels-layer" class="entity-labels-layer hidden" aria-hidden="true"></div>
       <!-- Docked operation form (Edits panel toggle). Empty and invisible until the
            panel moves its parameter form here; CSS hides it while it has no child. -->
       <div id="form-dock" aria-label="Operation form"></div>
@@ -498,6 +499,7 @@ export function viewerBodyHtml(): string {
         <button id="grid" role="menuitemcheckbox" aria-checked="false" title="Toggle the grid and axis helpers">${icon("grid")} Grid</button>
         <button id="edges" role="menuitemcheckbox" aria-checked="true" title="Toggle edge visibility">${icon("edges")} Edges</button>
         <button id="hide-smooth-edges" role="menuitemcheckbox" aria-checked="false" title="Hide tangent patch-seam edges (e.g. between adjacent NURBS patches of one curved surface), keeping genuine feature edges">${icon("edges")} Hide smooth edges</button>
+        <button id="role-glyphs" role="menuitemcheckbox" aria-checked="false" title="Show simulation role glyphs on Parts">${glyph("eye")} Role glyphs</button>
         <div class="tb-sep"></div>
         <button id="snap-grid" role="menuitemcheckbox" aria-checked="false" title="Snap Transform Gizmo drags to a grid spacing">${icon("grid")} Snap to grid</button>
         <button id="snap-points" role="menuitemcheckbox" aria-checked="false" title="Snap Transform Gizmo drags to nearby existing points">${icon("point")} Snap to points</button>
@@ -535,6 +537,7 @@ export function viewerBodyHtml(): string {
           <button class="sel-mode" data-mode="line" title="Pick lines (edges)">${icon("line")} Line</button>
         </div>
         <button id="select-zoom" role="menuitem" title="Frame the current selection in the focused pane (Fit still frames the whole model)">${icon("fit")} Zoom to selection</button>
+        <button id="select-labels-toggle" role="menuitemcheckbox" aria-checked="false" title="Show entity id labels in the viewport for the active pick mode">${icon("select")} Labels</button>
         <div class="tb-sep"></div>
         <div id="filter-group" class="tb-filter" title="Geometric filter — select entities by shape predicates">
           <div class="tb-row">
@@ -589,7 +592,7 @@ export function viewerBodyHtml(): string {
           <button class="markup-tool-btn" data-tool="circle" title="Circle">${icon("circle")}</button>
           <button class="markup-tool-btn" data-tool="eraser" title="Eraser">${icon("eraser")}</button>
         </div>
-        <label class="tb-field" for="markup-color">Colour
+        <label class="ui-field" for="markup-color">Colour
           <input type="color" id="markup-color" title="Stroke colour" value="#ff3b30">
         </label>
         <div class="tb-sep"></div>
@@ -651,6 +654,9 @@ export function viewerBodyHtml(): string {
           <button class="clip-axis" id="clip-custom" hidden title="Custom cut plane normal">N</button>
         </div>
         <input type="range" id="clip-offset" class="meshing-slider" min="-100" max="100" value="0" title="Cut plane offset along the active normal">
+        <div id="clip-slots" class="vc-segments" role="group" aria-label="Section planes" hidden></div>
+        <button id="clip-add-plane" title="Add another section plane (up to 3)">+ Plane</button>
+        <button id="clip-box-toggle" title="Toggle 6-plane section box">Box</button>
       </div>
       <span class="vc-div" aria-hidden="true"></span>
       <button id="vc-ortho" title="Toggle orthographic/perspective projection">Persp</button>
@@ -731,8 +737,13 @@ export function viewerBodyHtml(): string {
           <div class="vc-group">
             <span class="vc-label">Construction planes</span>
             <div id="plane-entry" class="vc-row" hidden>
-              <input type="text" id="plane-entry-point" class="plane-vec" placeholder="px,py,pz" title="A point ON the plane">
-              <input type="text" id="plane-entry-normal" class="plane-vec" placeholder="nx,ny,nz" title="Plane normal">
+              <input type="text" id="plane-entry-point" class="plane-vec" placeholder="px,py,pz" title="Origin / point ON the plane">
+              <input type="text" id="plane-entry-normal" class="plane-vec" placeholder="nx,ny,nz" title="Plane normal (Z axis)">
+              <select id="plane-entry-type" title="Coordinate system type">
+                <option value="cartesian">Cartesian</option>
+                <option value="cylindrical">Cylindrical</option>
+                <option value="spherical">Spherical</option>
+              </select>
               <button id="plane-entry-ok" title="Create the plane">Add</button>
             </div>
             <div id="plane-mid" class="vc-row" hidden>

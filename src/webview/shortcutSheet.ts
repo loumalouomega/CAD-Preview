@@ -12,6 +12,10 @@ export interface ShortcutSheetHost {
   actionLabel(elementId: string): string | undefined;
   /** Whether `cadPreview.singleKeyCommands` is on, so bare-letter rows can say they are inactive. */
   singleKeysOn(): boolean;
+  /** Active single-key table (defaults to `singleKeyTable()`). */
+  keyTable?(): ReadonlyMap<string, import("./commandSearch").KeyCommand>;
+  /** Keymap validation problems from `cadPreview.keymap`, shown at the top of the sheet. */
+  keyProblems?(): readonly string[];
 }
 
 export class ShortcutSheet {
@@ -90,8 +94,21 @@ export class ShortcutSheet {
   private render(): void {
     const body = this.body!;
     body.textContent = "";
+    const problems = this.host.keyProblems?.() ?? [];
+    if (problems.length > 0) {
+      const warn = document.createElement("div");
+      warn.className = "shortcut-problems";
+      warn.setAttribute("role", "alert");
+      for (const msg of problems) {
+        const p = document.createElement("div");
+        p.className = "shortcut-problem";
+        p.textContent = msg;
+        warn.appendChild(p);
+      }
+      body.appendChild(warn);
+    }
     const on = this.host.singleKeysOn();
-    for (const section of shortcutSections(undefined, (id) => this.host.actionLabel(id))) {
+    for (const section of shortcutSections(this.host.keyTable?.(), (id) => this.host.actionLabel(id))) {
       const h = document.createElement("div");
       h.className = "shortcut-section";
       h.textContent = section.title;

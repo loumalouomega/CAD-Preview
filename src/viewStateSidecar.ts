@@ -2,7 +2,7 @@ import type { PaneViewState, ViewBookmark, ViewState } from "./protocol";
 // TYPE-ONLY, and that is load-bearing: `webview/clipping.ts` has a top-level
 // `import * as THREE from "three"`, so turning this into a value import (e.g.
 // to share `CLIP_AXES`) would pull three.js into the extension-host bundle.
-import type { ClipAxis } from "./webview/clipping";
+import type { ClipAxis, ClipBoxState } from "./webview/clipping";
 import { DISPLAY_MODES, parseZebra, ZEBRA_DEFAULT } from "./webview/displayMode";
 import { PANE_LAYOUTS, paneCount, type PaneLayoutId } from "./webview/viewerPanes";
 // Value import, and safe: `collapsiblePanels.ts` is pure data + pure functions
@@ -33,6 +33,10 @@ interface SidecarFile {
   editsGridOpen?: unknown;
   formsDocked?: unknown;
   browserOpen?: unknown;
+  entityLabels?: unknown;
+  roleGlyphs?: unknown;
+  clipPlanes?: unknown;
+  clipBox?: unknown;
 }
 
 const CLIP_AXES: readonly ClipAxis[] = ["x", "y", "z"];
@@ -127,6 +131,14 @@ export function parseViewStateJson(text: string): ViewState | null {
   if (file?.editsGridOpen === true) base.editsGridOpen = true;
   if (file?.formsDocked === true) base.formsDocked = true;
   if (file?.browserOpen === true) base.browserOpen = true;
+  if (file?.entityLabels === true) base.entityLabels = true;
+  if (file?.roleGlyphs === true) base.roleGlyphs = true;
+  if (Array.isArray(file?.clipPlanes)) {
+    const parsed = file.clipPlanes.map(parseClipState).filter((c): c is NonNullable<ViewState["clip"]> => c !== null).slice(0, 3);
+    if (parsed.length > 0) base.clipPlanes = parsed;
+  }
+  const parsedBox = parseClipBoxState(file?.clipBox);
+  if (parsedBox) base.clipBox = parsedBox;
 
   // Optional split-view layout — purely additive, tolerant.
   const rawLayout = file?.layout;
@@ -189,6 +201,19 @@ function parseClipState(raw: unknown): ViewState["clip"] {
   return clip;
 }
 
+function parseClipBoxState(raw: unknown): ClipBoxState | null {
+  if (!raw || typeof raw !== "object") return null;
+  const b = raw as Partial<ClipBoxState>;
+  const lo = asVec3(b.minFrac);
+  const hi = asVec3(b.maxFrac);
+  if (!lo || !hi) return null;
+  const clamp1 = (v: number) => Math.max(-1, Math.min(1, v));
+  return {
+    minFrac: [clamp1(Math.min(lo[0], hi[0])), clamp1(Math.min(lo[1], hi[1])), clamp1(Math.min(lo[2], hi[2]))],
+    maxFrac: [clamp1(Math.max(lo[0], hi[0])), clamp1(Math.max(lo[1], hi[1])), clamp1(Math.max(lo[2], hi[2]))],
+  };
+}
+
 /** Maximum bookmark name length — the macro library's `MAX_NAME_LENGTH` precedent. */
 const MAX_BOOKMARK_NAME_LENGTH = 120;
 /** Guard against a pathological file; bookmarks are small by nature. */
@@ -238,8 +263,8 @@ export function sanitizeBookmarks(raw: unknown): ViewBookmark[] {
 
 /** Serializes view state to the sidecar JSON text (pretty-printed, trailing newline). */
 export function serializeViewStateJson(sourceName: string, view: ViewState): string {
-  const { layout, panes, collapsedPanels, zebra, sidebarWidth, bookmarks, ribbonTab, ribbonCompact, ribbonHidden, editsGridOpen, formsDocked, browserOpen, ...viewCore } = view;
-  const file: SidecarFile & { view: Omit<ViewState, "layout" | "panes" | "collapsedPanels" | "zebra" | "sidebarWidth" | "bookmarks" | "ribbonTab" | "ribbonCompact" | "ribbonHidden" | "editsGridOpen" | "formsDocked" | "browserOpen"> } = {
+  const { layout, panes, collapsedPanels, zebra, sidebarWidth, bookmarks, ribbonTab, ribbonCompact, ribbonHidden, editsGridOpen, formsDocked, browserOpen, entityLabels, roleGlyphs, clipPlanes, clipBox, ...viewCore } = view;
+  const file: SidecarFile & { view: Omit<ViewState, "layout" | "panes" | "collapsedPanels" | "zebra" | "sidebarWidth" | "bookmarks" | "ribbonTab" | "ribbonCompact" | "ribbonHidden" | "editsGridOpen" | "formsDocked" | "browserOpen" | "entityLabels" | "roleGlyphs" | "clipPlanes" | "clipBox"> } = {
     version: VIEW_STATE_SIDECAR_VERSION,
     source: sourceName,
     view: viewCore,
@@ -274,5 +299,9 @@ export function serializeViewStateJson(sourceName: string, view: ViewState): str
   if (editsGridOpen === true) (file as SidecarFile).editsGridOpen = true;
   if (formsDocked === true) (file as SidecarFile).formsDocked = true;
   if (browserOpen === true) (file as SidecarFile).browserOpen = true;
+  if (entityLabels === true) (file as SidecarFile).entityLabels = true;
+  if (roleGlyphs === true) (file as SidecarFile).roleGlyphs = true;
+  if (clipPlanes && clipPlanes.length > 1) (file as SidecarFile).clipPlanes = clipPlanes.slice(0, 3);
+  if (clipBox) (file as SidecarFile).clipBox = clipBox;
   return JSON.stringify(file, null, 2) + "\n";
 }

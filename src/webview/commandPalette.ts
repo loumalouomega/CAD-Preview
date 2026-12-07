@@ -19,7 +19,7 @@ import { closeAllDropdowns } from "./dropdownMenu";
 import { revealPanel } from "./panelReveal";
 import {
   LastCommandTracker,
-  actionShortcut,
+  buildKeymapTable,
   opSearchItems,
   rankItems,
   resolveKey,
@@ -69,7 +69,9 @@ const isHiddenEl = (el: HTMLElement): boolean => {
 
 export class CommandPalette {
   private readonly tracker = new LastCommandTracker();
-  private readonly table = singleKeyTable();
+  private table = singleKeyTable();
+  private keyProblems: string[] = [];
+  private keyByCommand = CommandPalette.indexKeys(this.table);
   private singleKeys = false;
   private overlay: HTMLElement | null = null;
   private input: HTMLInputElement | null = null;
@@ -89,7 +91,18 @@ export class CommandPalette {
         return text || undefined;
       },
       singleKeysOn: () => this.singleKeys,
+      keyTable: () => this.table,
+      keyProblems: () => this.keyProblems,
     });
+  }
+
+  private static indexKeys(table: ReadonlyMap<string, KeyCommand>): Map<string, string> {
+    const out = new Map<string, string>();
+    for (const [k, cmd] of table) {
+      if (cmd.type === "op") out.set(cmd.id, k.toUpperCase());
+      else if (cmd.type === "action") out.set(cmd.elementId, k.toUpperCase());
+    }
+    return out;
   }
 
   /** Opens the Keyboard shortcuts sheet (`?`, or the search entry). */
@@ -102,6 +115,14 @@ export class CommandPalette {
   /** `cadPreview.singleKeyCommands`, delivered with the viewer defaults. */
   setSingleKeys(on: boolean): void {
     this.singleKeys = on;
+  }
+
+  /** `cadPreview.keymap`, delivered with the viewer defaults. */
+  setKeymap(keymap: Readonly<Record<string, string>>): void {
+    const { table, problems } = buildKeymapTable(keymap);
+    this.table = table;
+    this.keyProblems = problems;
+    this.keyByCommand = CommandPalette.indexKeys(table);
   }
 
   singleKeysEnabled(): boolean {
@@ -127,6 +148,34 @@ export class CommandPalette {
 
   isOpen(): boolean {
     return !!this.overlay && !this.overlay.hidden;
+  }
+
+  /** Returns every searchable command (Ctrl+K) with its current availability for embedders. */
+  getCatalogue(): Array<{
+    id: string;
+    title: string;
+    category: string;
+    shortcut?: string;
+    available: boolean;
+    reason?: string;
+  }> {
+    return this.collect().map((e) => ({
+      id: e.item.id,
+      title: e.item.label,
+      category: e.item.group,
+      ...(e.item.shortcut ? { shortcut: e.item.shortcut } : {}),
+      available: !e.item.disabled,
+      ...(e.item.disabled ? { reason: "B-rep source required" } : {}),
+    }));
+  }
+
+  /** Runs a command from the catalogue by id; returns `{ ok, reason? }`. */
+  runCommandById(id: string): { ok: boolean; reason?: string } {
+    const entry = this.collect().find((e) => e.item.id === id);
+    if (!entry) return { ok: false, reason: `Unknown command "${id}"` };
+    if (entry.item.disabled) return { ok: false, reason: "B-rep source required" };
+    this.choose(entry);
+    return { ok: true };
   }
 
   /** Runs a resolved key command; returns whether the key was consumed. */
@@ -376,8 +425,10 @@ export class CommandPalette {
     return opSearchItems().map((item) => {
       const id = item.id as PanelOpId;
       const available = this.host.isOpAvailable(id);
+      const { shortcut: _orig, ...rest } = item;
+      const shortcut = this.keyByCommand.get(id);
       return {
-        item: { ...item, ...(available ? {} : { disabled: true }) },
+        item: { ...rest, ...(shortcut ? { shortcut } : {}), ...(available ? {} : { disabled: true }) },
         iconHtml: OP_ICONS[id],
         run: () => this.runOp(id, undefined),
       };
@@ -417,7 +468,7 @@ export class CommandPalette {
       const title = btn.getAttribute("title") ?? "";
       const label = text || title;
       if (!label) continue;
-      const shortcut = actionShortcut(btn.id);
+      const shortcut = this.keyByCommand.get(btn.id);
       out.push({
         item: {
           id: key,

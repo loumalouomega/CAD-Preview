@@ -183,6 +183,75 @@ export function singleKeyTable(): Map<string, KeyCommand> {
   return table;
 }
 
+export interface KeymapResult {
+  table: Map<string, KeyCommand>;
+  problems: string[];
+}
+
+/**
+ * Applies `cadPreview.keymap` overrides (`commandId -> key`, or `""` to unbind)
+ * on top of the default single-key bindings, reporting unknown command ids,
+ * built-in shortcut collisions (`1`–`6`, `i`, `/`, `?`), and duplicate keys.
+ * Conflicting duplicate keys are omitted from `table` rather than silently
+ * picking a winner.
+ */
+export function buildKeymapTable(keymap?: Readonly<Record<string, string>>): KeymapResult {
+  const known = new Map<string, { cmd: KeyCommand; key: string | null }>();
+  for (const e of allCatalogEntries()) {
+    known.set(e.id, { cmd: { type: "op", id: e.id }, key: e.key ? e.key.toLowerCase() : null });
+  }
+  for (const [elementId, key] of Object.entries(ACTION_KEYS)) {
+    known.set(elementId, { cmd: { type: "action", elementId }, key: key.toLowerCase() });
+  }
+
+  const problems: string[] = [];
+  if (keymap) {
+    for (const [id, raw] of Object.entries(keymap)) {
+      const entry = known.get(id);
+      if (!entry) {
+        problems.push(`Unknown command "${id}" in cadPreview.keymap.`);
+        continue;
+      }
+      const trimmed = raw.trim();
+      if (trimmed === "") {
+        entry.key = null;
+        continue;
+      }
+      if (trimmed.length !== 1) {
+        problems.push(`Invalid key "${raw}" for "${id}" (must be a single character, or "" to unbind).`);
+        continue;
+      }
+      const lk = trimmed.toLowerCase();
+      if (viewForKey({ key: lk }) || lk === "/" || lk === "?") {
+        problems.push(`Key "${trimmed.toUpperCase()}" for "${id}" conflicts with a built-in shortcut.`);
+        continue;
+      }
+      entry.key = lk;
+    }
+  }
+
+  const byKey = new Map<string, { id: string; cmd: KeyCommand }[]>();
+  for (const [id, entry] of known) {
+    if (!entry.key) continue;
+    let list = byKey.get(entry.key);
+    if (!list) {
+      list = [];
+      byKey.set(entry.key, list);
+    }
+    list.push({ id, cmd: entry.cmd });
+  }
+
+  const table = new Map<string, KeyCommand>();
+  for (const [key, list] of byKey) {
+    if (list.length > 1) {
+      problems.push(`Duplicate key "${key.toUpperCase()}" assigned to ${list.map((x) => `"${x.id}"`).join(" and ")}.`);
+      continue;
+    }
+    table.set(key, list[0].cmd);
+  }
+  return { table, problems };
+}
+
 /** Display text of the shortcut declared for an action element id, if any. */
 export function actionShortcut(elementId: string): string | undefined {
   return ACTION_KEYS[elementId];

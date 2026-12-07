@@ -284,3 +284,17 @@ describe("dominantAxis", () => {
     expect(dominantAxis(v(0, 1, 1))).toBe("y");
   });
 });
+
+import { planesForClipBox } from "./clipping";
+
+describe("planesForClipBox", () => {
+  it("builds 6 inward-facing planes keeping points inside the fractional box", () => {
+    const box = new THREE.Box3(v(-10, -10, -10), v(10, 10, 10));
+    const planes = planesForClipBox({ minFrac: [-0.5, -0.5, -0.5], maxFrac: [0.5, 0.5, 0.5] }, box);
+    expect(planes).toHaveLength(6);
+    const inside = v(0, 0, 0);
+    const outside = v(8, 0, 0);
+    expect(planes.every((p) => p.distanceToPoint(inside) >= 0)).toBe(true);
+    expect(planes.every((p) => p.distanceToPoint(outside) >= 0)).toBe(false);
+  });
+});

@@ -399,6 +399,7 @@ export const CONFIGURATION_PARAM_TOOLS: readonly string[] = [
   "export_drawing_sheet",
   "get_mass_properties",
   "load_model",
+  "select_entities",
   "render_snapshot",
   "screenshot_shape",
 ];

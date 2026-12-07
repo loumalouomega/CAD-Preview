@@ -169,6 +169,7 @@ import type {
   rebindPartsAcrossOps,
   rebindPartsAcrossSave,
   resolveBucketSelector,
+  selectEntitiesBRep,
   synthesizeSelector,
   resolvePartSelectors,
   EntityFacts,
@@ -270,6 +271,8 @@ import type {
   MeshGenerationInput,
   MeshResult,
 } from "./gmshService";
+import { coordSystemAxes, transformPointToSystem } from "./planeFrame";
+import { PART_ROLES, type CoordSystemType } from "./protocol";
 import {
   readBundledScriptLibrary,
   readScriptLibrary,
@@ -363,6 +366,7 @@ export interface Pipeline {
   rebindPartsAcrossOps: typeof rebindPartsAcrossOps;
   rebindPartsAcrossSave: typeof rebindPartsAcrossSave;
   resolveBucketSelector: typeof resolveBucketSelector;
+  selectEntitiesBRep: typeof selectEntitiesBRep;
   synthesizeSelector: typeof synthesizeSelector;
   resolvePartSelectors: typeof resolvePartSelectors;
   renderSnapshot: typeof renderSnapshot;
@@ -1422,14 +1426,49 @@ export async function inspectEntity(
  */
 export async function measureTool(
   ctx: ToolContext,
-  params: { path: string; from: string; to: string; axis?: [number, number, number] }
-): Promise<{ format: CadFormat; supported: boolean; warnings: string[]; surfaceDerived?: boolean; regionCount?: number } & Partial<MeasureResult>> {
+  params: { path: string; from: string; to: string; axis?: [number, number, number]; coordSystem?: string }
+): Promise<
+  {
+    format: CadFormat;
+    supported: boolean;
+    warnings: string[];
+    surfaceDerived?: boolean;
+    regionCount?: number;
+    coordSystem?: {
+      id: string;
+      name: string;
+      type: CoordSystemType;
+      from: { cartesian: [number, number, number]; coords: [number, number, number] };
+      to: { cartesian: [number, number, number]; coords: [number, number, number] };
+    };
+  } & Partial<MeasureResult>
+> {
   const modelPath = params.path;
   const route = requireRoute(modelPath);
 
+  const attachCoordSystem = async <T extends Partial<MeasureResult>>(base: T) => {
+    if (!params.coordSystem || !base.fromPoint || !base.toPoint) return base;
+    const planes = await readPlanes(modelPath);
+    const sys = planes.find((p) => p.id === params.coordSystem || p.name === params.coordSystem);
+    if (!sys) throw new Error(`Unknown coordinate system "${params.coordSystem}".`);
+    const fromT = transformPointToSystem(sys, base.fromPoint);
+    const toT = transformPointToSystem(sys, base.toPoint);
+    if (!fromT || !toT) throw new Error(`Coordinate system "${sys.name}" has a degenerate frame.`);
+    return {
+      ...base,
+      coordSystem: {
+        id: sys.id,
+        name: sys.name,
+        type: fromT.type,
+        from: { cartesian: fromT.cartesian, coords: fromT.coords },
+        to: { cartesian: toT.cartesian, coords: toT.coords },
+      },
+    };
+  };
+
   if (COMPARABLE_MESH_FORMATS.has(route.format)) {
     const {inspection, warnings} = await readMeshInspection(ctx, modelPath, route.format as MeshParseFormat);
-    return {format: route.format, supported: true, ...inspection.measure(params.from, params.to, params.axis), warnings};
+    return attachCoordSystem({format: route.format, supported: true, ...inspection.measure(params.from, params.to, params.axis), warnings});
   }
 
   if (route.strategy === "meshio") {
@@ -1441,14 +1480,14 @@ export async function measureTool(
       return { format: route.format, supported: false, warnings: [...warnings, (err as Error).message] };
     }
     warnings.push("Mesh entity ids are the boundary-side mesh-component-N / mesh-triangle-N / mesh-vertex-N ids; use whole-model for the whole boundary.");
-    return {
+    return attachCoordSystem({
       format: route.format,
       supported: true,
       ...side.inspection.measure(params.from, params.to, params.axis),
       surfaceDerived: true,
       regionCount: side.regionCount,
       warnings,
-    };
+    });
   }
 
   if (route.strategy !== "occt") {
@@ -1475,7 +1514,7 @@ export async function measureTool(
     params.to,
     params.axis
   );
-  return { format: route.format, supported: true, ...result, warnings };
+  return attachCoordSystem({ format: route.format, supported: true, ...result, warnings });
 }
 
 /**
@@ -1924,6 +1963,58 @@ export async function resolveSelectorTool(
 }
 
 // ---------------------------------------------------------------------------
+// select_entities
+
+export async function selectEntitiesTool(
+  ctx: ToolContext,
+  params: { path: string; growFrom?: string; maxAngleDeg?: number; similarTo?: string; tol?: number }
+): Promise<Record<string, unknown>> {
+  const hasGrow = typeof params.growFrom === "string" && params.growFrom.length > 0;
+  const hasSim = typeof params.similarTo === "string" && params.similarTo.length > 0;
+  if (hasGrow === hasSim) {
+    throw new Error("Provide exactly one of growFrom or similarTo.");
+  }
+  const modelPath = path.resolve(params.path);
+  const route = routeFile(modelPath);
+  if (!route || route.strategy !== "occt") {
+    return {
+      format: route?.format ?? null,
+      supported: false,
+      entityIds: [],
+      count: 0,
+      warnings: [
+        `${route?.format ?? "This file"} is not a B-rep source — select_entities growFrom/similarTo is B-rep only headless.`,
+      ],
+    };
+  }
+  const { ops } = await readEditsResolved(modelPath);
+  const warnings: string[] = [];
+  const src = await readOcctSource(ctx, modelPath, route, warnings);
+  if (!src.ok) {
+    return { format: route.format, supported: false, entityIds: [], count: 0, warnings: [...warnings, src.reason] };
+  }
+  const result = await ctx.pipeline.selectEntitiesBRep(
+    ctx.extensionPath,
+    src.bytes,
+    src.format as BRepFormat,
+    ops,
+    {
+      ...(params.growFrom !== undefined ? { growFrom: params.growFrom } : {}),
+      ...(params.maxAngleDeg !== undefined ? { maxAngleDeg: params.maxAngleDeg } : {}),
+      ...(params.similarTo !== undefined ? { similarTo: params.similarTo } : {}),
+      ...(params.tol !== undefined ? { tol: params.tol } : {}),
+    }
+  );
+  return {
+    format: route.format,
+    supported: true,
+    entityIds: result.entityIds,
+    count: result.entityIds.length,
+    warnings: [...warnings, ...result.warnings],
+  };
+}
+
+// ---------------------------------------------------------------------------
 // synthesize_selector
 
 /**
@@ -2047,6 +2138,8 @@ export async function renderSnapshotTool(
     view?: SnapshotView;
     composite?: boolean;
     tessellationQuality?: string;
+    entityLabels?: boolean | "surface" | "line" | "volume" | "point";
+    roleGlyphs?: boolean;
   }
 ): Promise<{ supported: boolean; images: RenderImage[]; warnings: string[]; tessellation?: RenderTessellation; engine?: "meshio-software"; triangleCount?: number }> {
   const modelPath = params.path;
@@ -2101,6 +2194,8 @@ export async function renderSnapshotTool(
     views: resolved.views,
     composite: params.composite === true ? true : undefined,
     quality,
+    ...(params.entityLabels !== undefined ? { entityLabels: params.entityLabels } : {}),
+    ...(params.roleGlyphs !== undefined ? { roleGlyphs: params.roleGlyphs } : {}),
   });
   return {
     supported: result.supported,
@@ -4211,6 +4306,12 @@ export async function getState(params: { path: string }) {
     // holds a face's `normal` and `planeOrigin`, and storing that as a named
     // datum is a real headless workflow — see `set_plane`.
     planes,
+    coordinateSystems: planes.flatMap((p) => {
+      const axes = coordSystemAxes(p);
+      return axes
+        ? [{ id: p.id, name: p.name, type: p.coordType ?? "cartesian", origin: axes.origin, xAxis: axes.xAxis, yAxis: axes.yAxis, zAxis: axes.zAxis }]
+        : [];
+    }),
     meshOptions,
     warnings: [],
   };
@@ -5616,8 +5717,12 @@ export async function setPart(params: {
   meshSize?: number | null;
   /** Material density in g/cm³; `null` clears. */
   density?: number | null;
-  /** Bundled material name (e.g. "steel") resolved to a density NUMBER on write; ignored when `density` is given. */
-  material?: string;
+  /** Bundled material name (e.g. "steel") resolved to a density NUMBER + `material` intent snapshot on write; `null` clears `material`. */
+  material?: string | null;
+  /** Simulation boundary/domain role from `PART_ROLES`; `null` clears. */
+  role?: import("./protocol").PartRole | null;
+  /** Name (or id) of a local coordinate system from `<model>.planes.json`; `null` clears. */
+  axes?: string | null;
   meshGrading?: MeshGrading | null;
   meshStructured?: MeshStructured | null;
   meshBoundaryLayer?: (Omit<MeshBoundaryLayer, "quads"> & { quads?: boolean }) | null;
@@ -5675,15 +5780,41 @@ export async function setPart(params: {
     }
   }
   let resolvedDensity = existing?.density;
-  if (params.density === null) resolvedDensity = undefined;
-  else if (params.density !== undefined) {
+  let resolvedMaterial = existing?.material;
+  if (params.density === null) {
+    resolvedDensity = undefined;
+    resolvedMaterial = undefined;
+  } else if (params.density !== undefined) {
     const d = validateDensity(params.density);
     if (d === undefined) warnings.push("density must be a positive number (g/cm3) — ignored.");
-    else resolvedDensity = d;
+    else {
+      resolvedDensity = d;
+      if (resolvedMaterial && resolvedMaterial.density !== d) resolvedMaterial = undefined;
+    }
+  } else if (params.material === null) {
+    resolvedMaterial = undefined;
   } else if (params.material !== undefined) {
     const d = densityForMaterial(params.material);
     if (d === undefined) warnings.push(`Unknown material "${params.material}" — density unchanged. Pass density (g/cm3) directly.`);
-    else resolvedDensity = d;
+    else {
+      resolvedDensity = d;
+      resolvedMaterial = { name: params.material.trim(), density: d };
+    }
+  }
+  let resolvedRole = existing?.role;
+  if (params.role === null) resolvedRole = undefined;
+  else if (params.role !== undefined) {
+    if ((PART_ROLES as readonly string[]).includes(params.role)) {
+      resolvedRole = params.role;
+    } else {
+      throw new Error(`Unknown role "${params.role}". Valid roles: ${PART_ROLES.join(", ")}.`);
+    }
+  }
+  let resolvedAxes = existing?.axes;
+  if (params.axes === null) resolvedAxes = undefined;
+  else if (params.axes !== undefined) {
+    const trimmed = params.axes.trim();
+    resolvedAxes = trimmed.length > 0 ? trimmed : undefined;
   }
   const part: Part = {
     name: params.name,
@@ -5718,6 +5849,9 @@ export async function setPart(params: {
           ? validateMeshBoundaryLayer(params.meshBoundaryLayer) ?? existing?.meshBoundaryLayer
           : existing?.meshBoundaryLayer,
     ...(selector && selectorOpKind ? { selector, selectorOpKind } : {}),
+    ...(resolvedMaterial ? { material: resolvedMaterial } : {}),
+    ...(resolvedRole ? { role: resolvedRole } : {}),
+    ...(resolvedAxes ? { axes: resolvedAxes } : {}),
   };
   if (typeof params.meshSize === "number" && !(Number.isFinite(params.meshSize) && params.meshSize > 0)) {
     warnings.push("meshSize must be a positive number — ignored.");
@@ -5746,7 +5880,17 @@ export async function setPart(params: {
     );
   }
   return {
-    parts: parts.map((p) => ({ name: p.name, color: p.color, density: p.density ?? null, meshSize: p.meshSize ?? null, meshGrading: p.meshGrading ?? null, meshBoundaryLayer: p.meshBoundaryLayer ?? null })),
+    parts: parts.map((p) => ({
+      name: p.name,
+      color: p.color,
+      density: p.density ?? null,
+      ...(p.material ? { material: p.material } : {}),
+      ...(p.role ? { role: p.role } : {}),
+      ...(p.axes ? { axes: p.axes } : {}),
+      meshSize: p.meshSize ?? null,
+      meshGrading: p.meshGrading ?? null,
+      meshBoundaryLayer: p.meshBoundaryLayer ?? null,
+    })),
     warnings,
   };
 }
@@ -5775,6 +5919,8 @@ export async function setPlane(params: {
   point?: number[];
   normal?: number[];
   derivedFrom?: string;
+  coordType?: CoordSystemType;
+  xAxis?: number[];
   remove?: boolean;
   midplaneOf?: string[];
 }) {
@@ -5783,7 +5929,19 @@ export async function setPlane(params: {
   const planes = await readPlanes(modelPath);
   const warnings: string[] = [];
 
-  const summarize = () => planes.map((p) => ({ id: p.id, name: p.name, point: p.point, normal: p.normal }));
+  if (params.coordType !== undefined && params.coordType !== "cartesian" && params.coordType !== "cylindrical" && params.coordType !== "spherical") {
+    throw new Error(`coordType must be "cartesian", "cylindrical", or "spherical".`);
+  }
+
+  const summarize = () =>
+    planes.map((p) => ({
+      id: p.id,
+      name: p.name,
+      point: p.point,
+      normal: p.normal,
+      coordType: p.coordType ?? "cartesian",
+      ...(p.xAxis ? { xAxis: p.xAxis } : {}),
+    }));
 
   if (params.remove) {
     if (!params.id) throw new Error("remove requires the plane's id.");
@@ -5795,7 +5953,7 @@ export async function setPlane(params: {
   }
 
   const index = params.id ? planes.findIndex((p) => p.id === params.id) : -1;
-  if (params.id && index === -1 && !(params.point && params.normal)) {
+  if (params.id && index === -1 && !(params.point && params.normal) && !params.midplaneOf) {
     throw new Error(`No construction plane with id "${params.id}" — creating one needs both point and normal.`);
   }
   const existing: ConstructionPlane | undefined = index === -1 ? undefined : planes[index];
@@ -5807,6 +5965,21 @@ export async function setPlane(params: {
     }
     return [v[0], v[1], v[2]];
   };
+
+  const resolveXAxis = (rawX: [number, number, number] | undefined, normal: [number, number, number]): [number, number, number] | undefined => {
+    if (!rawX) return existing?.xAxis;
+    const dot = rawX[0] * normal[0] + rawX[1] * normal[1] + rawX[2] * normal[2];
+    const rx = rawX[0] - dot * normal[0];
+    const ry = rawX[1] - dot * normal[1];
+    const rz = rawX[2] - dot * normal[2];
+    const rlen = Math.hypot(rx, ry, rz);
+    if (rlen < 1e-12) throw new Error("xAxis is zero or collinear with normal.");
+    return [rx / rlen, ry / rlen, rz / rlen];
+  };
+
+  const resolvedCoordType = params.coordType !== undefined
+    ? (params.coordType === "cartesian" ? undefined : params.coordType)
+    : existing?.coordType;
 
   if (params.midplaneOf !== undefined) {
     if (!Array.isArray(params.midplaneOf) || params.midplaneOf.length !== 2 || !params.midplaneOf.every((s) => typeof s === "string")) throw new Error("midplaneOf must be [planeIdA, planeIdB].");
@@ -5821,7 +5994,16 @@ export async function setPlane(params: {
     if (ml < 1e-12) throw new Error("midplane normals are antiparallel and cancel.");
     const midNormal: [number,number,number] = [midN[0]/ml, midN[1]/ml, midN[2]/ml];
     const midPoint: [number,number,number] = [(a.point[0]+b.point[0])/2, (a.point[1]+b.point[1])/2, (a.point[2]+b.point[2])/2];
-    const plane: ConstructionPlane = { id: existing?.id ?? params.id ?? nextPlaneId(planes), name: params.name ?? existing?.name ?? `Plane ${planes.length + 1}`, point: midPoint, normal: midNormal, derivedFrom: `midplane ${a.id}–${b.id}` };
+    const xAxis = resolveXAxis(asVec(params.xAxis, "xAxis"), midNormal);
+    const plane: ConstructionPlane = {
+      id: existing?.id ?? params.id ?? nextPlaneId(planes),
+      name: params.name ?? existing?.name ?? `Plane ${planes.length + 1}`,
+      point: midPoint,
+      normal: midNormal,
+      derivedFrom: `midplane ${a.id}–${b.id}`,
+      ...(resolvedCoordType ? { coordType: resolvedCoordType } : {}),
+      ...(xAxis ? { xAxis } : {}),
+    };
     if (existing) planes[index] = plane; else planes.push(plane);
     await writePlanes(modelPath, planes);
     return { plane, planes: summarize(), warnings };
@@ -5834,6 +6016,7 @@ export async function setPlane(params: {
   if (len < 1e-12) throw new Error("normal is zero-length — it describes no plane.");
   const normal: [number, number, number] = [rawNormal[0] / len, rawNormal[1] / len, rawNormal[2] / len];
   if (Math.abs(len - 1) > 1e-6) warnings.push("normal was not unit length and has been normalized.");
+  const xAxis = resolveXAxis(asVec(params.xAxis, "xAxis"), normal);
 
   const plane: ConstructionPlane = {
     id: existing?.id ?? params.id ?? nextPlaneId(planes),
@@ -5841,6 +6024,8 @@ export async function setPlane(params: {
     point,
     normal,
     derivedFrom: params.derivedFrom ?? existing?.derivedFrom,
+    ...(resolvedCoordType ? { coordType: resolvedCoordType } : {}),
+    ...(xAxis ? { xAxis } : {}),
   };
   if (existing) planes[index] = plane;
   else planes.push(plane);
@@ -7033,6 +7218,7 @@ export async function buildExportHandoffManifest(
   if (input.kind === "stl" && parts.length > 0) {
     notes.push("Parts are not carried into physical groups for a mesh-format source (no entity correlation); coverage below reflects that.");
   }
+  const planes = await readPlanes(modelPath);
   return buildHandoffManifest({
     ...(deterministic ? { deterministic: true } : { createdAt: new Date().toISOString() }),
     source: { path: path.resolve(modelPath), format: route.format, bytes: new Uint8Array(await fs.readFile(modelPath)) },
@@ -7045,6 +7231,7 @@ export async function buildExportHandoffManifest(
     kernels: kernelVersions(),
     outputs: outputs.map((o) => ({ path: path.resolve(o.path), format: formatId, bytes: o.bytes })),
     parts,
+    planes,
     facts,
     notes,
   });

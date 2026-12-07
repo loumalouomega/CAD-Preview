@@ -238,3 +238,24 @@ export function capCenterAndSize(plane: THREE.Plane, box: THREE.Box3): { center:
   const size = box.getSize(new THREE.Vector3()).length();
   return { center, size };
 }
+
+export const MAX_CLIP_PLANES = 3;
+
+export interface ClipBoxState {
+  minFrac: [number, number, number];
+  maxFrac: [number, number, number];
+}
+
+/** Builds the 6 inward-facing planes of a fractional section box (`[-1, 1]` per axis). */
+export function planesForClipBox(state: ClipBoxState, box: THREE.Box3): THREE.Plane[] {
+  const lo = (i: 0 | 1 | 2) => clamp(Math.min(state.minFrac[i], state.maxFrac[i]), -1, 1);
+  const hi = (i: 0 | 1 | 2) => clamp(Math.max(state.minFrac[i], state.maxFrac[i]), -1, 1);
+  return [
+    planeForNormal(new THREE.Vector3(1, 0, 0), lo(0), box),
+    planeForNormal(new THREE.Vector3(-1, 0, 0), -hi(0), box),
+    planeForNormal(new THREE.Vector3(0, 1, 0), lo(1), box),
+    planeForNormal(new THREE.Vector3(0, -1, 0), -hi(1), box),
+    planeForNormal(new THREE.Vector3(0, 0, 1), lo(2), box),
+    planeForNormal(new THREE.Vector3(0, 0, -1), -hi(2), box),
+  ];
+}

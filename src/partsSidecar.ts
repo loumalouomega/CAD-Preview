@@ -1,4 +1,4 @@
-import type { Part } from "./protocol";
+import { PART_ROLES, type Part, type PartMaterial, type PartRole } from "./protocol";
 import { validateSelectorQuery } from "./selectorQuery";
 import { validateDensity } from "./materialDensity";
 import { validateMeshBoundaryLayer, validateMeshGrading, validateMeshStructured } from "./meshOptions";
@@ -16,6 +16,20 @@ interface SidecarFile {
 function asStringArray(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
   return value.filter((v): v is string => typeof v === "string");
+}
+
+function validatePartRole(value: unknown): PartRole | undefined {
+  return typeof value === "string" && (PART_ROLES as readonly string[]).includes(value)
+    ? (value as PartRole)
+    : undefined;
+}
+
+function validatePartMaterial(value: unknown): PartMaterial | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const raw = value as { name?: unknown; density?: unknown };
+  if (typeof raw.name !== "string" || !raw.name.trim()) return undefined;
+  const density = validateDensity(raw.density);
+  return { name: raw.name.trim(), ...(density !== undefined ? { density } : {}) };
 }
 
 /**
@@ -44,6 +58,9 @@ export function parsePartsJson(text: string): Part[] {
     // together.
     const selector = validateSelectorQuery((p as { selector?: unknown }).selector);
     const selectorOpKind = typeof p.selectorOpKind === "string" && p.selectorOpKind.length > 0 ? p.selectorOpKind : undefined;
+    const material = validatePartMaterial((p as { material?: unknown }).material);
+    const role = validatePartRole((p as { role?: unknown }).role);
+    const axes = typeof p.axes === "string" && p.axes.trim().length > 0 ? p.axes.trim() : undefined;
     parts.push({
       name: p.name,
       color: p.color,
@@ -60,6 +77,9 @@ export function parsePartsJson(text: string): Part[] {
       meshStructured: validateMeshStructured((p as { meshStructured?: unknown }).meshStructured),
       meshBoundaryLayer: validateMeshBoundaryLayer((p as { meshBoundaryLayer?: unknown }).meshBoundaryLayer),
       ...(selector && selectorOpKind ? { selector, selectorOpKind } : {}),
+      ...(material ? { material } : {}),
+      ...(role ? { role } : {}),
+      ...(axes ? { axes } : {}),
     });
   }
   return parts;

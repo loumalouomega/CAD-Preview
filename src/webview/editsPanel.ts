@@ -406,7 +406,7 @@ export class EditsPanel {
 
   private planeSelectField(): HTMLElement {
     const row = document.createElement("label");
-    row.className = "compose-field";
+    row.className = "ui-field";
     const span = document.createElement("span");
     span.className = "compose-label";
     span.textContent = "Plane";
@@ -456,7 +456,7 @@ export class EditsPanel {
   private planeProfileField(wantRotation: boolean): HTMLElement {
     const wrap = document.createElement("div");
     const row = document.createElement("label");
-    row.className = "compose-field";
+    row.className = "ui-field";
     const span = document.createElement("span");
     span.className = "compose-label";
     span.textContent = "Plane";
@@ -2469,7 +2469,7 @@ export class EditsPanel {
    */
   private pickField(): HTMLElement {
     const row = document.createElement("label");
-    row.className = "compose-field";
+    row.className = "ui-field";
     const span = document.createElement("span");
     span.className = "compose-label";
     span.textContent = "Regions";
@@ -2497,7 +2497,7 @@ export class EditsPanel {
 
   private vecField(name: string, label: string, def: Vec3): HTMLElement {
     const row = document.createElement("label");
-    row.className = "compose-field";
+    row.className = "ui-field";
     row.dataset.slot = name;
     const span = document.createElement("span");
     span.className = "compose-label";
@@ -2529,7 +2529,7 @@ export class EditsPanel {
   /** A free-text expression input (`x(s)` of a parametric curve): offers `s` plus the document variables. */
   private exprTextField(name: string, label: string, def: string): HTMLElement {
     const row = document.createElement("label");
-    row.className = "compose-field";
+    row.className = "ui-field";
     const span = document.createElement("span");
     span.className = "compose-label";
     span.textContent = label;
@@ -2559,7 +2559,7 @@ export class EditsPanel {
 
   private numField(name: string, label: string, def: number): HTMLElement {
     const row = document.createElement("label");
-    row.className = "compose-field";
+    row.className = "ui-field";
     const span = document.createElement("span");
     span.className = "compose-label";
     span.textContent = label;
@@ -2586,7 +2586,7 @@ export class EditsPanel {
    */
   private holeStandardField(): HTMLElement {
     const row = document.createElement("label");
-    row.className = "compose-field";
+    row.className = "ui-field";
     const span = document.createElement("span");
     span.className = "compose-label";
     span.textContent = "Standard";
@@ -2752,7 +2752,7 @@ export class EditsPanel {
       rowsOf().forEach((row, i) => { if (picked[i]) this.bindPointRef(row, { id: picked[i].id, at: picked[i].position }); });
     } else {
       spec.scalars.slice(0, picked.length).forEach((slot, i) => {
-        const container = this.paramsEl.querySelector<HTMLElement>(`label.compose-field[data-slot="${slot}"]`);
+        const container = this.paramsEl.querySelector<HTMLElement>(`label.ui-field[data-slot="${slot}"]`);
         if (container) this.bindPointRef(container, { id: picked[i].id, at: picked[i].position });
       });
     }
@@ -2769,7 +2769,7 @@ export class EditsPanel {
       if (!h?.dataset.refId || !h.dataset.refAt) return;
       try { refs[slot] = { id: h.dataset.refId, at: JSON.parse(h.dataset.refAt) as Vec3 }; } catch { /* a corrupt marker is just not a ref */ }
     };
-    for (const slot of spec.scalars) take(slot, this.paramsEl.querySelector(`label.compose-field[data-slot="${slot}"]`));
+    for (const slot of spec.scalars) take(slot, this.paramsEl.querySelector(`label.ui-field[data-slot="${slot}"]`));
     if (spec.list) {
       const wrap = this.paramsEl.querySelector(`.point-list[data-name="${spec.list}"]`);
       wrap?.querySelectorAll(".point-row").forEach((row, r) => take(`${spec.list}[${r}]`, row));
@@ -2790,7 +2790,7 @@ export class EditsPanel {
     wrap.dataset.name = name;
 
     const head = document.createElement("div");
-    head.className = "compose-field";
+    head.className = "ui-field";
     const span = document.createElement("span");
     span.className = "compose-label";
     span.textContent = label;
@@ -2866,7 +2866,7 @@ export class EditsPanel {
 
   private enumField(name: string, label: string, options: ReadonlyArray<readonly [string, string]>, def: string): HTMLElement {
     const row = document.createElement("label");
-    row.className = "compose-field";
+    row.className = "ui-field";
     const span = document.createElement("span");
     span.className = "compose-label";
     span.textContent = label;
@@ -2892,7 +2892,7 @@ export class EditsPanel {
 
   private boolField(name: string, label: string, def: boolean): HTMLElement {
     const row = document.createElement("label");
-    row.className = "compose-field";
+    row.className = "ui-field";
     const span = document.createElement("span");
     span.className = "compose-label";
     span.textContent = label;

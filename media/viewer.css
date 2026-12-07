@@ -250,6 +250,50 @@ body {
   pointer-events: none;
 }
 
+#entity-labels-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.entity-label {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  pointer-events: auto;
+  padding: 1px 5px;
+  border-radius: var(--ui-r-xs);
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  background: rgba(24, 24, 28, 0.84);
+  color: #f4f4f5;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: var(--ui-fs-sm);
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.entity-label:hover,
+.entity-label.selected {
+  background: var(--vscode-focusBorder, #007fd4);
+  border-color: #ffffff;
+  color: #ffffff;
+}
+
+.entity-labels-cap {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  padding: 2px 6px;
+  border-radius: var(--ui-r-xs);
+  background: rgba(24, 24, 28, 0.78);
+  color: #d4d4d8;
+  font-size: var(--ui-fs-sm);
+  pointer-events: none;
+}
+
 /* Split-view pane separators (roadmap "Split view", Phase 1) — thin visual
  * dividers between 2×2 panes, over the single WebGL canvas but under the
  * markup canvas (z-index 4 < 5). Always pointer-events:none: the panes they
@@ -437,18 +481,31 @@ body.sidebar-resizing {
 }
 
 .panel-chevron {
-  width: 12px;
+  width: 18px;
+  height: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex-shrink: 0;
   font: inherit;
   font-size: var(--ui-fs-micro);
   line-height: 1;
   padding: 0;
-  margin-right: 2px;
+  margin-right: 0;
   color: inherit;
   background: transparent;
   border: none;
   cursor: pointer;
   opacity: 0.7;
+}
+
+.panel-chevron svg {
+  width: 14px;
+  height: 14px;
+}
+
+.panel-chevron[aria-expanded="false"] svg {
+  transform: rotate(-90deg);
 }
 
 .panel-chevron:hover {
@@ -861,7 +918,7 @@ body.sidebar-resizing {
   padding: 2px 8px 4px;
 }
 
-#toolbar .tb-dropdown .tb-field {
+#toolbar .tb-dropdown .ui-field {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1074,11 +1131,11 @@ body:not(:has(#side.visible)) #toolbar {
 
 #view-controls {
   position: absolute;
-  bottom: 8px;
+  bottom: calc(var(--ui-s-3) + var(--ui-statusbar-h) + var(--ui-cmdbar-h));
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 14px;
+  gap: var(--ui-s-2);
+  padding: var(--ui-s-2) var(--ui-s-4);
   z-index: 10;
   background: var(--vscode-editorWidget-background, rgba(30, 30, 30, 0.85));
   border: 1px solid var(--vscode-editorWidget-border, #454545);
@@ -1608,7 +1665,7 @@ input[type="range"]#vc-opacity.meshing-slider {
    * above a single-row dock, which is the right side to err on — a toast painted
    * over the dock's controls swallows clicks. Pinned at both widths by a
    * test:webview case. */
-  bottom: calc(var(--ui-s-5) + 132px);
+  bottom: calc(var(--ui-s-5) + 132px + var(--ui-statusbar-h) + var(--ui-cmdbar-h));
   transform: translateX(-50%);
   padding: var(--ui-s-2) var(--ui-s-4);
   border-radius: var(--ui-r-md);
@@ -2101,14 +2158,14 @@ body:not(:has(#side.visible)) #status {
   gap: 4px;
 }
 
-.meshing-field {
+.ui-field {
   display: flex;
   align-items: center;
   gap: 4px;
 }
 
 /* An author `display` beats the UA `[hidden]` rule: the Mesh ops parameter rows toggle `hidden`. */
-.meshing-field[hidden] {
+.ui-field[hidden] {
   display: none;
 }
 
@@ -2117,7 +2174,7 @@ body:not(:has(#side.visible)) #status {
 }
 
 /* Refinement regions: a multi-line field, label on top of the first line. */
-.meshing-field-block {
+.ui-field-block {
   align-items: flex-start;
 }
 .meshing-regions {
@@ -2518,7 +2575,7 @@ input[type="range"].meshing-slider:focus {
   padding: 4px 8px;
 }
 
-/* ── Clash panel (roadmap Tier 1 "Clash panel") ─────────────────────────── */
+/* ── Clash panel ────────────────────────────────────────────────────────── */
 
 #clash-panel {
   display: flex;
@@ -2698,7 +2755,7 @@ input[type="range"].meshing-slider:focus {
   word-break: break-all;
 }
 
-/* ── Primitives panel (Tier 1 "Primitive-recognition panel") ────────────── */
+/* ── Primitives panel ──────────────────────────────────────────────────── */
 
 #primitives-panel {
   display: flex;
@@ -3289,7 +3346,7 @@ label.mass-marker-toggle { justify-content: flex-start; align-items: center; gap
 .edit-row.edit-drop-after { box-shadow: 0 2px 0 0 var(--vscode-focusBorder, #007fd4); }
 .edit-folder-input { flex-shrink: 0; width: 7em; font: inherit; font-size: var(--ui-fs-sm); }
 
-/* Tier 0 Phase 2 — rows saved into the source file itself: dimmed with a 🔒
+/* Baked rows saved into the source file itself: dimmed with a 🔒
  * marker (no ✕ remove button — removal is refused, so offering it would lie).
  * Clicking still selects/jumps only within the unbaked tail; the model
  * refuses targets at or inside the save point with guidance. */
@@ -3387,12 +3444,6 @@ label.mass-marker-toggle { justify-content: flex-start; align-items: center; gap
   cursor: pointer;
 }
 .compose-apply:hover { background: var(--vscode-button-hoverBackground, #1177bb); }
-
-.compose-field {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
 
 .compose-label {
   flex-shrink: 0;
@@ -3614,9 +3665,9 @@ label.mass-marker-toggle { justify-content: flex-start; align-items: center; gap
 .edits-form-header .edits-form-toggle { background: none; border: none; color: inherit; padding: 0 2px; cursor: pointer; width: auto; }
 .edits-form-title { flex: 1; }
 .edits-form-tint { width: 8px; height: 8px; border-radius: 50%; background: var(--vscode-descriptionForeground, #888); }
-.edits-form-tint-add { background: #2fbf4f; }
-.edits-form-tint-cut { background: #e23b3b; }
-.edits-form-tint-ref { background: #3b82f6; }
+.edits-form-tint-add { background: var(--vscode-charts-green, var(--vscode-testing-iconPassed, #2fbf4f)); }
+.edits-form-tint-cut { background: var(--vscode-charts-red, var(--vscode-errorForeground, #e23b3b)); }
+.edits-form-tint-ref { background: var(--vscode-charts-blue, var(--vscode-textLink-foreground, #3b82f6)); }
 button.edit-report { background: none; border: none; color: var(--vscode-textLink-foreground, #3794ff); cursor: pointer; padding: 0 4px; font-size: var(--ui-fs-sm); width: auto; }
 button.edit-report:hover { text-decoration: underline; }
 .edits-form-body { display: flex; flex-direction: column; gap: 3px; }
@@ -4184,23 +4235,7 @@ button.edit-report:hover { text-decoration: underline; }
   background: var(--vscode-focusBorder, #3b82f6);
 }
 
-/* ── Sidebar chevrons: one glyph, rotated by state ─────────────────────── */
-
-.panel-chevron {
-  width: 18px;
-  height: 18px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  margin-right: 0;
-}
-.panel-chevron svg {
-  width: 14px;
-  height: 14px;
-}
-.panel-chevron[aria-expanded="false"] svg {
-  transform: rotate(-90deg);
-}
+/* ── Tree & part chevrons ──────────────────────────────────────────────── */
 
 .tree-chevron,
 .part-chevron {
@@ -4627,7 +4662,7 @@ button.edit-report:hover { text-decoration: underline; }
   min-width: 0;
   margin: 0;
 }
-.meshing-pair .meshing-field:not(.meshing-preset-actions) {
+.meshing-pair .ui-field:not(.meshing-preset-actions) {
   flex-direction: column;
   align-items: stretch;
   gap: var(--ui-s-1);
@@ -4766,13 +4801,19 @@ button.edit-report:hover { text-decoration: underline; }
 }
 .panel-icon {
   display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex-shrink: 0;
+  width: 22px;
+  height: 22px;
   margin-right: var(--ui-s-2);
-  opacity: 0.8;
+  border-radius: var(--ui-r-sm);
+  background: var(--vscode-input-background, #3c3c3c);
+  opacity: 1;
 }
 .panel-icon svg {
-  width: 16px;
-  height: 16px;
+  width: 14px;
+  height: 14px;
 }
 
 /* ── Toolbar: trigger chevrons ─────────────────────────────────────────── */
@@ -4948,15 +4989,6 @@ body:has(#side.visible) #kernel-status {
   min-width: 0;
 }
 
-/* The status bar takes a row off the bottom of the viewport, and the dock and the
- * toast are anchored to that bottom edge — so both lift by its height. */
-#view-controls {
-  bottom: calc(var(--ui-s-3) + var(--ui-statusbar-h) + var(--ui-cmdbar-h));
-}
-#status {
-  bottom: calc(var(--ui-s-5) + 132px + var(--ui-statusbar-h) + var(--ui-cmdbar-h));
-}
-
 /* ── Command search (Ctrl+K) ───────────────────────────────────────────── */
 
 #cmd-palette {
@@ -5057,6 +5089,15 @@ body:has(#side.visible) #kernel-status {
 #shortcut-sheet .shortcut-box:focus { outline: 1px solid var(--vscode-focusBorder, #007fd4); outline-offset: -1px; }
 #shortcut-sheet .shortcut-title { padding: var(--ui-s-3) var(--ui-s-4); font-weight: 600; }
 #shortcut-body { overflow-y: auto; padding: 0 0 var(--ui-s-2); }
+#shortcut-body .shortcut-problems {
+  margin: 0 var(--ui-s-4) var(--ui-s-2);
+  padding: var(--ui-s-2) var(--ui-s-3);
+  font-size: var(--ui-fs-label);
+  background: var(--vscode-inputValidation-warningBackground, rgba(204, 167, 0, 0.15));
+  border: 1px solid var(--vscode-inputValidation-warningBorder, #cca700);
+  border-radius: var(--ui-r-xs);
+}
+#shortcut-body .shortcut-problem + .shortcut-problem { margin-top: 2px; }
 #shortcut-body .shortcut-section {
   padding: var(--ui-s-3) var(--ui-s-4) var(--ui-s-1);
   font-size: var(--ui-fs-label);
@@ -5332,10 +5373,6 @@ body:has(#side.visible) #kernel-status {
 
 /* ── Dock: shorter, text-only modes, the collapse control at the end ───── */
 
-#view-controls {
-  padding: var(--ui-s-2) var(--ui-s-4);
-  gap: var(--ui-s-2);
-}
 /* The toggle stays a direct child of #view-controls (it must survive the body
  * collapsing), so it moves to the END of the bar by `order` rather than by markup. */
 #view-controls > .vc-collapse {
@@ -5426,23 +5463,7 @@ body:has(#side.visible) #kernel-status {
   border-bottom: none;
 }
 
-/* Advanced card: the icon in a small rounded tile, and a quiet mono count. */
-/* One rounded tile per sidebar section header (chevron · icon · title). The same
- * class serves every header, Advanced included — it started life as
- * `#advanced-icon`, so the id survives in the markup but no rule keys off it. */
-.panel-icon {
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  border-radius: var(--ui-r-sm);
-  background: var(--vscode-input-background, #3c3c3c);
-  opacity: 1;
-}
-.panel-icon svg {
-  width: 14px;
-  height: 14px;
-}
+/* Advanced card: a quiet mono count. */
 #advanced-count {
   font-family: var(--ui-font-mono);
   font-weight: 400;
@@ -5501,7 +5522,7 @@ body:has(#side.visible) #kernel-status {
   text-align: right;
 }
 
-/* ── FE Mesh › Refinement sweep (roadmap Tier 1 "Parity gaps") ─────────── */
+/* ── FE Mesh › Refinement sweep ────────────────────────────────────────── */
 #meshing-sweep-sizes { width: 100%; }
 .meshing-sweep-rows {
   width: 100%;
@@ -5539,15 +5560,13 @@ body:has(#side.visible) #kernel-status {
   opacity: 0.7;
   padding: 2px 0 4px;
 }
-.surface-field {
-  display: flex;
-  align-items: center;
+#surface-panel .ui-field {
   justify-content: space-between;
   gap: 6px;
   font-size: var(--ui-fs-sm);
   padding: 1px 0;
 }
-.surface-field input[type="number"] {
+#surface-panel .ui-field input[type="number"] {
   width: 80px;
   font: inherit;
   font-size: var(--ui-fs-sm);

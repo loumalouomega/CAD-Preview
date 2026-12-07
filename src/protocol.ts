@@ -13,7 +13,7 @@ import type { DisplayUnit } from "./lengthUnits";
 import type { KernelState } from "./kernelActivity";
 import type { EntityFacts, ExactMeasureKind, ExactMeasureResult, InterferenceResult, InterferencePairResult } from "./entityFacts";
 import type { DisplayMode, ZebraSettings } from "./webview/displayMode";
-import type { ClipPlaneState } from "./webview/clipping";
+import type { ClipBoxState, ClipPlaneState } from "./webview/clipping";
 import type { PaneLayoutId } from "./webview/viewerPanes";
 import type { StandardPart } from "./stepPartsService";
 import type { MeshHealthReport } from "./meshHeal";
@@ -123,6 +123,33 @@ export interface Part {
    */
   selector?: SelectorQuery;
   selectorOpKind?: string;
+  /** Named material picked for simulation intent (name + property snapshot at pick time). */
+  material?: PartMaterial;
+  /** Simulation boundary/domain role from the closed list `PART_ROLES`. */
+  role?: PartRole;
+  /** Name (or id) of a local coordinate system from `<model>.planes.json`. */
+  axes?: string;
+}
+
+export const PART_ROLES = [
+  "inlet",
+  "outlet",
+  "wall",
+  "symmetry",
+  "fixed",
+  "loaded",
+  "interface",
+  "contact-primary",
+  "contact-secondary",
+  "far-field",
+  "free",
+] as const;
+
+export type PartRole = (typeof PART_ROLES)[number];
+
+export interface PartMaterial {
+  name: string;
+  density?: number;
 }
 
 /**
@@ -245,12 +272,18 @@ export interface Annotation {
  * `derivedFrom` is display-only provenance ("face-12", "3 points"). It is
  * deliberately never resolved back to geometry.
  */
+export type CoordSystemType = "cartesian" | "cylindrical" | "spherical";
+
 export interface ConstructionPlane {
   id: string; // "plane-N"
   name: string; // user-editable
-  point: [number, number, number]; // a point ON the plane
-  normal: [number, number, number]; // unit
+  point: [number, number, number]; // a point ON the plane (origin of local coordinate system)
+  normal: [number, number, number]; // unit (local Z axis)
   derivedFrom?: string;
+  /** Local coordinate system type; omitted means `"cartesian"`. */
+  coordType?: CoordSystemType;
+  /** Optional unit local X-axis in the plane (orthogonal to `normal`); omitted = `planeBasis(normal)[0]`. */
+  xAxis?: [number, number, number];
 }
 
 /**
@@ -321,6 +354,10 @@ export interface ViewState {
    * arbitrary `normal` is stored BESIDE the axis preset rather than instead
    * of it. */
   clip: ClipPlaneState | null;
+  /** Additional simultaneous section planes (up to 3 total; slot 0 mirrors `clip`). */
+  clipPlanes?: ClipPlaneState[];
+  /** 6-plane section box bounds in fractional [-1, 1] coordinates, omitted when off. */
+  clipBox?: ClipBoxState | null;
   /** Split-view layout — absent/`"1x1"` means single pane. See {@link PaneViewState}. */
   layout?: PaneLayoutId;
   /** Per-pane camera states, one per pane of {@link ViewState.layout}, row-major. */
@@ -361,6 +398,10 @@ export interface ViewState {
    * into the menu's list model. Purely a display preference — no MCP surface.
    */
   bookmarks?: ViewBookmark[];
+  /** Entity id labels overlay toggle, omitted when off. */
+  entityLabels?: boolean;
+  /** Part simulation role glyphs overlay toggle, omitted when off. */
+  roleGlyphs?: boolean;
   /**
    * The ribbon command strip's active tab (`"view" | "model" | "inspect" |
    * "mesh" | "export"`, `src/webview/ribbonTabs.ts`). Top-level sibling of
@@ -798,6 +839,8 @@ export type HostToWebview =
   /** Selector re-resolution for pasted Copy-reference blocks (roadmap 2.54). */
   | { type: "resolveSelectorResult"; requestId: string; entityIds: string[] }
   | { type: "resolveSelectorError"; requestId: string; message: string }
+  /** Grow across tangent/smooth faces or find similar analytic faces (B-rep). */
+  | { type: "selectEntitiesReply"; requestId: string; entityIds: string[]; warnings?: string[]; error?: string }
   /** One induced query per requested entity, for the Edits panel's "pin as
    * query" row (roadmap "Selector synthesis" follow-up: the interactive half
    * of op-operand persistence). The host loops `synthesizeSelector` once per
@@ -951,13 +994,38 @@ export type HostToWebview =
        *  page: every later request without a `clip` keeps it, which is what
        *  lets one packet share a section; the page is disposable. */
       clip?: ClipPlaneState;
+      clipPlanes?: ClipPlaneState[];
+      clipBox?: ClipBoxState | null;
       /** World-space box to frame INSTEAD of the whole model
        *  (`screenshot_shape`). Framing only — must never drive the
        *  model-scoped pick threshold / helper scales. */
       frameBox?: { min: [number, number, number]; max: [number, number, number] };
+      /** Draw decluttered entity id labels on the rendered snapshot. */
+      entityLabels?: boolean | EntityType;
+      /** Draw decluttered Part simulation role glyphs on the rendered snapshot. */
+      roleGlyphs?: boolean;
     }
   | { type: "linkedCamera"; camera: LinkedCameraState }
-  | { type: "camerasLinked"; enabled: boolean };
+  | { type: "camerasLinked"; enabled: boolean }
+  | { type: "requestCommandCatalogue"; requestId?: string }
+  | { type: "runCommand"; id: string; requestId?: string }
+  | { type: "setCamera"; camera: EmbedderCameraState };
+
+export interface EmbedderCameraState {
+  position: [number, number, number];
+  target: [number, number, number];
+  up: [number, number, number];
+  orthographic: boolean;
+}
+
+export interface CommandCatalogueEntry {
+  id: string;
+  title: string;
+  category: string;
+  shortcut?: string;
+  available: boolean;
+  reason?: string;
+}
 
 /**
  * Minimal camera triple shared across tabs via the host relay (roadmap "Split
@@ -1085,6 +1153,8 @@ export type WebviewToHost =
   | { type: "entityFactsRequest"; requestId: string; entityId: string }
   /** Re-resolve a stored SelectorQuery from a pasted Copy-reference block (roadmap 2.54). */
   | { type: "resolveSelectorRequest"; requestId: string; query: SelectorQuery }
+  /** Grow across tangent/smooth faces or find similar analytic faces (B-rep). */
+  | { type: "selectEntitiesRequest"; requestId: string; entityId: string; mode: "grow" | "similar"; maxAngleDeg?: number }
   /** Pin the given entities as a stored operand query: the host induces one
    * query per id against op `op`'s `role` bucket (see `selectorSynthesizeResult`).
    * The webview sends the whole picked set in one round trip; the host answers
@@ -1177,7 +1247,17 @@ export type WebviewToHost =
   | { type: "meshDeviationRequest"; requestId: string; tolerance: number; options: MeshOptions; stl?: string }
   /** Surface tools panel (B-rep sources, STEP/IGES): one of two one-shot, kernel-free surface operations on the OPEN document's CAD. The host owns the file dialogs (project: pick the mesh to snap, then a save path; prism: a save path), runs it in the kernel worker and replies with `surfaceToolResult` / `surfaceToolError`, correlated by `requestId`. Neither the CAD source nor the picked mesh is ever written. */
   | ({ type: "surfaceToolRequest"; requestId: string } & SurfaceToolParams)
-  | { type: "setCamerasLinked"; enabled: boolean };
+  | { type: "setCamerasLinked"; enabled: boolean }
+  | { type: "commandCatalogue"; requestId?: string; commands: CommandCatalogueEntry[] }
+  | { type: "runCommandResult"; requestId?: string; id: string; ok: boolean; reason?: string }
+  | {
+      type: "selectionChanged";
+      counts: Record<EntityType, number>;
+      parts: string[];
+      sample: Array<{ entityType: EntityType; entityId: string }>;
+    }
+  | { type: "panelFocused"; panelId: string }
+  | { type: "cameraChanged"; camera: EmbedderCameraState };
 
 /** Parameters of the Surface tools panel's two actions (`surfaceToolRequest`). */
 export type SurfaceToolParams =

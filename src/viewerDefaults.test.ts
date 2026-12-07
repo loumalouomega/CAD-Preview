@@ -12,7 +12,7 @@ describe("normalizeViewerDefaults", () => {
   });
 
   it("accepts a well-formed object unchanged", () => {
-    const opts = { background: "#000000", meshSizePreset: "fine" as const, showGridAndAxes: false, upAxis: "z" as const, singleKeyCommands: true, navigationPreset: "fusion" as const, ribbon: false, tessellationQuality: "fine" as const };
+    const opts = { background: "#000000", meshSizePreset: "fine" as const, showGridAndAxes: false, upAxis: "z" as const, singleKeyCommands: true, navigationPreset: "fusion" as const, ribbon: false, tessellationQuality: "fine" as const, keymap: { extrude: "x" } };
     expect(normalizeViewerDefaults(opts)).toEqual(opts);
   });
 
@@ -58,6 +58,15 @@ describe("normalizeViewerDefaults", () => {
     expect(normalizeViewerDefaults({ tessellationQuality: "ultra" }).tessellationQuality).toBe(
       DEFAULT_VIEWER_DEFAULTS.tessellationQuality
     );
+  });
+
+  it("normalizes keymap to string-valued entries only", () => {
+    expect(normalizeViewerDefaults({ keymap: "bad" }).keymap).toEqual({});
+    expect(normalizeViewerDefaults({ keymap: ["e"] }).keymap).toEqual({});
+    expect(normalizeViewerDefaults({ keymap: { extrude: "x", fillet: 42, hole: "" } }).keymap).toEqual({
+      extrude: "x",
+      hole: "",
+    });
   });
 
   it("DEFAULT_VIEWER_DEFAULTS is itself valid", () => {
