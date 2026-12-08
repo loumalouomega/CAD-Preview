@@ -6,6 +6,35 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 
 ## [Unreleased]
 
+## [3.45.0] - 2026-12-08
+
+### Added
+
+- **Editable refinement regions.** The FE Mesh panel's refinement regions now draw in the viewport: the selected region is amber, and one that lies wholly outside the model is grey. A region picker beside the field plus **Move** and **Resize** attaches the transform gizmo to a region — the drag previews live, commits to `refinementRegions` on release, and **Done** detaches it. **Fit around Part** builds a box or a cylinder along the Part's longest axis around its bounds, with a margin (default 10 % of the Part's bounding-box diagonal, or an explicit mm value) and a pad for a flat face so the region always validates. The per-region added-cell estimate and its 25 %/100k highlight sit under the field.
+- **Simulation metadata on Parts.** A Part can carry a named `material` (`{name, density?}`), a simulation `role` from the closed list (inlet, outlet, wall, symmetry, fixed, loaded, interface, contact-primary, contact-secondary, far-field, free) and an `axes` reference to a named local coordinate system. The Parts panel edits all three, `set_part` writes them and the handoff manifest carries them; density still feeds mass. MDPA `Properties` parity is not part of this release.
+- **Named local coordinate systems.** Construction planes can be Cartesian, cylindrical or spherical (`set_plane`'s `coordType`) with an explicit local X axis; the plane row shows the type and swaps X↔Y, a triad draws in the viewport and the Browser tree lists the systems. `measure` takes `coordSystem` and the handoff manifest carries `coordinateSystems`.
+- **Several section planes and a section box.** Up to three global section planes (`MAX_CLIP_PLANES`) plus a six-plane section box, each plane with its own solid cap, all persisted in `ViewState`/`.view.json`. The controls moved into the View Controls dropdown; `render_snapshot` keeps its single `clip` parameter.
+- **Entity id labels.** Select ▸ Labels draws each entity's id on the model, decluttered and depth-tested; clicking a label selects that entity. `render_snapshot`/`screenshot_shape` take `entityLabels` (`true` or a single entity kind) to include them in snapshots.
+- **Select by an id list.** The Select menu takes a typed or pasted list (`face-3 face-7..12`, or a pasted Copy-reference block) with **Select** and **Add**, re-resolves it after topology changes and refuses locked layers. The new `select_entities` MCP tool grows a face selection across edges up to a dihedral angle (`growFrom`, `maxAngleDeg`, exact OCCT pcurve normals) or matches faces with the same surface type and analytic parameters (`similarTo`); it is the 114th MCP tool.
+- **Simulation role glyphs.** Part roles draw as direction arrows (inlet/loaded inward, outlet/far-field/free outward), supports, wall, symmetry and interface glyphs; they can be toggled from View ▸ Role glyphs, and `render_snapshot` takes `roleGlyphs`.
+- **Axis and centre from a round feature.** A cylindrical or circular face or edge yields its principal axis and centre in the entity inspector and the mesh Region Fit panel, from which a construction plane can be made normal to or through the axis, a Rotate started about it, or a pattern aimed along it (`axisFromFeature.ts`).
+- **Per-Part mesh quality gate.** `check_mesh_quality` now returns a `parts` breakdown when the mesh has named physical groups: cells, inverted/degenerate counts, worst scaled Jacobian and cell, a 10-bin scaled-Jacobian histogram, and each clause's per-Part violations. The FE Mesh panel lists one line per Part under the whole-mesh result.
+- **Embedder contracts.** Additive webview messages let a host panel list and run palette commands (`requestCommandCatalogue`/`commandCatalogue`, `runCommand`/`runCommandResult`) and observe selection, focused panel and camera (`selectionChanged`, `panelFocused`, `cameraChanged`), plus `setCamera` to restore a view. See `doc/protocol.md`.
+- **Remappable single-key commands.** The new `cadPreview.keymap` setting maps a command id to a single character, or `""` to unbind; an unknown id or a duplicate key is reported at the top of the `?` Keyboard shortcuts sheet instead of silently picking a winner.
+- **Generated operation and tool reference.** `npm run docs:gen` regenerates `doc/edit-ops-reference.md` and the marked tool table in `doc/mcp-server.md` from the live op and MCP registries; `docRefGenerator.test.ts` fails when code and docs drift.
+
+### Changed
+
+- **Verification debt (1.1).** The open claims in `scripts/verification-gaps/registry.json` fell from 54 to 51 as three were closed, `test:webview` grew from 641 to 747 checks (including the keyboard-only workflow), and the "Pick seed" dead state was removed.
+- **Stylesheet consolidation (1.8).** Panels share one `.ui-field` recipe; the duplicate `.meshing-field`, `.surface-field`, `.tb-field` and `.compose-field` rules are gone. `src/styleTokens.test.ts` pins the shared tokens, and the new `npm run ui:drift` CI step fails on token drift that is not explicitly allowed.
+- **Keyboard-only acceptance test (1.9).** The webview harness now opens a file, selects a face, applies a fillet, undoes it and exports without a pointer, under every theme, asserting accessible names throughout.
+- **Dependency updates.** `three-mesh-bvh` 0.9.18 → 0.10.0, `three-bvh-csg` 0.0.18 → 0.0.19, `@types/node` ^26.6.6 → ^26.6.11 and `vitest` ^5.1.0 → ^5.1.2; `@types/vscode` stays at ^1.144.0 to match `engines.vscode`. The lockfile moves `cross-spawn` (7.0.6 → 7.1.2), `minimatch` (11.0.4 → 11.0.10) and `@isaacs/nonrecursive-glob-match` (1.0.3 → 1.1.0), clearing the fixable Dependabot alerts.
+
+### Fixed
+
+- **"Fit around Part" Part picker.** It now defaults to the first Part when the list goes from empty to non-empty instead of staying blank.
+- **Quadratic element validity count.** The Jacobian check now covers quadratic surface elements (triangles and quads) as well as tetrahedra, and a zero determinant counts as invalid, not only a negative one.
+
 ## [3.44.0] - 2026-11-27
 
 ### Added
@@ -1214,7 +1243,8 @@ This release republishes v1.9.0's full changelog (below) unchanged; v1.9.0 itsel
 
 - Initial release: read-only 3D preview for CAD and mesh files (STEP, IGES, BREP, STL, OBJ, PLY, glTF) inside a VS Code custom editor, using OpenCascade.js (OCCT WASM) in the extension host for B-rep formats and Three.js in the webview for rendering.
 
-[Unreleased]: https://github.com/loumalouomega/CAD-Preview/compare/v3.44.0...HEAD
+[Unreleased]: https://github.com/loumalouomega/CAD-Preview/compare/v3.45.0...HEAD
+[3.45.0]: https://github.com/loumalouomega/CAD-Preview/compare/v3.44.0...v3.45.0
 [3.44.0]: https://github.com/loumalouomega/CAD-Preview/compare/v3.43.0...v3.44.0
 [3.43.0]: https://github.com/loumalouomega/CAD-Preview/compare/v3.42.0...v3.43.0
 [3.42.0]: https://github.com/loumalouomega/CAD-Preview/compare/v3.41.0...v3.42.0
