@@ -1,6 +1,7 @@
 .github/**
 .claude/**
 .opencode/**
+.agents/**
 .vscode/**
 .vscode-test/**
 samples/**
