@@ -550,7 +550,7 @@
         },
         "cadPreview.ribbon": {
           "type": "boolean",
-          "default": true,
+          "default": false,
           "description": "Show the ribbon (the tabbed command strip under the menu bar) when a viewer opens. Hiding or showing it in a document is remembered in that model's .view.json sidecar and wins over this setting. Read when a viewer opens."
         },
         "cadPreview.singleKeyCommands": {

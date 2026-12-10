@@ -4742,6 +4742,38 @@ test("a .scad model's engine diagnostics reach the host with file and line", asy
   await closeAll();
 });
 
+/**
+ * The ribbon default: the extension opens with the strip hidden
+ * (`cadPreview.ribbon` defaults to `false`; KKSS keeps its own default on).
+ * Pins the whole chain — setting default to the host's `viewerDefaults` post —
+ * in a fresh profile, so a flipped default fails loudly instead of silently
+ * reshowing the strip. A per-document `ribbonHidden` still wins either way.
+ */
+test("the ribbon starts hidden by default: viewerDefaults carries ribbon false", async () => {
+  await closeAll();
+  const api = await saveTestApi();
+  if (!api?.onDidPostMessage) return;
+  const staged = stage(STEP_FIXTURE);
+  type DefaultsMsg = { type: string; ribbon?: boolean };
+  const seen: DefaultsMsg[] = [];
+  const sub = api.onDidPostMessage((m) => void seen.push(m as DefaultsMsg));
+  try {
+    assert(await openDocument(staged), "the STEP fixture opens");
+    assert(
+      await waitFor(() => seen.some((m) => m.type === "viewerDefaults"), 60000),
+      "viewerDefaults posts"
+    );
+    const defaults = seen.find((m) => m.type === "viewerDefaults")!;
+    assert(
+      defaults.ribbon === false,
+      `a fresh profile opens with the ribbon off (got ${JSON.stringify(defaults.ribbon)})`
+    );
+  } finally {
+    sub.dispose();
+  }
+  await closeAll();
+});
+
   // `/tmp/cad-preview-test-only` (a substring) runs only matching cases —
   // iterating on one kernel-slow case without paying for the whole suite
   // each time. The launcher does not forward env into the test VS Code, so a
