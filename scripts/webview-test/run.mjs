@@ -6016,7 +6016,7 @@ test("ribbon: the menubar Ribbon button hides the strip, the toolbar slides up, 
     btnShown: document.getElementById("ribbon-toggle").getClientRects().length > 0,
   }));
   const shown = await geo();
-  assert(shown.ribbonShown && shown.pressed === "true" && shown.btnShown, `control: the ribbon is shown by default and the button is visible (got ${JSON.stringify(shown)})`);
+  assert(shown.ribbonShown && shown.pressed === "true" && shown.btnShown, `control: the ribbon is shown when viewerDefaults carries no ribbon field (harness fallback, not the product default) (got ${JSON.stringify(shown)})`);
   await page.evaluate(() => (window.__sent.length = 0));
   await page.click("#ribbon-toggle");
   await sleep(300);

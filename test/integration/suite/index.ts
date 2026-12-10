@@ -38,6 +38,7 @@ import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
 import { installModalStubs, setInfoButtonAnswer, pick, save, cancel, input, open as openAnswer, waitForFile, waitFor, type ModalAnswer } from "./modalStubs";
+import { unzipSync, strFromU8 } from "fflate";
 import { writeParts } from "../../../src/partsStore";
 import { serializeEditsJson } from "../../../src/editsSidecar";
 import { hashBytes, serializeSaveJournal } from "../../../src/saveJournal";
@@ -4003,6 +4004,773 @@ test("pinning a produced face as a query synthesizes it server-side", async () =
     sub.dispose();
   }
   await api.revertDocument?.(vscode.Uri.file(staged));
+  await closeAll();
+});
+
+/**
+ * Roadmap 1.1 (registry `surface-tools-dialogs`): the Surface Tools panel's
+ * host half — the real `showOpenDialog`/`showSaveDialog` chain in
+ * `provider.ts handleSurfaceTool`, which `test:webview` covers only up to the
+ * request post and `mcp:smoke` covers only kernel-side.
+ *
+ * - `prismLayers` on `block.stp` (targetSize 1, firstHeight 0.05, 3 layers):
+ *   the save dialog defaults to `<stem>-layers.vtu` beside the source with
+ *   the Layered-mesh filter, the kernel grows the same 756 wedges over the
+ *   252-triangle skin `mcp:smoke` pins, and the result posts the written path
+ *   plus the report rows. A wrong default or filter would only show here.
+ * - `projectToCad`: the open dialog's label/filter, the refusal of a picked
+ *   file that is not a meshio++-readable surface mesh, and a dismissed dialog
+ *   answering as a quiet cancellation — the rest of that tool's success path
+ *   stays with `mcp:smoke` (it needs a `cad:face`-carrying mesh).
+ */
+test("Surface Tools: the host dialog chain grows prisms and refuses a non-surface mesh", async () => {
+  const api = await saveTestApi();
+  if (!api?.simulateWebviewMessage || !api?.onDidPostMessage) return;
+  const staged = stage(STEP_FIXTURE);
+  const sourceBefore = fs.readFileSync(staged);
+  assert(await openDocument(staged), "the STEP fixture opens");
+  type ToolMsg = {
+    type: string; requestId?: string; tool?: string; written?: string;
+    rows?: Array<[string, string]>; warnings?: string[]; message?: string; cancelled?: boolean;
+  };
+  const seen: ToolMsg[] = [];
+  const sub = api.onDidPostMessage((m) => void seen.push(m as ToolMsg));
+  try {
+    const out = path.join(path.dirname(staged), "block-layers.vtu");
+    const record = await withModals([save(out)], async () => {
+      await api.simulateWebviewMessage!(vscode.Uri.file(staged), {
+        type: "surfaceToolRequest", requestId: "prism-1",
+        tool: "prismLayers", targetSize: 1, firstHeight: 0.05, numLayers: 3, growth: 1.2, reverse: false,
+      });
+      assert(
+        await waitFor(() => seen.some((m) => m.type === "surfaceToolResult" && m.requestId === "prism-1"), 300000),
+        `the prism run answers (saw ${JSON.stringify(seen.map((m) => m.type).slice(-4))})`
+      );
+    });
+    assert(record.saveDialogs.length === 1, `one save dialog (saw ${JSON.stringify(record.saveDialogs)})`);
+    assert(
+      (record.saveDialogs[0]?.defaultPath ?? "").endsWith("block-layers.vtu"),
+      `the save dialog defaults beside the source (got ${record.saveDialogs[0]?.defaultPath})`
+    );
+    assert(
+      JSON.stringify(record.saveDialogs[0]?.filters) === JSON.stringify({ "Layered mesh": ["vtu", "vtk", "msh"] }),
+      `the save dialog filters to layered-mesh formats (got ${JSON.stringify(record.saveDialogs[0]?.filters)})`
+    );
+    const res = seen.find((m) => m.type === "surfaceToolResult" && m.requestId === "prism-1")!;
+    assert(res.tool === "prismLayers", `the result names its tool (got ${res.tool})`);
+    assert(res.written === out, `the result names the written file (got ${res.written})`);
+    const rows = Object.fromEntries(res.rows ?? []);
+    assert(
+      /756 over 252/.test(rows["Wedges"] ?? ""),
+      `756 wedges over the 252-triangle skin (got ${JSON.stringify(rows["Wedges"])})`
+    );
+    assert(rows["Cap closed"] === "yes", `the cap closes (got ${JSON.stringify(rows)})`);
+    assert(fs.existsSync(out) && fs.statSync(out).size > 0, "the layered mesh is written to disk");
+    assert(fs.readFileSync(staged).equals(sourceBefore), "the CAD source is byte-identical");
+
+    // Open-dialog half: a picked file the meshio bridge cannot read as a
+    // surface mesh is refused by name, and a dismissed dialog cancels quietly.
+    const meshStaged = stage(STL_FIXTURE);
+    const errRecord = await withModals([openAnswer(meshStaged)], async () => {
+      await api.simulateWebviewMessage!(vscode.Uri.file(staged), {
+        type: "surfaceToolRequest", requestId: "proj-1", tool: "projectToCad", maxDistance: 0,
+      });
+      assert(
+        await waitFor(() => seen.some((m) => m.type === "surfaceToolError" && m.requestId === "proj-1"), 60000),
+        "the non-surface mesh is answered"
+      );
+    });
+    assert(
+      errRecord.openDialogs.length === 1 && /Project this mesh/.test(errRecord.openDialogs[0]?.openLabel ?? ""),
+      `the open dialog asks for the mesh to snap (got ${JSON.stringify(errRecord.openDialogs)})`
+    );
+    assert(
+      JSON.stringify(errRecord.openDialogs[0]?.filters) === JSON.stringify({ "Surface mesh": ["msh", "vtk", "vtu"] }),
+      `the open dialog filters to surface-mesh formats (got ${JSON.stringify(errRecord.openDialogs[0]?.filters)})`
+    );
+    const refused = seen.find((m) => m.type === "surfaceToolError" && m.requestId === "proj-1")!;
+    assert(
+      /meshio\+\+-readable surface mesh/.test(refused.message ?? ""),
+      `the refusal names the requirement (got ${JSON.stringify(refused.message)})`
+    );
+    await withModals([cancel()], async () => {
+      await api.simulateWebviewMessage!(vscode.Uri.file(staged), {
+        type: "surfaceToolRequest", requestId: "proj-2", tool: "projectToCad", maxDistance: 0,
+      });
+      assert(
+        await waitFor(() => seen.some((m) => m.type === "surfaceToolError" && m.requestId === "proj-2"), 60000),
+        "the dismissed dialog is answered"
+      );
+    });
+    const cancelled = seen.find((m) => m.type === "surfaceToolError" && m.requestId === "proj-2")!;
+    assert(
+      cancelled.cancelled === true && /Cancelled/.test(cancelled.message ?? ""),
+      `a dismissed dialog cancels quietly (got ${JSON.stringify(cancelled)})`
+    );
+  } finally {
+    sub.dispose();
+  }
+  await closeAll();
+});
+
+/**
+ * Roadmap 1.1 (registry `configurations-batch-command`): the Batch Export
+ * command's design-table branch — the one quick-pick no headless test can
+ * drive. The pick appears only when a picked model stores configurations;
+ * answering it writes one file per configuration through the same writers,
+ * each under its own variable overlay, without changing the stored active
+ * configuration.
+ */
+test("Batch Export offers one file per configuration only for a model that stores them", async () => {
+  await closeAll();
+  const staged = stage(STEP_FIXTURE);
+  fs.writeFileSync(
+    `${staged}.edits.json`,
+    serializeEditsJson(
+      path.basename(staged),
+      [{ op: "addBox", center: [10, 0, 0], size: [10, 4, 5], exprs: { "size[0]": "L" } }],
+      [{ name: "L", expr: "10", value: 10 }],
+      0,
+      {
+        configurations: [
+          { name: "short", overrides: { L: "6" } },
+          { name: "tall", overrides: { L: "14" } },
+        ],
+        activeConfiguration: null,
+      }
+    )
+  );
+  const outDir = path.join(path.dirname(staged), "out");
+  fs.mkdirSync(outDir, { recursive: true });
+  type BatchResult = { rows?: Array<{ input?: string; status?: string; configuration?: string; error?: string }>; summary?: { ok?: number; failed?: number } };
+  let batchResult: BatchResult | undefined;
+  const record = await withModals(
+    [openAnswer(staged), pick("BREP (.brep)"), openAnswer(outDir), pick("Skip existing outputs"), pick("One file per configuration")],
+    async () => {
+      batchResult = await vscode.commands.executeCommand("cad-preview.batchExport") as BatchResult | undefined;
+    }
+  );
+  assert(
+    record.quickPicks.some((q) => q.labels.includes("One file per configuration")),
+    `the per-configuration pick is offered (saw ${JSON.stringify(record.quickPicks.map((q) => q.labels))})`
+  );
+  const short = path.join(outDir, "block-short.brep");
+  const tall = path.join(outDir, "block-tall.brep");
+  assert(fs.existsSync(short) && fs.existsSync(tall), "one BREP file per configuration is written");
+  const shortBytes = fs.existsSync(short) ? fs.readFileSync(short) : Buffer.alloc(0);
+  const tallBytes = fs.existsSync(tall) ? fs.readFileSync(tall) : Buffer.alloc(0);
+  assert(shortBytes.length > 0 && tallBytes.length > 0, "both outputs are non-empty");
+  assert(!shortBytes.equals(tallBytes), "the two configurations overlay different sizes");
+  const rows = (batchResult?.rows ?? []).map((r) => `${r.configuration}=${r.status}${r.error ? `(${r.error})` : ""}`).sort().join(",");
+  assert(rows === "short=ok,tall=ok", `both configuration rows report ok (got ${rows || "(no result)"})`);
+  const after = JSON.parse(fs.readFileSync(`${staged}.edits.json`, "utf8")) as { activeConfiguration?: string | null };
+  assert(after.activeConfiguration === null || after.activeConfiguration === undefined, "the stored active configuration is unchanged");
+  await closeAll();
+});
+
+/**
+ * Roadmap 1.1 (registry `mesh-display-fidelity`): the host-decidable half of
+ * OBJ material fidelity — through the REAL VS Code webview, whose CSP
+ * (`connect-src`/`img-src` `cspSource`, `localResourceRoots`)
+ * `test:webview`'s CSP-free harness cannot exercise.
+ *
+ * - `colored-cube.obj` + its sibling `.mtl`: the displayed model carries both
+ *   diffuse colours into a 3MF export's `<basematerials>` (which the writer
+ *   builds from `userData.baseColor` — a CSP-blocked `.mtl` fetch would leave
+ *   every triangle uncoloured).
+ * - `missing-mtl.obj` (names a library that does not exist): the same export
+ *   carries NO basematerials — the loader's plain-white fallback is not marked
+ *   native, so graceful degradation is observable, not just asserted.
+ * - `textured-quad.obj` + `.mtl` + `.png`: a texture-bearing file loads intact
+ *   (2 triangles, 1×1 mm extent) instead of breaking the scene.
+ *
+ * How the file colours READ in light/high-contrast themes stays F5-only.
+ */
+test("an OBJ's .mtl colours reach the displayed model under the real webview CSP", async () => {
+  await closeAll();
+  const isReddish = (hex: string): boolean => {
+    const n = Number.parseInt(hex.slice(1, 7), 16);
+    return (n >> 16) > 0x80 && (n & 0xff) < 0x60;
+  };
+  const isBluish = (hex: string): boolean => {
+    const n = Number.parseInt(hex.slice(1, 7), 16);
+    return (n & 0xff) > 0x80 && (n >> 16) < 0x60;
+  };
+  const export3mf = async (obj: string): Promise<string> => {
+    const out = path.join(path.dirname(obj), `${path.basename(obj, ".obj")}.3mf`);
+    assert(await openDocument(obj), `${path.basename(obj)} opens`);
+    const api2 = await saveTestApi();
+    // Export-before-load races a cold start ("No model loaded" answers as an
+    // `exportError`, not a throw), so retry boundedly instead of sleeping
+    // blindly: a genuine serialization failure errors differently every time.
+    let attempts = 0;
+    let lastErrors: string[] = [];
+    while (attempts < 3 && !fs.existsSync(out)) {
+      attempts++;
+      const errs: string[] = [];
+      const sub2 = api2?.onDidPostMessage((m) => {
+        const t = (m as { type?: string; message?: string }).type;
+        if (t === "error" || t === "exportError") errs.push(`${t}: ${(m as { message?: string }).message}`);
+      });
+      try {
+        await withModals([pick("3MF"), pick("Native"), save(out)], async () => {
+          await vscode.commands.executeCommand("cad-preview.export");
+          await waitForFile(out);
+        });
+      } finally {
+        sub2?.dispose();
+      }
+      lastErrors = errs;
+      if (!fs.existsSync(out)) await sleep(5000);
+    }
+    assert(
+      fs.existsSync(out),
+      `the 3MF export lands within ${attempts} attempt(s) (last errors: ${JSON.stringify(lastErrors)})`
+    );
+    await closeAll();
+    return out;
+  };
+  const dir = tempDir();
+  const coloured = path.join(dir, "colored-cube.obj");
+  fs.copyFileSync(path.join(ROOT, "examples", "OBJ", "colored-cube.obj"), coloured);
+  fs.copyFileSync(path.join(ROOT, "examples", "OBJ", "colored-cube.mtl"), path.join(dir, "colored-cube.mtl"));
+  const colouredOut = await export3mf(coloured);
+  const colouredModel = strFromU8(unzipSync(fs.readFileSync(colouredOut))["3D/3dmodel.model"]);
+  const colours = [...colouredModel.matchAll(/displaycolor="([^"]+)"/g)].map((m) => m[1].toUpperCase());
+  assert(colours.length >= 2, `the 3MF carries at least two basematerials (got ${JSON.stringify(colours)})`);
+  assert(colours.some(isReddish), `the red .mtl colour survives (got ${JSON.stringify(colours)})`);
+  assert(colours.some(isBluish), `the blue .mtl colour survives (got ${JSON.stringify(colours)})`);
+  assert((colouredModel.match(/<triangle /g) ?? []).length === 12, "the cube keeps its 12 triangles");
+
+  // Negative half: no `.mtl` beside the file — the fallback stays uncoloured.
+  const missing = path.join(dir, "missing-mtl.obj");
+  fs.copyFileSync(path.join(ROOT, "examples", "OBJ", "missing-mtl.obj"), missing);
+  const missingOut = await export3mf(missing);
+  const missingModel = strFromU8(unzipSync(fs.readFileSync(missingOut))["3D/3dmodel.model"]);
+  assert(!/<basematerials/.test(missingModel), "a missing .mtl exports with no basematerials, not a whitewash");
+
+  // Texture-bearing half: the `.mtl` + `.png` siblings load without breaking
+  // the scene (2 triangles spanning exactly 1×1 mm).
+  const textured = path.join(dir, "textured-quad.obj");
+  for (const f of ["textured-quad.obj", "textured-quad.mtl", "textured-quad.png"]) {
+    fs.copyFileSync(path.join(ROOT, "examples", "OBJ", f), path.join(dir, f));
+  }
+  assert(await openDocument(textured), "the textured quad opens");
+  const stlOut = path.join(dir, "textured.stl");
+  let stlAttempts = 0;
+  while (stlAttempts < 3 && !fs.existsSync(stlOut)) {
+    stlAttempts++;
+    await withModals([pick("STL"), pick("Native"), save(stlOut)], async () => {
+      await vscode.commands.executeCommand("cad-preview.export");
+      await waitForFile(stlOut);
+    });
+    if (!fs.existsSync(stlOut)) await sleep(5000);
+  }
+  assert(fs.existsSync(stlOut), `the textured STL export lands (after ${stlAttempts} attempt(s))`);
+  await closeAll();
+  const buf = fs.readFileSync(stlOut);
+  const count = buf.length >= 84 ? buf.readUInt32LE(80) : 0;
+  assert(count === 2, `the textured quad carries its 2 triangles (got ${count})`);
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (let t = 0; t < count; t++) {
+    for (let v = 0; v < 3; v++) {
+      const x = buf.readFloatLE(84 + t * 50 + 12 + v * 12);
+      const y = buf.readFloatLE(84 + t * 50 + 16 + v * 12);
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+  }
+  assert(
+    Math.abs(maxX - minX - 1) < 1e-6 && Math.abs(maxY - minY - 1) < 1e-6,
+    `the quad spans 1×1 mm (got x ${minX}…${maxX}, y ${minY}…${maxY})`
+  );
+});
+
+/**
+ * Roadmap 1.1 (registry `complete-the-openscad-csg-node-coverage`): the
+ * extrude-bearing `.csg` path through the real editor — `linear_extrude` and
+ * `rotate_extrude` of polygon/square/circle children become analytic solids,
+ * while the two later-phase refusals (`twist=`, `paths=`) stay out with a
+ * named warning each. `examples/OpenSCAD/extrude.csg` documents the analytic
+ * total: 300 + 128 + 96π + 48π + 135 = 1015.3893 across 5 solids.
+ */
+test("an extrude-bearing .csg opens to its analytic solids and names its refusals", async () => {
+  const api = await saveTestApi();
+  if (!api?.simulateWebviewMessage || !api?.onDidPostMessage) return;
+  const staged = stage(path.join(ROOT, "examples", "OpenSCAD", "extrude.csg"));
+  type CsgMsg = {
+    type: string; requestId?: string; text?: string;
+    meshes?: Array<{ positions?: string; groupId?: string }>;
+    properties?: { volume?: number | null }; message?: string;
+  };
+  const seen: CsgMsg[] = [];
+  const sub = api.onDidPostMessage((m) => void seen.push(m as CsgMsg));
+  try {
+    assert(await openDocument(staged), "the extrude-bearing .csg opens");
+    assert(
+      await waitFor(() => seen.some((m) => m.type === "geometry"), 180000),
+      `geometry posts (saw ${JSON.stringify(seen.map((m) => m.type).slice(-4))})`
+    );
+    const last = [...seen].reverse().find((m) => m.type === "geometry")!;
+    const solids = new Set((last.meshes ?? []).map((m) => m.groupId));
+    assert(solids.size === 5, `five solids — the two refusals stay out (got ${solids.size})`);
+    const ext = extentOfPosts(seen as Array<{ type: string; meshes?: Array<{ positions?: string }> }>);
+    assert(
+      ext !== null && Math.abs(ext.min[0] + 34) < 0.6 && Math.abs(ext.max[0] - 43) < 0.6,
+      `x spans the full revolve to the faceted circle (got ${JSON.stringify(ext)})`
+    );
+    assert(
+      ext !== null && Math.abs(ext.max[2] - 8) < 0.6,
+      `z reaches the 8 mm square (got ${JSON.stringify(ext?.max)})`
+    );
+    const statuses = seen.filter((m) => m.type === "status").map((m) => m.text ?? "");
+    assert(
+      statuses.some((t) => /twist=30/.test(t) && /later phase/.test(t)),
+      `the twist refusal is named (saw ${JSON.stringify(statuses.slice(-6))})`
+    );
+    assert(
+      statuses.some((t) => /paths=/.test(t) && /later phase/.test(t)),
+      `the paths refusal is named (saw ${JSON.stringify(statuses.slice(-6))})`
+    );
+    await api.simulateWebviewMessage!(vscode.Uri.file(staged), {
+      type: "massPropertiesRequest", requestId: "mp-csg", entityId: null,
+    });
+    assert(
+      await waitFor(() => seen.some((m) => m.type === "massPropertiesResult" && m.requestId === "mp-csg"), 120000),
+      "mass properties answer"
+    );
+    const volume = seen.find((m) => m.type === "massPropertiesResult" && m.requestId === "mp-csg")?.properties?.volume;
+    assert(
+      typeof volume === "number" && Math.abs(volume - 1015.3893) < 0.05,
+      `the volume is the analytic total (got ${volume})`
+    );
+  } finally {
+    sub.dispose();
+  }
+  await closeAll();
+});
+
+/**
+ * Roadmap 1.1 (registry `import-svg`): the File ▸ Import SVG host half — the
+ * dialog filter, the file read, and the `importSvgResult` post carrying the
+ * file's bytes verbatim — plus the quiet no-op on dismissal. The source is
+ * never written. (The downstream Build → Surface → Extrude webview flow stays
+ * open in the registry.)
+ */
+test("File Import SVG hands the picked file's text to the webview and writes nothing", async () => {
+  const api = await saveTestApi();
+  if (!api?.simulateWebviewMessage || !api?.onDidPostMessage) return;
+  const staged = stage(STEP_FIXTURE);
+  const sourceBefore = fs.readFileSync(staged);
+  assert(await openDocument(staged), "the STEP fixture opens");
+  const dir = path.dirname(staged);
+  const svgPath = path.join(dir, "import-O.svg");
+  // A square with a square hole (a text-derived "O" analogue) inside a
+  // transformed group — the shape the shipped ancestor-transform composition
+  // exists to land correctly.
+  const svgText = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><g transform="translate(10,10) scale(2)"><path d="M -4,-4 L 4,-4 L 4,4 L -4,4 Z M -2,-2 L -2,2 L 2,2 L 2,-2 Z"/></g></svg>\n`;
+  fs.writeFileSync(svgPath, svgText);
+  type SvgMsg = { type: string; text?: string };
+  const seen: SvgMsg[] = [];
+  const sub = api.onDidPostMessage((m) => void seen.push(m as SvgMsg));
+  try {
+    const record = await withModals([openAnswer(svgPath)], async () => {
+      await api.simulateWebviewMessage!(vscode.Uri.file(staged), { type: "importSvgRequest" });
+      assert(
+        await waitFor(() => seen.some((m) => m.type === "importSvgResult"), 30000),
+        "the picked SVG's text posts back"
+      );
+    });
+    assert(record.openDialogs.length === 1, `one open dialog (saw ${JSON.stringify(record.openDialogs)})`);
+    assert(/Import SVG/.test(record.openDialogs[0]?.openLabel ?? ""), "the dialog is the SVG import");
+    assert(
+      JSON.stringify(record.openDialogs[0]?.filters) === JSON.stringify({ "SVG files": ["svg"] }),
+      `the dialog filters to SVG (got ${JSON.stringify(record.openDialogs[0]?.filters)})`
+    );
+    assert(
+      seen.some((m) => m.type === "importSvgResult" && m.text === svgText),
+      "the result carries the file's bytes verbatim"
+    );
+    assert(fs.readFileSync(staged).equals(sourceBefore), "importing an SVG never writes the CAD source");
+    const n = seen.length;
+    await withModals([cancel()], async () => {
+      await api.simulateWebviewMessage!(vscode.Uri.file(staged), { type: "importSvgRequest" });
+    });
+    assert(!seen.slice(n).some((m) => m.type === "importSvgResult"), "a dismissed dialog posts no result");
+  } finally {
+    sub.dispose();
+  }
+  await closeAll();
+});
+
+/**
+ * Roadmap 1.1 (registry `multi-view-drawing-sheets`): the sheet export flow
+ * for a mesh source — the form seam plus the save dialog write the chosen
+ * views through the host's mesh branch. (On-screen legibility of the rendered
+ * sheet stays F5-only in the registry.)
+ */
+test("Export Drawing Sheet draws the chosen views for a mesh source too", async () => {
+  const api = await saveTestApi();
+  if (!api?.setSheetFormAnswer) return;
+  const staged = stage(STL_FIXTURE);
+  const sourceBefore = fs.readFileSync(staged);
+  const out = path.join(path.dirname(staged), "sheet-mesh.svg");
+  assert(await openDocument(staged), "the STL fixture opens");
+  api.setSheetFormAnswer(async () => ({
+    views: ["front", "top"], projection: "third", paper: "fit", scale: "2:1",
+    format: "svg", title: "MeshCube", fields: {}, holeCallouts: false,
+  }));
+  try {
+    await withModals([save(out)], async () => {
+      await vscode.commands.executeCommand("cad-preview.exportSheet");
+      await waitForFile(out);
+    });
+  } finally {
+    api.setSheetFormAnswer(undefined);
+  }
+  const svg = fs.existsSync(out) ? fs.readFileSync(out, "utf8") : "";
+  assert(/id="view-front"/.test(svg) && /id="view-top"/.test(svg) && !/id="view-right"/.test(svg), "exactly the chosen views are drawn");
+  assert(/Scale 2:1/.test(svg) && /Third-angle projection/.test(svg), "scale and projection reach the title block");
+  assert(/MeshCube/.test(svg), "the title is drawn");
+  assert(!/need a B-rep source/.test(svg), "no B-rep warning on a mesh source without callouts");
+  assert(fs.readFileSync(staged).equals(sourceBefore), "the source is byte-identical");
+  await closeAll();
+});
+
+/**
+ * Roadmap 1.1 (registry `measured-mesh-refinement-comparison`): a LIVE
+ * cancelled sweep through the real host — the panel's Cancel posts
+ * `meshingCancel` mid-run, and the sweep answers with its completed rows plus
+ * `cancelled: true`, never an error row for the interrupted run. This is the
+ * client machinery `mcp:smoke` cannot supply (`notifications/cancelled`).
+ */
+test("a cancelled refinement sweep reports its completed rows, never an error row", async () => {
+  const api = await saveTestApi();
+  if (!api?.simulateWebviewMessage || !api?.onDidPostMessage) return;
+  const staged = stage(STEP_FIXTURE);
+  assert(await openDocument(staged), "the STEP fixture opens");
+  type SweepMsg = {
+    type: string; requestId?: string; text?: string; message?: string;
+    runs?: Array<{ size?: number; status?: string }>; cancelled?: boolean;
+  };
+  const seen: SweepMsg[] = [];
+  const sub = api.onDidPostMessage((m) => void seen.push(m as SweepMsg));
+  try {
+    // Fire-and-forget: `simulateWebviewMessage` resolves only once the sweep
+    // handler settles, so awaiting it here would serialize the cancel after
+    // the result. The panel's Cancel posts `meshingCancel` mid-run instead.
+    const sweepDone = api.simulateWebviewMessage!(vscode.Uri.file(staged), {
+      type: "meshSweepRequest", requestId: "sw-cancel", sizes: [1, 0.5], options: { ...DEFAULT_MESH_OPTIONS },
+    });
+    assert(
+      await waitFor(() => seen.some((m) => m.type === "status" && /Sweep: meshing at size/.test(m.text ?? "")), 180000),
+      "the sweep starts meshing"
+    );
+    await api.simulateWebviewMessage!(vscode.Uri.file(staged), { type: "meshingCancel", requestId: "sw-cancel" });
+    await sweepDone;
+    assert(
+      await waitFor(() => seen.some((m) => m.type === "meshSweepResult" && m.requestId === "sw-cancel"), 300000),
+      "the cancelled sweep still answers with a result"
+    );
+    const res = seen.find((m) => m.type === "meshSweepResult" && m.requestId === "sw-cancel")!;
+    assert(res.cancelled === true, "the result is flagged cancelled");
+    assert(
+      (res.runs?.length ?? 99) < 2,
+      `the interrupted run yields no row (got ${JSON.stringify(res.runs?.map((r) => r.size))})`
+    );
+    assert(
+      (res.runs ?? []).every((r) => r.status === "ok"),
+      "a completed row keeps its real outcome — the interruption is not an error row"
+    );
+    assert(
+      !seen.some((m) => m.type === "meshSweepError" && m.requestId === "sw-cancel"),
+      "no error is posted for a cancelled sweep"
+    );
+  } finally {
+    sub.dispose();
+  }
+  await closeAll();
+});
+
+/**
+ * Roadmap 1.1 (registry `bounded-assembly-interference-checks`): Check-all
+ * through the real host — every pair named in deterministic i<j order, the
+ * AABB pre-filter screening disjoint pairs without a boolean (reported, not
+ * silent), and a budget truncating past pairs into explicit `unchecked` rows
+ * (never a silent partial). Three disjoint solids give C(3,2) = 3 pairs, all
+ * screened; exact gaps stay with the single-pair clash test.
+ */
+test("Check-all names every pair in C(n,2) order and truncates past the budget as unchecked", async () => {
+  const api = await saveTestApi();
+  if (!api?.simulateWebviewMessage || !api?.onDidPostMessage) return;
+  const staged = stage(STEP_FIXTURE);
+  assert(await openDocument(staged), "the STEP fixture opens");
+  await sleep(1500);
+  type PairMsg = {
+    type: string; requestId?: string; message?: string; warning?: string;
+    pairs?: Array<{ partA?: string; partB?: string; hasOverlap?: boolean; clearance?: number; unchecked?: boolean; screenedByBbox?: boolean }>;
+    totalPairs?: number; checkedPairs?: number; screenedPairs?: number; partial?: boolean; warnings?: string[];
+  };
+  const seen: PairMsg[] = [];
+  const sub = api.onDidPostMessage((m) => {
+    const t = m as PairMsg;
+    if (t.type === "clashCheckAllResult" || t.type === "clashCheckAllError") seen.push(t);
+  });
+  try {
+    // Two boxes 7 mm clear of the 3 mm-wide block, on opposite sides.
+    await api.simulateWebviewMessage!(vscode.Uri.file(staged), {
+      type: "editsChanged",
+      ops: [
+        { op: "addBox", center: [10, 0, 0], size: [3, 4, 5] },
+        { op: "addBox", center: [-10, 0, 0], size: [3, 4, 5] },
+      ],
+      variables: [],
+    });
+    await sleep(2000);
+    await api.simulateWebviewMessage!(vscode.Uri.file(staged), {
+      type: "partsChanged",
+      parts: [
+        { name: "Body", color: "#ff0000", volumes: ["solid-0"], surfaces: [], lines: [], points: [] },
+        { name: "East", color: "#00ff00", volumes: ["solid-1"], surfaces: [], lines: [], points: [] },
+        { name: "West", color: "#0000ff", volumes: ["solid-2"], surfaces: [], lines: [], points: [] },
+      ],
+    });
+    await sleep(1500); // the parts sidecar is debounced — the tool reads it from disk
+    await api.simulateWebviewMessage!(vscode.Uri.file(staged), { type: "clashCheckAllRequest", requestId: "all-1" });
+    assert(
+      await waitFor(() => seen.some((m) => m.requestId === "all-1"), 180000),
+      "check-all answers"
+    );
+    const full = seen.find((m) => m.requestId === "all-1")!;
+    assert(full.type === "clashCheckAllResult", `check-all succeeds (got ${JSON.stringify(full)})`);
+    assert(full.pairs?.length === 3, `C(3,2) pairs (got ${full.pairs?.length})`);
+    assert(
+      JSON.stringify(full.pairs?.map((p) => [p.partA, p.partB])) === JSON.stringify([["Body", "East"], ["Body", "West"], ["East", "West"]]),
+      `pairs are named in i<j order (got ${JSON.stringify(full.pairs?.map((p) => [p.partA, p.partB]))})`
+    );
+    assert(full.totalPairs === 3 && full.partial === false, "unbudgeted: everything checked, not partial");
+    assert(
+      (full.pairs ?? []).every((p) => p.hasOverlap === false),
+      "no pair overlaps"
+    );
+    assert(
+      (full.pairs ?? []).every((p) => p.screenedByBbox === true) && full.screenedPairs === 3,
+      `disjoint AABBs screen every pair without a boolean (got ${JSON.stringify(full.pairs?.map((p) => p.screenedByBbox))})`
+    );
+    // Budget half: one pair may run; the rest stay as explicit unchecked rows.
+    await api.simulateWebviewMessage!(vscode.Uri.file(staged), {
+      type: "clashCheckAllRequest", requestId: "all-2", maxPairs: 1,
+    });
+    assert(
+      await waitFor(() => seen.some((m) => m.requestId === "all-2"), 180000),
+      "the budgeted check answers"
+    );
+    const bounded = seen.find((m) => m.requestId === "all-2")!;
+    assert(
+      bounded.type === "clashCheckAllResult" && bounded.partial === true,
+      `the budget makes the result partial, not failed (got ${JSON.stringify(bounded)})`
+    );
+    assert(
+      bounded.pairs?.length === 3 &&
+      (bounded.pairs ?? []).filter((p) => p.unchecked === true).length === 2 &&
+      bounded.checkedPairs === 1,
+      `past-budget pairs stay as unchecked rows (got ${JSON.stringify(bounded.pairs?.map((p) => p.unchecked))})`
+    );
+    assert(
+      (bounded.warnings ?? []).some((w) => /2 of 3 pair\(s\) unchecked/.test(w)),
+      `the budget warning names the unchecked count (got ${JSON.stringify(bounded.warnings)})`
+    );
+  } finally {
+    sub.dispose();
+  }
+  await api.revertDocument?.(vscode.Uri.file(staged));
+  await closeAll();
+});
+
+/**
+ * Roadmap 1.1 (registry `progress-reporting-and-cancellation`): Batch Export
+ * through the real command with the `vscode.window.withProgress` seam under
+ * test control — the notification contract (location, title, cancellable),
+ * one stage-boundary message per file on success, and a mid-run cancellation
+ * marking the remaining rows `cancelled` instead of running them.
+ *
+ * The double replaces only VS Code's notification UI (unclickable headless);
+ * the abort wiring — token → `AbortController` → tool signal → cancelled rows
+ * — is the production code this pins.
+ */
+test("Batch Export reports per-file progress and honours cancellation", async () => {
+  await closeAll();
+  const dir = tempDir();
+  const inputs = ["a", "b", "c"].map((n) => {
+    const p = path.join(dir, `${n}.stp`);
+    fs.copyFileSync(STEP_FIXTURE, p);
+    return p;
+  });
+  const outDir = path.join(dir, "out");
+  fs.mkdirSync(outDir, { recursive: true });
+
+  type FakeToken = {
+    isCancellationRequested: boolean;
+    onCancellationRequested(cb: () => void): { dispose(): void };
+  };
+  const runWithProgress = async (
+    answers: ModalAnswer[],
+    cancelAfterReports: number | null
+  ): Promise<{ options: unknown; messages: string[]; result: unknown; record: ReturnType<typeof installModalStubs>["record"] }> => {
+    const realWithProgress = vscode.window.withProgress.bind(vscode.window);
+    let options: unknown;
+    const messages: string[] = [];
+    const win = vscode.window as unknown as Record<string, unknown>;
+    win.withProgress = async (o: unknown, task: (progress: { report(v: { message?: string }): void }, token: FakeToken) => Promise<unknown>) => {
+      options = o;
+      const subs: Array<() => void> = [];
+      const token: FakeToken = {
+        isCancellationRequested: false,
+        onCancellationRequested: (cb: () => void) => {
+          subs.push(cb);
+          return { dispose() {} };
+        },
+      };
+      const progress = {
+        report: (v: { message?: string }) => {
+          if (v?.message !== undefined) messages.push(v.message);
+          if (cancelAfterReports !== null && messages.length === cancelAfterReports) {
+            token.isCancellationRequested = true;
+            subs.splice(0).forEach((cb) => cb());
+          }
+        },
+      };
+      return task(progress, token);
+    };
+    let result: unknown;
+    let record: ReturnType<typeof installModalStubs>["record"];
+    try {
+      record = await withModals(answers, async () => {
+        result = await vscode.commands.executeCommand("cad-preview.batchExport");
+      });
+    } finally {
+      win.withProgress = realWithProgress;
+    }
+    return { options, messages, result: result as { rows?: Array<{ input?: string; status?: string; error?: string }>; summary?: { total?: number; ok?: number; failed?: number; skipped?: number; cancelled?: number } }, record: record! };
+  };
+
+  // Success half: the notification contract and one message per file.
+  const clean = await runWithProgress(
+    [openAnswer(...inputs), pick("BREP (.brep)"), openAnswer(outDir), pick("Skip existing outputs")],
+    null
+  );
+  const cleanOpts = clean.options as { location?: unknown; title?: unknown; cancellable?: unknown } | undefined;
+  assert(cleanOpts?.location === vscode.ProgressLocation.Notification, "the batch runs under a notification");
+  assert(String(cleanOpts?.title ?? "").includes("Batch export"), `the notification is titled for the batch (got ${JSON.stringify(cleanOpts?.title)})`);
+  assert(cleanOpts?.cancellable === true, "the notification is cancellable");
+  assert(clean.messages.length === 3, `one stage-boundary message per file (got ${JSON.stringify(clean.messages)})`);
+  assert(
+    clean.messages.every((m) => /: ok$/.test(m)),
+    `each message carries its row outcome (got ${JSON.stringify(clean.messages)})`
+  );
+  const cleanRows = ((clean.result as { rows?: Array<{ status?: string }> }).rows ?? []).map((r) => r.status).join(",");
+  assert(cleanRows === "ok,ok,ok", `all three rows report ok (got ${cleanRows || "(no result)"})`);
+
+  // Cancel half: aborting after the first file's message marks the rest
+  // `cancelled` — they are never attempted, and their outputs never appear.
+  const outDir2 = path.join(dir, "out-cancelled");
+  fs.mkdirSync(outDir2, { recursive: true });
+  const cancelled = await runWithProgress(
+    [openAnswer(...inputs), pick("BREP (.brep)"), openAnswer(outDir2), pick("Skip existing outputs")],
+    1
+  );
+  const cancelledResult = cancelled.result as { rows?: Array<{ status?: string; outputs?: string[] }>; summary?: { total?: number; ok?: number; cancelled?: number } };
+  assert(
+    cancelledResult.summary?.ok === 1 && cancelledResult.summary?.cancelled === 2,
+    `one file completes, two are cancelled (got ${JSON.stringify(cancelledResult.summary)})`
+  );
+  assert(
+    (cancelledResult.rows ?? []).map((r) => r.status).join(",") === "ok,cancelled,cancelled",
+    `the remaining rows are cancelled, not failed (got ${JSON.stringify((cancelledResult.rows ?? []).map((r) => r.status))})`
+  );
+  assert(
+    fs.existsSync(path.join(outDir2, "a.brep")) && !fs.existsSync(path.join(outDir2, "b.brep")) && !fs.existsSync(path.join(outDir2, "c.brep")),
+    "the completed file is written and the cancelled ones are never attempted"
+  );
+  assert(
+    (cancelled.record.infos.join("\n").match(/2 cancelled/) ?? []).length > 0,
+    `the tally names the cancelled files (got ${JSON.stringify(cancelled.record.infos)})`
+  );
+});
+
+/**
+ * Roadmap 1.1 (registry `openscad-diagnostics-grammar`): the bundled
+ * OpenSCAD WASM's REAL stderr grammar, end to end through the real editor.
+ * Probe `scripts/probe/examples/scad-diagnostics-grammar.ts` re-captured the
+ * live lines (`ECHO: "…", 3`; `WARNING: … in file /in.scad, line 2`); this
+ * case proves they reach the host status line structured — echo text intact,
+ * the warning with its file and line — instead of degrading to plain text.
+ * The conversion still succeeds (a warning is not a failure) and the `.scad`
+ * source is never written. The parser-level pin of the same captured lines
+ * rides `src/scadService.test.ts`.
+ */
+test("a .scad model's engine diagnostics reach the host with file and line", async () => {
+  const api = await saveTestApi();
+  if (!api?.onDidPostMessage) return;
+  const dir = tempDir();
+  const model = path.join(dir, "noisy.scad");
+  fs.writeFileSync(model, 'echo("mark-echo-42", 1 + 2);\nunknown_module_xyz();\ncube([10, 10, 10]);\n');
+  const sourceBefore = fs.readFileSync(model);
+  const seen: Array<{ type: string; text?: string }> = [];
+  const sub = api.onDidPostMessage((m) => void seen.push(m as { type: string; text?: string }));
+  try {
+    assert(await openDocument(model), "the noisy .scad opens through the bundled WASM");
+    assert(
+      await waitFor(() => seen.some((m) => m.type === "geometry"), 180000),
+      "geometry posts despite the warnings"
+    );
+    const statuses = seen.filter((m) => m.type === "status").map((m) => m.text ?? "");
+    assert(
+      statuses.some((t) => /openscad echo:/.test(t) && t.includes("mark-echo-42")),
+      `the echo reaches the status line (saw ${JSON.stringify(statuses)})`
+    );
+    assert(
+      statuses.some((t) => /openscad warning:/.test(t) && t.includes("unknown_module_xyz") && /:2\)/.test(t)),
+      `the warning names the module with file and line (saw ${JSON.stringify(statuses)})`
+    );
+    assert(fs.readFileSync(model).equals(sourceBefore), "opening never writes the .scad source");
+  } finally {
+    sub.dispose();
+  }
+  await closeAll();
+});
+
+/**
+ * The ribbon default: the extension opens with the strip hidden
+ * (`cadPreview.ribbon` defaults to `false`; KKSS keeps its own default on).
+ * Pins the whole chain — setting default to the host's `viewerDefaults` post —
+ * in a fresh profile, so a flipped default fails loudly instead of silently
+ * reshowing the strip. A per-document `ribbonHidden` still wins either way.
+ */
+test("the ribbon starts hidden by default: viewerDefaults carries ribbon false", async () => {
+  await closeAll();
+  const api = await saveTestApi();
+  if (!api?.onDidPostMessage) return;
+  const staged = stage(STEP_FIXTURE);
+  type DefaultsMsg = { type: string; ribbon?: boolean };
+  const seen: DefaultsMsg[] = [];
+  const sub = api.onDidPostMessage((m) => void seen.push(m as DefaultsMsg));
+  try {
+    assert(await openDocument(staged), "the STEP fixture opens");
+    assert(
+      await waitFor(() => seen.some((m) => m.type === "viewerDefaults"), 60000),
+      "viewerDefaults posts"
+    );
+    const defaults = seen.find((m) => m.type === "viewerDefaults")!;
+    assert(
+      defaults.ribbon === false,
+      `a fresh profile opens with the ribbon off (got ${JSON.stringify(defaults.ribbon)})`
+    );
+  } finally {
+    sub.dispose();
+  }
   await closeAll();
 });
 
