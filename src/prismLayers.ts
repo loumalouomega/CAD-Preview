@@ -132,19 +132,160 @@ export function summarizePrismLayers(r: Record<string, unknown>, planned: { firs
   return report;
 }
 
-interface Block {
+export interface PrismBlock {
   type: string;
   data: ArrayLike<number | bigint>;
 }
 
+type Block = PrismBlock;
+
+/** Exact-coordinate node key — the layer shell reuses the skin's points
+ * verbatim and Gmsh round-trips MSH coordinates as the same float64 (probe
+ * `prism-merge.ts`: `Math.PI/7`, `1e22` and `0.30000000000000004` all come
+ * back bit-identical), so string equality is exact here. */
+export function coordinateKey(x: number, y: number, z: number): string {
+  return `${x},${y},${z}`;
+}
+
+function nodeKey(points: ArrayLike<number>, i: number): string {
+  return coordinateKey(points[i * 3], points[i * 3 + 1], points[i * 3 + 2]);
+}
+
+/** Order-independent triangle key, from three node indices. */
+function triKey(points: ArrayLike<number>, ids: readonly number[]): string {
+  return ids.map((i) => nodeKey(points, i)).sort().join(" ");
+}
+
+/** Every triangle of `blocks`, keyed by sorted corner coordinates. */
+export function surfaceTriangleKeys(points: ArrayLike<number>, blocks: readonly Block[]): Set<string> {
+  const keys = new Set<string>();
+  for (const b of blocks) {
+    if (b.type !== "triangle") continue;
+    for (let i = 0; i + 2 < b.data.length; i += 3) {
+      keys.add(triKey(points, [Number(b.data[i]), Number(b.data[i + 1]), Number(b.data[i + 2])]));
+    }
+  }
+  return keys;
+}
+
 /**
- * Serializes ONLY the wedge block(s) of a `boundaryLayer` result to ASCII MSH
- * 4.1 on the one volume entity (dim 3, tag 1) — pure, WASM-free. Same shape as
- * `octreeToMsh41` (an MSH with no `$Entities` only lets `gmsh.merge` create
- * entity 1). The cap and base triangles are dropped on purpose: boundary faces
- * are derived from the volume cells downstream. Pyramids/tetrahedra (points
- * that could not grow) are kept with their own Gmsh types so the layer shell
- * stays closed.
+ * Pure: the inner cap of a `boundaryLayer` result — the triangle block whose
+ * triangles are NOT the input skin's own. The shipped result holds exactly one
+ * base block (the skin, reused node-for-node) and one cap block, so a block
+ * whose every triangle matches the skin is the base and the one that does not
+ * is the cap. `undefined` when zero or several blocks are distinct from the
+ * skin — the callers refuse rather than guess.
+ */
+export function findPrismCapBlock(
+  skinPoints: ArrayLike<number>,
+  skinBlocks: readonly Block[],
+  layerPoints: ArrayLike<number>,
+  layerBlocks: readonly Block[]
+): Block | undefined {
+  const skinKeys = surfaceTriangleKeys(skinPoints, skinBlocks);
+  if (skinKeys.size === 0) return undefined;
+  const distinct = layerBlocks.filter((b) => {
+    if (b.type !== "triangle") return false;
+    const keys = surfaceTriangleKeys(layerPoints, [b]);
+    if (keys.size === 0 || keys.size !== skinKeys.size) return true;
+    for (const k of keys) if (!skinKeys.has(k)) return true;
+    return false;
+  });
+  return distinct.length === 1 ? distinct[0] : undefined;
+}
+
+/** Pure: signed enclosed volume of a closed triangle surface (divergence
+ * theorem). Sign follows the winding; callers take the magnitude. */
+export function signedSurfaceVolume(points: ArrayLike<number>, blocks: readonly Block[]): number {
+  let volume = 0;
+  for (const b of blocks) {
+    if (b.type !== "triangle") continue;
+    for (let i = 0; i + 2 < b.data.length; i += 3) {
+      const a = Number(b.data[i]) * 3;
+      const c = Number(b.data[i + 1]) * 3;
+      const d = Number(b.data[i + 2]) * 3;
+      const ax = points[a], ay = points[a + 1], az = points[a + 2];
+      const bx = points[c], by = points[c + 1], bz = points[c + 2];
+      const cx = points[d], cy = points[d + 1], cz = points[d + 2];
+      volume += (ax * (by * cz - bz * cy) - ay * (bx * cz - bz * cx) + az * (bx * cy - by * cx)) / 6;
+    }
+  }
+  return volume;
+}
+
+/** Pure: a sub-mesh holding only the nodes `block` references, remapped — the
+ * MSH writer has no node compaction of its own. */
+export function compactSubMesh(points: ArrayLike<number>, block: Block): { points: number[]; block: Block } {
+  const remap = new Map<number, number>();
+  const out: number[] = [];
+  const data: number[] = [];
+  for (let i = 0; i < block.data.length; i++) {
+    const old = Number(block.data[i]);
+    let at = remap.get(old);
+    if (at === undefined) {
+      at = out.length / 3;
+      remap.set(old, at);
+      out.push(points[old * 3], points[old * 3 + 1], points[old * 3 + 2]);
+    }
+    data.push(at);
+  }
+  return { points: out, block: { type: block.type, data } };
+}
+
+export interface GmshFillMesh {
+  /** Gmsh's own node coordinates (x, y, z per node). */
+  points: ArrayLike<number>;
+  /** Gmsh node tags, one per coordinate triple. */
+  nodeTags: ArrayLike<number | bigint>;
+  /** Tetrahedra as Gmsh node tags, 4 per cell. */
+  tetNodes: ArrayLike<number | bigint>;
+}
+
+/**
+ * Pure: weld Gmsh's tetrahedra (node TAGS) into the layer mesh's point array by
+ * exact coordinate, appending only nodes the layer mesh does not already have.
+ * Returns the combined point array and tetrahedra as indices into it. Throws on
+ * a tet that names an unknown node tag — dropping it would leave a hole.
+ */
+export function weldFillMesh(layerPoints: ArrayLike<number>, fill: GmshFillMesh): { points: number[]; tetra: number[]; appended: number } {
+  if (fill.tetNodes.length % 4 !== 0) throw new Error(`fill mesh carries ${fill.tetNodes.length} node tags, not a multiple of 4 — refusing to guess at its tetrahedra.`);
+  const points = Array.from(layerPoints as ArrayLike<number>);
+  const index = new Map<string, number>();
+  for (let i = 0; i < points.length / 3; i++) index.set(nodeKey(points, i), i);
+  const tagToIndex = new Map<number, number>();
+  let appended = 0;
+  for (let i = 0; i < fill.nodeTags.length; i++) {
+    const tag = Number(fill.nodeTags[i]);
+    const key = `${fill.points[i * 3]},${fill.points[i * 3 + 1]},${fill.points[i * 3 + 2]}`;
+    let at = index.get(key);
+    if (at === undefined) {
+      at = points.length / 3;
+      points.push(fill.points[i * 3], fill.points[i * 3 + 1], fill.points[i * 3 + 2]);
+      index.set(key, at);
+      appended++;
+    }
+    tagToIndex.set(tag, at);
+  }
+  const tetra: number[] = [];
+  for (let i = 0; i < fill.tetNodes.length; i++) {
+    const at = tagToIndex.get(Number(fill.tetNodes[i]));
+    if (at === undefined) throw new Error(`fill tetrahedron names node tag ${String(fill.tetNodes[i])}, which the fill mesh does not carry — refusing to drop a cell.`);
+    tetra.push(at);
+  }
+  return { points, tetra, appended };
+}
+
+/**
+ * Serializes the VOLUME cells of a `boundaryLayer` result — alone (the shell)
+ * or with the tetrahedra that fill the cap — to ASCII MSH 4.1 on the one volume
+ * entity (dim 3, tag 1). Pure, WASM-free. Same shape as `octreeToMsh41` (an MSH
+ * with no `$Entities` only lets `gmsh.merge` create entity 1). Triangle blocks
+ * are dropped on purpose: boundary faces are derived from the volume cells
+ * downstream. Pyramids/tetrahedra (points that could not grow) are kept with
+ * their own Gmsh types, and a block type this writer does not know throws
+ * rather than vanishing. A dim-2 and a dim-3 block in ONE MSH do not merge
+ * (probe `prism-merge.ts`: "Unknown entity 1 of dimension 2"), which is why the
+ * full mesh stays volume-only.
  */
 const PRISM_CELLS: Record<string, { gmshType: number; nodes: number }> = {
   wedge: { gmshType: 6, nodes: 6 },
@@ -155,7 +296,11 @@ const PRISM_CELLS: Record<string, { gmshType: number; nodes: number }> = {
 
 export function wedgesToMsh41(points: ArrayLike<number>, blocks: readonly Block[]): string {
   const nodeCount = Math.floor(points.length / 3);
-  const used = blocks.filter((b) => PRISM_CELLS[b.type] && b.data.length > 0);
+  const used = blocks.filter((b) => {
+    if (b.type === "triangle") return false;
+    if (!PRISM_CELLS[b.type]) throw new Error(`prism layers produced a "${b.type}" block, which has no Gmsh cell type — refusing to drop it silently.`);
+    return b.data.length > 0;
+  });
   const lines: string[] = ["$MeshFormat", "4.1 0 8", "$EndMeshFormat", "$Nodes"];
   if (nodeCount > 0) {
     lines.push(`1 ${nodeCount} 1 ${nodeCount}`, `3 1 0 ${nodeCount}`);
@@ -181,6 +326,48 @@ export function wedgesToMsh41(points: ArrayLike<number>, blocks: readonly Block[
     });
   } else {
     lines.push("0 0 0 0");
+  }
+  lines.push("$EndElements", "");
+  return lines.join("\n");
+}
+
+/** Pure: signed volume of tetrahedra given as four point indices per cell
+ * (positive when Gmsh's orientation is positive). */
+export function signedTetraVolume(points: ArrayLike<number>, tetra: ArrayLike<number>): number {
+  let volume = 0;
+  for (let i = 0; i + 3 < tetra.length; i += 4) {
+    const a = Number(tetra[i]) * 3;
+    const b = Number(tetra[i + 1]) * 3;
+    const c = Number(tetra[i + 2]) * 3;
+    const d = Number(tetra[i + 3]) * 3;
+    const ux = points[b] - points[a], uy = points[b + 1] - points[a + 1], uz = points[b + 2] - points[a + 2];
+    const vx = points[c] - points[a], vy = points[c + 1] - points[a + 1], vz = points[c + 2] - points[a + 2];
+    const wx = points[d] - points[a], wy = points[d + 1] - points[a + 1], wz = points[d + 2] - points[a + 2];
+    volume += (ux * (vy * wz - vz * wy) - uy * (vx * wz - vz * wx) + uz * (vx * wy - vy * wx)) / 6;
+  }
+  return volume;
+}
+
+/**
+ * Serializes ONE closed triangle block as its own surface MSH (dim 2, tag 1),
+ * node-compacted — the cap Gmsh fills the volume behind. The coordinates
+ * round-trip bit-exactly (see {@link coordinateKey}), so the fill's tetrahedra
+ * weld back to the layer mesh by coordinate. Throws when the block is not a
+ * triangle block or references a node the point array does not hold.
+ */
+export function capToMsh41(points: ArrayLike<number>, cap: Block): string {
+  if (cap.type !== "triangle") throw new Error(`the prism cap is a "${cap.type}" block, not triangles — refusing to build a surface from it.`);
+  const { points: compact, block } = compactSubMesh(points, cap);
+  const nodeCount = Math.floor(compact.length / 3);
+  const count = Math.floor(block.data.length / 3);
+  if (nodeCount < 3 || count === 0) throw new Error("the prism cap is empty — nothing to fill.");
+  const lines: string[] = ["$MeshFormat", "4.1 0 8", "$EndMeshFormat", "$Nodes"];
+  lines.push(`1 ${nodeCount} 1 ${nodeCount}`, `2 1 0 ${nodeCount}`);
+  for (let i = 1; i <= nodeCount; i++) lines.push(String(i));
+  for (let i = 0; i < nodeCount; i++) lines.push(`${compact[i * 3]} ${compact[i * 3 + 1]} ${compact[i * 3 + 2]}`);
+  lines.push("$EndNodes", "$Elements", `1 ${count} 1 ${count}`, `2 1 2 ${count}`);
+  for (let c = 0; c < count; c++) {
+    lines.push(`${c + 1} ${Number(block.data[c * 3]) + 1} ${Number(block.data[c * 3 + 1]) + 1} ${Number(block.data[c * 3 + 2]) + 1}`);
   }
   lines.push("$EndElements", "");
   return lines.join("\n");

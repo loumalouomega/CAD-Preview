@@ -485,7 +485,9 @@ describe("DEFAULT_MESH_OPTIONS", () => {
       minEdge: 0.5, maxEdge: 1.2, numRefinementPoints: 0, numFacesBelowBound: 0, numSmoothed: 0, numCurvedStraightened: 0, warnings: [],
     };
     const prism = { numCells: 756, numWedges: 756, numPyramids: 0, numTetrahedra: 0, numShrunk: 0, numCollapsed: 0, numFewerLayers: 0, numFrontCrossings: 0, minScaledJacobian: 0.2727, minThickness: 0.182, maxThickness: 0.182, plannedThickness: 0.182, capClosed: true, warnings: [] };
-    expect(meshcadSummary({ ...stats, prismLayers: prism })).toBe("Mesh-CAD prism layers: 756 wedges · thickness 0.182–0.182 of 0.182 planned · min scaled Jacobian 0.27 · interior not meshed · Parts not preserved");
+    const fill = { numInteriorTetrahedra: 319, numInteriorNodes: 87, numCapTriangles: 252, numCapTrianglesPreserved: 252, enclosedVolume: 22.94, fillVolume: 22.94, relativeVolumeDrift: 1e-15 };
+    expect(meshcadSummary({ ...stats, prismLayers: prism })).toBe("Mesh-CAD prism layers: 756 wedges · interior not meshed · thickness 0.182–0.182 of 0.182 planned · min scaled Jacobian 0.27 · Parts not preserved");
+    expect(meshcadSummary({ ...stats, prismLayers: prism, prismFill: fill })).toBe("Mesh-CAD prism layers: 756 wedges · 319 interior tets · thickness 0.182–0.182 of 0.182 planned · min scaled Jacobian 0.27 · Parts not preserved");
     expect(meshcadSummary({ ...stats, prismLayers: { ...prism, numShrunk: 3 } })).toContain("thinner than planned in places");
     expect(meshcadSummary(stats)).toBe("Mesh-CAD surface: 252 tri · min angle 23.8° · closed · Parts not preserved");
     expect(meshcadSummary({ ...stats, numOpenEdges: 4, numFacesBelowBound: 2, numFailed: 1 })).toBe(

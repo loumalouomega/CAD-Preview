@@ -757,7 +757,7 @@
     {
       "id": "prism-layers-kratos",
       "section": "Surface Tools panel (meshio++ 17.23 project_to_cad / grow_prism_layers)",
-      "gap": "no Kratos was available to read the prism-layer shell's Element3D6N MDPA back; the element name is confirmed only against Kratos core registration, and the wedge node order is verified positive in Gmsh's type-6 order, not in a solver.",
+      "gap": "no Kratos was available to read the prism-layer shell's Element3D6N MDPA back, nor the mixed wedge + tet volume (Element3D6N + Element3D4N) the meshcad engine now writes behind the inward cap; the element names are confirmed only against Kratos core registration, and the wedge/tet node order is verified positive in Gmsh's type-6/type-4 order, not in a solver.",
       "status": "open"
     },
     {

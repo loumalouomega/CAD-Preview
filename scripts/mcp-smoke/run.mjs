@@ -8203,25 +8203,34 @@ try {
       `generate_mesh(engine:"meshcad") refuses ${what} by name (got: ${(refused.content?.[0]?.text ?? "").slice(0, 140)})`
     );
   }
-  // meshio++ 17.23 prism layers (probe meshio-prism-project.ts): block.stp at size 1, firstHeight 0.05, 3 layers
-  // @ growth 1.2 = 756 wedges over the 252-triangle skin, thickness 0.182 = 0.05·(1.2³−1)/0.2.
+  // meshio++ 17.23 prism layers (probe meshio-prism-project.ts + prism-volume.ts): block.stp at size 1,
+  // firstHeight 0.05, 3 layers @ growth 1.2 = 756 wedges over the 252-triangle skin, thickness 0.182,
+  // plus the Gmsh fill behind the inward cap: 367 tetrahedra, volume drift ~1e-15.
   const prismOpts = { ...mcdOpts, prismLayers: { firstHeight: 0.05, numLayers: 3, growth: 1.2 } };
   const mcdPrism = await call("generate_mesh", { path: octreeBlock, options: prismOpts });
   assert(
-    mcdPrism.engineUsed === "meshcad" && mcdPrism.elementCount === 756 && mcdPrism.meshcad.prismLayers && mcdPrism.meshcad.prismLayers.numWedges === 756 &&
+    mcdPrism.engineUsed === "meshcad" && mcdPrism.elementCount === 1123 && mcdPrism.meshcad.prismLayers && mcdPrism.meshcad.prismLayers.numWedges === 756 &&
       Math.abs(mcdPrism.meshcad.prismLayers.minThickness - 0.182) < 1e-9 && Math.abs(mcdPrism.meshcad.prismLayers.plannedThickness - 0.182) < 1e-9 &&
-      mcdPrism.meshcad.prismLayers.minScaledJacobian > 0.2 && mcdPrism.meshcad.prismLayers.numShrunk === 0 && mcdPrism.meshcad.prismLayers.capClosed === true,
-    `generate_mesh(meshcad + prismLayers) at dimension 2 is lifted to a 756-wedge layer shell with thickness 0.182 (got ${JSON.stringify({ e: mcdPrism.engineUsed, n: mcdPrism.elementCount, p: mcdPrism.meshcad?.prismLayers })})`
+      mcdPrism.meshcad.prismLayers.minScaledJacobian > 0.2 && mcdPrism.meshcad.prismLayers.numShrunk === 0 && mcdPrism.meshcad.prismLayers.capClosed === true &&
+      mcdPrism.meshcad.prismFill && mcdPrism.meshcad.prismFill.numInteriorTetrahedra === 367 &&
+      mcdPrism.meshcad.prismFill.numCapTriangles === 252 && mcdPrism.meshcad.prismFill.numCapTrianglesPreserved === 252 &&
+      Math.abs(mcdPrism.meshcad.prismFill.relativeVolumeDrift) < 1e-12,
+    `generate_mesh(meshcad + prismLayers) at dimension 2 is lifted to 756 wedges + 367 interior tets, thickness 0.182, cap preserved and volume exact (got ${JSON.stringify({ e: mcdPrism.engineUsed, n: mcdPrism.elementCount, p: mcdPrism.meshcad?.prismLayers, f: mcdPrism.meshcad?.prismFill })})`
   );
   assert(mcdPrism.meshcad.prismLayers === undefined || mcd.meshcad.prismLayers === undefined, "...and the surface-only control carries no prism facts");
   const prismMsh = path.join(dir, "meshcad-prism.msh");
   await call("export_mesh", { path: octreeBlock, format: "msh", outputPath: prismMsh, options: prismOpts });
   const prismText = fs.readFileSync(prismMsh, "utf8");
   const prismWedges = [...prismText.matchAll(/^3 \d+ 6 (\d+)$/gm)].reduce((a, m) => a + Number(m[1]), 0);
-  assert(prismWedges === 756, `the prism .msh holds 756 wedge cells (Gmsh type 6) (got ${prismWedges})`);
+  const prismTets = [...prismText.matchAll(/^3 \d+ 4 (\d+)$/gm)].reduce((a, m) => a + Number(m[1]), 0);
+  assert(prismWedges === 756 && prismTets === 367, `the prism .msh holds 756 wedges (Gmsh type 6) + 367 tets (type 4) (got ${prismWedges} + ${prismTets})`);
   const prismMdpa = path.join(dir, "meshcad-prism.mdpa");
   await call("export_mesh", { path: octreeBlock, format: "mdpaElements", outputPath: prismMdpa, options: prismOpts });
-  assert(/Begin Elements Element3D6N/.test(fs.readFileSync(prismMdpa, "utf8")), "export_mesh mdpaElements writes the wedges as Element3D6N");
+  const prismMdpaText = fs.readFileSync(prismMdpa, "utf8");
+  assert(/Begin Elements Element3D6N/.test(prismMdpaText) && /Begin Elements Element3D4N/.test(prismMdpaText), "export_mesh mdpaElements writes the wedges as Element3D6N and the fill as Element3D4N");
+  const prismMed = path.join(dir, "meshcad-prism.med");
+  await call("export_mesh", { path: octreeBlock, format: "med", outputPath: prismMed, options: prismOpts });
+  assert(fs.statSync(prismMed).size > 0, "export_mesh med writes the mixed wedge + tet mesh through the meshio++ bridge");
   const prismCurved = await request("tools/call", { name: "generate_mesh", arguments: { path: octreeBlock, options: { ...prismOpts, elementOrder: 2 } } });
   assert(prismCurved.isError === true && /prismLayers with elementOrder 2/.test(prismCurved.content?.[0]?.text ?? ""), "prism layers with a curved element order are refused by name");
   const prismGmsh = await call("generate_mesh", { path: octreeBlock, options: { dimension: 3, sizeMax: 1, prismLayers: { firstHeight: 0.05 } } });

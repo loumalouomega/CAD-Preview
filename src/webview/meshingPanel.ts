@@ -258,7 +258,6 @@ export class MeshingPanel {
   private readonly prismHeightInput: HTMLInputElement;
   private readonly prismLayersInput: HTMLInputElement;
   private readonly prismGrowthInput: HTMLInputElement;
-  private readonly prismReverseCheckbox: HTMLInputElement;
 
   /** Mesh-ops section (meshio++ sources only) — one operation per Run. */
   private readonly meshOpsSection: HTMLElement;
@@ -1017,7 +1016,7 @@ export class MeshingPanel {
     this.prismEnabledCheckbox = this.checkboxField(
       form,
       "Prism layers",
-      "Grow wedge layers over the Mesh-CAD surface (meshio++ boundaryLayer). The result is the layer shell only — the interior is not meshed — so the mesh dimension becomes 3. Only used by engine: Mesh-CAD."
+      "Grow wedge layers inward over the Mesh-CAD surface (meshio++ boundaryLayer) and fill the remaining interior behind the cap with tetrahedra. The mesh dimension becomes 3. Only used by engine: Mesh-CAD."
     );
     this.prismHeightInput = this.numberField(form, "Prism first height (mm)", DEFAULT_PRISM_LAYERS.firstHeight);
     this.prismHeightInput.title = "Thickness of the first layer. Total = first · (growth^layers − 1) / (growth − 1).";
@@ -1029,7 +1028,6 @@ export class MeshingPanel {
     this.prismGrowthInput = this.numberField(form, "Prism growth ratio", DEFAULT_PRISM_LAYERS.growth);
     this.prismGrowthInput.min = "1";
     this.prismGrowthInput.max = "10";
-    this.prismReverseCheckbox = this.checkboxField(form, "Prism inward", "Grow against the surface normals — inward on a closed skin.");
     const emitPrism = (): void => {
       if (!this.prismEnabledCheckbox.checked) {
         cb.onOptionsChange({ prismLayers: undefined });
@@ -1039,12 +1037,11 @@ export class MeshingPanel {
         firstHeight: Number(this.prismHeightInput.value),
         numLayers: Number(this.prismLayersInput.value),
         growth: Number(this.prismGrowthInput.value),
-        reverse: this.prismReverseCheckbox.checked,
       });
       // An invalid field reverts to the last stored request via the next sync, never persists half a request.
       cb.onOptionsChange({ prismLayers: next ?? { ...DEFAULT_PRISM_LAYERS } });
     };
-    for (const el of [this.prismEnabledCheckbox, this.prismHeightInput, this.prismLayersInput, this.prismGrowthInput, this.prismReverseCheckbox]) {
+    for (const el of [this.prismEnabledCheckbox, this.prismHeightInput, this.prismLayersInput, this.prismGrowthInput]) {
       el.addEventListener("change", emitPrism);
     }
 
@@ -1495,7 +1492,6 @@ export class MeshingPanel {
     this.prismHeightInput.value = String((prism ?? DEFAULT_PRISM_LAYERS).firstHeight);
     this.prismLayersInput.value = String((prism ?? DEFAULT_PRISM_LAYERS).numLayers);
     this.prismGrowthInput.value = String((prism ?? DEFAULT_PRISM_LAYERS).growth);
-    this.prismReverseCheckbox.checked = prism?.reverse === true;
 
     this.conformalCheckbox.checked = options.conformal;
     this.stlAngleInput.value = String(options.stlAngle);
@@ -1593,7 +1589,6 @@ export class MeshingPanel {
     this.prismHeightInput.disabled = !prismOn;
     this.prismLayersInput.disabled = !prismOn;
     this.prismGrowthInput.disabled = !prismOn;
-    this.prismReverseCheckbox.disabled = !prismOn;
 
     this.syncSlider();
 
