@@ -2511,6 +2511,30 @@ export interface MeshioExportOptions {
 /** The instant a `deterministic` meshio++ export is stamped with (the epoch, like STEP's fixed header). */
 export const DETERMINISTIC_EXPORT_TIME_MS = 0;
 
+/**
+ * Strips Gmsh's `$Parametrizations` section from a Gmsh MSH 4.1 text before
+ * meshio++ reads it.
+ *
+ * The mesh-source pipeline builds Gmsh geometry through
+ * `classifySurfaces`+`createGeometry` (`gmshService.ts`), which gives every
+ * discrete surface a parametrization; Gmsh's writer then adds a
+ * `$Parametrizations` section. meshio++'s gmsh reader stores unknown sections
+ * under `gmsh:section:<Name>` metadata, and since the 21.0.0 bump the NETGEN
+ * `.vol` writer maps every reader metadata name into its own name-table,
+ * which expects `[id, dimension]` — so a raw section name aborts the write:
+ * `Netgen: name-table field 'gmsh:section:Parametrizations' must hold [id,
+ * dimension]` (probed live, `scripts/probe/examples/meshio-2100-netgen.ts`).
+ * The section is CAD-reconstruction metadata, not mesh data, so dropping it
+ * before the `convert` is lossless for every FE-mesh export; MED and the
+ * other writers tolerated it either way, and `readMesh` (quality gate,
+ * remesh adaptation) still sees the section — only this writer-side bridge
+ * strips.
+ */
+export function stripGmshParametrizationsSection(mshText: string): string {
+  if (!mshText.includes("$Parametrizations")) return mshText;
+  return mshText.replace(/\$Parametrizations[\s\S]*?\$EndParametrizations\r?\n?/g, "");
+}
+
 export async function exportViaMeshio(
   gmshMshText: string,
   outMeshioFormat: string,
@@ -2522,7 +2546,11 @@ export async function exportViaMeshio(
   const outPath = `/out.${extension}`;
   const companionName = options.companionExtension ? `out.${options.companionExtension}` : undefined;
   const companionPath = companionName ? `/${companionName}` : undefined;
-  m.FS.writeFile(inPath, Buffer.from(gmshMshText, "utf8"));
+  const handoff = stripGmshParametrizationsSection(gmshMshText);
+  const notes = handoff.length !== gmshMshText.length
+    ? [...(options.notes ?? []), { category: "export", detail: "Gmsh $Parametrizations section stripped (meshio++ 21.0's Netgen writer rejects section-metadata names in its name-table)." }]
+    : options.notes;
+  m.FS.writeFile(inPath, Buffer.from(handoff, "utf8"));
   try {
     const convertNow = () => m.convert(inPath, outPath, { inFormat: "gmsh", outFormat: outMeshioFormat });
     const convert = options.deterministic
@@ -2538,12 +2566,12 @@ export async function exportViaMeshio(
       : convertNow;
     // The scope opens for a source, for notes, or both — notes without a
     // source (a document with no route) still record the conversion chain.
-    if (options.source || (options.notes && options.notes.length > 0)) {
+    if (options.source || (notes && notes.length > 0)) {
       const { name, format } = options.source ?? { name: "unknown", format: "unknown" };
       m.withProvenance(1, () => {
         m.provenanceSetSource(name, format);
         m.provenanceSetTarget(outMeshioFormat);
-        for (const note of options.notes ?? []) m.provenanceNote(note.category, note.detail);
+        for (const note of notes ?? []) m.provenanceNote(note.category, note.detail);
         convert();
       });
     } else {

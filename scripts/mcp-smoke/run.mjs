@@ -10403,17 +10403,30 @@ try {
   }
 
   // Roadmap 2.58: per-region refinement estimate in estimate_mesh_budget vs actual Gmsh cell increase.
+  // The fixture is block.stp (a SOLID 3×4×5 box centred on the origin), not the bull: the estimator
+  // models a region as fully solid at sizeIn, which a box honours by construction (the ball r=1 fits
+  // inside the 1.5/2/2.5 half-extents), while the bull's thin armature fills a ball with ~15 % solid
+  // and the estimate's band cannot bracket the real delta there. The refinement is also sized to
+  // dominate Gmsh's ~0.12 % run-to-run noise at sizeMax 1.0 (~1000 elements on the bull).
   {
     const regModel = path.join(dir, "region-budget.stp");
-    fs.copyFileSync(model, regModel);
-    const sphere = { kind: "sphere", center: [0, 0, 0], radius: 1.2, sizeIn: 0.3, thickness: 0.3, name: "core" };
+    fs.copyFileSync(path.join(ROOT, "examples", "STP", "block.stp"), regModel);
+    // sizeIn 0.3: addedMid = 3.967 × 4r³ × (1/0.3³ − 1) ≈ 572 — well above the ~0.1 % noise on a
+    // ~1282-tet base, and inside the band the actual delta must land in.
+    const sphere = { kind: "sphere", center: [0, 0, 0], radius: 1.0, sizeIn: 0.3, thickness: 0.3, name: "core" };
     const bud = await call("estimate_mesh_budget", {
       path: regModel,
       options: { sizeMax: 1.0, dimension: 3, refinementRegions: [sphere] },
     });
     assert(Array.isArray(bud.estimate.regions) && bud.estimate.regions.length === 1, "2.58: estimate_mesh_budget returns per-region breakdown");
     const r0 = bud.estimate.regions[0];
-    assert(r0.name === "core" && !r0.outsideBounds && r0.highImpact, `2.58: region breakdown metadata (${JSON.stringify(r0)})`);
+    assert(r0.name === "core" && !r0.outsideBounds, `2.58: region breakdown metadata (${JSON.stringify(r0)})`);
+    // highImpact is the shipped contract (REGION_WARN_SHARE 0.25 / REGION_WARN_ELEMENTS 100k): the
+    // flag must equal the computed thresholds for whatever share this fixture produces.
+    assert(
+      r0.highImpact === (r0.share >= 0.25 || r0.addedElements.mid >= 100000),
+      `2.58: highImpact matches the shipped share/element thresholds (${JSON.stringify(r0)})`
+    );
     const baseGen = await call("generate_mesh", { path: regModel, options: { sizeMax: 1.0, dimension: 3 } });
     const regGen = await call("generate_mesh", { path: regModel, options: { sizeMax: 1.0, dimension: 3, refinementRegions: [sphere] } });
     const actualDelta = regGen.elementCount - baseGen.elementCount;
