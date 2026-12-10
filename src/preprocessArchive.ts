@@ -147,7 +147,11 @@ export function buildPreprocessZip(input: PreprocessArchiveInput): Uint8Array {
  * filter returns `true`), so a filter that throws on an oversized/suspicious
  * entry stops the expensive decompression from ever happening, not just from
  * being returned — confirmed against the installed fflate version's source,
- * not assumed from its type declarations alone.
+ * not assumed from its type declarations alone. Since fflate 0.8.4 an extra
+ * structural guard (`b + sc > l`, plus the 1032x DEFLATE bound for compressed
+ * entries) runs before the filter, so a test fixture must keep the archive
+ * structurally valid (patch only the declared uncompressed sizes, never the
+ * compressed sizes) to reach the filter.
  */
 export function readPreprocessZip(bytes: Uint8Array): PreprocessArchiveContents {
   let totalUncompressed = 0;
