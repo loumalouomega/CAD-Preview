@@ -83,6 +83,8 @@ export interface MeshCadStats {
   numCurvedStraightened: number;
   /** Present when `MeshOptions.prismLayers` ran: the layer facts (the counts above describe the SURFACE the layers grew from). */
   prismLayers?: PrismLayersStats;
+  /** Present when the interior behind the inward layer cap was filled (always, in this build). */
+  prismFill?: PrismFillStats;
   /** meshio++'s own warnings plus this engine's, verbatim. */
   warnings: string[];
 }
@@ -90,8 +92,10 @@ export interface MeshCadStats {
 /**
  * Prism (wedge) layers over the `meshcad` surface (meshio++ 17.23 3-D
  * `boundaryLayer`). NOT {@link MeshBoundaryLayer}, the Gmsh 2-D Part field.
- * The result is the layer SHELL only — the interior is not meshed. Lengths are
- * in the model's native mm (scaled for an export unit by
+ * Under the FE-mesh engine the layers grow INWARD and the interior behind the
+ * cap is filled with tetrahedra, giving a full volume mesh; the standalone
+ * `grow_prism_layers` route keeps its own `reverse` choice and returns the
+ * shell. Lengths are in the model's native mm (scaled for an export unit by
  * {@link scaleMeshOptionsForUnit}; `growth` never).
  */
 export interface MeshPrismLayers {
@@ -101,7 +105,7 @@ export interface MeshPrismLayers {
   numLayers: number;
   /** Each layer's thickness over the one before, 1–10. */
   growth: number;
-  /** Grow against the faces' normals (a closed skin then grows inward). Omitted when false. */
+  /** Grow against the faces' normals. Under engine `meshcad` this is forced on (the volume behind the cap needs inward growth); the standalone `grow_prism_layers` route honours it as given. Omitted when false. */
   reverse?: boolean;
   /** How a folding point gives way; omitted for the default `"points"`. */
   collapse?: "points" | "layers";
@@ -127,6 +131,25 @@ export interface PrismLayersStats {
   plannedThickness: number;
   capClosed: boolean;
   warnings: string[];
+}
+
+/** Facts about the tetrahedral fill inside the inward prism cap. The fill's
+ * tetrahedra are welded to the cap nodes by exact coordinate (the cap itself
+ * is never remeshed); `relativeVolumeDrift` compares the fill's own signed
+ * volume with the volume the cap encloses. */
+export interface PrismFillStats {
+  numInteriorTetrahedra: number;
+  /** Nodes Gmsh added inside the cap; the cap's own nodes are reused exactly. */
+  numInteriorNodes: number;
+  numCapTriangles: number;
+  /** Cap triangles Gmsh kept unchanged; must equal `numCapTriangles`. */
+  numCapTrianglesPreserved: number;
+  /** Volume enclosed by the inward cap (positive, |divergence theorem|). */
+  enclosedVolume: number;
+  /** Signed volume of the fill tetrahedra. */
+  fillVolume: number;
+  /** (fill − enclosed) / enclosed; machine-precision noise on a correct fill. */
+  relativeVolumeDrift: number;
 }
 
 /**
@@ -156,7 +179,8 @@ export function meshcadSummary(stats: MeshCadStats): string {
   if (stats.prismLayers) {
     const p = stats.prismLayers;
     const short = p.numShrunk + p.numCollapsed + p.numFewerLayers > 0 ? " · thinner than planned in places" : "";
-    return `Mesh-CAD prism layers: ${p.numWedges} wedges · thickness ${p.minThickness.toPrecision(3)}–${p.maxThickness.toPrecision(3)} of ${p.plannedThickness.toPrecision(3)} planned · min scaled Jacobian ${p.minScaledJacobian.toFixed(2)}${short} · interior not meshed · Parts not preserved`;
+    const interior = stats.prismFill ? `${stats.prismFill.numInteriorTetrahedra} interior tets` : "interior not meshed";
+    return `Mesh-CAD prism layers: ${p.numWedges} wedges · ${interior} · thickness ${p.minThickness.toPrecision(3)}–${p.maxThickness.toPrecision(3)} of ${p.plannedThickness.toPrecision(3)} planned · min scaled Jacobian ${p.minScaledJacobian.toFixed(2)}${short} · Parts not preserved`;
   }
   return `Mesh-CAD surface: ${stats.numTriangles} tri · min angle ${stats.minAngleDeg.toFixed(1)}° · ${closed}${below}${failed} · Parts not preserved`;
 }

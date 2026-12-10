@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { buildPrismCall, plannedPrismThickness, summarizePrismLayers, wedgesToMsh41 } from "./prismLayers";
+import {
+  buildPrismCall,
+  capToMsh41,
+  findPrismCapBlock,
+  plannedPrismThickness,
+  signedSurfaceVolume,
+  signedTetraVolume,
+  summarizePrismLayers,
+  wedgesToMsh41,
+  weldFillMesh,
+} from "./prismLayers";
 
 describe("buildPrismCall", () => {
   it("requires firstHeight and forwards only the keys that were given", () => {
@@ -74,5 +84,80 @@ describe("wedgesToMsh41", () => {
       { type: "pyramid", data: [0, 1, 4, 3, 5] },
     ]);
     expect(msh).toContain("$Elements\n2 2 1 2\n3 1 6 1\n1 1 2 3 4 5 6\n3 1 7 1\n2 1 2 5 4 6");
+  });
+
+  it("refuses an unknown volume block instead of dropping it", () => {
+    expect(() => wedgesToMsh41(pts, [{ type: "quad", data: [0, 1, 2, 3] }])).toThrow(/no Gmsh cell type/);
+  });
+
+  it("keeps fill tetrahedra on the same volume entity", () => {
+    const msh = wedgesToMsh41(pts, [
+      { type: "wedge", data: [0, 1, 2, 3, 4, 5] },
+      { type: "tetra", data: [0, 1, 2, 3] },
+    ]);
+    expect(msh).toContain("$Elements\n2 2 1 2\n3 1 6 1\n1 1 2 3 4 5 6\n3 1 4 1\n2 1 2 3 4");
+  });
+});
+
+describe("findPrismCapBlock", () => {
+  // A tetrahedron's skin, and the same points plus an inward-shifted twin.
+  const skin = [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1];
+  const tris = [0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3];
+  const layerPts = [...skin, 0.1, 0.1, 0.1, 0.9, 0.1, 0.1, 0.1, 0.9, 0.1, 0.1, 0.1, 0.9];
+  const skinBlock = { type: "triangle", data: tris };
+  const capBlock = { type: "triangle", data: tris.map((i) => i + 4) };
+
+  it("returns the one triangle block whose faces are not the skin's", () => {
+    expect(findPrismCapBlock(skin, [skinBlock], layerPts, [capBlock, skinBlock])).toBe(capBlock);
+  });
+
+  it("returns undefined when every block matches the skin (nothing to fill)", () => {
+    expect(findPrismCapBlock(skin, [skinBlock], layerPts, [skinBlock])).toBeUndefined();
+  });
+});
+
+describe("capToMsh41", () => {
+  it("writes one node-compacted dim-2 triangle block with 1-based nodes", () => {
+    const msh = capToMsh41([9, 9, 9, 0, 0, 0, 1, 0, 0, 0, 1, 0], { type: "triangle", data: [1, 2, 3] });
+    expect(msh).toContain("$Nodes\n1 3 1 3\n2 1 0 3\n1\n2\n3\n0 0 0\n1 0 0\n0 1 0");
+    expect(msh).toContain("$Elements\n1 1 1 1\n2 1 2 1\n1 1 2 3");
+  });
+
+  it("refuses a non-triangle block", () => {
+    expect(() => capToMsh41([0, 0, 0], { type: "wedge", data: [0] })).toThrow(/not triangles/);
+  });
+});
+
+describe("weldFillMesh", () => {
+  it("reuses layer points by exact coordinate and appends only new ones", () => {
+    const layer = [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1];
+    const fill = {
+      points: [0, 0, 0, 1, 0, 0, 0, 1, 0, 0.25, 0.25, 0.25],
+      nodeTags: [10, 20, 30, 40],
+      tetNodes: [10, 20, 30, 40],
+    };
+    const welded = weldFillMesh(layer, fill);
+    expect(welded.appended).toBe(1);
+    expect(welded.points.length / 3).toBe(5);
+    expect(welded.tetra).toEqual([0, 1, 2, 4]);
+  });
+
+  it("throws when a tetrahedron names a node the fill mesh does not carry", () => {
+    expect(() => weldFillMesh([0, 0, 0], { points: [0, 0, 0], nodeTags: [1], tetNodes: [1, 2, 3, 4] })).toThrow(/node tag 2/);
+  });
+});
+
+describe("volumes", () => {
+  const pts = [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1];
+  const outward = [
+    { type: "triangle", data: [0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3] },
+  ];
+
+  it("reads a closed surface's signed enclosed volume", () => {
+    expect(signedSurfaceVolume(pts, outward)).toBeCloseTo(1 / 6, 12);
+  });
+
+  it("reads a tetrahedron's signed volume in Gmsh's positive orientation", () => {
+    expect(signedTetraVolume(pts, [0, 1, 2, 3])).toBeCloseTo(1 / 6, 12);
   });
 });

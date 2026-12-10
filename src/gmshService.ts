@@ -34,7 +34,7 @@ import * as path from "path";
 // the "cjs" output, which Node resolves at actual runtime (honoring the
 // package's "require" export condition), sidestepping both problems above.
 import initialize from "@loumalouomega/gmsh-wasm";
-import { boundaryLayerAlgorithmProblem, gmshShapeOptions, SIZE_MAX_SENTINEL, DEFAULT_MESH_OPTIONS, type MeshOptions, type MeshEngine, type OctreeStats, type OctreeMeshStats, type MeshCadStats, type MeshioppStats } from "./meshOptions";
+import { boundaryLayerAlgorithmProblem, gmshShapeOptions, SIZE_MAX_SENTINEL, DEFAULT_MESH_OPTIONS, type MeshOptions, type MeshEngine, type OctreeStats, type OctreeMeshStats, type MeshCadStats, type MeshioppStats, type PrismFillStats } from "./meshOptions";
 import { measureBoundaryLayerRows, type BoundaryLayerAchieved, type BoundaryLayerWall } from "./boundaryLayerMeasurement";
 import { summarizeQuality, type QualitySummary } from "./meshQuality";
 import type { Part, MeshElementGroup } from "./protocol";
@@ -58,7 +58,8 @@ import { boundsOfTriangles, boundsDiagonal, weldedMeshToStlBytes } from "./meshC
 import { tetrahedralize, tetsToMsh41 } from "./ftetwildService";
 import { octreeMesh, brepSkinStlBytes } from "./octreeService";
 import { octreeMeshVolume } from "./octreeMeshService";
-import { meshcadSurfaceMesh } from "./meshcadService";
+import { meshcadSurfaceMesh, type MeshCadLayeredVolume } from "./meshcadService";
+import { capToMsh41, coordinateKey, signedSurfaceVolume, signedTetraVolume, surfaceTriangleKeys, wedgesToMsh41, weldFillMesh } from "./prismLayers";
 import { meshioppVolume } from "./meshioppService";
 import type { MeshParseFormat } from "./fileRouter";
 import type { GltfExternalBuffers } from "./gltfParser";
@@ -670,6 +671,114 @@ function deriveOctreeMpc(gmsh: GmshApi, variables: string[]): OctreeMpc {
 }
 
 /**
+ * Fills the volume enclosed by the inward prism cap with Gmsh tetrahedra.
+ *
+ * `meshcadService` grows the wedge layers inward (meshio++ `boundaryLayer` with
+ * `reverse: true`) and hands back the cap as the one closed triangle block that
+ * is not the original skin. The cap is written as its own discrete surface MSH
+ * (dim 2, tag 1 — a dim-2 and a dim-3 block in ONE MSH do not merge, probe
+ * `prism-merge.ts`), Gmsh fills the volume behind it with `addSurfaceLoop` +
+ * `addVolume` + `generate(3)` WITHOUT remeshing it (verified on `block.stp` and
+ * `bull.stp`: every cap triangle survives node-for-node), and the tetrahedra
+ * are welded back into the layer mesh by exact coordinate. The cap-preservation
+ * check is a hard refusal: a remeshed cap would leave hanging nodes where the
+ * fill meets the wedges.
+ *
+ * Sizing is the surface's own target (`sizeMax`, 0.2× as the minimum) and the
+ * 3-D algorithm is fixed to Delaunay, the route the probe verified. Threads are
+ * pinned to 1 and read back like every other Gmsh path.
+ */
+function fillPrismVolume(gmsh: GmshApi, layered: MeshCadLayeredVolume, targetSize: number): { points: number[]; tetra: number[]; stats: PrismFillStats } {
+  const capMsh = capToMsh41(layered.points, layered.cap);
+  const capKeys = surfaceTriangleKeys(layered.points, [layered.cap]);
+  if (capKeys.size === 0) throw new Error("prism fill: the cap has no triangles — nothing to fill.");
+  const enclosed = Math.abs(signedSurfaceVolume(layered.points, [layered.cap]));
+  const capPath = "/pv.msh";
+  gmsh.clear();
+  gmsh.model.add(`prism-fill-${++_modelCounter}`);
+  // Gmsh's singleton keeps OPTIONS across clear(), so every option this route
+  // depends on is set explicitly (same rule as loadGeometryAndApplyOptions).
+  for (const k of ["General.NumThreads", "Mesh.MaxNumThreads1D", "Mesh.MaxNumThreads2D", "Mesh.MaxNumThreads3D"]) {
+    gmsh.option.setNumber(k, 1);
+    const raw: unknown = gmsh.option.getNumber(k);
+    const actual = typeof raw === "number" ? raw : (raw as { value?: number })?.value;
+    if (actual !== 1) throw new Error(`prism fill: could not enforce ${k}=1 (got ${String(actual)}).`);
+  }
+  gmsh.option.setNumber("Mesh.ElementOrder", 1);
+  gmsh.option.setNumber("Mesh.Algorithm3D", 1);
+  gmsh.option.setNumber("Mesh.MeshSizeMin", targetSize * 0.2);
+  gmsh.option.setNumber("Mesh.MeshSizeMax", targetSize);
+  gmsh.option.setNumber("Mesh.MeshSizeFromPoints", 1);
+  gmsh.option.setNumber("Mesh.MeshSizeExtendFromBoundary", 1);
+  gmsh.option.setNumber("Mesh.MeshSizeFromCurvature", 0);
+  try {
+    gmsh.FS.writeFile(capPath, capMsh);
+    gmsh.merge(capPath);
+    const tags = ((gmsh.model.getEntities(2).dimTags as number[]) ?? []).filter((_: number, i: number) => i % 2 === 1);
+    if (tags.length === 0) throw new Error("prism fill: the cap surface did not survive the merge (no dim-2 entities).");
+    const loop = gmsh.model.geo.addSurfaceLoop(tags);
+    gmsh.model.geo.addVolume([loop]);
+    gmsh.model.geo.synchronize();
+    try {
+      gmsh.model.mesh.generate(3);
+    } catch (err) {
+      const raw = ((err as Error)?.message ?? String(err)).trim();
+      if (!isWasmAbort(raw)) throw err;
+      resetGmsh();
+      throw new Error(`Gmsh crashed while filling the volume behind the prism layers (${raw || "WASM abort"}). Try a larger Prism first height, fewer layers, or a coarser Size max.`);
+    }
+  } finally {
+    try {
+      gmsh.FS.unlink(capPath);
+    } catch {
+      /* ignore */
+    }
+  }
+  const nodes = gmsh.model.mesh.getNodes() as { nodeTags: number[]; coord: number[] };
+  const e3 = gmsh.model.mesh.getElements(3) as { elementTypes: number[]; nodeTags: number[][] };
+  const unexpected = e3.elementTypes.filter((t) => t !== 4);
+  if (unexpected.length > 0) throw new Error(`prism fill produced element type(s) ${unexpected.join(", ")}; only tetrahedra were expected — refusing the mesh.`);
+  const tetNodes: number[] = [];
+  for (let t = 0; t < e3.elementTypes.length; t++) {
+    if (e3.elementTypes[t] !== 4) continue;
+    for (const id of e3.nodeTags[t]) tetNodes.push(Number(id));
+  }
+  if (tetNodes.length === 0) throw new Error("prism fill produced no tetrahedra — the cap encloses no volume (the layers may consume the whole solid).");
+  // Cap preservation: every triangle Gmsh reports on the surface must be one of
+  // the input cap's own, and none may be missing.
+  const tagKey = new Map<number, string>();
+  for (let i = 0; i < nodes.nodeTags.length; i++) tagKey.set(Number(nodes.nodeTags[i]), coordinateKey(nodes.coord[i * 3], nodes.coord[i * 3 + 1], nodes.coord[i * 3 + 2]));
+  const e2 = gmsh.model.mesh.getElements(2) as { elementTypes: number[]; nodeTags: number[][] };
+  const triIndex = e2.elementTypes.indexOf(2);
+  const outTris = triIndex >= 0 ? e2.nodeTags[triIndex] : [];
+  let kept = 0;
+  for (let i = 0; i + 2 < outTris.length; i += 3) {
+    const key = [0, 1, 2].map((j) => tagKey.get(Number(outTris[i + j])) ?? "?").sort().join(" ");
+    if (capKeys.has(key)) kept++;
+  }
+  if (outTris.length / 3 !== capKeys.size || kept !== capKeys.size) {
+    throw new Error(
+      `prism fill remeshed the cap (${kept} of ${capKeys.size} cap triangles kept, ${outTris.length / 3} output) — the tetrahedra would not weld to the wedge layers, so the mesh was refused.`
+    );
+  }
+  const welded = weldFillMesh(layered.points, { points: nodes.coord, nodeTags: nodes.nodeTags, tetNodes });
+  const fillVolume = signedTetraVolume(welded.points, welded.tetra);
+  return {
+    points: welded.points,
+    tetra: welded.tetra,
+    stats: {
+      numInteriorTetrahedra: Math.floor(welded.tetra.length / 4),
+      numInteriorNodes: welded.appended,
+      numCapTriangles: capKeys.size,
+      numCapTrianglesPreserved: kept,
+      enclosedVolume: enclosed,
+      fillVolume,
+      relativeVolumeDrift: enclosed > 0 ? (fillVolume - enclosed) / enclosed : 0,
+    },
+  };
+}
+
+/**
  * Populates `gmsh`'s CURRENT model with a finished volume mesh, dispatching
  * on `options.engine` (as resolved by {@link effectiveEngine}) — the single
  * seam every meshing/export entry point below (`generateMesh`,
@@ -760,7 +869,7 @@ async function populateMeshedModel(
     for (const note of unsupported.ignored) warnings.push(`Ignored under engine "meshcad": ${note}.`);
     // effectiveEngine only returns "meshcad" for a B-rep source.
     const brepInput = input as Extract<MeshGenerationInput, { kind: "brep" }>;
-    const { mshText, stats } = await meshcadSurfaceMesh(brepInput.stepBytes, {
+    const { mshText, stats, layeredVolume } = await meshcadSurfaceMesh(brepInput.stepBytes, {
       sizeMax: options.sizeMax,
       order: options.elementOrder,
       minAngle: options.meshcadMinAngle,
@@ -772,8 +881,18 @@ async function populateMeshedModel(
     });
     gmsh.clear();
     gmsh.model.add(`model-${++_modelCounter}`);
+    let finalMsh = mshText;
+    if (layeredVolume) {
+      // The prism layers enclose the remaining interior; Gmsh fills it and the
+      // combined mesh (wedges + pyramids + tetrahedra) is merged volume-only.
+      const fill = fillPrismVolume(gmsh, layeredVolume, stats.targetSize);
+      stats.prismFill = fill.stats;
+      finalMsh = wedgesToMsh41(fill.points, [...layeredVolume.cells, { type: "tetra", data: fill.tetra }]);
+      gmsh.clear();
+      gmsh.model.add(`model-${++_modelCounter}`);
+    }
     const tmpPath = "/i.msh";
-    gmsh.FS.writeFile(tmpPath, mshText);
+    gmsh.FS.writeFile(tmpPath, finalMsh);
     gmsh.merge(tmpPath);
     gmsh.option.setNumber("Mesh.SaveAll", 1);
     for (const w of stats.warnings) warnings.push(`Mesh-CAD: ${w}`);

@@ -1,7 +1,7 @@
 import { getMeshio, wrapMeshioFault } from "./meshioService";
 import { buildMeshCadCall, readCadInfo, summarizeMeshCad, type MeshCadSurfaceReport, type RawMeshCadResult } from "./meshCadSurface";
 import { SIZE_MAX_SENTINEL, type MeshCadStats, type MeshPrismLayers } from "./meshOptions";
-import { buildPrismCall, summarizePrismLayers, wedgesToMsh41 } from "./prismLayers";
+import { buildPrismCall, findPrismCapBlock, summarizePrismLayers, wedgesToMsh41, type PrismBlock } from "./prismLayers";
 
 export type { MeshCadStats };
 
@@ -36,13 +36,25 @@ export interface MeshCadEngineParams {
   curvatureDeviation: number;
   cellsAcrossGaps: number;
   grading: number;
-  /** Grow prism layers over the surface (order 1 only); the result is the wedge shell. */
+  /** Grow prism layers over the surface (order 1 only); the layers always grow inward so the interior behind the cap can be filled. */
   prismLayers?: MeshPrismLayers;
+}
+
+/** The layered volume a `prismLayers` run hands to the Gmsh fill: the layer
+ * result's own point array and volume cells, plus the inner cap as a triangle
+ * block over those points. The caller serializes the cap, fills the volume,
+ * welds the tetrahedra and writes the combined volume-only MSH. */
+export interface MeshCadLayeredVolume {
+  points: ArrayLike<number>;
+  cells: PrismBlock[];
+  cap: PrismBlock;
 }
 
 export interface MeshCadEngineResult {
   mshText: string;
   stats: MeshCadStats;
+  /** Present when `prismLayers` ran — the data the volume fill needs. */
+  layeredVolume?: MeshCadLayeredVolume;
 }
 
 /** The `diagonal / 20` seed the panel's size slider uses (`syncMeshSizeSeed`) when Max size is unset. */
@@ -202,13 +214,18 @@ export async function meshcadSurfaceMesh(stepBytes: Uint8Array, params: MeshCadE
     const m = await getMeshio();
     try {
       if (order !== 1) throw new Error("mesh-cad: prism layers grow over linear triangles — set elementOrder 1.");
-      const { call: layerCall, firstHeight, numLayers, growth } = buildPrismCall(params.prismLayers);
+      // The interior behind the cap is filled, so the layers MUST grow inward:
+      // outward layers enclose a larger shell and double-count the wall region.
+      const { call: layerCall, firstHeight, numLayers, growth } = buildPrismCall({ ...params.prismLayers, reverse: true });
       const layered = (m as unknown as { boundaryLayer(mesh: unknown, o: unknown): Record<string, unknown> & { mesh: { points: ArrayLike<number>; cells: SurfaceBlock[] } } }).boundaryLayer(
         mesh,
         layerCall
       );
       const prism = summarizePrismLayers(layered, { firstHeight, numLayers, growth });
       if (prism.numCells === 0) throw new Error(`mesh-cad: prism layers produced no cells${prism.warnings[0] ? ` (${prism.warnings[0]})` : ""} — the surface must be a closed triangle skin.`);
+      if (!prism.capClosed) throw new Error("mesh-cad: the prism layer cap is not closed, so the interior behind it cannot be filled — the surface must be a closed triangle skin.");
+      const cap = findPrismCapBlock(points, blocks, layered.mesh.points, layered.mesh.cells);
+      if (!cap) throw new Error("mesh-cad: could not identify the inner cap of the prism layers, so the interior cannot be filled — the layer result must hold the base skin plus one cap triangle block.");
       return {
         mshText: wedgesToMsh41(layered.mesh.points, layered.mesh.cells),
         stats: {
@@ -231,6 +248,11 @@ export async function meshcadSurfaceMesh(stepBytes: Uint8Array, params: MeshCadE
           numCurvedStraightened: report.numCurvedStraightened,
           prismLayers: prism,
           warnings: [...report.warnings, ...prism.warnings],
+        },
+        layeredVolume: {
+          points: layered.mesh.points,
+          cells: layered.mesh.cells.filter((b): b is PrismBlock => b.type !== "triangle"),
+          cap,
         },
       };
     } catch (err) {
