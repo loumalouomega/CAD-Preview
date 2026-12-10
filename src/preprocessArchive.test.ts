@@ -190,18 +190,31 @@ describe("readPreprocessZip", () => {
         { level: 0 } // store (no compression) — makes the byte offsets below predictable
       );
       const patched = new Uint8Array(zip);
-      // Every little-endian uint32 "1024" (the real uncompressed size) becomes
-      // a value comfortably over MAX_ENTRY_UNCOMPRESSED_BYTES, in every local
-      // file header + central directory record that declares it.
-      const from = new DataView(new ArrayBuffer(4));
-      from.setUint32(0, 1024, true);
-      const fromBytes = new Uint8Array(from.buffer);
-      const to = new DataView(new ArrayBuffer(4));
-      to.setUint32(0, 300 * 1024 * 1024, true);
-      const toBytes = new Uint8Array(to.buffer);
+      // Patch ONLY the uncompressed-size fields of the "model.stp" entries
+      // (local header +22, central directory +24), leaving the compressed
+      // sizes intact. A blind replace of every 1024 → 300MB also inflates the
+      // compressed sizes, which fflate ≥0.8.4 rejects before the filter ever
+      // runs (its new pre-filter guard `b + sc > l` throws "invalid zip data"
+      // for the truncated archive instead of reaching our "too large" throw).
+      const inflated = 300 * 1024 * 1024;
+      const text = new TextDecoder();
       for (let i = 0; i <= patched.length - 4; i++) {
-        if (fromBytes.every((b, j) => patched[i + j] === b)) {
-          patched.set(toBytes, i);
+        const isLocal =
+          patched[i] === 0x50 && patched[i + 1] === 0x4b && patched[i + 2] === 0x03 && patched[i + 3] === 0x04;
+        const isCentral =
+          patched[i] === 0x50 && patched[i + 1] === 0x4b && patched[i + 2] === 0x01 && patched[i + 3] === 0x02;
+        if (isLocal) {
+          const fnLen = patched[i + 26] | (patched[i + 27] << 8);
+          const name = text.decode(patched.slice(i + 30, i + 30 + fnLen));
+          if (name === "model.stp") {
+            new DataView(patched.buffer, patched.byteOffset + i + 22, 4).setUint32(0, inflated, true);
+          }
+        } else if (isCentral) {
+          const fnLen = patched[i + 28] | (patched[i + 29] << 8);
+          const name = text.decode(patched.slice(i + 46, i + 46 + fnLen));
+          if (name === "model.stp") {
+            new DataView(patched.buffer, patched.byteOffset + i + 24, 4).setUint32(0, inflated, true);
+          }
         }
       }
       expect(() => readPreprocessZip(patched)).toThrow(/too large/i);
