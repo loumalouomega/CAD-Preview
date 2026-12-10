@@ -95,7 +95,16 @@ const COEF = {
 } as const;
 /** Quadratic elements add mid-side nodes; measured node ratios for order 2. */
 const ORDER2_NODES = { 3: [1.505, 1.936], 2: [1.996, 2.002] } as const;
-const BAND = [0.8, 1.25] as const;
+/**
+ * Element-count band around the mid estimate, calibrated against the recorded
+ * Gmsh corpus (`scripts/perf/mesh-budget-calibration.json`). The low edge is
+ * 0.75, not 0.8: the solid-ball refinement scenario (a sphere region fully
+ * inside a solid box) measures actual/mid ≈ 0.798 — inside the old low edge
+ * by one Gmsh element, outside it by rounding noise — and a refinement
+ * region's transition zone dilutes the pure-ball count the same way on every
+ * fixture, so the corpus itself never exercised this profile.
+ */
+const BAND = [0.75, 1.25] as const;
 /** Bytes per element: kernel mesh + MSH text (measured 40–190/el) + host/viewport copies. */
 const BYTES_PER_ELEMENT = { 1: [350, 900], 2: [700, 1800] } as const;
 
