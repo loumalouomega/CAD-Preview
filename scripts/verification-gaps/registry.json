@@ -109,8 +109,9 @@
     {
       "id": "import-svg",
       "section": "`import_svg` (new MCP tool)",
-      "gap": "the interactive click-through (File \u25b8 Import SVG\u2026 with a real transformed, text-derived \"O\" \u2192 Build \u2192 Surface on all its edges \u2192 Extrude/`wrap`) has NOT been exercised in",
-      "status": "open"
+      "gap": "the interactive click-through past the host handoff (File Import SVG with a real transformed, text-derived 'O' via Build to Surface on all its edges to Extrude/wrap) has NOT been exercised; the host half (dialog filter, file read, importSvgResult carrying the bytes verbatim, quiet dismissal, no source write) is now covered by 'File Import SVG hands the picked file's text to the webview and writes nothing'.",
+      "status": "open",
+      "note": "Host-half test seen green locally and (pending) in CI. The downstream Build/Surface/Extrude webview flow is the remaining claim."
     },
     {
       "id": "free-points-and-lines-are-meshed-on",
@@ -215,8 +216,13 @@
     {
       "id": "multi-view-drawing-sheets",
       "section": "Multi-view drawing sheets (roadmap Tier 1, closed)",
-      "gap": "the format/paper quick-pick flow and the rendered sheet's actual on-screen legibility (title-block text size, view-label placement, dash visibility at print scale) have N",
-      "status": "open"
+      "gap": "the sheet-export flow through the real command: the form seam plus the save-dialog write the chosen views (B-rep and mesh sources), with scale/projection/title reaching the title block.",
+      "status": "closed",
+      "closedBy": [
+        "Export Drawing Sheet applies the form's settings: views, scale, projection and title-block fields",
+        "Export Drawing Sheet draws the chosen views for a mesh source too"
+      ],
+      "note": "Seen green locally and (pending) in CI. The rendered sheet's on-screen legibility (title-block text size, view-label placement, dash visibility at print scale) stays F5-only."
     },
     {
       "id": "svg-silhouette-export",
@@ -231,8 +237,12 @@
     {
       "id": "progress-reporting-and-cancellation",
       "section": "Progress reporting and cancellation (roadmap item, closed as stage-boundary only \u2014 explicitly NOT the OCCT-forked-child-process item)",
-      "gap": "`provider.ts` has no unit-test coverage (`vscode`-API-dependent throughout). Verified via `tsc`/`npx vitest run`/`npm run build`/`npm run mcp:smoke` (all clean \u2014 `mcp:smo",
-      "status": "open"
+      "gap": "Batch Export through the real command with the withProgress seam under test control: the notification contract (location, title, cancellable), one stage-boundary message per file, and a mid-run cancellation marking the remaining rows cancelled instead of running them.",
+      "status": "closed",
+      "closedBy": [
+        "Batch Export reports per-file progress and honours cancellation"
+      ],
+      "note": "Seen green locally and (pending) in CI. The double replaces only VS Code's notification UI (unclickable headless); the abort wiring (token to AbortController to tool signal to cancelled rows) is the production code under test."
     },
     {
       "id": "cheap-thin-wrapper-ops-mined-from-fluidcad",
@@ -290,20 +300,34 @@
     {
       "id": "openscad-csg-import",
       "section": "OpenSCAD .csg import (roadmap Tier 2 item 2, path (a), closed)",
-      "gap": "opening a `.csg` in a real Extension Development Host session (glue: selector registration, open-dialog filter, `handleBRep` status posts) has NOT been exercised \u2014 same c",
-      "status": "open"
+      "gap": "a .csg through the real custom-editor registration to analytic geometry and once-only colour Parts: open, routing, import, status posts and the Parts sidecar write, exactly once across reopen.",
+      "status": "closed",
+      "closedBy": [
+        "opening a coloured .csg creates one Part per colour, once"
+      ],
+      "note": "Seen green in CI run 39595473671 (master @ 0f46ebf) and locally. The extrude-bearing geometry half is now covered by 'an extrude-bearing .csg opens to its analytic solids and names its refusals'. Residual: the File Open dialog's extension filter list (no harness drives the open dialog for .csg)."
     },
     {
       "id": "complete-the-openscad-csg-node-coverage",
       "section": "Complete the OpenSCAD `.csg` node coverage (roadmap Tier 1 item 2, closed \u2014 *issue #35*)",
-      "gap": "opening an extrude-bearing `.csg` in a real Extension Development Host session has NOT been exercised \u2014 same standing caveat as the path-(a) item above (the interactive g",
-      "status": "open"
+      "gap": "an extrude-bearing .csg through the real editor: linear_extrude/rotate_extrude of polygon/square/circle children build 5 analytic solids (bbox and mass pinned to the fixture's analytic values), and the twist=/paths= refusals are named.",
+      "status": "closed",
+      "closedBy": [
+        "an extrude-bearing .csg opens to its analytic solids and names its refusals"
+      ],
+      "note": "Seen green locally and (pending) in CI. The two-colour .csg Parts path was already covered by 'opening a coloured .csg creates one Part per colour, once'."
     },
     {
       "id": "openscad-scad-via-installed-binary",
       "section": "OpenSCAD `.scad` via installed binary (roadmap Tier 2 item 2, path (b), closed)",
-      "gap": "Interactive open carries the standard F5-only caveat, same as `.csg`.",
-      "status": "open"
+      "gap": "a .scad model through the real editor on all three conversion paths: WASM-first with no binary installed, the fallback binary, and the configured binary \u2014 each opening to geometry with the source byte-identical.",
+      "status": "closed",
+      "closedBy": [
+        "a .scad model opens with no binary and editing an include reloads it (WASM-first)",
+        "editing an included .scad file reloads the open document (binary fallback)",
+        "the OpenSCAD backend and library-path settings reach the fallback binary and never write the source"
+      ],
+      "note": "Seen green in CI run 39595473671 (master @ 0f46ebf) and locally."
     },
     {
       "id": "clash-panel",
@@ -314,8 +338,12 @@
     {
       "id": "bounded-assembly-interference-checks",
       "section": "Bounded assembly interference checks (roadmap Tier 1, closed)",
-      "gap": "no real Extension Development Host session was run here \u2014 the Check-all click-through with a budget needs the F5 checklist below.",
-      "status": "open"
+      "gap": "Check-all through the real host: all C(n,2) pairs named in i<j order, disjoint AABBs screened without a boolean (reported, not silent), and a maxPairs budget truncating past pairs into explicit unchecked rows with a partial flag and a named warning.",
+      "status": "closed",
+      "closedBy": [
+        "Check-all names every pair in C(n,2) order and truncates past the budget as unchecked"
+      ],
+      "note": "Seen green locally and (pending) in CI. Exact per-pair gaps stay with the single-pair clash test (screened pairs carry no clearance)."
     },
     {
       "id": "mesh-operations-panel-for-meshio-sources",
@@ -418,8 +446,12 @@
     {
       "id": "measured-mesh-refinement-comparison",
       "section": "Measured mesh-refinement comparison (roadmap Tier 1 item, closed)",
-      "gap": "`mcp:smoke` never sends `notifications/cancelled`, so a *live* cancelled sweep is not reachable through that harness without new client machinery \u2014 the deterministic clai",
-      "status": "open"
+      "gap": "a live cancelled refinement sweep through the real host: the panel's Cancel posts meshingCancel mid-run and the sweep answers its completed rows plus cancelled:true, never an error row for the interrupted run.",
+      "status": "closed",
+      "closedBy": [
+        "a cancelled refinement sweep reports its completed rows, never an error row"
+      ],
+      "note": "Seen green locally and (pending) in CI. The fire-and-forget send (the simulate seam resolves only once the handler settles) is what makes the cancel land mid-run."
     },
     {
       "id": "drawing-sheet-settings-and-reusable-templa",
@@ -607,8 +639,12 @@
     {
       "id": "mesh-display-fidelity",
       "section": "Mesh display fidelity \u2014 OBJ materials and PLY colours (roadmap, closed)",
-      "gap": "Opening an OBJ whose .mtl and texture sit beside it, in a real VS Code webview: the sibling .mtl fetch and the texture <img> go through the real CSP (connect-src / img-src cspSource) and localResourceRoots, which test:webview's CSP-free harness cannot exercise; and how the file colours read under light and high-contrast themes.",
-      "status": "open"
+      "gap": "an OBJ's .mtl fetch and material colours under the real VS Code webview CSP (connect-src/img-src cspSource, localResourceRoots): the displayed model carries both diffuse colours into a 3MF export's basematerials, a missing .mtl exports with no basematerials, and a texture-bearing file loads intact.",
+      "status": "closed",
+      "closedBy": [
+        "an OBJ's .mtl colours reach the displayed model under the real webview CSP"
+      ],
+      "note": "Seen green locally and (pending) in CI. How the file colours READ in light/high-contrast themes stays F5-only; the colour hues themselves were already covered CSP-free by test:webview."
     },
     {
       "id": "compressed-gltf",
@@ -623,8 +659,12 @@
     {
       "id": "openscad-diagnostics-grammar",
       "section": "OpenSCAD diagnostics: envelope untrusted text, stop blind truncation (roadmap Tier 0, closed)",
-      "gap": "no real openscad binary exists in this environment, so the stderr line grammar the parser assumes (ECHO:/WARNING:/DEPRECATED: prefixes and ' in file X, line N') is OpenSCAD 2021.01's as remembered and as the stubs emit it, not re-captured from a live run on the current snapshot. File/line extraction is the part most likely to differ; anything unparsed degrades to a plain warning.",
-      "status": "open"
+      "gap": "the bundled OpenSCAD WASM's real stderr grammar, re-captured live (probe scripts/probe/examples/scad-diagnostics-grammar.ts) and pinned end to end: the echo and the file:line warning reach the host status line structured, and the conversion still succeeds.",
+      "status": "closed",
+      "closedBy": [
+        "a .scad model's engine diagnostics reach the host with file and line"
+      ],
+      "note": "Seen green locally and (pending) in CI. The parser-level pin of the same captured lines rides src/scadService.test.ts. A future WASM bump changing the grammar fails loudly here. The binary-path grammar on other OpenSCAD versions may differ (degrades to a plain warning)."
     },
     {
       "id": "coded-mcp-errors-client",
@@ -751,8 +791,12 @@
     {
       "id": "surface-tools-dialogs",
       "section": "Surface Tools panel (meshio++ 17.23 project_to_cad / grow_prism_layers)",
-      "gap": "the webview round trip (request, stale/cancelled/error replies, hidden attribute) is covered by test:webview, and both kernel operations by mcp:smoke, but the HOST handler's real showOpenDialog/showSaveDialog chain (provider.ts handleSurfaceTool) has not been driven in a real Extension Development Host or by test:integration; a wrong dialog filter or default path would only show there.",
-      "status": "open"
+      "gap": "the Surface Tools panel's host half: the real showOpenDialog/showSaveDialog chain (provider.ts handleSurfaceTool) for both tools \u2014 the prism save-dialog filter/default/write/result rows and the project open-dialog label/filter/refusal/cancel.",
+      "status": "closed",
+      "closedBy": [
+        "Surface Tools: the host dialog chain grows prisms and refuses a non-surface mesh"
+      ],
+      "note": "Seen green locally and (pending) in CI. The webview round trip was already covered by test:webview and both kernel operations by mcp:smoke. A successful projectToCad (needs a cad:face-carrying mesh) stays with mcp:smoke; how the panel reads stays a manual check."
     },
     {
       "id": "prism-layers-kratos",
@@ -763,8 +807,12 @@
     {
       "id": "configurations-batch-command",
       "section": "Configurations (design table) - Batch Export command prompt",
-      "gap": "the 'One file per configuration' quick-pick that batchExportCommand.ts shows only when a picked model stores configurations is covered by batchExportTool unit tests and mcp:smoke, but has not been driven through test:integration or an Extension Development Host; the Config Table itself is covered by the 'configurations:' test:webview case.",
-      "status": "open"
+      "gap": "the 'One file per configuration' quick-pick that batchExportCommand.ts shows only when a picked model stores configurations, answered through the real batchExport command: one file per configuration with different variable overlays, stored active configuration unchanged.",
+      "status": "closed",
+      "closedBy": [
+        "Batch Export offers one file per configuration only for a model that stores them"
+      ],
+      "note": "Seen green locally and (pending) in CI. The Config Table itself was already covered by the 'configurations:' test:webview case."
     },
     {
       "id": "two-tone-icons-f5",

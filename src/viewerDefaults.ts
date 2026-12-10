@@ -38,7 +38,7 @@ export const DEFAULT_VIEWER_DEFAULTS: ViewerDefaults = {
   upAxis: "y",
   singleKeyCommands: false,
   navigationPreset: "default",
-  ribbon: true,
+  ribbon: false,
   tessellationQuality: DEFAULT_TESSELLATION_QUALITY,
   keymap: {},
 };

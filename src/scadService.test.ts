@@ -414,6 +414,27 @@ describe("parseScadStderr", () => {
     expect(lines).toHaveLength(2);
     expect(lines[1]).toMatch(/3 more diagnostic/);
   });
+
+  it("parses the live bundled-WASM grammar (probe scripts/probe/examples/scad-diagnostics-grammar.ts)", () => {
+    // Re-captured 2026-12-10 from the real `@loumalouomega/openscad-wasm`
+    // render (Manifold backend): the file is the WASM's MEMFS path, and the
+    // last line has no location at all. A grammar change in a future WASM
+    // build must fail loudly here, not degrade silently.
+    const { diagnostics } = parseScadStderr(
+      [
+        'ECHO: "mark-echo-42", 3',
+        "WARNING: Ignoring unknown module 'unknown_module_xyz' in file /in.scad, line 2",
+        "ERROR: Parser error: syntax error in file /in.scad, line 3",
+        "Can't parse file '/in.scad'!",
+      ].join("\n")
+    );
+    expect(diagnostics).toEqual([
+      { severity: "echo", message: '"mark-echo-42", 3' },
+      { severity: "warning", message: "Ignoring unknown module 'unknown_module_xyz'", file: "/in.scad", line: 2 },
+      { severity: "error", message: "Parser error: syntax error", file: "/in.scad", line: 3 },
+      { severity: "warning", message: "Can't parse file '/in.scad'!" },
+    ]);
+  });
 });
 
 describe("scadDiagnosticLine", () => {

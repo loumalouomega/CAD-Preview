@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 
 ## [Unreleased]
 
+### Changed
+
+- **Ribbon hidden by default.** The `cadPreview.ribbon` setting now defaults to `false`, so a viewer opens with the viewport at full height and no command strip; the menubar **Ribbon** button shows it, and a per-document choice (or turning the setting on) still wins. KKSS keeps the ribbon on by default through its own default. A sidecar `ribbonHidden: false` written under the old default now reads as an explicit show, which is what it always meant.
+
 ## [3.45.0] - 2026-12-08
 
 ### Added
