@@ -6,9 +6,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 
 ## [Unreleased]
 
+## [3.46.0] - 2026-12-11
+
+### Added
+
+- **Filled prism layers.** `MeshOptions.prismLayers` under the Mesh-CAD engine now produces a full volume mesh instead of only the layer shell: meshio++ grows the wedges inward and Gmsh fills the interior behind the inner cap with Delaunay tetrahedra at `sizeMax`, welded to the layer mesh by exact coordinate. A remeshed cap, a non-tetrahedral fill or an empty interior is refused by name; `MeshResult.meshcad.prismFill` reports the interior tets, kept cap triangles and fill/enclosed volumes with their drift. Measured on `block.stp` (size 1, three layers at 0.05 growing 1.2): 756 wedges + 367 tets, 252/252 cap triangles kept, total volume exactly 60; `bull.stp`: 15 015 wedges + 27 pyramids + 8 913 tets, 5 014/5 014 cap triangles kept. The FE Mesh panel drops the inward toggle (layers are always grown inward under meshcad, where the stored `reverse` is ignored). See `doc/gmsh-integration.md#prism-layers`.
+
 ### Changed
 
 - **Ribbon hidden by default.** The `cadPreview.ribbon` setting now defaults to `false`, so a viewer opens with the viewport at full height and no command strip; the menubar **Ribbon** button shows it, and a per-document choice (or turning the setting on) still wins. KKSS keeps the ribbon on by default through its own default. A sidecar `ribbonHidden: false` written under the old default now reads as an explicit show, which is what it always meant.
+- **`@meshioplusplus/wasm` upgraded from 20.1.0 to 21.0.1.** The typings diff is purely additive; `availableFormats()` now reports 99 read / 98 write formats, with STEP/IGES available as first-class `readMesh` formats (routing is unchanged — both still load through the host OCCT path, and the extension's 3MF stays display-only). The FULL artifact grows from 41.9 to 44.2 MB and `THIRD_PARTY_NOTICES.md` is byte-identical.
+- **Refinement-budget estimate.** `estimate_mesh_budget`'s low edge widens from 80 % to 75 % of the mid estimate, calibrated against the measured 478/599 = 0.798 row; the recorded calibration corpus still passes.
+- **Verification debt (1.1).** Third increment: ten host-side `test:integration` cases (Surface Tools dialog chains, batch per-configuration pick, OBJ `.mtl` colours and graceful degradation under the real webview CSP, `.csg` extrude geometry, SVG import host handoff, mesh sheet flow, live sweep cancellation, budgeted Check-all, batch progress/cancellation, WASM diagnostics grammar) plus one unit pin. The open claims in `scripts/verification-gaps/registry.json` fall from 51 to 40, and every new assertion was bug-injected before trusting it.
+- **Dependency updates.** `fflate` 0.8.3 → 0.8.4 and `playwright` 1.65.1 → 1.65.2. fflate 0.8.4 adds archive-structure validation before the unzip filter, so a preprocess archive with inconsistent declared sizes is now rejected as invalid before decompression; the size-cap test fixture patches only the declared uncompressed sizes to stay structurally valid.
+
+### Fixed
+
+- **Netgen `.vol` export.** `export_mesh` to Netgen aborted with `Netgen: name-table field 'gmsh:section:Parametrizations' must hold [id, dimension]` after the meshio++ 21.0 bump: the mesh-source pipeline's `classifySurfaces` + `createGeometry` route makes Gmsh write a `$Parametrizations` section, meshio++ stores it as `gmsh:section:<Name>` reader metadata, and 21.0's Netgen writer maps every metadata name into a name table expecting `[id, dimension]`. `exportViaMeshio` now strips that section before the bridge (lossless for FE-mesh export); `readMesh` consumers such as the quality gate still see it.
 
 ## [3.45.0] - 2026-12-08
 
@@ -1247,7 +1261,8 @@ This release republishes v1.9.0's full changelog (below) unchanged; v1.9.0 itsel
 
 - Initial release: read-only 3D preview for CAD and mesh files (STEP, IGES, BREP, STL, OBJ, PLY, glTF) inside a VS Code custom editor, using OpenCascade.js (OCCT WASM) in the extension host for B-rep formats and Three.js in the webview for rendering.
 
-[Unreleased]: https://github.com/loumalouomega/CAD-Preview/compare/v3.45.0...HEAD
+[Unreleased]: https://github.com/loumalouomega/CAD-Preview/compare/v3.46.0...HEAD
+[3.46.0]: https://github.com/loumalouomega/CAD-Preview/compare/v3.45.0...v3.46.0
 [3.45.0]: https://github.com/loumalouomega/CAD-Preview/compare/v3.44.0...v3.45.0
 [3.44.0]: https://github.com/loumalouomega/CAD-Preview/compare/v3.43.0...v3.44.0
 [3.43.0]: https://github.com/loumalouomega/CAD-Preview/compare/v3.42.0...v3.43.0
