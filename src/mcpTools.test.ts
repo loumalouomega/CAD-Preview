@@ -286,6 +286,7 @@ const FAKE_BREP_HEALTH: BrepHealthReport = {
   issues: [{ id: "face-3", statuses: ["UnorientableShape"], valid: false }],
   issueCount: 1,
   analyzedSubshapes: 20,
+  selfIntersection: null,
   elapsedMs: 5,
 };
 
@@ -1136,9 +1137,47 @@ describe("check_brep_health", () => {
   it("reports a B-rep source's facts verbatim", async () => {
     const c = ctx();
     const result = await checkBrepHealthTool(c, { path: stpModel });
-    expect(c.pipeline.checkBrepHealth).toHaveBeenCalledWith(dir, expect.any(Uint8Array), "step", []);
+    expect(c.pipeline.checkBrepHealth).toHaveBeenCalledWith(dir, expect.any(Uint8Array), "step", [], { selfIntersection: false });
     expect(result.supported).toBe(true);
     expect(result.report?.issues[0]).toEqual({ id: "face-3", statuses: ["UnorientableShape"], valid: false });
+  });
+
+  it("forwards the opt-in sampled check as an always-present options object", async () => {
+    const c = ctx();
+    await checkBrepHealthTool(c, { path: stpModel, selfIntersection: true });
+    expect(c.pipeline.checkBrepHealth).toHaveBeenLastCalledWith(dir, expect.any(Uint8Array), "step", [], { selfIntersection: true });
+  });
+
+  it("rejects a non-boolean flag before touching the kernel", async () => {
+    const c = ctx();
+    await expect(checkBrepHealthTool(c, { path: stpModel, selfIntersection: "yes" as unknown as boolean })).rejects.toThrow(/selfIntersection must be a boolean/);
+    expect(c.pipeline.checkBrepHealth).not.toHaveBeenCalled();
+  });
+
+  it("warns when the requested sampled check could not run", async () => {
+    const c = ctx();
+    const result = await checkBrepHealthTool(c, { path: stpModel, selfIntersection: true });
+    expect(result.report?.selfIntersection).toBeNull();
+    expect(result.warnings.some((w) => /did not run/.test(w))).toBe(true);
+  });
+
+  it("names crossing face pairs from the sampled fact", async () => {
+    const c = ctx();
+    vi.mocked(c.pipeline.checkBrepHealth).mockResolvedValueOnce({
+      ...FAKE_BREP_HEALTH,
+      selfIntersection: {
+        sampled: true as const,
+        linearDeflection: 0.1,
+        checkedTriangles: 1708,
+        rawPairs: 2998,
+        counts: { meshNeighbours: 107, sameFace: 2891, sharedEdge: 0, crossSolid: 0, coplanarIntra: 0, transverseIntra: 0 },
+        facePairs: ["face-0<->face-0(same-face)"],
+        facePairCount: 1,
+        conformity: { conforming: true, numPartialOverlaps: 0, numUnweldedFacets: 0, numBoundaryFacets: 0, numNonManifoldFacets: 0 },
+      },
+    });
+    const result = await checkBrepHealthTool(c, { path: stpModel, selfIntersection: true });
+    expect(result.warnings.some((w) => /1 face pair\(s\) cross.*face-0<->face-0\(same-face\)/.test(w))).toBe(true);
   });
 
   it("replays sidecar ops and says so", async () => {

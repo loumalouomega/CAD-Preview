@@ -78,6 +78,8 @@ A `SolidGroup` maps to one `THREE.Group` child of the root, holding one `THREE.M
 
 STEP (ISO 10303) is the most common exchange format for CAD. CAD Preview reads AP203 and AP214 (and AP242 in practice). Shell assemblies, free surfaces, and wire edges are not rendered — only faces that yield a triangulation.
 
+**Colours.** Per-face and per-solid colours a STEP carries (`STYLED_ITEM` / `COLOUR_RGB`) are shown, display-only and below Part colours. They are read in a second pass after the geometry (`src/xcafColours.ts`) and mapped onto the real `face-N` ids by geometry — bounding-box centre within 1e-3 × the model diagonal and area within 0.1 % — never by XCAF sub-shape order, so a face that cannot be matched keeps its default colour rather than taking a wrong one. A face's own colour beats its solid's. They are shown for an unedited document only (a topology-changing op renumbers faces, so an empty `faceColours` list clears them once an op is replayed), and a component repositioned by an assembly placement stays default-coloured in this first version. Turn them off with `cadPreview.showStepColors`. On NIST's AP242 `nist_ctc_01` this colours 117 faces with none left unmatched, in about 1.6 s. Nothing is written to the file or a sidecar.
+
 ### IGES
 
 IGES (Initial Graphics Exchange Specification) is an older format. The OCCT reader handles most IGES entity types but edge cases (trimmed surfaces, complex NURBS) may result in incomplete geometry.

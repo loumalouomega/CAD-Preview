@@ -1257,7 +1257,7 @@ export async function getMassProperties(
  */
 export async function checkBrepHealthTool(
   ctx: ToolContext,
-  params: { path: string }
+  params: { path: string; selfIntersection?: boolean }
 ): Promise<{ format: CadFormat; supported: boolean; warnings: string[]; report?: BrepHealthReport }> {
   const modelPath = params.path;
   const route = requireRoute(modelPath);
@@ -1268,13 +1268,31 @@ export async function checkBrepHealthTool(
       warnings: [`${route.format} is a mesh-format source with no B-rep to check — use check_mesh_health instead.`],
     };
   }
+  if (params.selfIntersection !== undefined && typeof params.selfIntersection !== "boolean") {
+    throw new Error(`selfIntersection must be a boolean (got ${String(params.selfIntersection)}).`);
+  }
   const { ops } = await readEditsResolved(modelPath);
   const warnings: string[] = [];
   const src = await readOcctSource(ctx, modelPath, route, warnings);
   if (!src.ok) return { format: route.format, supported: false, warnings: [...warnings, src.reason] };
-  const report = await ctx.pipeline.checkBrepHealth(ctx.extensionPath, src.bytes, src.format as BRepFormat, ops);
+  // The options object is always present: `undefined` crosses kernelIpc as
+  // `null`, so a trailing `undefined` would change arity and IPC bytes.
+  const report = await ctx.pipeline.checkBrepHealth(ctx.extensionPath, src.bytes, src.format as BRepFormat, ops, {
+    selfIntersection: params.selfIntersection === true,
+  });
   if (report.issueCount > report.issues.length) {
     warnings.push(`Reporting the first ${report.issues.length} of ${report.issueCount} subshape issues.`);
+  }
+  if (params.selfIntersection === true) {
+    const s = report.selfIntersection;
+    if (s === null) {
+      warnings.push(report.selfIntersectionNote ?? "The sampled self-intersection check did not run — the BRepCheck facts above are unaffected.");
+    } else if (s.facePairCount > 0) {
+      const shown = s.facePairs.join(", ");
+      warnings.push(
+        `Sampled self-intersection at ${s.linearDeflection} mm over ${s.checkedTriangles} triangles: ${s.facePairCount} face pair(s) cross${s.facePairs.length < s.facePairCount ? ` (first ${s.facePairs.length}: ${shown})` : `: ${shown}`}. Sampled, never "proven free of self-intersection".`
+      );
+    }
   }
   if (ops.length) warnings.push(`Checked the edited model (${ops.length} op(s) replayed), not the raw source file.`);
   return { format: route.format, supported: true, report, warnings };

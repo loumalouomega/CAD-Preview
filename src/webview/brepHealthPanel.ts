@@ -24,11 +24,13 @@ function entityFor(id: string): { entityType: "surface" | "line" | "volume"; ent
 export class BrepHealthPanel {
   private readonly body: HTMLElement;
   private readonly checkButton: HTMLButtonElement | null;
+  private readonly selfxCheckbox: HTMLInputElement | null;
 
   constructor(private readonly panel: HTMLElement, private readonly cb: BrepHealthPanelCallbacks) {
     this.body = panel.querySelector("#brep-health-body")!;
     this.checkButton = panel.querySelector("#brep-health-check");
     this.checkButton?.addEventListener("click", () => cb.onCheck());
+    this.selfxCheckbox = panel.querySelector("#brep-health-selfx");
   }
 
   /** Only a B-rep source has a B-rep to check. */
@@ -64,6 +66,11 @@ export class BrepHealthPanel {
     return row;
   }
 
+  /** Session-only opt-in (default off): sample the tessellation for crossings. */
+  get wantsSelfIntersection(): boolean {
+    return this.selfxCheckbox?.checked ?? false;
+  }
+
   render(report: BrepHealthReport): void {
     this.body.innerHTML = "";
     const summary = document.createElement("div");
@@ -89,6 +96,14 @@ export class BrepHealthPanel {
       this.row(overview, "Boundary lengths", report.freeBoundaryCount > 5 ? `${lengths}, …` : lengths);
     }
     this.row(overview, "Subshapes checked", `${report.analyzedSubshapes} in ${(report.elapsedMs / 1000).toFixed(1)} s`);
+    const selfx = report.selfIntersection;
+    if (selfx !== null && selfx !== undefined) {
+      const detail =
+        selfx.facePairCount === 0
+          ? `none in ${selfx.checkedTriangles} triangles`
+          : `${selfx.facePairCount} pair(s): ${selfx.facePairs.join(", ")}${selfx.facePairCount > selfx.facePairs.length ? ", …" : ""}`;
+      this.row(overview, `Self-intersection (sampled ${selfx.linearDeflection} mm)`, detail);
+    }
     this.body.appendChild(overview);
 
     for (const s of report.solids) {

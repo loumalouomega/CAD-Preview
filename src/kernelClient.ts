@@ -70,6 +70,9 @@ export interface DocumentPipeline extends Pipeline {
    * no cache entry or the tree does not correlate, in which case the flat
    * tree already posted stays. Idempotent. */
   resolveAssemblyTreeForDocument(documentKey: string, extensionPath: string): Promise<import("./protocol").TreeNode | null>;
+  /** Roadmap 2.4: STEP per-face colours mapped onto the real `face-N` ids (display-only).
+   * `null` when the file has no usable XCAF document. Plain JSON crosses IPC. */
+  readStepFaceColours(extensionPath: string, bytes: Uint8Array): Promise<import("./xcafColours").FaceColourReport | null>;
   readMeshioFieldValues: typeof readMeshioFieldValues;
 }
 
