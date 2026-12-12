@@ -212,6 +212,8 @@ export class Viewer {
   private hoverIntent: ((r: PickResult) => "add" | "remove") | null = null;
   /** Undo closures for the transient hover tint; empty when nothing is tinted. */
   private hoverTintRestore: Array<() => void> = [];
+  private fileFaceColors: Map<string, number> | null = null;
+  private lastEntityColors: EntityColorMap | null = null;
   private onCandidateStep: ((index: number, count: number) => void) | null = null;
   private lastHoverAt = 0;
   /** Right-click reporting; `null` until `setContextMenuHandler` registers one. */
@@ -2354,10 +2356,11 @@ export class Viewer {
    * selection highlight can restore it.
    */
   setEntityColors(map: EntityColorMap): void {
+    this.lastEntityColors = map;
     this.model?.traverse((obj) => {
       const ud = obj.userData;
       if (obj instanceof THREE.Mesh && ud.entityType === "surface") {
-        const hex = map.faces.get(ud.entityId) ?? map.solids.get(ud.groupId);
+        const hex = map.faces.get(ud.entityId) ?? map.solids.get(ud.groupId) ?? this.fileFaceColors?.get(ud.entityId);
         const mat = obj.material as THREE.MeshStandardMaterial;
         if (isNativeColor(mat)) {
           // A file-supplied colour (PLY vertex colours, OBJ .mtl): a Part
@@ -2384,6 +2387,14 @@ export class Viewer {
       }
     });
     this.requestRender();
+  }
+
+  /** Colours a source file carries (STEP `STYLED_ITEM`s), keyed by `face-N`.
+   * Lowest priority: a Part colour on the face or its solid wins. Display-only
+   * — never persisted. `null` clears. */
+  setFileFaceColors(colors: Map<string, number> | null): void {
+    this.fileFaceColors = colors && colors.size > 0 ? colors : null;
+    if (this.lastEntityColors) this.setEntityColors(this.lastEntityColors);
   }
 
   /** Highlights the transiently-selected entities over their base colours. */

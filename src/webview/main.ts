@@ -2799,7 +2799,7 @@ const brepHealthPanel = new BrepHealthPanel(document.getElementById("brep-health
     brepHealthRequestId = requestId;
     brepHealthPanel.setBusy(true);
     brepHealthPanel.renderMessage("Checking…");
-    post({ type: "brepHealthRequest", requestId });
+    post({ type: "brepHealthRequest", requestId, selfIntersection: brepHealthPanel.wantsSelfIntersection });
   },
   onHighlight: (entity) => {
     if (entity) viewer.renderSelection([entity]);
@@ -7218,6 +7218,12 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
       } catch (err) {
         setStatus(`Failed to build geometry: ${(err as Error).message}`, true);
       }
+      break;
+
+    case "faceColours":
+      // Roadmap 2.4: colours the STEP itself carries — display-only, below Part colours.
+      viewer.setFileFaceColors(new Map(msg.colours.map((c) => [c.faceId, c.rgb] as [string, number])));
+      refreshColors();
       break;
 
     case "tree":

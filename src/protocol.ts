@@ -497,6 +497,11 @@ export type HostToWebview =
        */
       autoFit?: boolean;
     }
+  /** Roadmap 2.4: STEP per-face colours (display-only, never written into a Part).
+   * Posted after geometry for an UNEDITED STEP document; an empty `colours` list
+   * clears them (sent as soon as ops are replayed, since `face-N` renumbers).
+   * `rgb` is `0xRRGGBB`. */
+  | { type: "faceColours"; colours: Array<{ faceId: string; rgb: number }> }
   | {
       type: "tree";
       root: TreeNode;
@@ -1223,9 +1228,12 @@ export type WebviewToHost =
    * reads the source bytes + tail ops itself, so the report always reflects
    * the live model rather than a stale client snapshot. */
   | { type: "primitiveRecognizeRequest"; requestId: string }
-  /** B-rep Health panel: run `checkBrepHealth` over the open B-rep. No params
-   * beyond `requestId` — the host reads source bytes + tail ops itself. */
-  | { type: "brepHealthRequest"; requestId: string }
+  /** B-rep Health panel: run `checkBrepHealth` over the open B-rep. The host
+   * reads source bytes + tail ops itself. `selfIntersection` (session-only
+   * checkbox state, default off) opts into the sampled self-intersection
+   * fact (the sampled self-intersection roadmap item) — always present on the wire so the host never
+   * distinguishes an omitted flag from false. */
+  | { type: "brepHealthRequest"; requestId: string; selfIntersection: boolean }
   /** Passages panel: analyze the open B-rep's narrow gaps against the current
    * mesh size and Parts. The host reads source, tail ops, Parts and the stored
    * mesh options itself. */

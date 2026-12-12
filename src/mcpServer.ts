@@ -1493,10 +1493,13 @@ server.registerTool(
   "check_brep_health",
   {
     description:
-      "B-rep validity report, FACTS ONLY (see describe_capabilities' verdictConventions) — the exact-geometry sibling of check_mesh_health. Runs OCCT's BRepCheck_Analyzer over the edited model and reports: the whole-shape verdict, every subshape the analyzer flags as solid-N/face-N/edge-N (or a report-local shell-N, not an operand id) with named BRepCheck statuses (e.g. UnorientableShape, NotClosed, FreeEdge), per-solid shell counts and open-boundary edge counts (ShapeAnalysis_Shell), and ShapeAnalysis_ShapeContents counters (looseEdges = edges in no face, not open boundaries). Read-only: nothing is repaired or written. A 'valid' result does not guarantee Gmsh will mesh the model. Cost scales with model size (~9 s for a 2.3 MB STEP). Mesh-format sources return supported:false — use check_mesh_health.",
-    inputSchema: { path: modelPath },
+      "B-rep validity report, FACTS ONLY (see describe_capabilities' verdictConventions) — the exact-geometry sibling of check_mesh_health. Runs OCCT's BRepCheck_Analyzer over the edited model and reports: the whole-shape verdict, every subshape the analyzer flags as solid-N/face-N/edge-N (or a report-local shell-N, not an operand id) with named BRepCheck statuses (e.g. UnorientableShape, NotClosed, FreeEdge), per-solid shell counts and open-boundary edge counts (ShapeAnalysis_Shell), and ShapeAnalysis_ShapeContents counters (looseEdges = edges in no face, not open boundaries). Opt-in selfIntersection:true adds a sampled self-intersection fact: meshio++ exact triangle-triangle tests over the viewer-tolerance tessellation, classified to same-solid transverse crossings (facePairs, capped) with cross-solid interference and coplanar contacts excluded — labelled sampled, never proof of absence. Read-only: nothing is repaired or written. A 'valid' result does not guarantee Gmsh will mesh the model. Cost scales with model size (~9 s for a 2.3 MB STEP). Mesh-format sources return supported:false — use check_mesh_health.",
+    inputSchema: {
+      path: modelPath,
+      selfIntersection: z.boolean().optional().describe("When true, also run the sampled self-intersection check over the viewer-tolerance tessellation and report report.selfIntersection (crossing face pairs, capped; null when it could not run)"),
+    },
   },
-  wrap((args: { path: string }) => checkBrepHealthTool(ctx, args))
+  wrap((args: { path: string; selfIntersection?: boolean }) => checkBrepHealthTool(ctx, args))
 );
 
 server.registerTool(

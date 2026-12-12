@@ -3850,7 +3850,8 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
             this.context.extensionPath,
             src.bytes,
             src.format as Extract<CadFormat, "step" | "iges" | "brep" | "csg">,
-            replayTail(effectiveEdits(), currentBakedThrough)
+            replayTail(effectiveEdits(), currentBakedThrough),
+            { selfIntersection: msg.selfIntersection === true }
           );
           post({ type: "brepHealthResult", requestId: msg.requestId, report });
         } catch (err) {
@@ -4195,6 +4196,23 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
             if (nested && generation === genHolder.current) post({ type: "tree", root: nested, sourceUnit, upgrade: true });
           })
           .catch(() => { /* flat tree stays */ });
+      }
+      // Roadmap 2.4: STEP per-face colours, display-only. Only for an unedited
+      // STEP document (a topology-changing op renumbers `face-N`, so any replayed
+      // op posts an empty list to clear), after geometry, non-fatal. A
+      // `cadPreview.showStepColors: false` setting opts out.
+      if (effectiveFormat === "step") {
+        const wanted = vscode.workspace.getConfiguration("cadPreview").get<boolean>("showStepColors", true) !== false;
+        if (!wanted || ops.length > 0) {
+          post({ type: "faceColours", colours: [] });
+        } else {
+          void this.docPipeline(uri)
+            .readStepFaceColours(this.context.extensionPath, bytes)
+            .then((report) => {
+              if (generation === genHolder.current) post({ type: "faceColours", colours: report?.colours ?? [] });
+            })
+            .catch(() => { /* default colours stay */ });
+        }
       }
       // `.csg`/`.scad` colour groups (undefined for every other source): the
       // caller decides whether to turn them into Parts.

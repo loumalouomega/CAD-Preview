@@ -3017,6 +3017,30 @@ try {
     "check_brep_health refuses a mesh source and names check_mesh_health"
   );
 
+  // Sampled self-intersection (the sampled self-intersection roadmap item): examples/STP/self-torus.stp is a
+  // hand-authored single-face torus (R3/r5, TOROIDAL_SURFACE — a writer
+  // round-trip stores SURFACE_OF_REVOLUTION, whose tessellation is ~70x
+  // denser and exceeds the sampled-check ceiling) whose tube crosses itself.
+  for (const f of ["self-torus.stp"]) fs.copyFileSync(path.join(ROOT, "examples", "STP", f), path.join(dir, f));
+  const torusHealth = await call("check_brep_health", { path: path.join(dir, "self-torus.stp"), selfIntersection: true });
+  assert(
+    torusHealth.supported === true &&
+      torusHealth.report.selfIntersection !== null &&
+      torusHealth.report.selfIntersection.sampled === true &&
+      torusHealth.report.selfIntersection.facePairCount >= 1 &&
+      torusHealth.report.selfIntersection.facePairs.some((p) => p.includes("face-0")),
+    `check_brep_health(self-torus.stp + flag): sampled fact names the crossing face-0 pair (got ${JSON.stringify(torusHealth.report.selfIntersection)})`
+  );
+  const bullSelfx = await call("check_brep_health", { path: model, selfIntersection: true });
+  assert(
+    bullSelfx.report.selfIntersection !== null && bullSelfx.report.selfIntersection.facePairCount === 0,
+    `check_brep_health(bull + edits + flag): no crossings (got ${JSON.stringify(bullSelfx.report.selfIntersection)})`
+  );
+  assert(
+    bullHealth.report.selfIntersection === null || bullHealth.report.selfIntersection === undefined,
+    "check_brep_health without the flag computes no sampled fact"
+  );
+
   // check_mesh_health (roadmap "Mesh -> B-rep promotion, diagnostic-first",
   // Phase 1: read-only report, no promotion). examples/STL/cube.stl is a
   // real, already-closed 10x10x10 cube (volume 1000, surface area 600) —

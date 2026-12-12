@@ -5661,7 +5661,22 @@ const BREP_HEALTH_REPORT = {
   ],
   issueCount: 2,
   analyzedSubshapes: 135,
+  selfIntersection: null,
   elapsedMs: 120,
+};
+
+const BREP_HEALTH_REPORT_SELFX = {
+  ...BREP_HEALTH_REPORT,
+  selfIntersection: {
+    sampled: true,
+    linearDeflection: 0.1,
+    checkedTriangles: 1708,
+    rawPairs: 2998,
+    counts: { meshNeighbours: 107, sameFace: 2891, sharedEdge: 0, crossSolid: 0, coplanarIntra: 0, transverseIntra: 0 },
+    facePairs: ["face-0<->face-0(same-face)"],
+    facePairCount: 1,
+    conformity: { conforming: true, numPartialOverlaps: 0, numUnweldedFacets: 0, numBoundaryFacets: 0, numNonManifoldFacets: 0 },
+  },
 };
 
 test("brep health: Check posts a request; the reply renders named statuses; a stale reply is ignored", async (page) => {
@@ -5706,6 +5721,32 @@ test("brep health: the hidden attribute genuinely hides the section", async (pag
     return el.getBoundingClientRect().height;
   });
   assert(height === 0, `#brep-health-panel[hidden] renders nothing (got ${height}px)`);
+});
+
+test("brep health: the Self-intersection checkbox opts into the sampled fact and the row renders", async (page) => {
+  await populate(page); // bull.stp — B-rep, eligible
+  await openAdvanced(page);
+  // Opt in: the flag follows the checkbox.
+  await page.check("#brep-health-selfx");
+  await page.evaluate(() => (window.__sent.length = 0));
+  await page.click("#brep-health-check");
+  const req = await page.evaluate(() => (window.__sent ?? []).filter((m) => m.type === "brepHealthRequest").at(-1) ?? null);
+  assert(req !== null && req.selfIntersection === true, `Check posts selfIntersection:true when checked (got ${JSON.stringify(req)})`);
+  await page.evaluate(([id, report]) => window.postMessage({ type: "brepHealthResult", requestId: id, report }, "*"), [req.requestId, BREP_HEALTH_REPORT_SELFX]);
+  await sleep(200);
+  const text = await page.evaluate(() => document.getElementById("brep-health-body")?.textContent ?? "");
+  assert(/Self-intersection \(sampled 0\.1 mm\)/.test(text), `the sampled row renders its tolerance (got ${JSON.stringify(text.slice(0, 200))})`);
+  assert(/1 pair\(s\): face-0<->face-0\(same-face\)/.test(text), `the row names the crossing pair (got ${JSON.stringify(text.slice(0, 300))})`);
+  // Opt out again: the flag follows, and a report without the fact renders no row.
+  await page.uncheck("#brep-health-selfx");
+  await page.evaluate(() => (window.__sent.length = 0));
+  await page.click("#brep-health-check");
+  const plain = await page.evaluate(() => (window.__sent ?? []).filter((m) => m.type === "brepHealthRequest").at(-1) ?? null);
+  assert(plain !== null && plain.selfIntersection === false, `Check posts selfIntersection:false when unchecked (got ${JSON.stringify(plain)})`);
+  await page.evaluate(([id, report]) => window.postMessage({ type: "brepHealthResult", requestId: id, report }, "*"), [plain.requestId, BREP_HEALTH_REPORT]);
+  await sleep(200);
+  const plain2 = await page.evaluate(() => document.getElementById("brep-health-body")?.textContent ?? "");
+  assert(!/Self-intersection/.test(plain2), "a report without the fact renders no sampled row");
 });
 
 test("surface tools: each action posts a typed request, replies render facts, stale/cancelled replies behave, hidden hides", async (page) => {
@@ -10875,6 +10916,29 @@ test("mesh colours: a vertex-coloured PLY renders its own colours (front three f
   const back = await hueCounts(page);
   assert(back.cyan > MIN_PX && back.magenta > MIN_PX && back.yellow > MIN_PX, `the opposite faces show cyan, magenta and yellow (got ${JSON.stringify(back)})`);
   assert(back.red < MAX_STRAY && back.green < MAX_STRAY && back.blue < MAX_STRAY, `and none of the front colours (got ${JSON.stringify(back)})`);
+});
+
+test("STEP face colours: a faceColours message paints the faces, a Part colour wins, an empty list clears", async (page) => {
+  await populate(page); // bull.stp — B-rep, face-0 … face-35
+  await post(page, { type: "parts", parts: [] });
+  await lookFrom(page, ISO_FRONT);
+  await sleep(400);
+  const before = await hueCounts(page);
+  assert(before.magenta < MAX_STRAY, `no magenta before any file colour (got ${JSON.stringify(before)})`);
+  const colours = Array.from({ length: 36 }, (_, i) => ({ faceId: `face-${i}`, rgb: 0xff00ff }));
+  await post(page, { type: "faceColours", colours });
+  await sleep(600);
+  const painted = await hueCounts(page);
+  assert(painted.magenta > 3 * MIN_PX, `the file colour covers the visible faces (got ${JSON.stringify(painted)})`);
+  await post(page, { type: "parts", parts: [{ name: "Skin", color: "#00ff00", volumes: ["solid-0"], surfaces: [], lines: [], points: [] }] });
+  await sleep(600);
+  const part = await hueCounts(page);
+  assert(part.green > 3 * MIN_PX && part.magenta < MAX_STRAY, `a Part colour beats the file colour (got ${JSON.stringify(part)})`);
+  await post(page, { type: "parts", parts: [] });
+  await post(page, { type: "faceColours", colours: [] });
+  await sleep(600);
+  const cleared = await hueCounts(page);
+  assert(cleared.magenta < MAX_STRAY && cleared.green < MAX_STRAY, `an empty list clears the file colours (got ${JSON.stringify(cleared)})`);
 });
 
 test("mesh colours: a Part colour replaces the file colours and removing it brings them back", async (page) => {

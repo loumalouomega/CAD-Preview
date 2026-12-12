@@ -2031,6 +2031,20 @@ body:not(:has(#side.visible)) #status {
   flex-wrap: wrap;
 }
 
+/* The Self-intersection label is too long to share the header row: it would
+   squeeze the title to an ellipsis and hyphenate mid-word. The header wraps
+   instead and the actions take their own right-aligned line(s), so the title
+   stays whole and the label breaks, if it must, onto its own full-width line
+   rather than inside a squeezed column. Panel-specific: no other header has
+   a label this long. */
+#brep-health-header {
+  flex-wrap: wrap;
+}
+#brep-health-actions {
+  flex-basis: 100%;
+  justify-content: flex-end;
+}
+
 #edits-actions button,
 #meshing-actions button,
 #mesh-health-actions button,

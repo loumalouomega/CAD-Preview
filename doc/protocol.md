@@ -442,6 +442,7 @@ interface MeshioOpSpec {              // src/meshioOps.ts — one panel Run = on
 type HostToWebview =
   | { type: 'geometry'; meshes: EncodedMesh[]; edges: EncodedEdge[]; points: EncodedPoint[]; opOutcomes?: OpOutcome[]; guideIds?: string[]; opBuckets?: OpBucket[]; sketchEntities?: SketchOpEntities[]; autoFit?: boolean }
   | { type: 'tree';     root: TreeNode; sourceUnit?: string; upgrade?: boolean }
+  | { type: 'faceColours'; colours: Array<{ faceId: string; rgb: number }> }
   | { type: 'undo' }
   | { type: 'redo' }
   | { type: 'planes'; planes: ConstructionPlane[] }
@@ -576,6 +577,14 @@ The optional `opBuckets` array (roadmap "Selector synthesis" Phase 1) carries on
       "hint": "try a smaller value, or fewer edges at once" }
   ]
 }
+```
+
+### `faceColours`
+
+Roadmap 2.4. Sent after `geometry` for a STEP document, carrying the per-face colours the file itself holds (`rgb` is `0xRRGGBB`, `faceId` a real `face-N`). Display-only: the viewer keeps them in a layer **below** Part colours (a Part colour on the face or its solid wins) and never persists them. The host sends it only for an unedited document; once any op is replayed it sends an empty `colours` list, which clears them, because a topology-changing op renumbers faces. It is also sent empty when `cadPreview.showStepColors` is `false`. A reply for a superseded load is dropped host-side.
+
+```json
+{ "type": "faceColours", "colours": [{ "faceId": "face-0", "rgb": 12626425 }] }
 ```
 
 ### `tree`
@@ -986,7 +995,7 @@ Sent in reply to `measureExactRequest` — **B-rep sources only**, same gate as 
 
 ### `brepHealthResult` / `brepHealthError`
 
-Sent in reply to `brepHealthRequest` (webview → host, below) — roadmap "B-rep validity report". `report` is a `BrepHealthReport` (`src/brepHealthReport.ts`): the whole-shape `valid` verdict from OCCT's `BRepCheck_Analyzer`, `counters` (`ShapeAnalysis_ShapeContents`), `openBoundaryEdgeCount`, `freeBoundaries` (open-boundary edges chained into wires by `ShapeAnalysis_FreeBounds`: `{closed, edgeCount, length}`, closed first, at most 100; `freeBoundaryCount` the true total), one `BrepSolidHealth` per solid (with `signedVolume`, mm³, negative for a reversed solid), and up to 200 `issues` (`{id, statuses, valid}`, ids `solid-N`/`face-N`/`edge-N` or report-local `shell-N`) with `issueCount` the true total. Facts only; nothing is repaired. `brepHealthError` is sent for a non-B-rep source or a kernel failure.
+Sent in reply to `brepHealthRequest` (webview → host, below) — roadmap "B-rep validity report". `report` is a `BrepHealthReport` (`src/brepHealthReport.ts`): the whole-shape `valid` verdict from OCCT's `BRepCheck_Analyzer`, `counters` (`ShapeAnalysis_ShapeContents`), `openBoundaryEdgeCount`, `freeBoundaries` (open-boundary edges chained into wires by `ShapeAnalysis_FreeBounds`: `{closed, edgeCount, length}`, closed first, at most 100; `freeBoundaryCount` the true total), one `BrepSolidHealth` per solid (with `signedVolume`, mm³, negative for a reversed solid), and up to 200 `issues` (`{id, statuses, valid}`, ids `solid-N`/`face-N`/`edge-N` or report-local `shell-N`) with `issueCount` the true total. When the request opts in, `selfIntersection` carries the sampled fact (the sampled self-intersection roadmap item: `{sampled: true, linearDeflection, checkedTriangles, rawPairs, counts, facePairs, facePairCount, conformity}`) or `null` with the reason in `selfIntersectionNote`. Facts only; nothing is repaired. `brepHealthError` is sent for a non-B-rep source or a kernel failure.
 
 ```json
 { "type": "brepHealthResult", "requestId": "1234-0.56", "report": { "valid": false, "counters": { "solids": 1, "shells": 1, "faces": 175, "edges": 990, "looseEdges": 0, "looseFaces": 0, "looseWires": 0, "solidsWithVoids": 0 }, "openBoundaryEdgeCount": 0, "freeBoundaries": [], "freeBoundaryCount": 0, "solids": [{ "solidId": "solid-0", "valid": false, "shellCount": 1, "openShellCount": 0, "openBoundaryEdgeCount": 0, "signedVolume": 178448.05 }], "issues": [{ "id": "face-13", "statuses": ["UnorientableShape"], "valid": false }], "issueCount": 7, "analyzedSubshapes": 673, "elapsedMs": 1926 } }
@@ -1204,7 +1213,7 @@ type WebviewToHost =
   | { type: 'selectorSynthesizeRequest'; requestId: string; op: number; role: string; entityIds: string[] }
   | { type: 'measureExactRequest'; requestId: string; kind: ExactMeasureKind; entityIdA: string; entityIdB?: string }
   | { type: 'meshHealRequest'; requestId: string; autoDecimate?: boolean }
-  | { type: 'brepHealthRequest'; requestId: string }
+  | { type: 'brepHealthRequest'; requestId: string; selfIntersection: boolean }
   | ({ type: 'surfaceToolRequest'; requestId: string }
       & ({ tool: 'projectToCad'; maxDistance: number }
        | { tool: 'prismLayers'; targetSize: number; firstHeight: number; numLayers: number; growth: number; reverse: boolean }))
@@ -1650,10 +1659,10 @@ Sent from the FE Mesh panel's **Quality gate** row (roadmap "meshio++ check_qual
 
 ### `brepHealthRequest`
 
-Sent when the B-rep Health panel's **Check** button is clicked — only reachable for a STEP/IGES/BREP/CSG/SCAD source (the panel hides itself otherwise). No params beyond `requestId`: the host reads the source bytes and the unbaked tail ops itself, so the report describes the live, edited model. Answered with `brepHealthResult` / `brepHealthError`; a reply whose `requestId` is not the latest is ignored.
+Sent when the B-rep Health panel's **Check** button is clicked — only reachable for a STEP/IGES/BREP/CSG/SCAD source (the panel hides itself otherwise). Besides `requestId`: `selfIntersection` (boolean, always present — the panel's session-only **Self-intersection** checkbox, default off), which opts into the sampled self-intersection fact (the sampled self-intersection roadmap item). The host reads the source bytes and the unbaked tail ops itself, so the report describes the live, edited model. Answered with `brepHealthResult` / `brepHealthError`; a reply whose `requestId` is not the latest is ignored.
 
 ```json
-{ "type": "brepHealthRequest", "requestId": "1234-0.56" }
+{ "type": "brepHealthRequest", "requestId": "1234-0.56", "selfIntersection": true }
 ```
 
 ### `surfaceToolRequest`
