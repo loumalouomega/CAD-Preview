@@ -1231,7 +1231,7 @@ export type WebviewToHost =
   /** B-rep Health panel: run `checkBrepHealth` over the open B-rep. The host
    * reads source bytes + tail ops itself. `selfIntersection` (session-only
    * checkbox state, default off) opts into the sampled self-intersection
-   * fact (roadmap 2.4) — always present on the wire so the host never
+   * fact (the sampled self-intersection roadmap item) — always present on the wire so the host never
    * distinguishes an omitted flag from false. */
   | { type: "brepHealthRequest"; requestId: string; selfIntersection: boolean }
   /** Passages panel: analyze the open B-rep's narrow gaps against the current

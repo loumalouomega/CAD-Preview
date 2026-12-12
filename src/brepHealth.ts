@@ -30,7 +30,7 @@
  * - `BRepExtrema_SelfIntersection` is NOT usable: every constructor needs the
  *   unbound `BRepExtrema_ElementFilter` ("Cannot construct … due to unbound
  *   types"), so exact self-intersection is out — the opt-in sampled fact
- *   below (`sampleSelfIntersection`, roadmap 2.4) routes around it with
+ *   below (`sampleSelfIntersection`, the sampled self-intersection roadmap item) routes around it with
  *   meshio++ `findIntersections` over the viewer-tolerance tessellation.
  */
 import { getOcct, readShape, wrapOcctFault } from "./occtService";
@@ -185,7 +185,7 @@ function contentCounters(oc: any, shape: any, cleanup: Cleanup): BrepHealthCount
  * so every field is null-tolerant — a default parameter would not catch it
  * (the `checkMeshConformity` trap). */
 export interface BrepHealthOptions {
-  /** Run the sampled self-intersection check (roadmap 2.4). Off by default:
+  /** Run the sampled self-intersection check (the sampled self-intersection roadmap item). Off by default:
    * it pays a second tessellation plus a lazy meshio++ load on every check. */
   selfIntersection?: boolean | null;
 }

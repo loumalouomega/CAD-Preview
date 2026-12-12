@@ -4,7 +4,7 @@ import { surfacePropertiesAdaptive } from "./brepGProp";
 import { getOcct, readShape, wrapOcctFault } from "./occtService";
 
 /**
- * STEP per-face colours (roadmap 2.4, increment 1) — display-only.
+ * STEP per-face colours (roadmap "Read PMI, layers, materials and colours from STEP", colours increment) — display-only.
  *
  * `XCAFDoc_ColorTool.GetColor_4(label, XCAFDoc_ColorSurf, Quantity_Color)`
  * reads a colour off any XCAF label (probe `occt-step-pmi.ts`; see AGENTS.md's

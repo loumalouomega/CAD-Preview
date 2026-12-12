@@ -9,7 +9,7 @@
  * statuses, `ShapeAnalysis_ShapeContents` for counters, `ShapeAnalysis_Shell`
  * for open-boundary edges, `ShapeAnalysis_FreeBounds` for their grouping into
  * wires, `BRepGProp` for each solid's signed volume — plus the sampled
- * self-intersection fact (roadmap 2.4), which meshio++'s exact
+ * self-intersection fact (the sampled self-intersection roadmap item), which meshio++'s exact
  * triangle-triangle tests supply because `BRepExtrema_SelfIntersection` is
  * unbound in this build.
  */
@@ -87,7 +87,7 @@ export interface BrepHealthReport {
   issueCount: number;
   /** Subshapes checked (solids + shells + faces + edges). */
   analyzedSubshapes: number;
-  /** Sampled self-intersection fact (roadmap 2.4, opt-in). `null` when the
+  /** Sampled self-intersection fact (roadmap "Sampled B-rep self-intersection", opt-in). `null` when the
    * check was not requested — and when it was requested but could not run
    * (see `selfIntersectionNote`, which the caller reports). */
   selfIntersection: SampledSelfIntersection | null;
@@ -195,7 +195,7 @@ function selfTriNormal(pts: Float64Array, v: readonly number[]): [number, number
 
 /**
  * Classifies `findIntersections` pairs into the `SampledSelfIntersection`
- * taxonomy (roadmap 2.4, probe-verified): mesh neighbours first (a shared
+ * taxonomy (roadmap "Sampled B-rep self-intersection", probe-verified): mesh neighbours first (a shared
  * welded vertex is an adjacent triangle or a dirty-tessellation duplicate,
  * never a crossing), then B-rep-shared edges, then cross-solid assembly
  * interference, then coplanar contacts — what remains, same-solid and

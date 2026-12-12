@@ -3017,7 +3017,7 @@ try {
     "check_brep_health refuses a mesh source and names check_mesh_health"
   );
 
-  // Sampled self-intersection (roadmap 2.4): examples/STP/self-torus.stp is a
+  // Sampled self-intersection (the sampled self-intersection roadmap item): examples/STP/self-torus.stp is a
   // hand-authored single-face torus (R3/r5, TOROIDAL_SURFACE — a writer
   // round-trip stores SURFACE_OF_REVOLUTION, whose tessellation is ~70x
   // denser and exceeds the sampled-check ceiling) whose tube crosses itself.
