@@ -81,6 +81,8 @@ Existing implementation references were checked against the repository where not
 
 **Closed 2026-12-01 (2.54, 2.57, 2.58).** Extension, not a planning review: nothing was re-ranked and no other open ID changed. 2.54 (Select by a typed or pasted id list: `selectIdList.ts`, `#id-select-group` in the Select menu, `select <ids>` in command search, `resolveSelectorRequest` re-resolution for pasted Copy-reference queries, and locked-layer refusal), 2.57 (Axis and centre from a round feature: `EntityFacts.curveParams` for circular edges, `axisFromFeature.ts`, **Axis from selection** actions in the inspector card and Region Fit panel for Plane ⊥/∥, Rotate axis prefill, and Align X/Y/Z), and 2.58 (Cell estimate per refinement region and Fit around Part: `MeshBudget.regions` in `meshBudget.ts` and `estimate_mesh_budget`, per-region breakdown with high-impact highlighting in the FE Mesh panel, and `fitRegionAroundBounds` in `refinementRegionFit.ts`) all shipped and left this list.
 
+**Extended 2026-12-12 (SimWB examples review).** Extension, not a planning review: nothing was re-ranked and no existing ID moved. The [SimWB examples review](#simwb-examples-review) read the worked examples and validation scripts of the Open Mechanical Simulation Workbench, for KKSS's new tier of self-checking tutorials, and added two Ready product work items: [NACA four-digit sections and lofted wings](#naca-sections) (2.4) and [a wake refinement region behind a Part](#wake-refinement-region) (2.5). It also extended two geometry probes in place: [flow-volume extraction](#flow-volume-extraction) (3.23) gains a C-shaped enclosure, and [symmetry detection and cut](#symmetry-detection-and-cut) (3.26) gains a grazing-plane guard and the perpendicular-planes rule.
+
 Everything previously shipped is tracked in `CHANGELOG.md`, and `AGENTS.md` holds the invariants, traps and verified kernel facts that a future change could break (not per-feature history, which lives in git) — this page is for what's **not** built yet, plus the Non-goals that record why a direction was rejected so it isn't re-proposed.
 
 ## How this file works
@@ -407,6 +409,20 @@ Read [PrePoMax](https://github.com/PrePoMax/PrePoMax) (a C# pre- and post-proces
 | PrePoMax converts shell to solid and back and thickens shell meshes (`CConvertShellToSolid`, `CThickenShellMesh`) | Not added: `thin` features and the mesh extension's `thicken` derive kind cover the mesh case, and `MakeOffsetShape` on a solid is Kernel-blocked. |
 | SimWB's wall-layer calculator (first and total thickness, y+ from the flow model, a translucent shell preview) | Already shipped as VSCode-MDPA-Preview's size advice and the measured boundary-layer rows; [physics-calibrated size presets](#physics-calibrated-size-presets) (4.12) is the open half. |
 
+### SimWB examples review — 2026-12-12 {#simwb-examples-review}
+
+Read the Open Mechanical Simulation Workbench (SimWB) again at `d725c4d`, the revision of the [2026-11-24 review](#prepomax-simwb-review), from the clone beside KKSS. The question this time was which geometry its **worked examples** need that this extension cannot build or prepare, now that KKSS is adding a tier of tutorials checked against closed forms and published values. The parts read were `examples/make_examples.py` (heated plate, heatsink in a duct, camera mount, quadcopter, flutter plate, wing), `examples/showcase/make_chip.py`, `make_aircraft.py` and `make_validation.py`, `domain.py`, and the user manual's symmetry and rotor-wake chapters. A source and documentation review: SimWB was not run, and only ideas and dimensions transfer (no code, no STEP files).
+
+| Evidence | Opportunity and owner |
+| --- | --- |
+| `make_aircraft.py` draws NACA 2412, 0012 and 0010 sections (washout, dihedral, a blunt trailing edge of 1 % chord, rounded tips by shrinking sections) and lofts them with Gmsh/OpenCASCADE; `aircraft_handcalc.py` needs the same planform for its lifting-line numbers. Here `addSpline` fits points (`GeomAPI_PointsToBSpline_2`, endpoint-exact) and `loft` ships, but a section must be typed point by point | CAD: [NACA four-digit sections and lofted wings](#naca-sections) (2.4). KKSS: the finite-wing tutorial. |
+| User manual §9.4: *+ Wake behind rotating zones* adds refinement downstream of a rotor with its cell estimate before meshing; the same need exists behind any bluff body in an external-flow case. Here `RefinementRegion` offers a sphere, an axis-aligned box and a cylinder on any axis, and `refinementRegionFit.ts` fits a region around a Part | CAD: [wake refinement region behind a Part](#wake-refinement-region) (2.5). Rotor tip-vortex rings are left out until a torus-shaped field is probed. |
+| `domain.py`'s C-shaped air volume: a half cylinder upstream (its curved face the inlet) joined to a box downstream, fewer cells than a box for the same inlet distance | [Flow-volume extraction](#flow-volume-extraction) (3.23) gains it as an enclosure shape. |
+| User manual, *Symmetry planes*: a plane that only grazes the model leaves faces and cells of a few micrometres, so it is nudged a fraction of a millimetre into the model and the message says so; at most three mutually perpendicular planes; parallel or oblique pairs are refused because the mirror images would not tile | [Symmetry detection and cut](#symmetry-detection-and-cut) (3.26) gains both rules. |
+| `make_validation.py`'s bars and slab, `make_chip.py`'s package stack, the heatsink in a duct | Already buildable with shipped primitives, booleans and Parts; KKSS's tutorials build them in CAD mode with document variables. |
+
+**Limits found during review:** 2.4's acceptance relies on `GeomAPI_PointsToBSpline_2` fitting a section within a stated tolerance of the analytic thickness distribution; the fit is approximating, not interpolating (`GeomAPI_Interpolate` is not bound), so the tolerance is measured first and is part of the item, not assumed. 2.5's box variant is only available when the flow is along an axis, because the box region is axis-aligned; a skewed flow gets the cylinder, which in Gmsh has no transition thickness.
+
 ### What the GPL-3.0 relicense unlocks {#relicense-unlocks}
 
 CAD-Preview moved from `GPL-2.0-or-later` to `GPL-3.0-or-later` on 2026-09-24. Besides the OpenSCAD port it was made for, this admits Apache-2.0 dependencies: under GPLv2 they were incompatible, and under GPLv3 they are compatible. One of them serves an open item directly (the other, `draco3d`, shipped with compressed glTF):
@@ -476,6 +492,26 @@ These are outcome groupings, not release numbers. Independent small items can sh
 - **Done so far:** [A cantilever beam](/tutorials/cantilever) — a 100 × 10 × 10 box, `FixedEnd` and `LoadFace` Parts, an optional steel density, and an MDPA export with a handoff manifest. `mcp:smoke` pins it on the live kernel: the beam's volume is exactly 10 000 mm³, and every node of each `SubModelPart` sits exactly on its end plane (x = −50 / +50).
 - **What is left (S):** the cross-repository check — open the exported `.mdpa` in VSCode-MDPA-Preview and confirm both SubModelParts populate. It needs that extension and is not exercised from this repository.
 - **Done when:** that check passes, and KKSS's tutorial links to the page.
+
+#### 2.4 NACA four-digit sections and lofted wings {#naca-sections}
+
+*Area: Geometry, Ecosystem. Effort: S–M. Added 2026-12-12 from the [SimWB examples review](#simwb-examples-review).*
+
+- **Why:** a wing, blade, fin or propeller section is the commonest shape in an external-flow or aeroelastic case, and drawing one point by point is where users give up. KKSS's finite-wing tutorial needs a lofted wing with known sections, so that its lift can be checked against lifting-line theory.
+- **What:** a **NACA section** command (command search, the Sketch menu and an MCP tool) taking the four-digit code, chord, twist about the quarter chord, a position and a trailing-edge treatment (closed, or blunt with a thickness fraction), and a point count. It evaluates the published thickness and camber-line equations with cosine spacing and emits the *existing* ops into the history: two `addSpline` edges (upper, lower) and, for a blunt edge, a closing line. Nothing new is stored, so a section replays, undoes and exports like any sketch. A **Wing from sections** form then takes a list of stations (span position, chord, twist, dihedral, code) and emits the sections plus one `loft`.
+- **Reuses:** `addSpline` (`GeomAPI_PointsToBSpline_2`, endpoint-exact approximating fit), `loft` with `smoothing`, and the document variables for chord and span.
+- **Done when:** on NACA 0012 and 2412 at 1 m chord, the section's area matches the integral of the analytic thickness to a stated tolerance, and its maximum thickness and position (30 % chord for the symmetric series) match within the same tolerance. That tolerance is measured on the fit first and written into `AGENTS.md`. A three-station tapered wing lofts to one valid solid with Parts named for the root, tip, upper and lower skins. The MCP tool and the command emit byte-identical ops.
+- **Out of scope:** five-digit and six-series sections, aerofoil coordinate files (Selig or Lednicer `.dat`; a later increment feeding the same `addSpline` emission) and blade twist distributions from a propeller theory.
+
+#### 2.5 Wake refinement region behind a Part {#wake-refinement-region}
+
+*Area: Meshing. Effort: S. Added 2026-12-12 from the [SimWB examples review](#simwb-examples-review).*
+
+- **Why:** in an external-flow case the wake decides drag and downstream loads, and a uniform refinement box around the body wastes cells upstream and beside it. SimWB offers a wake region behind rotating zones, with a cell estimate before meshing.
+- **What:** a **Wake behind Part** action in the refinement-region panel. Choose a Part, a flow direction and a length in body lengths. The action creates a region starting at the Part's downstream face, sized from its extent projected across the flow (plus a margin) and extending downstream. When the flow is along an axis it is an axis-aligned `box` (which keeps a transition `thickness`); otherwise a `cylinder` along the flow (no transition in Gmsh, as `meshOptions.ts` records). The region's name records its source. It is an ordinary region afterwards, editable with the shipped handles, and its cell estimate updates like any other.
+- **Reuses:** `RefinementRegion` and `validateRefinementRegions`, `refinementRegionFit.ts` for the Part's extent, the per-region cell estimate, and the MCP region tools.
+- **Done when:** on a sphere in an x-flow, the created box starts at the sphere's downstream pole, has the requested length and the stated margin, and appears in the sidecar like a hand-made region. A flow along a skewed direction creates a cylinder on that axis. The MCP call and the panel produce the same region.
+- **Out of scope:** tip-vortex rings around a rotor disc (needs a torus-shaped size field; a `MathEval` field is the candidate, unprobed) and wake regions that follow a curved streamline.
 
 ### Probe-gated — establish feasibility before estimating
 
@@ -751,6 +787,7 @@ None of these depends on another's result.
 - **Probe (S):**
   1. External: on `bull.stp`, subtract the body from a box sized by upstream, downstream and lateral multiples of its bounding box; check one solid results and the body's faces are identifiable in it.
   2. Internal: on a pipe tee and a manifold, cap each opening with a filled face, build the solid from the inner faces plus caps, and compare its volume with the bounding solid minus the wall.
+  3. C-shape (added 2026-12-12, [SimWB examples review](#simwb-examples-review)): a half cylinder upstream fused to a box downstream, minus the body, with the curved face named as the inlet; compare its cell count after meshing with the box of step 1 at the same inlet distance.
 - **Decision gate:** *pass* — both succeed and the faces can be grouped automatically into inlet-candidate caps, walls and far field; ships. *Partial* — external only. *Fail* — recorded with the failing shape.
 - **If admitted (M):** an **Extract flow volume** command producing a new body with Parts pre-created for the caps, the walls and the enclosure faces, their roles set on each Part.
 - **Out of scope:** leak repair on models whose cavity is not closed (the report names the open edges and stops).
@@ -793,6 +830,7 @@ None of these depends on another's result.
 - **Probe (S):** on a symmetric bracket and on `bull.stp` (not symmetric), reflect about each principal plane, intersect with the original and compare volumes; record false positives and the time.
 - **Decision gate:** *pass* — the symmetric part is detected and the asymmetric one is not, within a stated volume tolerance; ships. *Fail* — recorded; the manual cut remains.
 - **If admitted (S):** **Find symmetry** in Analysis, **Cut to symmetric half** creating a Part named for the plane with the symmetry role, and the fraction of the full model recorded in the handoff manifest so integrated results can be scaled back.
+- **Cut rules (added 2026-12-12, [SimWB examples review](#simwb-examples-review)):** a plane that only grazes the model, leaving faces below a threshold, is moved into the model by the smallest amount that removes them (never for a plane through the middle), and the result says by how much. At most three mutually perpendicular planes are accepted; parallel or oblique pairs are refused with the reason that their mirror images would not tile the model.
 - **Out of scope:** cyclic symmetry, which needs periodic meshing of the sector faces (the periodic pairs already ship and are the route for a later item).
 
 ##### 3.27 Queued kernel follow-ups {#queued-kernel-follow-ups}
