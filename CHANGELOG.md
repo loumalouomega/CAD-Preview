@@ -6,8 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 
 ## [Unreleased]
 
+## [3.47.0] - 2026-12-13
+
 ### Added
 
+- **Sampled B-rep self-intersection check.** `check_brep_health` and the B-rep Health panel gain an opt-in `selfIntersection` flag (checkbox, off by default). The model is tessellated, welded and tested with meshio++ `findIntersections`; pairs are classified in a pure step that drops shared-vertex neighbours, B-rep-shared edges, cross-solid contacts (the clash domain) and coplanar contacts, leaving same-solid transverse crossings. The report lists at most 50 pairs beside the true total, and degrades to `null` with a reason above 50,000 triangles or when meshio++ is unavailable. The new `examples/STP/self-torus.stp` fixture has exactly one crossing pair.
+- **STEP face colours.** Colours stored in a STEP file are read through XCAF in a second pass after the geometry and painted onto the matching `face-N` faces by geometry (bbox centre and area), never by sub-shape order. They are the lowest colour layer, below Part colours, and are cleared once edit ops are replayed. The new `cadPreview.showStepColors` setting (default on) turns them off.
 - **Rust/WASM compute core (roadmap 6.5).** The heaviest host-side mesh loops now run in `crates/cad-core`, a small Rust crate (66 KB of WebAssembly, staged in `dist/cad-core/`). It covers the STL weld, connected components, the topology edge census, the ASCII STL parser and the triangle grids behind the CAD-to-mesh deviation map. On a 1,000,000-triangle mesh, welding runs 6.8× faster, component segmentation 7–8×, the topology census about 4×, ASCII STL parsing 2.25× and the deviation map 2.2–2.9×. `check_printability` end to end went from 9.5 s to 2.1 s. The results are identical to the TypeScript, which stays as the fallback. The module loads only for inputs of 20,000 triangles or more and never in the webview; a WASM fault retires it for the session and reruns the TypeScript. Set `CAD_PREVIEW_CAD_CORE=off` in the environment to disable it.
 - **More of the Rust/WASM core (roadmap 6.5).** `analyzeDraft`, region growing, facet merging and silhouette extraction now run their edge walks in Rust (2.4× to 15× on a 1M-triangle mesh), `parseObj` and `parsePly` read bodies about 5× faster, and the viewer's facet splitting is 8× faster on a large mesh. The viewer fetches the 100 KB module only when it opens a mesh of 20,000 triangles or more; a cube loads nothing, and any failure keeps the TypeScript path. `analyzePrintability` also lost its per-triangle objects (1818 to 1281 ms in TypeScript).
 
@@ -1274,7 +1278,8 @@ This release republishes v1.9.0's full changelog (below) unchanged; v1.9.0 itsel
 
 - Initial release: read-only 3D preview for CAD and mesh files (STEP, IGES, BREP, STL, OBJ, PLY, glTF) inside a VS Code custom editor, using OpenCascade.js (OCCT WASM) in the extension host for B-rep formats and Three.js in the webview for rendering.
 
-[Unreleased]: https://github.com/loumalouomega/CAD-Preview/compare/v3.46.0...HEAD
+[Unreleased]: https://github.com/loumalouomega/CAD-Preview/compare/v3.47.0...HEAD
+[3.47.0]: https://github.com/loumalouomega/CAD-Preview/compare/v3.46.0...v3.47.0
 [3.46.0]: https://github.com/loumalouomega/CAD-Preview/compare/v3.45.0...v3.46.0
 [3.45.0]: https://github.com/loumalouomega/CAD-Preview/compare/v3.44.0...v3.45.0
 [3.44.0]: https://github.com/loumalouomega/CAD-Preview/compare/v3.43.0...v3.44.0
