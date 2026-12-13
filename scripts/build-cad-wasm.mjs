@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Build the `cad-core` Rust/WASM crate into `src/wasm/cad-core/` (roadmap 6.5).
+ * Build the `cad-core` Rust/WASM crate into `src/wasm/cad-core/` (Node) and `src/wasm/cad-core-web/` (webview) (roadmap 6.5).
  * The output is committed, so `npm run build`, `npm test` and CI need no Rust;
  * rerun this after any change under `crates/cad-core/` and commit the result.
  *
@@ -20,6 +20,9 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "..");
 const CRATE_DIR = path.join(REPO_ROOT, "crates", "cad-core");
 const OUT_DIR = path.join(REPO_ROOT, "src", "wasm", "cad-core");
+// `--target web` glue for the webview (the `.wasm` bytes are identical to the Node build's;
+// the webview fetches the staged `dist/cad-core/cad_core_bg.wasm` and calls `initSync`).
+const WEB_OUT_DIR = path.join(REPO_ROOT, "src", "wasm", "cad-core-web");
 const WASM_IN = path.join(CRATE_DIR, "target", "wasm32-unknown-unknown", "release", "cad_core.wasm");
 
 function run(cmd, args) {
@@ -39,6 +42,12 @@ const t0 = performance.now();
 run("cargo", ["build", "--manifest-path", path.join(CRATE_DIR, "Cargo.toml"), "--target", "wasm32-unknown-unknown", "--release"]);
 fs.mkdirSync(OUT_DIR, { recursive: true });
 run("wasm-bindgen", ["--target", "nodejs", "--out-dir", OUT_DIR, "--out-name", "cad_core", WASM_IN]);
+
+fs.mkdirSync(WEB_OUT_DIR, { recursive: true });
+run("wasm-bindgen", ["--target", "web", "--out-dir", WEB_OUT_DIR, "--out-name", "cad_core", WASM_IN]);
+
+// The web build's wasm is byte-identical to the Node one and ships once, as `dist/cad-core/cad_core_bg.wasm`.
+fs.rmSync(path.join(WEB_OUT_DIR, "cad_core_bg.wasm"), { force: true });
 
 const wasmOut = path.join(OUT_DIR, "cad_core_bg.wasm");
 const sizeKb = (fs.statSync(wasmOut).size / 1024).toFixed(1);

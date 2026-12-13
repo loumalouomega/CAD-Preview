@@ -30,10 +30,31 @@ export interface CadCoreModule {
   parseStlAscii?: (bytes: Uint8Array) => Float32Array;
   connectedComponents?: (indices: Uint32Array) => WasmHandle & { order(): Uint32Array; offsets(): Uint32Array };
   edgeCensus?: (indices: Uint32Array, triangles: Uint32Array) => Uint32Array;
+  parseObjBytes?: (bytes: Uint8Array) => (WasmHandle & { positions(): Float32Array; indices(): Uint32Array }) | undefined;
+  parsePlyBody?: (bytes: Uint8Array, bodyStart: number, format: number, layout: Int32Array, counts: Float64Array) => (WasmHandle & { positions(): Float32Array; indices(): Uint32Array }) | undefined;
+  coplanarFacets?: (indices: Uint32Array, normals: Float64Array, valid: Uint8Array, cosTol: number) => Int32Array;
+  growRegion?: (indices: Uint32Array, normals: Float32Array, seed: number, cosTol: number, maxTriangles: number) => WasmHandle & { triangles(): Uint32Array; capped(): boolean };
+  segmentFacets?: (positions: Float32Array, indices: Uint32Array, triangles: Uint32Array, cosTol: number) => WasmHandle & { order(): Uint32Array; offsets(): Uint32Array };
+  silhouetteEdges?: (positions: Float32Array, indices: Uint32Array, dx: number, dy: number, dz: number) => Uint32Array;
+  canonFacets?: (pos: Float64Array, corners: Uint32Array, eps: number, cosTol: number, region: Float64Array) => Int32Array;
   WasmTriangleGrid?: new (positions: Float64Array, indices: Uint32Array, maxCells: number) => WasmHandle & {
     triangleCount(): number;
     nearestDistances(points: Float64Array): Float64Array;
   };
+}
+
+/**
+ * True when every entry of `ids` is an integer in `[0, bound)`. The Rust
+ * kernels index `positions`/`indices` without the TypeScript's tolerance for a
+ * hole (`undefined` reads as NaN), so a caller checks first and sends anything
+ * else down the TypeScript path.
+ */
+export function allBelow(ids: ArrayLike<number>, bound: number, length = ids.length): boolean {
+  for (let i = 0; i < length; i++) {
+    const v = ids[i];
+    if (!(Number.isInteger(v) && v >= 0 && v < bound)) return false;
+  }
+  return true;
 }
 
 /** Smallest input (triangles, or bytes for a text parser / 32) worth a WASM call. */
@@ -118,6 +139,15 @@ export function wasmOrFallback<T>(run: () => T, fallback: () => T): T {
     retireCadCore(err);
     return fallback();
   }
+}
+
+/**
+ * Webview-only hook (`cadCoreWasm.webview.ts` fetches its `.wasm` here). The
+ * Node loader is synchronous and always ready, so this is a no-op that keeps
+ * the two export lists identical.
+ */
+export function prepareCadCoreWeb(_bytes?: BufferSource): Promise<void> {
+  return Promise.resolve();
 }
 
 /** Test hook: forget the cached module (and any retirement) so the next call reloads it. */

@@ -354,3 +354,12 @@ describe("writeMdpa — hanging-node constraints", () => {
     expect(a).toContain("  1 0.0 [0.5, 0.5] 3 1 2\n  2 0.0 [0.5, 0.5] 4 1 2");
   });
 });
+
+describe("writeMdpa on a large mesh", () => {
+  it("writes a mesh with far more nodes than a spread push can carry (no call-stack overflow)", () => {
+    const n = 200_000;
+    const nodes: MdpaNode[] = Array.from({ length: n }, (_, i) => ({ tag: i + 1, x: i, y: 0, z: 0 }));
+    const text = writeMdpa({ nodes, volumeCells: [], surfaceCells: [], groups: [] }, "elements");
+    expect(text.split("\n").filter((l) => /^\d+ \d/.test(l)).length).toBe(n);
+  });
+});

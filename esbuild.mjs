@@ -136,12 +136,12 @@ const kernelConfig = {
 };
 
 /** The webview cannot load `cad-core`'s Node-target glue (roadmap 6.5): resolve
- *  `./cadCoreWasm` to its null-module stand-in so the host modules the webview
- *  shares (`meshComponents.ts` via `triangleMassProperties.ts`) run TypeScript. */
+ *  any `cadCoreWasm` import to its lazy browser loader; the shared host modules
+ *  (`meshComponents.ts` via `triangleMassProperties.ts`, `webview/meshFacets.ts`) run TypeScript until it is ready. */
 const cadCoreWebviewPlugin = {
   name: "cad-core-webview",
   setup(build) {
-    build.onResolve({ filter: /^\.\/cadCoreWasm$/ }, (args) => ({ path: path.join(args.resolveDir, "cadCoreWasm.webview.ts") }));
+    build.onResolve({ filter: /^(\.\.?\/)+cadCoreWasm$/ }, () => ({ path: path.join(__dirname, "src", "cadCoreWasm.webview.ts") }));
   },
 };
 

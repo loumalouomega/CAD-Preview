@@ -13,6 +13,8 @@
  * in sync) but discarded, since Compare Models only needs geometry.
  */
 
+import { cadCoreFor, freeQuietly, wasmOrFallback } from "./cadCoreWasm";
+
 export interface WeldedMesh {
   positions: Float32Array;
   indices: Uint32Array;
@@ -133,6 +135,74 @@ function parseHeader(bytes: Uint8Array): { format: PlyFormat; elements: PlyEleme
  * that isn't parseable as their format at all.
  */
 export function parsePly(bytes: Uint8Array): WeldedMesh {
+  const mod = cadCoreFor(bytes.length / 32);
+  const parseBody = mod?.parsePlyBody;
+  if (parseBody) {
+    const done = wasmOrFallback(() => parsePlyWasmBody(parseBody, bytes), () => undefined);
+    if (done) return done;
+  }
+  return parsePlyTs(bytes);
+}
+
+/** PLY scalar type name → the `cad-core` type code (-1 for a name the TS reader would throw on). */
+const TYPE_CODES: Record<string, number> = {
+  char: 0, int8: 0, uchar: 1, uint8: 1, short: 2, int16: 2, ushort: 3, uint16: 3,
+  int: 4, int32: 4, uint: 5, uint32: 5, float: 6, float32: 6, double: 7, float64: 7,
+};
+
+/**
+ * The PLY body in `cad-core` (roadmap 6.5). The header stays here; the kernel
+ * gets the element layout and returns `undefined` for anything it cannot prove
+ * it reads like `parsePlyTs` (see `crates/cad-core/src/ply.rs`), and so does
+ * this function for layouts outside that simple shape.
+ */
+export function parsePlyWasmBody(
+  parseBody: NonNullable<ReturnType<typeof cadCoreFor>>["parsePlyBody"] & object,
+  bytes: Uint8Array
+): WeldedMesh | undefined {
+  // Header: decode only a prefix; if it does not hold the whole header, the TS reads it.
+  const head = bytes.length > 65536 ? bytes.subarray(0, 65536) : bytes;
+  const marker = Buffer.from(head).toString("latin1").indexOf("end_header");
+  if (marker === -1 || !head.subarray(marker).includes(0x0a)) return undefined;
+  const { format, elements, bodyStart } = parseHeader(head);
+  const vertexEl = elements.find((e) => e.name === "vertex");
+  const faceEl = elements.find((e) => e.name === "face");
+  const once = (el: PlyElement, name: string) => el.properties.filter((p) => p.name === name);
+  if (vertexEl) {
+    for (const n of ["x", "y", "z"]) {
+      const ps = once(vertexEl, n);
+      if (ps.length !== 1 || ps[0].isList) return undefined;
+    }
+  }
+  let indexProp: PlyProperty | undefined;
+  if (faceEl) {
+    const a = once(faceEl, "vertex_indices"), b = once(faceEl, "vertex_index");
+    const pick = a.length ? a : b;
+    if (pick.length !== 1 || !pick[0].isList) return undefined;
+    indexProp = pick[0];
+  }
+  const layout: number[] = [];
+  const counts: number[] = [];
+  for (const el of elements) {
+    layout.push(el === vertexEl ? 1 : el === faceEl ? 2 : 0, el.properties.length);
+    counts.push(el.count);
+    for (const p of el.properties) {
+      const role = el === vertexEl ? ({ x: 1, y: 2, z: 3 } as Record<string, number>)[p.name] ?? 0 : p === indexProp ? 4 : 0;
+      layout.push(p.isList ? 1 : 0, TYPE_CODES[p.type] ?? -1, p.isList ? TYPE_CODES[p.countType!] ?? -1 : 0, role);
+    }
+  }
+  const code = format === "ascii" ? 0 : format === "binary_little_endian" ? 1 : 2;
+  const handle = parseBody(bytes, bodyStart, code, Int32Array.from(layout), Float64Array.from(counts));
+  if (!handle) return undefined;
+  try {
+    return { positions: handle.positions(), indices: handle.indices() };
+  } finally {
+    freeQuietly(handle);
+  }
+}
+
+/** The TypeScript parser: the oracle and the fallback for the `cad-core` PLY body reader. */
+export function parsePlyTs(bytes: Uint8Array): WeldedMesh {
   const { format, elements, bodyStart } = parseHeader(bytes);
   const vertexEl = elements.find((e) => e.name === "vertex");
   const faceEl = elements.find((e) => e.name === "face");

@@ -21,6 +21,7 @@
  */
 
 import { edgeKey, type EdgeKey } from "./meshComponents";
+import { allBelow, cadCoreFor, wasmOrFallback, type CadCoreModule } from "./cadCoreWasm";
 
 export type Vec3 = readonly [number, number, number];
 
@@ -114,6 +115,24 @@ export function triangleNormals(positions: Float32Array, indices: Uint32Array): 
 }
 
 export function silhouetteEdges(positions: Float32Array, indices: Uint32Array, direction: Vec3): Array<[number, number]> {
+  const triangleCount = Math.floor(indices.length / 3);
+  if (triangleCount === 0) return [];
+  const mod = cadCoreFor(triangleCount);
+  if (mod?.silhouetteEdges && allBelow(indices, Math.floor(positions.length / 3), triangleCount * 3))
+    return wasmOrFallback(() => silhouetteEdgesWasm(mod, positions, indices, direction), () => silhouetteEdgesTs(positions, indices, direction));
+  return silhouetteEdgesTs(positions, indices, direction);
+}
+
+/** `silhouetteEdges` through `cad-core` (roadmap 6.5): normals, the edge table and the keep rule run in Rust. */
+export function silhouetteEdgesWasm(mod: CadCoreModule, positions: Float32Array, indices: Uint32Array, direction: Vec3): Array<[number, number]> {
+  const flat = mod.silhouetteEdges!(positions, indices, direction[0], direction[1], direction[2]);
+  const out: Array<[number, number]> = new Array(flat.length / 2);
+  for (let i = 0; i < out.length; i++) out[i] = [flat[i * 2], flat[i * 2 + 1]];
+  return out;
+}
+
+/** The TypeScript walk: the oracle and the fallback for `silhouetteEdgesWasm`. */
+export function silhouetteEdgesTs(positions: Float32Array, indices: Uint32Array, direction: Vec3): Array<[number, number]> {
   const triangleCount = Math.floor(indices.length / 3);
   if (triangleCount === 0) return [];
 

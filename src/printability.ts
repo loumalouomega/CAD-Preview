@@ -167,6 +167,42 @@ export function triangleFacts(mesh: PrintMesh, t: number, flip: boolean): Tri | 
   };
 }
 
+/**
+ * Per-triangle facts as columns (roadmap 6.5): one `Tri` object per triangle
+ * cost ~0.9 s of GC and allocation on a 1M-triangle mesh. `valid[t] = 0` is the
+ * old `null` (a degenerate triangle); `n` and `c` hold three doubles per triangle.
+ */
+export interface FactColumns {
+  valid: Uint8Array;
+  n: Float64Array;
+  area: Float64Array;
+  c: Float64Array;
+}
+
+/** `triangleFacts` for every triangle at once; `flip[t]` is the owning body's winding fix. */
+export function triangleFactColumnsTs(mesh: PrintMesh, flip: Uint8Array): FactColumns {
+  const { positions: p, indices: i } = mesh;
+  const nTri = Math.floor(i.length / 3);
+  const valid = new Uint8Array(nTri), n = new Float64Array(nTri * 3), area = new Float64Array(nTri), c = new Float64Array(nTri * 3);
+  for (let t = 0; t < nTri; t++) {
+    const a = i[t * 3] * 3, b = i[t * 3 + 1] * 3, cc = i[t * 3 + 2] * 3;
+    const ux = p[b] - p[a], uy = p[b + 1] - p[a + 1], uz = p[b + 2] - p[a + 2];
+    const vx = p[cc] - p[a], vy = p[cc + 1] - p[a + 1], vz = p[cc + 2] - p[a + 2];
+    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const len = Math.hypot(nx, ny, nz);
+    if (len < 1e-18) continue;
+    const s = (flip[t] ? -1 : 1) / len;
+    nx *= s; ny *= s; nz *= s;
+    valid[t] = 1;
+    n[t * 3] = nx; n[t * 3 + 1] = ny; n[t * 3 + 2] = nz;
+    area[t] = len / 2;
+    c[t * 3] = (p[a] + p[b] + p[cc]) / 3;
+    c[t * 3 + 1] = (p[a + 1] + p[b + 1] + p[cc + 1]) / 3;
+    c[t * 3 + 2] = (p[a + 2] + p[b + 2] + p[cc + 2]) / 3;
+  }
+  return { valid, n, area, c };
+}
+
 /** Signed volume of the triangles (positive = outward winding). */
 function signedVolume(mesh: PrintMesh, triangles: number[]): number {
   const { positions: p, indices: i } = mesh;
@@ -225,18 +261,18 @@ function wallForBody(
   mesh: PrintMesh,
   grid: ReturnType<typeof buildTriangleGrid>,
   triangles: number[],
-  tris: Array<Tri | null>,
+  tris: FactColumns,
   samples: number,
   diag: number,
   minWallMm: number | undefined
 ): WallStats {
-  const live = triangles.filter((t) => tris[t] !== null);
+  const live = triangles.filter((t) => tris.valid[t] === 1);
   if (live.length === 0 || samples <= 0) return { samples: 0, noHit: 0, min: null, p5: null, median: null };
   // The grid holds EVERY body: a ray starts inside the material, so the next surface it meets is the wall's far side even when that surface belongs to another shell (a cavity wall faces the outer shell).
   const cum: number[] = [];
   let total = 0;
   for (const t of live) {
-    total += tris[t]!.area;
+    total += tris.area[t];
     cum.push(total);
   }
   const eps = Math.max(1e-6, 1e-5 * diag);
@@ -262,7 +298,7 @@ function wallForBody(
     const px = w0 * mesh.positions[a] + r1 * mesh.positions[b] + r2 * mesh.positions[c];
     const py = w0 * mesh.positions[a + 1] + r1 * mesh.positions[b + 1] + r2 * mesh.positions[c + 1];
     const pz = w0 * mesh.positions[a + 2] + r1 * mesh.positions[b + 2] + r2 * mesh.positions[c + 2];
-    const n = tris[t]!.n;
+    const n = [tris.n[t * 3], tris.n[t * 3 + 1], tris.n[t * 3 + 2]];
     const d = castRay(grid, [px - n[0] * eps, py - n[1] * eps, pz - n[2] * eps], [-n[0], -n[1], -n[2]]);
     if (d === null) noHit++;
     else thick.push(d + eps);
@@ -334,17 +370,14 @@ export function analyzePrintability(mesh: PrintMesh, options: PrintabilityOption
   }
 
   const bodyTris = connectedComponents(mesh.indices);
-  const tris: Array<Tri | null> = new Array(nTri).fill(null);
   const bodyArea: number[] = [];
   const flipOf = bodyFlips(mesh, bodyTris);
-  for (const [bi, body] of bodyTris.entries()) {
-    const flip = flipOf[bi];
+  const flipPerTri = new Uint8Array(nTri);
+  for (const [bi, body] of bodyTris.entries()) if (flipOf[bi]) for (const t of body) flipPerTri[t] = 1;
+  const tris = triangleFactColumnsTs(mesh, flipPerTri);
+  for (const body of bodyTris) {
     let area = 0;
-    for (const t of body) {
-      const f = triangleFacts(mesh, t, flip);
-      tris[t] = f;
-      if (f) area += f.area;
-    }
+    for (const t of body) if (tris.valid[t]) area += tris.area[t];
     bodyArea.push(area);
   }
 
@@ -398,18 +431,18 @@ export function analyzePrintability(mesh: PrintMesh, options: PrintabilityOption
     const eps = 1e-6 * Math.max(1, Math.abs(minH));
     let overhangArea = 0, plateContactArea = 0, overhangTriangles = 0, support = 0;
     for (let t = 0; t < nTri; t++) {
-      const f = tris[t];
-      if (!f) continue;
-      const down = -(f.n[0] * u[0] + f.n[1] * u[1] + f.n[2] * u[2]);
+      if (!tris.valid[t]) continue;
+      const down = -(tris.n[t * 3] * u[0] + tris.n[t * 3 + 1] * u[1] + tris.n[t * 3 + 2] * u[2]);
       if (down <= sinLimit + 1e-9) continue;
+      const area = tris.area[t];
       if (down > 1 - 1e-6 && heightOf(mesh, t, u) - minH < eps) {
-        plateContactArea += f.area;
+        plateContactArea += area;
         continue;
       }
-      overhangArea += f.area;
+      overhangArea += area;
       overhangTriangles++;
-      const h = f.c[0] * u[0] + f.c[1] * u[1] + f.c[2] * u[2] - minH;
-      support += f.area * down * Math.max(0, h);
+      const h = tris.c[t * 3] * u[0] + tris.c[t * 3 + 1] * u[1] + tris.c[t * 3 + 2] * u[2] - minH;
+      support += area * down * Math.max(0, h);
     }
     // Footprint: the two bounding-box extents perpendicular to `up`.
     const ext = bounds ? [0, 1, 2].map((a) => bounds.max[a] - bounds.min[a]) : [0, 0, 0];

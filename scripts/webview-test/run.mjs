@@ -11905,3 +11905,39 @@ main().catch((err) => {
   console.error(err);
   process.exit(1);
 });
+
+// Rust/WASM core in the webview (roadmap 6.5). The wasm is fetched lazily, only
+// for a mesh at or above CAD_CORE_MIN_WORK (20 000) triangles; a small mesh must
+// never request it. This harness serves the repo with no CSP, so it proves the
+// staged path and the lazy trigger, not the CSP directives (`test:integration`).
+test("cad-core wasm: fetched for a 26k-triangle mesh, never for a cube, and the model still opens", async (page) => {
+  const wasmRequests = [];
+  const errors = [];
+  page.on("request", (r) => { if (r.url().includes("cad_core_bg.wasm")) wasmRequests.push(r.url()); });
+  page.on("pageerror", (e) => errors.push(String(e)));
+
+  await openColoured(page, "/examples/STL/cube.stl", "stl");
+  assert(wasmRequests.length === 0, `opening a cube loads no WASM (requests: ${JSON.stringify(wasmRequests)})`);
+
+  // A bumpy 80 x 163 height field: 25 920 triangles, thousands of facets (kept whole).
+  const nx = 80, nz = 163;
+  const h = (i, j) => Math.sin(i * 0.9) * Math.cos(j * 0.7);
+  const lines = ["solid grid"];
+  const tri = (a, b, c) => {
+    lines.push("facet normal 0 1 0", "outer loop", ...[a, b, c].map((p) => `vertex ${p[0]} ${p[1]} ${p[2]}`), "endloop", "endfacet");
+  };
+  for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
+    const p = (a, b) => [a, h(a, b), b];
+    tri(p(i, j), p(i, j + 1), p(i + 1, j));
+    tri(p(i + 1, j), p(i, j + 1), p(i + 1, j + 1));
+  }
+  lines.push("endsolid grid");
+  await post(page, { type: "loadUrl", url: `data:application/octet-stream;base64,${Buffer.from(lines.join("\n")).toString("base64")}`, format: "stl" });
+  await sleep(4000);
+  assert(wasmRequests.length >= 1 && wasmRequests[0].includes("/dist/cad-core/cad_core_bg.wasm"), `a large mesh fetches the staged module (requests: ${JSON.stringify(wasmRequests)})`);
+  const status = await page.evaluate(() => document.getElementById("status").textContent);
+  assert(!/fail|error/i.test(status), `the large mesh opens without an error (status ${JSON.stringify(status)})`);
+  assert(errors.length === 0, `no page errors (got ${JSON.stringify(errors)})`);
+  const b = stlBounds(await exportBytes(page, "stl"));
+  assert(b.tris === nx * nz * 2, `the export keeps every triangle (got ${b.tris})`);
+});

@@ -55,3 +55,26 @@ for (const perCorner of [false, true]) {
 }
 
 time("analyzePrintability (dispatching)", () => analyzePrintability(welded), 1);
+
+// --- edge walks (phase 2) ---
+import { analyzeDraft } from "../../src/draftAnalysis";
+import { growRegionTs, growRegionWasm } from "../../src/meshRegionGrow";
+import { segmentFacetsTs, segmentFacetsWasm, triangleNormals as facetNormals } from "../../src/meshFacetMerge";
+import { silhouetteEdgesTs, silhouetteEdgesWasm } from "../../src/silhouetteEdges";
+{
+  const cosTol = Math.cos((89 * Math.PI) / 180);
+  const g1 = time("growRegion TS", () => growRegionTs(welded.positions, welded.indices, 0, cosTol, 2_000_000));
+  const g2 = time("growRegion WASM", () => growRegionWasm(mod, welded.positions, welded.indices, 0, cosTol, 2_000_000));
+  check("growRegion", g1.value, g2.value);
+  ratio("growRegion", g1.ms, g2.ms);
+  const s1 = time("silhouetteEdges TS", () => silhouetteEdgesTs(welded.positions, welded.indices, [0.3, 0.5, 0.8]));
+  const s2 = time("silhouetteEdges WASM", () => silhouetteEdgesWasm(mod, welded.positions, welded.indices, [0.3, 0.5, 0.8]));
+  check("silhouette", s1.value, s2.value);
+  ratio("silhouetteEdges", s1.ms, s2.ms);
+  const all = Array.from({ length: welded.indices.length / 3 }, (_, i) => i);
+  const f1 = time("segmentFacets TS", () => segmentFacetsTs(welded, all, facetNormals(welded, all), 5), 1);
+  const f2 = time("segmentFacets WASM", () => segmentFacetsWasm(mod, welded, all, 5));
+  check("segmentFacets", f1.value, f2.value);
+  ratio("segmentFacets", f1.ms, f2.ms);
+  time("analyzeDraft (dispatching)", () => analyzeDraft(welded), 1);
+}

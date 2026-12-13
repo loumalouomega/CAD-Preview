@@ -6,6 +6,8 @@
  * `weldTriangleSoup()` welding pass needed, unlike the STL path.
  */
 
+import { cadCoreFor, freeQuietly, wasmOrFallback } from "./cadCoreWasm";
+
 export interface WeldedMesh {
   positions: Float32Array;
   indices: Uint32Array;
@@ -35,6 +37,29 @@ function resolveObjIndex(token: string, vertexCount: number): number {
  * mesh.
  */
 export function parseObj(bytes: Uint8Array): WeldedMesh {
+  const mod = cadCoreFor(bytes.length / 32);
+  const parse = mod?.parseObjBytes;
+  if (parse) {
+    // `undefined` = input the Rust grammar does not prove it reads identically (non-ASCII, 0x numbers).
+    const done = wasmOrFallback(
+      () => {
+        const handle = parse(bytes);
+        if (!handle) return undefined;
+        try {
+          return { positions: handle.positions(), indices: handle.indices() };
+        } finally {
+          freeQuietly(handle);
+        }
+      },
+      () => undefined
+    );
+    if (done) return done;
+  }
+  return parseObjTs(bytes);
+}
+
+/** The TypeScript parser: the oracle and the fallback for the `cad-core` OBJ reader. */
+export function parseObjTs(bytes: Uint8Array): WeldedMesh {
   const text = Buffer.from(bytes).toString("utf8");
   const positions: number[] = [];
   const indices: number[] = [];

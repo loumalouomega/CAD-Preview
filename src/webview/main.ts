@@ -23,6 +23,7 @@ import { exportModel } from "./meshExporters";
 import { buildGroupFromEncoded, buildFEMesh, buildWorstElementsHighlight, buildColorFieldOverlay, buildConstraintLinks, buildFileConstraintLinks } from "./geometryBuilder";
 import { viridisCssGradientStops } from "./colorMap";
 import { splitMeshesIntoFacets } from "./meshFacets";
+import { prepareCadCoreWeb, CAD_CORE_MIN_WORK } from "../cadCoreWasm";
 import { parseSvgDocument, svgSubpathsToPolylineOps } from "../svgImport";
 import { parseDxf } from "../dxfImport";
 import { TreePanel } from "./treePanel";
@@ -8274,6 +8275,19 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
  * by opening a plain native file in the same session can't leak stale region
  * data into unrelated geometry.
  */
+/** Total triangle count of every mesh under `object` (decides whether the WASM core is worth fetching). */
+function meshTriangleCount(object: THREE.Object3D): number {
+  let n = 0;
+  object.traverse((o) => {
+    const g = (o as THREE.Mesh).geometry as THREE.BufferGeometry | undefined;
+    if (!g?.getAttribute) return;
+    const idx = g.getIndex();
+    const pos = g.getAttribute("position");
+    n += Math.floor((idx ? idx.count : pos ? pos.count : 0) / 3);
+  });
+  return n;
+}
+
 async function loadMeshObjectFromUrl(
   url: string,
   loaderFormat: CadFormat,
@@ -8305,6 +8319,9 @@ async function loadMeshObjectFromUrl(
     // Cache the pristine object; the displayed model is rebuilt from it with
     // the current edits applied (no-op when there are none).
     pristineMesh = object;
+    // A large mesh fetches the Rust/WASM core first (lazy: a small or pure-mesh
+    // file never loads it; any failure just leaves the TypeScript path).
+    if (meshTriangleCount(object) >= CAD_CORE_MIN_WORK) await prepareCadCoreWeb();
     rebuildMeshModel({ autoFit: false });
     // Meshes have facet "surfaces" and whole-object "volumes", but no edges.
     setSelectableModes(["volume", "surface"]);
