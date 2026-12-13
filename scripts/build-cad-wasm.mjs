@@ -1,0 +1,45 @@
+#!/usr/bin/env node
+/**
+ * Build the `cad-core` Rust/WASM crate into `src/wasm/cad-core/` (roadmap 6.5).
+ * The output is committed, so `npm run build`, `npm test` and CI need no Rust;
+ * rerun this after any change under `crates/cad-core/` and commit the result.
+ *
+ * Requires:
+ *   - Rust with the `wasm32-unknown-unknown` target
+ *     (`rustup target add wasm32-unknown-unknown`)
+ *   - `wasm-bindgen-cli` matching the `wasm-bindgen` pin in Cargo.toml
+ *     (`cargo install wasm-bindgen-cli --version 0.2.130 --locked`)
+ */
+
+import { spawnSync } from "node:child_process";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = path.resolve(__dirname, "..");
+const CRATE_DIR = path.join(REPO_ROOT, "crates", "cad-core");
+const OUT_DIR = path.join(REPO_ROOT, "src", "wasm", "cad-core");
+const WASM_IN = path.join(CRATE_DIR, "target", "wasm32-unknown-unknown", "release", "cad_core.wasm");
+
+function run(cmd, args) {
+  const res = spawnSync(cmd, args, {
+    cwd: REPO_ROOT,
+    stdio: "inherit",
+    env: {
+      ...process.env,
+      PATH: `${path.join(process.env.HOME || "", ".cargo", "bin")}${path.delimiter}${process.env.PATH || ""}`,
+    },
+  });
+  if (res.error) throw res.error;
+  if (res.status !== 0) process.exit(res.status ?? 1);
+}
+
+const t0 = performance.now();
+run("cargo", ["build", "--manifest-path", path.join(CRATE_DIR, "Cargo.toml"), "--target", "wasm32-unknown-unknown", "--release"]);
+fs.mkdirSync(OUT_DIR, { recursive: true });
+run("wasm-bindgen", ["--target", "nodejs", "--out-dir", OUT_DIR, "--out-name", "cad_core", WASM_IN]);
+
+const wasmOut = path.join(OUT_DIR, "cad_core_bg.wasm");
+const sizeKb = (fs.statSync(wasmOut).size / 1024).toFixed(1);
+console.log(`[cad-core] built ${path.relative(REPO_ROOT, wasmOut)} (${sizeKb} KB) in ${((performance.now() - t0) / 1000).toFixed(1)}s`);

@@ -20,7 +20,7 @@
  *   sliver can be missed; the sample count and any cap are reported.
  * - Facts only: the thresholds are the caller's; there is no pass/fail.
  */
-import { connectedComponents, edgeKey } from "./meshComponents";
+import { connectedComponents, edgeKey, type EdgeKey } from "./meshComponents";
 import { bodyFlips, triangleFacts, UP_VECTORS, type Axis } from "./printability";
 import { buildTriangleGrid, castRay } from "./triangleRay";
 
@@ -100,7 +100,7 @@ export function resolvePull(pull: DraftOptions["pull"]): [number, number, number
 /** Coplanar facets: edge-adjacent triangles whose unit normals agree within ~1°. */
 function coplanarFacets(mesh: DraftMesh, normals: Array<[number, number, number] | null>): string[] {
   const nTri = Math.floor(mesh.indices.length / 3);
-  const edgeTris = new Map<string, number[]>();
+  const edgeTris = new Map<EdgeKey, number[]>();
   for (let t = 0; t < nTri; t++)
     for (let k = 0; k < 3; k++) {
       const key = edgeKey(mesh.indices[t * 3 + k], mesh.indices[t * 3 + ((k + 1) % 3)]);

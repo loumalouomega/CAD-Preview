@@ -20,7 +20,7 @@
  * is a review/illustration artifact, not a certified drawing.
  */
 
-import { edgeKey } from "./meshComponents";
+import { edgeKey, type EdgeKey } from "./meshComponents";
 
 export type Vec3 = readonly [number, number, number];
 
@@ -66,7 +66,7 @@ export interface MeshEdge {
  */
 export function buildEdgeAdjacency(indices: Uint32Array): MeshEdge[] {
   const triangleCount = Math.floor(indices.length / 3);
-  const edges = new Map<string, MeshEdge>();
+  const edges = new Map<EdgeKey, MeshEdge>();
   for (let t = 0; t < triangleCount; t++) {
     const i0 = indices[t * 3];
     const i1 = indices[t * 3 + 1];

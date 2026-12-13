@@ -135,8 +135,19 @@ const kernelConfig = {
   logLevel: "info",
 };
 
+/** The webview cannot load `cad-core`'s Node-target glue (roadmap 6.5): resolve
+ *  `./cadCoreWasm` to its null-module stand-in so the host modules the webview
+ *  shares (`meshComponents.ts` via `triangleMassProperties.ts`) run TypeScript. */
+const cadCoreWebviewPlugin = {
+  name: "cad-core-webview",
+  setup(build) {
+    build.onResolve({ filter: /^\.\/cadCoreWasm$/ }, (args) => ({ path: path.join(args.resolveDir, "cadCoreWasm.webview.ts") }));
+  },
+};
+
 /** Webview bundle: browser/IIFE, Three.js bundled in.  No OCCT here. */
 const webviewConfig = {
+  plugins: [cadCoreWebviewPlugin],
   entryPoints: ["src/webview/main.ts"],
   bundle: true,
   platform: "browser",
@@ -285,6 +296,24 @@ function copyDracoDecoders() {
   console.log(`Copied Draco decoders → dist/draco/ (${files.length} files)`);
 }
 
+/** Stage the `cad-core` Rust/WASM kernels (roadmap 6.5, `crates/cad-core`)
+ *  beside the bundles: `src/cadCoreWasm.ts` loads `dist/cad-core/cad_core.js`
+ *  (the `wasm-bindgen --target nodejs` glue, which reads its `.wasm` sibling
+ *  synchronously) from the extension host, the MCP server and the kernel
+ *  worker. The build output under `src/wasm/cad-core/` is committed, so this
+ *  needs no Rust; if it is missing every caller simply runs its TypeScript twin. */
+function copyCadCore() {
+  const src = path.join(__dirname, "src", "wasm", "cad-core");
+  const dst = path.join(__dirname, "dist", "cad-core");
+  fs.rmSync(dst, { recursive: true, force: true });
+  if (!fs.existsSync(path.join(src, "cad_core_bg.wasm"))) {
+    console.warn("[cad-core] src/wasm/cad-core/ not built (npm run build:cad-wasm); shipping TypeScript kernels only");
+    return;
+  }
+  fs.mkdirSync(dst, { recursive: true });
+  for (const file of ["cad_core.js", "cad_core_bg.wasm"]) fs.copyFileSync(path.join(src, file), path.join(dst, file));
+}
+
 /**
  * Stage `manifold.wasm` (roadmap "Manifold mesh booleans"): fetched by the
  * webview (`manifoldBrowser.ts`, URL derived from the bundle's own script URL)
@@ -315,6 +344,7 @@ if (watch) {
   copySamples();
   copyDracoDecoders();
   copyManifold();
+  copyCadCore();
   console.log("esbuild: watching…");
 } else {
   await Promise.all([
@@ -331,4 +361,5 @@ if (watch) {
   copySamples();
   copyDracoDecoders();
   copyManifold();
+  copyCadCore();
 }

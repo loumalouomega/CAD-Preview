@@ -36,6 +36,9 @@ third-party/**
 !dist/draco/LICENSE
 !dist/manifold/manifold.wasm
 !dist/manifold/LICENSE
+# Rust/WASM compute kernels (roadmap 6.5), staged by esbuild.mjs's copyCadCore().
+!dist/cad-core/cad_core.js
+!dist/cad-core/cad_core_bg.wasm
 node_modules/**
 # @loumalouomega/gmsh-wasm must ship as real files, NOT bundled into
 # dist/extension.js — see the comment in gmshService.ts/esbuild.mjs (its

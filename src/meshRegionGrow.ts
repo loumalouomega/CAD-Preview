@@ -23,7 +23,7 @@
  * which is the same walk without a gate.
  */
 
-import { edgeKey } from "./meshComponents";
+import { edgeKey, type EdgeKey } from "./meshComponents";
 import { triangleNormals } from "./silhouetteEdges";
 import { normalCos } from "./hiddenLineRemoval";
 
@@ -87,7 +87,7 @@ export function growRegion(
   const maxTriangles = options.maxTriangles ?? DEFAULT_MAX_REGION_TRIANGLES;
   const cosTol = Math.cos((angleDeg * Math.PI) / 180);
 
-  const edgeToTriangles = new Map<string, number[]>();
+  const edgeToTriangles = new Map<EdgeKey, number[]>();
   for (let t = 0; t < triangleCount; t++) {
     const i0 = indices[t * 3];
     const i1 = indices[t * 3 + 1];

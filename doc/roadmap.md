@@ -452,7 +452,7 @@ It does **not** admit AGPL code, so TetGen stays rejected. Every new bundled dep
 | Simulation hand-off | A decision made on the geometry reaches the case without being made twice | From the [coverage and cross-extension review](#coverage-and-cross-extension-review): simulation intent on Parts (2.46), refinement regions (2.45), named coordinate systems (2.50), then the probes that prepare an idealised model (3.21 mid-surface, 3.23 flow volume, 3.24 interface pairs) | A three-Part model exports to a case that preflights clean in VSCode-MDPA-Preview after one accepted suggestion |
 | One product, three surfaces | The two extensions and KKSS share tokens, commands, Undo and help | Stylesheet consolidation (1.8), the embedder contracts (2.48; Undo and redo from the keyboard and from an embedder has shipped), then the shared design layer (5.6) | A token change lands in all three with one pull request each, and KKSS lists and runs this viewer's commands |
 | Strategic | Remove the kernel ceiling | The self-built OCCT WASM probe (6.1) | The existing test suites pass unchanged against the new build |
-| Long-term platform | Shared, faster pure compute without leaving the extension host | The Rust core crates probe (6.5), after the mesh side's MDPA probe reports | One crate serves both extensions' STL/OBJ/PLY readers with byte-identical output |
+| Long-term platform | Shared, faster pure compute without leaving the extension host | The Rust core crates probe (6.5), admitted 2026-12-13 (`crates/cad-core`) | Admitted for speed (4–8× on 1M-triangle analyses); the shared-reader goal was dropped because the two STL readers differ by design (see 6.5) |
 
 These are outcome groupings, not release numbers. Independent small items can ship between waves; a failed probe must not block unrelated work.
 
@@ -1326,24 +1326,34 @@ Section 4 was emptied and removed when its last probe closed; it is recreated he
 
 *Area: Platform. Added 2026-11-19 from KKSS's Rust port review. That review found a full Rust rewrite not viable: a VS Code extension host and its webviews run only JavaScript, and three.js and the picking pipeline have no Rust equivalent at their maturity. It found a Rust compute core loaded as WebAssembly viable.*
 
-- **Hypothesis:** pure, `vscode`-free modules can move into Rust crates and be compiled to WebAssembly with `wasm-bindgen`. They would load in the existing kernel worker and in KKSS's compute worker, so the extension stays an extension and gains no native module. The gain is shared code, not raw speed, because CAD's heavy work is already OCCT, Gmsh and meshio++.
-- **Evidence today:**
-  - **The parsers are written twice.** `stlParser.ts`, `objParser.ts` and `plyParser.ts` here have siblings in VSCode-MDPA-Preview's `src/parser/`. Each pair has its own tests and its own edge cases.
-  - **The crate boundary is already drawn.** The candidate modules are pure and vscode-free, and their tests use fixtures: the three parsers and their `*SolidSignatures.ts`, `deterministicMesh.ts`, and the expression evaluator in `editVariables.ts`.
-  - **The staging contract exists.** `runtimePackage.ts` resolves a staged tree beside the bundle or two levels up, which is how MMG, meshio++ and fTetWild already reach both workers.
-- **Probe (M):**
-  1. Build one crate holding the STL, OBJ and PLY readers. Run this file's parser tests and VSCode-MDPA-Preview's against it, and require byte-identical output on every fixture.
-  2. Load it through `runtimePackage.ts` in the kernel worker and the webview. Record the `.wasm` size and the CI cost of a pinned toolchain.
-  3. Time a 1M-triangle STL against the TS parser.
-- **Decision gate:**
-  - **Pass:** identical output on both extensions' fixtures and an acceptable build cost. Adopt the shared crate, and keep the TS parsers as the test oracle for one release.
-  - **Partial:** identical but slower or larger. Keep TypeScript, and record the numbers.
-  - **Fail:** recorded under Rejected scope.
-- **If admitted (L):** the shared parsers first. `deterministicMesh.ts` and the expression evaluator are each a separate probe.
+- **Hypothesis:** pure, `vscode`-free modules can move into Rust crates and be compiled to WebAssembly with `wasm-bindgen`. They would load in the existing kernel worker and in KKSS's compute worker, so the extension stays an extension and gains no native module.
+- **Probe delivered 2026-12-13 (admitted).** `crates/cad-core` follows VSCode-MDPA-Preview's item 87 recipe. It is built by `npm run build:cad-wasm` (`scripts/build-cad-wasm.mjs`, `wasm-bindgen --target nodejs`, pinned `wasm-bindgen 0.2.130`) into the committed `src/wasm/cad-core/`. `esbuild.mjs` `copyCadCore()` stages it in `dist/cad-core/` (two files; the `.wasm` is **66 KB**; a cold release build takes about 10 s). `src/cadCoreWasm.ts` loads it synchronously at first use, and only for inputs of at least 20,000 triangles (`CAD_CORE_MIN_WORK`), so a small or freshly opened mesh never loads a WASM. Each port keeps its TypeScript twin (`*Ts`) as the oracle and the fallback. A WASM fault retires the module for the process and reruns the TypeScript. The webview build aliases the loader to `cadCoreWasm.webview.ts`, which has no module. `src/cadCoreWasmParity.test.ts` requires identical output on every committed STL/OBJ/PLY fixture plus seeded fuzz and edge cases, and four injected kernel bugs each turned it red.
+- **Measurements (`npm run bench:wasm -- wasm`, 1,000,000-triangle torus, 500,000 vertices, median of 3):**
+
+  | Function | TypeScript | Rust/WASM | Speed-up |
+  |---|---|---|---|
+  | `weldTriangleSoup` | 1242 ms | 183 ms | 6.8× |
+  | `connectedComponents` | 4559 ms (2456 ms with the packed key) | 307–345 ms | 7.1–8.0× over the packed-key TS |
+  | `analyzeMeshTopology` (edge census in Rust, degenerate count in TS) | 2724 ms (1127 ms with the packed key) | 276 ms | 4.1–4.3× over the packed-key TS |
+  | `parseStl`, ASCII branch | 1711 ms | 761 ms | 2.25× |
+  | `measureDeviation`, 20k samples per direction | 659 ms | 298 ms | 2.2× |
+  | `measureDeviation`, per corner | 1741 ms | 595 ms | 2.9× |
+  | `analyzePrintability` (end to end, through the above) | 9539 ms | 2064 ms | 4.6× |
+- **A TypeScript fix came first.** `edgeKey` now returns a packed number (`lo * 2^26 + hi`, with the `lo_hi` string beyond 2^26). That alone took `connectedComponents` from 4559 to 2456 ms and `analyzeMeshTopology` from 2724 to 1127 ms. It also speeds up the edge maps that stay in TypeScript: `draftAnalysis.ts`, `meshRegionGrow.ts` and `silhouetteEdges.ts`.
+- **The weld needed a finalising hash.** The weld's keys are bit patterns of rounded doubles with zero low bits. Plain FxHash left that structure in the bucket bits, and the first Rust weld ran at 3587 ms, 3× slower than the TS `Map`. A murmur3 `fmix64` finaliser (`FxMixHasher`) brought it to 183 ms.
+- **Probed and skipped:**
+  - **Binary STL:** a `DataView` loop reads 1M facets in about 40 ms, so there is nothing to gain.
+  - **`castRay` (wall thickness, draft):** 20,000 rays cost 65 ms against a default of 2,000 samples, and `buildTriangleGrid` costs 152 ms.
+  - **The rest of `analyzePrintability`:** about 1.5 s of the 2.0 s left is TypeScript over one `Tri` object per triangle (`triangleFacts`, the six-orientation overhang scan, `signedVolume`, `boundsOfTriangles`). The next step is a typed-array layout in TypeScript, not a Rust port.
+  - **OBJ/PLY:** not ported. MDPA's identical-shape probe of an OBJ tokeniser reached only 1.55×, because block building and GC dominate.
+- **Shared crate with VSCode-MDPA-Preview: not adopted.** The two STL readers do not produce the same output by design. MDPA welds inside the parser with a `toFixed(6)` key. CAD returns an unwelded soup and welds later at `epsilon` (default `1e-5`) with `Math.round`. One crate would have to carry both semantics. The crates share their recipe and `fxhash.rs` instead.
+- **Remaining:**
+  - The typed-array refactor of `printability.ts`.
+  - A web-target build for the webview, if a webview path ever needs one. Today the webview's mesh work runs through three.js and manifold.
+  - KKSS staging of `dist/cad-core/`, beside the files it already copies from `dist/`.
 - **Out of scope:**
   - Rewriting `provider.ts`, the webview or any OCCT call path.
   - A native Node addon (`napi-rs`). KKSS ships exactly one native module, and a second would change every release target.
-  - Changing any parser's output.
 
 ## Definition of done
 

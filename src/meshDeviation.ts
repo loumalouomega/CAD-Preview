@@ -32,6 +32,7 @@
  * Adding the surface's own vertices to the sample set would close it.
  */
 import { buildTriangleGrid3D, nearestOnGrid, type TriangleGrid, type Vec3 } from "./triangleDistance";
+import { cadCoreFor, freeQuietly, isCadCoreFault, retireCadCore, type CadCoreModule, type WasmHandle } from "./cadCoreWasm";
 
 export interface DeviationSurface {
   positions: ArrayLike<number>;
@@ -134,26 +135,120 @@ function statsOf(values: number[]): DeviationStats {
   };
 }
 
-function distancesTo(grid: TriangleGrid, points: Vec3[]): number[] {
-  const out: number[] = new Array(points.length);
-  for (let i = 0; i < points.length; i++) out[i] = nearestOnGrid(grid, points[i])?.distance ?? Infinity;
-  return out;
+/** Nearest-distance queries against one surface: the TS grid, or the same grid held in `cad-core`. */
+interface DistanceIndex {
+  readonly triangleCount: number;
+  /** Distance from each point (Infinity for an empty surface). */
+  distances(points: Vec3[]): number[];
+  /** Distance from each `[x,y,z]` vertex of `positions` (0 for an empty surface), indexed by vertex. */
+  vertexDistances(positions: ArrayLike<number>, vertexCount: number): Float64Array;
+  dispose(): void;
+}
+
+function tsIndex(s: DeviationSurface): DistanceIndex {
+  const grid: TriangleGrid = buildTriangleGrid3D(s.positions, s.indices);
+  return {
+    triangleCount: grid.triangleCount,
+    distances: (points) => points.map((p) => nearestOnGrid(grid, p)?.distance ?? Infinity),
+    vertexDistances: (positions, n) => {
+      const out = new Float64Array(n);
+      for (let v = 0; v < n; v++) out[v] = nearestOnGrid(grid, [positions[v * 3], positions[v * 3 + 1], positions[v * 3 + 2]])?.distance ?? 0;
+      return out;
+    },
+    dispose: () => {},
+  };
+}
+
+function wasmIndex(mod: CadCoreModule, s: DeviationSurface): DistanceIndex {
+  const grid = new mod.WasmTriangleGrid!(Float64Array.from(s.positions), Uint32Array.from(s.indices), 2_000_000);
+  return {
+    triangleCount: grid.triangleCount(),
+    distances: (points) => {
+      const flat = new Float64Array(points.length * 3);
+      points.forEach((p, i) => flat.set(p, i * 3));
+      return Array.from(grid.nearestDistances(flat));
+    },
+    vertexDistances: (positions, n) => {
+      const d = grid.nearestDistances(Float64Array.from({ length: n * 3 }, (_, i) => positions[i]));
+      return grid.triangleCount() === 0 ? new Float64Array(n) : d;
+    },
+    dispose: () => freeQuietly(grid as WasmHandle),
+  };
+}
+
+/** The wasm grid indexes positions directly, so it takes only finite coordinates and in-range integer indices. */
+function wasmEligible(s: DeviationSurface): boolean {
+  const n = s.positions.length;
+  for (let i = 0; i < n; i++) if (!Number.isFinite(s.positions[i])) return false;
+  const vertices = Math.floor(n / 3);
+  const m = Math.floor(s.indices.length / 3) * 3;
+  for (let i = 0; i < m; i++) {
+    const v = s.indices[i];
+    if (!(Number.isInteger(v) && v >= 0 && v < vertices)) return false;
+  }
+  return true;
 }
 
 export function measureDeviation(reference: DeviationSurface, mesh: DeviationSurface, options: DeviationOptions): DeviationResult {
+  const mod = cadCoreFor(Math.floor(reference.indices.length / 3) + Math.floor(mesh.indices.length / 3));
+  if (mod?.WasmTriangleGrid && wasmEligible(reference) && wasmEligible(mesh)) {
+    try {
+      return measureDeviationWasm(mod, reference, mesh, options);
+    } catch (err) {
+      if (!isCadCoreFault(err)) throw err;
+      retireCadCore(err);
+    }
+  }
+  return measureDeviationTs(reference, mesh, options);
+}
+
+/** `measureDeviation` with both grids in `cad-core` (roadmap 6.5); identical report. */
+export function measureDeviationWasm(mod: CadCoreModule, reference: DeviationSurface, mesh: DeviationSurface, options: DeviationOptions): DeviationResult {
+  return measureWith((s) => wasmIndex(mod, s), reference, mesh, options);
+}
+
+/** The TypeScript grids: the oracle and the fallback for `measureDeviationWasm`. */
+export function measureDeviationTs(reference: DeviationSurface, mesh: DeviationSurface, options: DeviationOptions): DeviationResult {
+  return measureWith(tsIndex, reference, mesh, options);
+}
+
+function measureWith(
+  index: (s: DeviationSurface) => DistanceIndex,
+  reference: DeviationSurface,
+  mesh: DeviationSurface,
+  options: DeviationOptions
+): DeviationResult {
   const tolerance = options.tolerance;
   if (!(Number.isFinite(tolerance) && tolerance > 0)) throw new Error(`tolerance must be a positive number (got ${tolerance})`);
   const count = Math.min(200_000, Math.max(100, Math.floor(options.samples ?? 20_000)));
-  const refGrid = buildTriangleGrid3D(reference.positions, reference.indices);
-  const meshGrid = buildTriangleGrid3D(mesh.positions, mesh.indices);
-  if (refGrid.triangleCount === 0 || meshGrid.triangleCount === 0) {
+  const refIndex = index(reference);
+  let meshIndex: DistanceIndex | undefined;
+  try {
+    meshIndex = index(mesh);
+    return measureIndexed(refIndex, meshIndex, reference, mesh, options, tolerance, count);
+  } finally {
+    meshIndex?.dispose();
+    refIndex.dispose();
+  }
+}
+
+function measureIndexed(
+  refIndex: DistanceIndex,
+  meshIndex: DistanceIndex,
+  reference: DeviationSurface,
+  mesh: DeviationSurface,
+  options: DeviationOptions,
+  tolerance: number,
+  count: number
+): DeviationResult {
+  if (refIndex.triangleCount === 0 || meshIndex.triangleCount === 0) {
     throw new Error("Both the reference and the mesh need at least one triangle to compare.");
   }
 
   const fwd = sampleSurface(reference, count);
-  const fwdD = distancesTo(meshGrid, fwd.points);
+  const fwdD = meshIndex.distances(fwd.points);
   const rev = sampleSurface(mesh, count);
-  const revD = distancesTo(refGrid, rev.points);
+  const revD = refIndex.distances(rev.points);
 
   // Per-region failures from the RAW forward samples.
   const regionFailures: DeviationReport["regionFailures"] = [];
@@ -184,16 +279,11 @@ export function measureDeviation(reference: DeviationSurface, mesh: DeviationSur
   if (options.perCorner) {
     const n = Math.floor(mesh.indices.length / 3);
     cornerDistances = new Float32Array(n * 3);
-    const cache = new Map<number, number>();
-    for (let c = 0; c < n * 3; c++) {
-      const v = mesh.indices[c];
-      let d = cache.get(v);
-      if (d === undefined) {
-        d = nearestOnGrid(refGrid, [mesh.positions[v * 3], mesh.positions[v * 3 + 1], mesh.positions[v * 3 + 2]])?.distance ?? 0;
-        cache.set(v, d);
-      }
-      cornerDistances[c] = d;
-    }
+    // One query per referenced vertex (each corner reads its vertex's distance).
+    let vertexCount = 0;
+    for (let c = 0; c < n * 3; c++) vertexCount = Math.max(vertexCount, mesh.indices[c] + 1);
+    const perVertex = refIndex.vertexDistances(mesh.positions, vertexCount);
+    for (let c = 0; c < n * 3; c++) cornerDistances[c] = perVertex[mesh.indices[c]];
   }
 
   return {
