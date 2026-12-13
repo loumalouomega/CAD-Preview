@@ -25,7 +25,8 @@
  * and WASM-free.
  */
 
-import { edgeKey } from "./meshComponents";
+import { edgeKey, type EdgeKey } from "./meshComponents";
+import { cadCoreFor, wasmOrFallback, type CadCoreModule } from "./cadCoreWasm";
 
 /** Same near-zero-area epsilon convention as elsewhere in this codebase's
  * mesh tooling (e.g. `weldTriangleSoup`'s default position epsilon) — a
@@ -52,7 +53,38 @@ export interface MeshTopologyStats {
  * indexed mesh.
  */
 export function analyzeMeshTopology(positions: Float32Array, indices: Uint32Array, triangles: number[]): MeshTopologyStats {
-  const edgeCounts = new Map<string, number>();
+  const mod = cadCoreFor(triangles.length);
+  if (mod?.edgeCensus && trianglesInRange(indices, triangles))
+    return wasmOrFallback(() => analyzeMeshTopologyWasm(mod, positions, indices, triangles), () => analyzeMeshTopologyTs(positions, indices, triangles));
+  return analyzeMeshTopologyTs(positions, indices, triangles);
+}
+
+/** The wasm edge census reads `indices` directly, so every id must name a whole triangle (the TS tolerates holes). */
+function trianglesInRange(indices: Uint32Array, triangles: number[]): boolean {
+  const n = Math.floor(indices.length / 3);
+  for (const t of triangles) if (!(Number.isInteger(t) && t >= 0 && t < n)) return false;
+  return true;
+}
+
+/** `analyzeMeshTopology` with the edge census in `cad-core` (roadmap 6.5); the degenerate count stays here. */
+export function analyzeMeshTopologyWasm(mod: CadCoreModule, positions: Float32Array, indices: Uint32Array, triangles: number[]): MeshTopologyStats {
+  const [freeEdgeCount, manifoldEdgeCount, nonManifoldEdgeCount] = mod.edgeCensus!(indices, Uint32Array.from(triangles));
+  let degenerateFaceCount = 0;
+  for (const t of triangles) if (triangleArea(positions, indices, t) <= DEGENERATE_AREA_EPSILON) degenerateFaceCount++;
+  return { freeEdgeCount, manifoldEdgeCount, nonManifoldEdgeCount, degenerateFaceCount };
+}
+
+function triangleArea(positions: Float32Array, indices: Uint32Array, t: number): number {
+  const p0 = indices[t * 3] * 3, p1 = indices[t * 3 + 1] * 3, p2 = indices[t * 3 + 2] * 3;
+  const ax = positions[p0], ay = positions[p0 + 1], az = positions[p0 + 2];
+  const ux = positions[p1] - ax, uy = positions[p1 + 1] - ay, uz = positions[p1 + 2] - az;
+  const vx = positions[p2] - ax, vy = positions[p2 + 1] - ay, vz = positions[p2 + 2] - az;
+  return Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) / 2;
+}
+
+/** The TypeScript census: the oracle and the fallback for `analyzeMeshTopologyWasm`. */
+export function analyzeMeshTopologyTs(positions: Float32Array, indices: Uint32Array, triangles: number[]): MeshTopologyStats {
+  const edgeCounts = new Map<EdgeKey, number>();
   let degenerateFaceCount = 0;
 
   for (const t of triangles) {

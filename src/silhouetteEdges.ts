@@ -20,7 +20,8 @@
  * is a review/illustration artifact, not a certified drawing.
  */
 
-import { edgeKey } from "./meshComponents";
+import { edgeKey, type EdgeKey } from "./meshComponents";
+import { allBelow, cadCoreFor, wasmOrFallback, type CadCoreModule } from "./cadCoreWasm";
 
 export type Vec3 = readonly [number, number, number];
 
@@ -66,7 +67,7 @@ export interface MeshEdge {
  */
 export function buildEdgeAdjacency(indices: Uint32Array): MeshEdge[] {
   const triangleCount = Math.floor(indices.length / 3);
-  const edges = new Map<string, MeshEdge>();
+  const edges = new Map<EdgeKey, MeshEdge>();
   for (let t = 0; t < triangleCount; t++) {
     const i0 = indices[t * 3];
     const i1 = indices[t * 3 + 1];
@@ -114,6 +115,24 @@ export function triangleNormals(positions: Float32Array, indices: Uint32Array): 
 }
 
 export function silhouetteEdges(positions: Float32Array, indices: Uint32Array, direction: Vec3): Array<[number, number]> {
+  const triangleCount = Math.floor(indices.length / 3);
+  if (triangleCount === 0) return [];
+  const mod = cadCoreFor(triangleCount);
+  if (mod?.silhouetteEdges && allBelow(indices, Math.floor(positions.length / 3), triangleCount * 3))
+    return wasmOrFallback(() => silhouetteEdgesWasm(mod, positions, indices, direction), () => silhouetteEdgesTs(positions, indices, direction));
+  return silhouetteEdgesTs(positions, indices, direction);
+}
+
+/** `silhouetteEdges` through `cad-core` (roadmap 6.5): normals, the edge table and the keep rule run in Rust. */
+export function silhouetteEdgesWasm(mod: CadCoreModule, positions: Float32Array, indices: Uint32Array, direction: Vec3): Array<[number, number]> {
+  const flat = mod.silhouetteEdges!(positions, indices, direction[0], direction[1], direction[2]);
+  const out: Array<[number, number]> = new Array(flat.length / 2);
+  for (let i = 0; i < out.length; i++) out[i] = [flat[i * 2], flat[i * 2 + 1]];
+  return out;
+}
+
+/** The TypeScript walk: the oracle and the fallback for `silhouetteEdgesWasm`. */
+export function silhouetteEdgesTs(positions: Float32Array, indices: Uint32Array, direction: Vec3): Array<[number, number]> {
   const triangleCount = Math.floor(indices.length / 3);
   if (triangleCount === 0) return [];
 

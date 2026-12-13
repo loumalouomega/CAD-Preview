@@ -37,6 +37,8 @@ npm run test:integration  # real VS Code via @vscode/test-electron (xvfb-run -a 
 npm run compat            # format/dependency corpus;  compat:vsix → packaged-VSIX asset check
 npm run perf              # opt-in perf benchmark vs scripts/perf/baseline.json (3× tolerance)
 npm run probe -- <entry.ts> [--run]   # esbuild-bundle + run a live-kernel probe (scratch in scripts/probe/scratch/)
+npm run build:cad-wasm    # rebuild crates/cad-core into src/wasm/cad-core/ (committed; needs the wasm32-unknown-unknown target + wasm-bindgen-cli 0.2.130)
+npm run bench:wasm -- <entry>         # TS vs Rust/WASM probe from scripts/bench/<entry>.bench.ts (wasm, baseline, printability); not part of npm test
 npm run docs:build / docs:screenshots
 ```
 
@@ -69,6 +71,20 @@ npm run docs:build / docs:screenshots
 - **Draco/meshopt** decoders are staged by `esbuild.mjs` `copyDracoDecoders()` (webview + `dist/draco/node/`); the webview build `define`s `import.meta.url` (three's `DRACOLoader` reads it at module scope); CSP needs `'wasm-unsafe-eval'` and `worker-src blob:`.
 - **Optional dynamic imports must not be able to `process.exit()`**: `playwright-core` exits the process on Node < 20 at import time, so `renderService.ts` checks the Node major *before* importing (a try/catch can't intercept it). Playwright is a devDependency; `render_snapshot` degrades to `supported:false` without it.
 - **OCCT memory discipline (top bug source):** every wrapped OCCT object is a heap handle, not GC'd. Push each into a cleanup list and `.delete()` in reverse in `try/finally` (success and failure). Per-file objects only; the module singleton persists. Cached entries (`BRepCacheEntry`) **alias** reused handles — only ever dispose the latest entry you hold.
+
+## Rust/WASM core (`crates/cad-core`, roadmap 6.5)
+
+Pure, CPU-bound host loops can have a Rust twin in `crates/cad-core`, compiled with `wasm-bindgen --target nodejs`, committed under `src/wasm/cad-core/`, staged in `dist/cad-core/` by `esbuild.mjs` `copyCadCore()` (and carved back in by `.vscodeignore` and `compat:vsix`), and loaded synchronously by `src/cadCoreWasm.ts`. Ported: `weldTriangleSoup` and `connectedComponents` (`meshComponents.ts`), the edge census of `analyzeMeshTopology`, the ASCII branch of `parseStl`, both triangle grids of `measureDeviation`, the edge-table walks `coplanarFacets` (`draftAnalysis.ts`), `growRegion`, `segmentFacets` (`meshFacetMerge.ts`) and `silhouetteEdges`, the `parseObj` and `parsePly` bodies (non-ASCII text, `0x`/`0b`/`0o` numbers and unusual PLY layouts return `undefined` and run the TS parser), and the webview's `segmentCoplanarFacets`. This is the same recipe as VSCode-MDPA-Preview's `mdpaWasm.ts`, and every port follows its rules:
+
+1. **Probe before porting.** Write a `scripts/bench/*.bench.ts` (`npm run bench:wasm -- <entry>`), run it on a ~1M-triangle input, and port only at 2× or better. Record a skip with its number in roadmap 6.5. Try the cheap TypeScript fix first: the packed numeric `edgeKey` halved the edge maps with no Rust.
+2. **Keep the TypeScript.** It stays as `<fn>Ts`, the oracle and the fallback. `<fn>Wasm(mod, …)` is the WASM path, and `src/cadCoreWasmParity.test.ts` requires identical output (`toEqual`, bit for bit, never "close"). Bug-inject every new kernel.
+3. **Reproduce JavaScript semantics in Rust.** Use `jsmath.rs`: `Math.round` rounds ties toward +∞ (not `f64::round`), and V8's `Math.hypot` is a scaled Kahan sum. Keep the TS operation order, because wasm has no implicit FMA. Reproduce string keys by their equality classes: the weld key merges -0 with 0 and all NaNs.
+4. **Hash with `fxhash.rs`.** Use `FxMixHashMap` (`fmix64`) when the keys are float bit patterns or have zero low bits; plain Fx made the first weld 3× slower than the TS `Map`. Reserve tables up front.
+5. **Bulk typed arrays cross the boundary.** Statistics and report assembly stay in TS.
+6. **Dispatch only for large inputs.** A dispatch site calls `cadCoreFor(work)`, which offers the module only at `CAD_CORE_MIN_WORK` (20,000) triangles or more. A small or freshly opened mesh never loads a WASM, which honours the lazy-kernel invariant. Wrap the call in `wasmOrFallback`, which retires the module for the process on a trap and reruns TS. Use `freeQuietly` in `finally`. Validate whatever the Rust would index without a bounds check, such as `trianglesInRange` and `wasmEligible`, and send failing inputs to TS instead of trapping.
+7. **The webview loads it lazily, never at startup.** The webview build aliases every `cadCoreWasm` import to `cadCoreWasm.webview.ts` (the esbuild plugin matches `./` and `../`), whose export list `cadCoreWasm.test.ts` pins against the Node loader. It fetches `dist/cad-core/cad_core_bg.wasm` (URL derived from the viewer script, captured at module load) only when `prepareCadCoreWeb()` runs, and `loadMeshObjectFromUrl` calls that only for a mesh of at least 20,000 triangles. TypeScript runs until it resolves, after a failed fetch and after a trap. A new export on `cadCoreWasm.ts` needs the same export on the webview file.
+
+`CAD_PREVIEW_CAD_CORE=off` disables the module for the process. Use it for the fallback check: `CAD_PREVIEW_CAD_CORE=off npx vitest run` must stay green. Not ported, with numbers in roadmap 6.5: binary STL, `castRay`, `buildEdgeAdjacency`, hidden-line removal, glTF, `writeMdpa`, and the Rust side of `analyzePrintability` (its typed-array TS layout shipped instead). Never spread a large array into `push(...)`: `writeMdpa` overflowed the stack that way.
 
 ## Kernel facts (verified live — don't re-probe)
 

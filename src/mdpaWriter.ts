@@ -127,6 +127,11 @@ interface Coord {
  * node or cell has the same id in every rank file (see `mdpaPartition.ts`). Without
  * it the output is byte-identical to what it has always been.
  */
+/** `target.push(...parts)` for large arrays: spreading 100k+ arguments overflows the call stack. */
+function pushAll(target: string[], ...parts: string[][]): void {
+  for (const part of parts) for (let i = 0; i < part.length; i++) target.push(part[i]);
+}
+
 export function writeMdpa(mesh: MdpaMesh, mode: MdpaMode, onWarning?: (msg: string) => void, view?: MdpaRankView): string {
   if (view && (mesh.constraints?.length ?? 0) > 0) {
     throw new Error("A partitioned MDPA export cannot carry multi-point constraints: they tie nodes across ranks.");
@@ -183,21 +188,21 @@ export function writeMdpa(mesh: MdpaMesh, mode: MdpaMode, onWarning?: (msg: stri
     "",
   ];
   if (mode === "elements") lines.push("Begin Properties 0", "End Properties", "");
-  lines.push(...writeNodesBlock(rankNodes ? sortedNodes.map((n, i) => ({ id: i + 1, node: n })).filter((e) => rankNodes!.has(e.id)) : sortedNodes.map((n, i) => ({ id: i + 1, node: n }))), "");
+  pushAll(lines, writeNodesBlock(rankNodes ? sortedNodes.map((n, i) => ({ id: i + 1, node: n })).filter((e) => rankNodes!.has(e.id)) : sortedNodes.map((n, i) => ({ id: i + 1, node: n }))), [""]);
 
   if (mode === "elements") {
     for (const block of volumeBlocks) {
       const name = mesh.dimension === 2 ? `Element2D${MDPA_KIND_INFO[block.kind].numNodes}N` : MDPA_KIND_INFO[block.kind].elementName!;
-      lines.push(...writeCellBlock("Elements", name, block.entries, true), "");
+      pushAll(lines, writeCellBlock("Elements", name, block.entries, true), [""]);
     }
     for (const block of surfaceBlocks) {
       const name = MDPA_KIND_INFO[block.kind].conditionName!;
-      lines.push(...writeCellBlock("Conditions", name, block.entries, true), "");
+      pushAll(lines, writeCellBlock("Conditions", name, block.entries, true), [""]);
     }
   } else {
     for (const block of [...volumeBlocks, ...surfaceBlocks]) {
       const name = mesh.dimension === 2 ? MDPA_KIND_INFO[block.kind].geometryName.replace("3D", "2D") : MDPA_KIND_INFO[block.kind].geometryName;
-      lines.push(...writeCellBlock("Geometries", name, block.entries, false), "");
+      pushAll(lines, writeCellBlock("Geometries", name, block.entries, false), [""]);
     }
   }
 
@@ -205,7 +210,7 @@ export function writeMdpa(mesh: MdpaMesh, mode: MdpaMode, onWarning?: (msg: stri
   // SubModelPartConstraints list when its part is read, so both come after the
   // nodes/cells and the constraints before the SubModelParts.
   const mpc = buildMpcRows(mesh, nodeIdOf);
-  if (mpc) lines.push(...mpc.lines, "");
+  if (mpc) pushAll(lines, mpc.lines, [""]);
 
   const usedNames = new Set<string>();
   for (const whole of mesh.groups) {
@@ -217,10 +222,10 @@ export function writeMdpa(mesh: MdpaMesh, mode: MdpaMode, onWarning?: (msg: stri
       ...writeSubModelPartBlock(group, mode, nodeIds, volumes.idOf, surfaces.idOf, usedNames, owned)
     );
   }
-  if (mpc) lines.push(...writeHangingNodesPart(mpc, usedNames));
+  if (mpc) pushAll(lines, writeHangingNodesPart(mpc, usedNames));
   if (view && view.interfaceNodeTags.size > 0) {
     const iface: MdpaGroup = { name: INTERFACE_NODES_PART, volumeCellIndices: [], surfaceCellIndices: [], extraNodeTags: [...view.interfaceNodeTags] };
-    lines.push(...writeSubModelPartBlock(iface, mode, groupNodeIds(iface, nodeIdOf, volumeResolved, surfaceResolved), volumes.idOf, surfaces.idOf, usedNames));
+    pushAll(lines, writeSubModelPartBlock(iface, mode, groupNodeIds(iface, nodeIdOf, volumeResolved, surfaceResolved), volumes.idOf, surfaces.idOf, usedNames));
   }
 
   return lines.join("\n").trimEnd() + "\n";

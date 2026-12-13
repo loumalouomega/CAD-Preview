@@ -25,6 +25,7 @@
  */
 
 import type { WeldedMesh } from "./meshComponents";
+import { allBelow, cadCoreFor, freeQuietly, wasmOrFallback, type CadCoreModule } from "./cadCoreWasm";
 
 /** The default angle (degrees) between a triangle and its facet's seed normal. */
 export const DEFAULT_MERGE_ANGLE_DEG = 1;
@@ -78,7 +79,7 @@ export interface FacetMergePlan {
   rejectedFacets: number;
 }
 
-function triangleNormals(mesh: WeldedMesh, triangles: number[]): Map<number, Vec3> {
+export function triangleNormals(mesh: WeldedMesh, triangles: number[]): Map<number, Vec3> {
   const out = new Map<number, Vec3>();
   const p = mesh.positions;
   for (const t of triangles) {
@@ -100,6 +101,30 @@ const dot = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2
 
 /** Connected triangle groups where every member is within `cosTol` of the group's seed normal. */
 function segmentFacets(mesh: WeldedMesh, triangles: number[], normals: Map<number, Vec3>, angleDeg: number): number[][] {
+  const nTri = Math.floor(mesh.indices.length / 3);
+  const mod = cadCoreFor(triangles.length);
+  if (mod?.segmentFacets && allBelow(triangles, nTri) && allBelow(mesh.indices, Math.floor(mesh.positions.length / 3), nTri * 3))
+    return wasmOrFallback(() => segmentFacetsWasm(mod, mesh, triangles, angleDeg), () => segmentFacetsTs(mesh, triangles, normals, angleDeg));
+  return segmentFacetsTs(mesh, triangles, normals, angleDeg);
+}
+
+/** `segmentFacets` through `cad-core` (roadmap 6.5): it recomputes the unit normals with the same operation order. */
+export function segmentFacetsWasm(mod: CadCoreModule, mesh: WeldedMesh, triangles: number[], angleDeg: number): number[][] {
+  const handle = mod.segmentFacets!(mesh.positions, mesh.indices, Uint32Array.from(triangles), Math.cos((angleDeg * Math.PI) / 180));
+  let order: Uint32Array, offsets: Uint32Array;
+  try {
+    order = handle.order();
+    offsets = handle.offsets();
+  } finally {
+    freeQuietly(handle);
+  }
+  const out: number[][] = new Array(offsets.length - 1);
+  for (let g = 0; g + 1 < offsets.length; g++) out[g] = Array.from(order.subarray(offsets[g], offsets[g + 1]));
+  return out;
+}
+
+/** The TypeScript walk: the oracle and the fallback for `segmentFacetsWasm`. */
+export function segmentFacetsTs(mesh: WeldedMesh, triangles: number[], normals: Map<number, Vec3>, angleDeg: number): number[][] {
   const cosTol = Math.cos((angleDeg * Math.PI) / 180);
   const key = (a: number, b: number): string => (a < b ? `${a}_${b}` : `${b}_${a}`);
   const edgeTris = new Map<string, number[]>();

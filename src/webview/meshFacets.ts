@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { acceleratedRaycast, computeBoundsTree, disposeBoundsTree } from "three-mesh-bvh";
 import { makeFaceMaterial } from "./geometryBuilder";
 import { cloneNativeColor, isNativeColor } from "./nativeColor";
+import { cadCoreFor, wasmOrFallback, allBelow, type CadCoreModule } from "../cadCoreWasm";
 
 // Patch THREE prototypes once so `Mesh.raycast` uses the BVH when present and
 // falls back to the original brute-force path otherwise. The patch is
@@ -41,6 +42,59 @@ export const MAX_FACETS = 512;
  * and AGENTS.md's "meshio++ integration" section.
  */
 export function segmentCoplanarFacets(
+  geometry: THREE.BufferGeometry,
+  angleToleranceDeg = FACET_ANGLE_TOLERANCE,
+  triangleRegion?: ArrayLike<number>
+): number[] {
+  const p = geometry.getAttribute("position") as THREE.BufferAttribute | undefined;
+  const ix = geometry.getIndex();
+  const work = p ? Math.floor((ix ? ix.count : p.count) / 3) : 0;
+  const mod = cadCoreFor(work);
+  if (mod?.canonFacets && p) {
+    return wasmOrFallback(
+      () => segmentCoplanarFacetsWasm(mod, geometry, angleToleranceDeg, triangleRegion),
+      () => segmentCoplanarFacetsTs(geometry, angleToleranceDeg, triangleRegion)
+    );
+  }
+  return segmentCoplanarFacetsTs(geometry, angleToleranceDeg, triangleRegion);
+}
+
+/** Rust/WASM `segmentCoplanarFacets` (`crates/cad-core` `canon_facets`); same ids as the TypeScript twin. */
+export function segmentCoplanarFacetsWasm(
+  mod: CadCoreModule,
+  geometry: THREE.BufferGeometry,
+  angleToleranceDeg = FACET_ANGLE_TOLERANCE,
+  triangleRegion?: ArrayLike<number>
+): number[] {
+  const pos = geometry.getAttribute("position") as THREE.BufferAttribute;
+  const index = geometry.getIndex();
+  const cornerCount = Math.floor((index ? index.count : pos.count) / 3) * 3;
+  if (cornerCount === 0) return [];
+  const triCount = cornerCount / 3;
+  const corners = new Uint32Array(cornerCount);
+  for (let i = 0; i < cornerCount; i++) corners[i] = index ? index.getX(i) : i;
+  // Out-of-range ids read undefined in the TS path; the kernel would index out of bounds.
+  if (!allBelow(corners, pos.count) || (triangleRegion && triangleRegion.length < triCount)) return segmentCoplanarFacetsTs(geometry, angleToleranceDeg, triangleRegion);
+  const xyz = new Float64Array(pos.count * 3);
+  for (let v = 0; v < pos.count; v++) {
+    xyz[v * 3] = pos.getX(v);
+    xyz[v * 3 + 1] = pos.getY(v);
+    xyz[v * 3 + 2] = pos.getZ(v);
+  }
+  const box = new THREE.Box3().setFromBufferAttribute(pos);
+  const size = box.getSize(new THREE.Vector3());
+  const eps = Math.max(size.x, size.y, size.z, 1) * 1e-6;
+  const cosTol = Math.cos((angleToleranceDeg * Math.PI) / 180);
+  let region: Float64Array = new Float64Array(0);
+  if (triangleRegion) {
+    region = new Float64Array(triCount);
+    for (let t = 0; t < triCount; t++) region[t] = triangleRegion[t];
+  }
+  const out = mod.canonFacets!(xyz, corners, eps, cosTol, region);
+  return Array.from(out);
+}
+
+export function segmentCoplanarFacetsTs(
   geometry: THREE.BufferGeometry,
   angleToleranceDeg = FACET_ANGLE_TOLERANCE,
   triangleRegion?: ArrayLike<number>

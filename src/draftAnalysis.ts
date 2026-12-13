@@ -20,7 +20,8 @@
  *   sliver can be missed; the sample count and any cap are reported.
  * - Facts only: the thresholds are the caller's; there is no pass/fail.
  */
-import { connectedComponents, edgeKey } from "./meshComponents";
+import { connectedComponents, edgeKey, type EdgeKey } from "./meshComponents";
+import { cadCoreFor, wasmOrFallback, type CadCoreModule } from "./cadCoreWasm";
 import { bodyFlips, triangleFacts, UP_VECTORS, type Axis } from "./printability";
 import { buildTriangleGrid, castRay } from "./triangleRay";
 
@@ -99,8 +100,33 @@ export function resolvePull(pull: DraftOptions["pull"]): [number, number, number
 
 /** Coplanar facets: edge-adjacent triangles whose unit normals agree within ~1°. */
 function coplanarFacets(mesh: DraftMesh, normals: Array<[number, number, number] | null>): string[] {
+  const mod = cadCoreFor(Math.floor(mesh.indices.length / 3));
+  if (mod?.coplanarFacets) return wasmOrFallback(() => coplanarFacetsWasm(mod, mesh, normals), () => coplanarFacetsTs(mesh, normals));
+  return coplanarFacetsTs(mesh, normals);
+}
+
+/** `coplanarFacets` through `cad-core` (roadmap 6.5): the walk runs in Rust, the `facet-N` names are built here. */
+export function coplanarFacetsWasm(mod: CadCoreModule, mesh: DraftMesh, normals: Array<[number, number, number] | null>): string[] {
   const nTri = Math.floor(mesh.indices.length / 3);
-  const edgeTris = new Map<string, number[]>();
+  const flat = new Float64Array(nTri * 3), valid = new Uint8Array(nTri);
+  for (let t = 0; t < nTri; t++) {
+    const n = normals[t];
+    if (n) { valid[t] = 1; flat[t * 3] = n[0]; flat[t * 3 + 1] = n[1]; flat[t * 3 + 2] = n[2]; }
+  }
+  const ids = mod.coplanarFacets!(mesh.indices, flat, valid, Math.cos(RAD));
+  const names: string[] = [];
+  const out = new Array<string>(nTri);
+  for (let t = 0; t < nTri; t++) {
+    const id = ids[t];
+    out[t] = id < 0 ? "" : (names[id] ??= `facet-${id}`);
+  }
+  return out;
+}
+
+/** The TypeScript walk: the oracle and the fallback for `coplanarFacetsWasm`. */
+export function coplanarFacetsTs(mesh: DraftMesh, normals: Array<[number, number, number] | null>): string[] {
+  const nTri = Math.floor(mesh.indices.length / 3);
+  const edgeTris = new Map<EdgeKey, number[]>();
   for (let t = 0; t < nTri; t++)
     for (let k = 0; k < 3; k++) {
       const key = edgeKey(mesh.indices[t * 3 + k], mesh.indices[t * 3 + ((k + 1) % 3)]);

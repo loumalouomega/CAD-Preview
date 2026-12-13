@@ -17,6 +17,8 @@
  * component, full stop.
  */
 
+import { cadCoreFor, freeQuietly, wasmOrFallback, type CadCoreModule } from "./cadCoreWasm";
+
 export interface Vec3Bounds {
   min: [number, number, number];
   max: [number, number, number];
@@ -40,6 +42,23 @@ export interface WeldedMesh {
  * position+normal.
  */
 export function weldTriangleSoup(soup: Float32Array, epsilon = 1e-5): WeldedMesh {
+  const mod = cadCoreFor(Math.floor(soup.length / 9));
+  if (mod?.weldSoup) return wasmOrFallback(() => weldTriangleSoupWasm(mod, soup, epsilon), () => weldTriangleSoupTs(soup, epsilon));
+  return weldTriangleSoupTs(soup, epsilon);
+}
+
+/** `weldTriangleSoup` through `cad-core` (roadmap 6.5); identical output. */
+export function weldTriangleSoupWasm(mod: CadCoreModule, soup: Float32Array, epsilon = 1e-5): WeldedMesh {
+  const handle = mod.weldSoup!(soup, 1 / epsilon);
+  try {
+    return { positions: handle.positions(), indices: handle.indices() };
+  } finally {
+    freeQuietly(handle);
+  }
+}
+
+/** The TypeScript weld: the oracle and the fallback for `weldTriangleSoupWasm`. */
+export function weldTriangleSoupTs(soup: Float32Array, epsilon = 1e-5): WeldedMesh {
   const triangleCount = Math.floor(soup.length / 9);
   const indices = new Uint32Array(triangleCount * 3);
   const positions: number[] = [];
@@ -73,9 +92,22 @@ export function weldTriangleSoup(soup: Float32Array, epsilon = 1e-5): WeldedMesh
  * B-rep side. Any change to the key format has to stay consistent across
  * every consumer, so there is exactly one.
  */
-export function edgeKey(a: number, b: number): string {
-  return a < b ? `${a}_${b}` : `${b}_${a}`;
+export function edgeKey(a: number, b: number): EdgeKey {
+  const lo = a < b ? a : b;
+  const hi = a < b ? b : a;
+  // Packed numeric key while both ids fit in 26 bits (exact: < 2^52); the
+  // joined string beyond that. A number and a string are never equal as Map
+  // keys, so the two forms cannot collide. The numeric form halved every
+  // edge-map walk (roadmap 6.5 probe: `connectedComponents` on 1M triangles,
+  // `analyzeMeshTopology`), the same trick VSCode-MDPA-Preview's
+  // `refineMesh.ts` used instead of a Rust port.
+  return lo >= 0 && hi < EDGE_KEY_SPAN && Number.isInteger(lo) && Number.isInteger(hi) ? lo * EDGE_KEY_SPAN + hi : `${lo}_${hi}`;
 }
+
+const EDGE_KEY_SPAN = 2 ** 26;
+
+/** Undirected edge key: a packed number below 2^26 vertex ids, a `lo_hi` string above. */
+export type EdgeKey = number | string;
 
 /**
  * Segments a welded mesh's triangles into connected components — two
@@ -87,8 +119,30 @@ export function edgeKey(a: number, b: number): string {
  * file order).
  */
 export function connectedComponents(indices: Uint32Array): number[][] {
+  const mod = cadCoreFor(Math.floor(indices.length / 3));
+  if (mod?.connectedComponents) return wasmOrFallback(() => connectedComponentsWasm(mod, indices), () => connectedComponentsTs(indices));
+  return connectedComponentsTs(indices);
+}
+
+/** `connectedComponents` through `cad-core` (roadmap 6.5); identical components in identical order. */
+export function connectedComponentsWasm(mod: CadCoreModule, indices: Uint32Array): number[][] {
+  const handle = mod.connectedComponents!(indices);
+  let order: Uint32Array, offsets: Uint32Array;
+  try {
+    order = handle.order();
+    offsets = handle.offsets();
+  } finally {
+    freeQuietly(handle);
+  }
+  const out: number[][] = new Array(offsets.length - 1);
+  for (let c = 0; c + 1 < offsets.length; c++) out[c] = Array.from(order.subarray(offsets[c], offsets[c + 1]));
+  return out;
+}
+
+/** The TypeScript walk: the oracle and the fallback for `connectedComponentsWasm`. */
+export function connectedComponentsTs(indices: Uint32Array): number[][] {
   const triangleCount = Math.floor(indices.length / 3);
-  const edgeToTriangles = new Map<string, number[]>();
+  const edgeToTriangles = new Map<EdgeKey, number[]>();
   for (let t = 0; t < triangleCount; t++) {
     const i0 = indices[t * 3];
     const i1 = indices[t * 3 + 1];

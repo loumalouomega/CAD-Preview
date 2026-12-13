@@ -1,0 +1,20 @@
+[package]
+name = "cad-core"
+version = "0.1.0"
+edition = "2021"
+description = "Rust/WASM compute kernels for CAD-Preview's host-side mesh analysis (roadmap 6.5)"
+license = "GPL-3.0-or-later"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+wasm-bindgen = "=0.2.130"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = "debuginfo"

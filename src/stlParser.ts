@@ -17,6 +17,8 @@
  * neither a WASM module nor a webview is available.
  */
 
+import { cadCoreFor, wasmOrFallback } from "./cadCoreWasm";
+
 /** Binary STL: 80-byte header, then a little-endian uint32 triangle count,
  * then exactly `count` 50-byte records (12-byte normal + 3×12-byte vertices
  * + 2-byte attribute byte count). Detected by exact expected-size match
@@ -67,6 +69,19 @@ function parseAsciiStl(text: string): Float32Array {
  * unresolved-input path in this codebase).
  */
 export function parseStl(bytes: Uint8Array): Float32Array {
+  if (isBinaryStl(bytes)) return parseBinaryStl(bytes);
+  // ASCII through `cad-core` (roadmap 6.5): the regex + `Number()` + latin1
+  // semantics are reproduced byte for byte (`crates/cad-core/src/stl_ascii.rs`).
+  // The binary branch stays here: a DataView loop already reads 1M facets in
+  // ~40 ms, below anything a boundary copy would save.
+  const mod = cadCoreFor(bytes.length / 32);
+  const parseAscii = mod?.parseStlAscii;
+  if (parseAscii) return wasmOrFallback(() => parseAscii(bytes), () => parseStlTs(bytes));
+  return parseStlTs(bytes);
+}
+
+/** The TypeScript parser: the oracle and the fallback for the `cad-core` ASCII branch. */
+export function parseStlTs(bytes: Uint8Array): Float32Array {
   if (isBinaryStl(bytes)) return parseBinaryStl(bytes);
   return parseAsciiStl(Buffer.from(bytes).toString("latin1"));
 }

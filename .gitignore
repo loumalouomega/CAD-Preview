@@ -3,6 +3,10 @@ node_modules/
 
 # Build output
 dist/
+# Rust/WASM core build tree (the wasm-bindgen output under src/wasm/ is committed)
+crates/*/target/
+# Probe bundles from scripts/bench/run.mjs
+out/bench/
 media/viewer.js
 media/viewer.js.map
 *.js.map
