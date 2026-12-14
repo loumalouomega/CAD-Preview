@@ -2111,6 +2111,12 @@ export class Viewer {
     this.requestRender();
   }
 
+  /** The display up-axis (`cadPreview.upAxis`) — callers converting between
+   * world-space gizmo deltas and model-space region coordinates need it. */
+  getUpAxis(): UpAxis {
+    return this.upAxis;
+  }
+
   /** Detaches the gizmo, hiding it. Safe to call even when nothing is attached. */
   detachTransformGizmo(): void {
     this.transformControls.detach();

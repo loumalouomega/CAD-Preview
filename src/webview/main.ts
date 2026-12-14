@@ -13,7 +13,7 @@ import { MacrosPanel } from "./macrosPanel";
 import { growSurfaceFacets, selectionGroupsFor } from "./selectionGroups";
 import { declutterEntityLabels, renderEntityLabelsCanvas } from "./entityLabels";
 import { declutterRoleGlyphs, type RoleGlyphCandidate } from "./roleGlyphs";
-import { applyGizmoDeltaToRegion, regionCenter } from "./refinementRegionGizmos";
+import { applyGizmoDeltaToRegion, regionCenter, modelToWorldVector, worldToModelVector, worldScaleToModelScale } from "./refinementRegionGizmos";
 import { loadMeshFromUrl } from "./meshLoaders";
 import { tagMeshEntities } from "./meshObject";
 import { COMPARABLE_MESH_FORMATS, type CadFormat, type MeshParseFormat } from "../fileRouter";
@@ -1488,9 +1488,10 @@ viewer.setGizmoHandlers(
   () => {
     if (activeRegionGizmo) {
       const d = viewer.getGizmoDelta();
+      const upAxis = viewer.getUpAxis();
       const updated = applyGizmoDeltaToRegion(activeRegionGizmo.baseRegion, {
-        positionDelta: [d.positionDelta.x, d.positionDelta.y, d.positionDelta.z],
-        scaleDelta: [d.scaleDelta.x, d.scaleDelta.y, d.scaleDelta.z],
+        positionDelta: worldToModelVector([d.positionDelta.x, d.positionDelta.y, d.positionDelta.z], upAxis),
+        scaleDelta: worldScaleToModelScale([d.scaleDelta.x, d.scaleDelta.y, d.scaleDelta.z], upAxis),
       });
       activeRegionGizmo.liveRegion = updated;
       const regions = [...(meshingModel.get().refinementRegions ?? [])];
@@ -1570,7 +1571,7 @@ viewer.setGizmoHandlers(
         activeRegionGizmo.baseRegion = activeRegionGizmo.liveRegion;
         activeRegionGizmo.liveRegion = undefined;
         meshingModel.update({ refinementRegions: regions });
-        viewer.attachTransformGizmo(new THREE.Vector3(...regionCenter(activeRegionGizmo.baseRegion)), activeRegionGizmo.mode);
+        viewer.attachTransformGizmo(new THREE.Vector3(...modelToWorldVector(regionCenter(activeRegionGizmo.baseRegion), viewer.getUpAxis())), activeRegionGizmo.mode);
       }
       return;
     }
@@ -2173,7 +2174,7 @@ const meshingPanel = new MeshingPanel(document.getElementById("meshing-panel")!,
     const target = regions[index];
     if (!target) return;
     activeRegionGizmo = { index, mode, baseRegion: target };
-    viewer.attachTransformGizmo(new THREE.Vector3(...regionCenter(target)), mode);
+    viewer.attachTransformGizmo(new THREE.Vector3(...modelToWorldVector(regionCenter(target), viewer.getUpAxis())), mode);
     syncRefinementRegionOverlay();
   },
 });

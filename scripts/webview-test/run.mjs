@@ -11931,6 +11931,40 @@ test("refinement regions: translucent viewport overlay, outside-bounds dimmed, a
   assert(!(await page.isVisible("#meshing-region-done")), "Done button hides after detaching gizmo");
 });
 
+test("refinement region gizmo under z-up: a world-Z drag moves the region along model -Y", async (page) => {
+  // z-up must be posted BEFORE the geometry so setModel rotates the root the
+  // same way a real z-up document arrives.
+  await post(page, { type: "viewerDefaults", background: "#1e1e1e", meshSizePreset: "medium", showGridAndAxes: false, upAxis: "z", singleKeyCommands: false });
+  await populate(page);
+  await page.evaluate(() => {
+    const el = document.getElementById("meshing-regions");
+    let cur = el;
+    while (cur) {
+      if (cur.tagName === "DETAILS") cur.open = true;
+      cur.classList?.remove("collapsed");
+      cur = cur.parentElement;
+    }
+    el.value = "sphere 80 17 42 30 0.5";
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await sleep(200);
+  await page.evaluate(() => (window.__sent.length = 0));
+  await page.click("#meshing-region-move");
+  await sleep(250);
+  const h = await gizmoHandle(page, "z");
+  assert(h !== null, "the region Move gizmo's blue (world Z) handle is visible under z-up");
+  if (!h) return;
+  await dragFromTo(page, h.grab, [h.grab[0] + h.dir[0] * 70, h.grab[1] + h.dir[1] * 70]);
+  await page.click("#meshing-region-done");
+  await sleep(300);
+  const region = await page.evaluate(() => (window.__sent ?? []).filter((m) => m.type === "meshingChanged").at(-1)?.options?.refinementRegions?.[0] ?? null);
+  assert(region?.kind === "sphere", `the committed region is the sphere (got ${JSON.stringify(region)})`);
+  assert(
+    region.center[1] < 16 && Math.abs(region.center[0] - 80) < 0.01 && Math.abs(region.center[2] - 42) < 0.01,
+    `world-Z drag moved the region along model -Y only (got centre ${JSON.stringify(region.center)})`
+  );
+});
+
 test("clip multi-plane and section box: adds up to 3 planes, toggles section box, and persists in viewChanged", async (page) => {
   await populate(page);
   await page.evaluate(() => (window.__sent.length = 0));

@@ -852,8 +852,12 @@
     {
       "id": "wake-region-gizmo-z-up",
       "section": "Wake refinement region behind a Part (roadmap 2.5)",
-      "gap": "the refinement-region Move/Resize gizmo under cadPreview.upAxis z applies world-space translate/scale deltas to model-space region coordinates; creation and the overlay are model-space-correct but a gizmo drag on a z-up document has not been verified and is expected to move the wrong way.",
-      "status": "open"
+      "gap": "A refinement-region Move/Resize gizmo drag under cadPreview.upAxis z, where world-space gizmo deltas must be converted to model space (axis permutation) before applying to the region.",
+      "status": "closed",
+      "closedBy": [
+        "refinement region gizmo under z-up: a world-Z drag moves the region along model -Y"
+      ],
+      "note": "Fixed with pure world<->model conversion helpers in refinementRegionGizmos.ts (identity under y-up); the webview drag test decides the converted axis end to end. The edit-op transform gizmo (Move/Rotate/Scale forms) shares getGizmoDelta but is a separate path, not covered here."
     },
     {
       "id": "step-pmi-fixture",

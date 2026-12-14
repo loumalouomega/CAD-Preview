@@ -5,6 +5,7 @@
  */
 import type { Vec3 } from "../editOps";
 import type { RefinementRegion } from "../meshOptions";
+import type { UpAxis } from "../viewerDefaults";
 
 const round4 = (v: number): number => Math.round(v * 1e4) / 1e4 + 0;
 
@@ -68,4 +69,33 @@ export function applyGizmoDeltaToRegion(
 export function formatRegionLabel(r: RefinementRegion, index: number, outside: boolean): string {
   const tag = r.name ? `${r.name} (${r.kind})` : `#${index + 1} ${r.kind}`;
   return outside ? `${tag} [outside]` : tag;
+}
+
+/**
+ * World↔model vector conversion for the region gizmo under `upAxis: "z"`.
+ * The model root carries a −90° X rotation for display (regions persist in
+ * model space), and the root sits at the origin with no scale, so points and
+ * deltas rotate identically: model→world is R_x(−90°), world→model its
+ * inverse R_x(+90°) — the same quaternion `viewer.ts` applies for
+ * world→model-local conversion elsewhere. Identity under y-up.
+ */
+export function modelToWorldVector(v: Vec3, upAxis: UpAxis): Vec3 {
+  if (upAxis !== "z") return [v[0], v[1], v[2]];
+  return [v[0], v[2], 0 - v[1]];
+}
+
+export function worldToModelVector(v: Vec3, upAxis: UpAxis): Vec3 {
+  if (upAxis !== "z") return [v[0], v[1], v[2]];
+  return [v[0], 0 - v[2], v[1]];
+}
+
+/**
+ * TransformControls scale factors are per WORLD axis; under the root
+ * rotation the axes permute (world Y ↔ model Z, world Z ↔ model ±Y), so a
+ * world scale along one axis is the same factor along the corresponding
+ * model axis — a direct permutation, sign-independent.
+ */
+export function worldScaleToModelScale(s: Vec3, upAxis: UpAxis): Vec3 {
+  if (upAxis !== "z") return [s[0], s[1], s[2]];
+  return [s[0], s[2], s[1]];
 }
