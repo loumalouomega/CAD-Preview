@@ -1117,6 +1117,52 @@ test("Report Issue… drafts the failed op, redacted, and hands the prefilled UR
   }
 });
 
+test("Copy BOM host half: a simulated bomRequest returns the Part rows; a mesh source is refused", async () => {
+  const api = await saveTestApi();
+  assert(!!api?.simulateWebviewMessage && !!api?.onDidPostMessage, "the webview seams are available");
+  const staged = stage(STEP_FIXTURE);
+  fs.writeFileSync(
+    `${staged}.parts.json`,
+    JSON.stringify({
+      version: 1,
+      source: path.basename(staged),
+      parts: [{ name: "Body", color: "#ff0000", volumes: ["solid-0"], surfaces: [], lines: [], points: [] }],
+    })
+  );
+  assert(await openDocument(staged), "the STEP fixture opens with a Part");
+  const replies: Array<{ type: string; requestId?: string; rows?: Array<{ name: string; volume: number | null; solidCount: number }>; message?: string }> = [];
+  const sub = api!.onDidPostMessage!((m) => {
+    if (m.type === "bomResult" || m.type === "bomError") replies.push(m as never);
+  });
+  try {
+    await api!.simulateWebviewMessage!(vscode.Uri.file(staged), { type: "bomRequest", requestId: "bom-it-1" });
+    assert(await waitFor(() => replies.some((m) => m.type === "bomResult" && m.requestId === "bom-it-1"), 30000), `the host answers the bomRequest (saw ${JSON.stringify(replies.map((m) => m.type))})`);
+    const result = replies.find((m) => m.type === "bomResult");
+    assert(result?.rows?.length === 1, `one BOM row for the one Part (got ${JSON.stringify(result?.rows)})`);
+    assert(result.rows[0]?.name === "Body" && result.rows[0]?.solidCount === 1, `the row names the Part and its solid (got ${JSON.stringify(result.rows[0])})`);
+    assert(result.rows[0]?.volume != null && Math.abs(result.rows[0].volume - 60) / 60 < 1e-9, `the 3x4x5 block reads volume 60 (got ${result.rows[0]?.volume})`);
+  } finally {
+    sub.dispose();
+    await closeAll();
+  }
+
+  const meshStaged = stage(STL_FIXTURE);
+  assert(await openDocument(meshStaged), "the STL fixture opens");
+  const meshReplies: Array<{ type: string; requestId?: string; message?: string }> = [];
+  const sub2 = api!.onDidPostMessage!((m) => {
+    if (m.type === "bomResult" || m.type === "bomError") meshReplies.push(m as never);
+  });
+  try {
+    await api!.simulateWebviewMessage!(vscode.Uri.file(meshStaged), { type: "bomRequest", requestId: "bom-it-2" });
+    assert(await waitFor(() => meshReplies.length >= 1, 30000), "the host answers on a mesh source too");
+    const err = meshReplies.find((m) => m.requestId === "bom-it-2");
+    assert(err?.type === "bomError" && /B-rep/.test(err.message ?? ""), `a mesh source is refused by name (got ${JSON.stringify(err)})`);
+  } finally {
+    sub2.dispose();
+    await closeAll();
+  }
+});
+
 test("Save in place bakes ops into the source with .bak + watermark", async () => {
   // Tier 0 Phase 1: picking the source's own B-rep format writes back to the
   // open document instead of exporting. Pre-write a one-op sidecar so there

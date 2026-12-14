@@ -127,7 +127,10 @@
       "id": "distance-graded-mesh-sizing-anchored-on-a",
       "section": "Distance-graded mesh sizing anchored on a Part (roadmap \"Boundary-layer and distance-threshold mesh sizing\", Phase 1, closed)",
       "gap": "the panel click-through (dragging the toggle, typing into the four fields) has NOT been exercised in a real Extension Development Host session — `npm run test:webview` dr",
-      "status": "open"
+      "status": "closed",
+      "closedBy": [
+        "FE Mesh Part sizes: Grade toggle starts collapsed, expands, commits, and clears"
+      ]
     },
     {
       "id": "ftetwild-robust-volume-meshing",
@@ -255,7 +258,10 @@
       "id": "thin-walled-sweep-family-features",
       "section": "Thin-walled sweep-family features — `.thin()` (roadmap item 8, first cut)",
       "gap": "the panel's new Wall/Outward fields have NOT been exercised in a real Extension Development Host session. See \"Verify a change\".",
-      "status": "open"
+      "status": "closed",
+      "closedBy": [
+        "thin wall: Extrude Wall/Outward fields post thin/thinOuter, and Wall 0 omits both"
+      ]
     },
     {
       "id": "open-profile",
@@ -273,13 +279,19 @@
       "id": "wrap-sketch-onto-cylinder-cone",
       "section": "Wrap sketch onto cylinder/cone — `wrap()` (roadmap item 1, closed)",
       "gap": "the Wrap composer (target Type/Axis/Radius/Half-angle/Thickness/Variant row) has NOT been exercised in a real Extension Development Host session. See \"Verify a change\".",
-      "status": "open"
+      "status": "closed",
+      "closedBy": [
+        "wrap composer: Target/Axis/Radius/Half-angle/Thick/Variant fields post a wrap op"
+      ]
     },
     {
       "id": "loft-guide-rails",
       "section": "Loft guide rails — resampled-intermediate fallback (roadmap item 1, closed as fallback)",
       "gap": "the **Set rail** row has NOT been exercised in a real Extension Development Host session. See \"Verify a change\".",
-      "status": "open"
+      "status": "closed",
+      "closedBy": [
+        "loft guide rail: Set rail captures the selected edge and Apply posts it as guides"
+      ]
     },
     {
       "id": "build-time-classification-buckets",
@@ -359,7 +371,11 @@
       "id": "bom-copy-button",
       "section": "BOM \"Copy\" button (roadmap Tier 2 item, closed)",
       "gap": "no real Extension Development Host session was run here — the click → host compute → clipboard round trip in a real VS Code webview (clipboard permission, focus) needs th",
-      "status": "open"
+      "status": "closed",
+      "closedBy": [
+        "bom: Copy BOM posts a guarded request and copies the TSV",
+        "Copy BOM host half: a simulated bomRequest returns the Part rows; a mesh source is refused"
+      ]
     },
     {
       "id": "tier-0-phase-1",

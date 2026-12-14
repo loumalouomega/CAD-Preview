@@ -3165,6 +3165,103 @@ test("loft form: takeoff fields validate range before selection, then post throu
   assert(/Select 2\+ profile faces/.test(await status()), `a valid takeoff passes validation and reaches the selection check (got ${JSON.stringify(await status())})`);
 });
 
+test("thin wall: Extrude Wall/Outward fields post thin/thinOuter, and Wall 0 omits both", async (page) => {
+  await populate(page);
+  const status0 = await runModeFilter(page, "surface", "largestN", "1");
+  assert(/matched 1 of \d+/.test(status0), `precondition: one face is selected (got ${JSON.stringify(status0)})`);
+  await page.click("#select-menu"); // dismiss: runModeFilter opens the menu itself
+  await sleep(150);
+  await page.evaluate(() => {
+    [...document.querySelectorAll(".op-btn")].find((b) => b.querySelector(".op-name")?.textContent === "Extrude")?.click();
+  });
+  await sleep(250);
+  const fields = await page.evaluate(() =>
+    [...document.querySelectorAll("#edits-params [data-name]")].map((el) => el.dataset.name)
+  );
+  assert(fields.includes("thin") && fields.includes("thinOuter"), `the Extrude form carries Wall and Outward fields (got ${JSON.stringify(fields)})`);
+  const apply = () => page.evaluate(() => {
+    [...document.querySelectorAll("#edits-params .compose-apply")].find((b) => b.textContent === "Apply")?.click();
+  });
+  const lastOp = () => page.evaluate(() => (window.__sent ?? []).findLast((x) => x.type === "editsChanged")?.ops.at(-1));
+
+  await page.fill('#edits-params input[data-name="thin"]', "2");
+  await page.fill('#edits-params input[data-name="thinOuter"]', "0.5");
+  await page.evaluate(() => (window.__sent.length = 0));
+  await apply();
+  await sleep(300);
+  let op = await lastOp();
+  assert(op?.op === "extrude" && op.thin === 2 && op.thinOuter === 0.5, `Wall 2 / Outward 0.5 post thin/thinOuter (got ${JSON.stringify(op)})`);
+
+  await page.fill('#edits-params input[data-name="thin"]', "0");
+  await apply();
+  await sleep(300);
+  op = await lastOp();
+  assert(op?.op === "extrude" && !("thin" in op) && !("thinOuter" in op), `Wall 0 posts a filled extrude with no thin fields, even with Outward set (got ${JSON.stringify(op)})`);
+});
+
+test("loft guide rail: Set rail captures the selected edge and Apply posts it as guides", async (page) => {
+  await populate(page);
+  const lineStatus = await runModeFilter(page, "line", "longestN", "1");
+  assert(/matched 1 of \d+/.test(lineStatus), `precondition: one edge is selected (got ${JSON.stringify(lineStatus)})`);
+  await page.click("#select-menu"); // dismiss: runModeFilter opens the menu itself
+  await sleep(150);
+  await page.evaluate(() => {
+    [...document.querySelectorAll(".op-btn")].find((b) => b.querySelector(".op-name")?.textContent === "Loft")?.click();
+  });
+  await sleep(250);
+  await page.evaluate(() => {
+    [...document.querySelectorAll("#edits-params button")].find((b) => b.textContent === "Set rail")?.click();
+  });
+  await sleep(200);
+  const railText = await page.evaluate(() =>
+    [...document.querySelectorAll("#edits-params span")].map((s) => s.textContent ?? "").find((t) => t.startsWith("rail:")) ?? ""
+  );
+  const railId = /^rail: (edge-\d+)$/.exec(railText)?.[1];
+  assert(!!railId, `Set rail captures the selected edge (got ${JSON.stringify(railText)})`);
+
+  const surfStatus = await runModeFilter(page, "surface", "largestN", "2");
+  assert(/matched 2 of \d+/.test(surfStatus), `precondition: two profile faces are selected (got ${JSON.stringify(surfStatus)})`);
+  await page.evaluate(() => (window.__sent.length = 0));
+  await page.evaluate(() => {
+    [...document.querySelectorAll("#edits-params .compose-apply")].find((b) => b.textContent === "Apply")?.click();
+  });
+  await sleep(300);
+  const op = await page.evaluate(() => (window.__sent ?? []).findLast((x) => x.type === "editsChanged")?.ops.at(-1));
+  assert(op?.op === "loft" && Array.isArray(op.guides) && op.guides.length === 1 && op.guides[0] === railId, `Apply posts the captured rail as guides (got ${JSON.stringify(op)})`);
+  assert(Array.isArray(op?.profiles) && op.profiles.length === 2, `Apply posts both selected profiles (got ${JSON.stringify(op?.profiles)})`);
+});
+
+test("wrap composer: Target/Axis/Radius/Half-angle/Thick/Variant fields post a wrap op", async (page) => {
+  await populate(page);
+  const status0 = await runModeFilter(page, "surface", "largestN", "1");
+  assert(/matched 1 of \d+/.test(status0), `precondition: one sketch face is selected (got ${JSON.stringify(status0)})`);
+  await page.click("#select-menu"); // dismiss: runModeFilter opens the menu itself
+  await sleep(150);
+  await page.evaluate(() => {
+    [...document.querySelectorAll(".op-btn")].find((b) => b.querySelector(".op-name")?.textContent === "Wrap")?.click();
+  });
+  await sleep(250);
+  const fields = await page.evaluate(() =>
+    [...document.querySelectorAll("#edits-params [data-name]")].map((el) => el.dataset.name)
+  );
+  for (const f of ["target", "axisPoint", "axisDir", "radius", "halfAngleDeg", "thickness", "variant"]) {
+    assert(fields.includes(f), `the Wrap form has a ${f} field (got ${JSON.stringify(fields)})`);
+  }
+  await page.selectOption('#edits-params select[data-name="target"]', "cone");
+  await page.fill('#edits-params input[data-name="radius"]', "7");
+  await page.fill('#edits-params input[data-name="halfAngleDeg"]', "30");
+  await page.fill('#edits-params input[data-name="thickness"]', "3");
+  await page.evaluate(() => (window.__sent.length = 0));
+  await page.evaluate(() => {
+    [...document.querySelectorAll("#edits-params .compose-apply")].find((b) => b.textContent === "Apply")?.click();
+  });
+  await sleep(300);
+  const op = await page.evaluate(() => (window.__sent ?? []).findLast((x) => x.type === "editsChanged")?.ops.at(-1));
+  assert(op?.op === "wrap" && op.target === "cone" && op.radius === 7 && op.halfAngleDeg === 30 && op.thickness === 3 && op.variant === "standalone",
+    `the composer fields post verbatim (got ${JSON.stringify(op)})`);
+  assert(JSON.stringify(op?.axisDir) === JSON.stringify([0, 0, 1]), `the default axis posts (got ${JSON.stringify(op?.axisDir)})`);
+});
+
 /** Turns picking on in the given mode and closes the dropdown behind it. */
 async function enablePicking(page, mode) {
   await page.click("#select-menu");
