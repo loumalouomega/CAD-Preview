@@ -125,6 +125,8 @@ Existing implementation references were checked against the repository where not
 
 **Probed 2026-12-14 (contact/interface pairs partial; stays narrowed to classified facts).** Extension, not a planning review: nothing was re-ranked and no other open ID changed. 3.24 came back PARTIAL: on `as1_pe.stp` all sub-tolerance face pairs are exactly coincident (250 at distance 0, near class empty), anti-parallel filtering leaves 74 pairs of which 32 are vertex grazes (43 % spurious by that proxy, over the gate's tenth) and 42 are edge/line contacts a person would accept — so the surviving scope is classified interface facts (area/line/graze/near), not a bare pair list (probe `occt-interfaces.ts`).
 
+**Probed 2026-12-14 (section properties pass; admitted as Ready product work).** Extension, not a planning review: nothing was re-ranked and no other open ID changed. 3.25 (section properties for profiles and frame members) **passed**: surface-inertia principal values match closed forms to ≤4e-16 relative on rectangle/circle/I-profile fixtures and the rotated rectangle recovers its principal angle (−60° ≡ 30° mod 90°); `MatrixOfInertia` is centroidal in this build (no parallel-axis shift). It moved to Ready product work as 2.13 with its anchor unchanged (probe `occt-section-properties.ts`).
+
 Everything previously shipped is tracked in `CHANGELOG.md`, and `AGENTS.md` holds the invariants, traps and verified kernel facts that a future change could break (not per-feature history, which lives in git) — this page is for what's **not** built yet, plus the Non-goals that record why a direction was rejected so it isn't re-proposed.
 
 ## How this file works
@@ -538,6 +540,14 @@ These are outcome groupings, not release numbers. Independent small items can sh
 - **What is left (S):** the cross-repository check — open the exported `.mdpa` in VSCode-MDPA-Preview and confirm both SubModelParts populate. It needs that extension and is not exercised from this repository.
 - **Done when:** that check passes, and KKSS's tutorial links to the page.
 
+#### 2.13 Section properties for profiles and frame members {#section-properties}
+
+*Area: Geometry. Effort: S. Admitted 2026-12-14 on probe `scripts/probe/examples/occt-section-properties.ts` (was 3.25; opencascade.js 1.1.1).*
+
+- **Probe result: PASS (2026-12-14), all legs exact.** Rectangle 40×20, circle r10 and I-profile (40×30, flanges 5, web 4) match closed forms to ≤4e-16 relative on every principal value; the 30°-rotated rectangle recovers its eigenvalues exactly with principal angle −60° (≡30° mod 90°). Key trap: `MatrixOfInertia()` is **centroidal** in this build — no parallel-axis shift may be applied on top. Torsion is the thin-walled estimate Σbt³/3 only (I-profile ≈3760 mm⁴), labelled as such. Full call shapes in `AGENTS.md`.
+- **What ships:** a **Section properties** row in Mass Properties for a selected planar face or profile, the same facts in `get_mass_properties`, and, with frame members, a 1-D export of member centrelines with a section table in the handoff manifest.
+- **Out of scope:** warping constants and shear-centre calculation beyond thin-walled estimates, which are labelled as estimates.
+
 ### Probe-gated — establish feasibility before estimating
 
 *Admission: a specific hypothesis with a discriminating experiment. Each probe below is a small, self-contained piece of work with a firm **S** estimate of its own; the phases under "If admitted" are what ships if the probe passes, tagged provisionally. A method that accepts arguments but changes nothing is a failed probe.*
@@ -572,7 +582,6 @@ Probes are grouped by area. Each group has its own order table. The order is the
 | 3.17 | OpenSCAD library staging | — | Re-opens part generators as sourced libraries, not kernel primitives |
 | 3.22 | Small-feature detection feeding `defeature` | — | The op exists; finding its input is the missing half |
 | 3.24 | Contact and interface pair detection | — | Reuses the clash machinery; cross-repo, the sibling consumes the pairs |
-| 3.25 | Section properties for profiles and frame members | 3.20 for the member half | Facts only; the profile half is independent |
 | 3.26 | Symmetry detection and cut | — | Detection is the unknown; the cut is a shipped op |
 | 3.27 | Queued kernel follow-ups | — | Five limits recorded in code comments, each a separate binding question |
 | 3.28 | Kernel-blocked facts through meshio++'s OpenCASCADE | a meshio++ release | Re-opens Kernel-blocked entries without waiting for the self-built OCCT |
@@ -674,19 +683,6 @@ None of these depends on another's result.
 - **Probe result (2026-12-14, `scripts/probe/examples/occt-interfaces.ts`): PARTIAL, stays here narrowed to classified facts.** On `as1_pe.stp` (12 solids, 112 faces): 20 body pairs within tolerance, 274 candidate face pairs, 274 exact distances in 1.7 s — and every sub-tolerance pair sits at distance exactly 0 (the near class is empty at 0.5 mm; this assembly is exactly coincident). Anti-parallel-normal filtering keeps 74 pairs, of which 32 are vertex grazes (closest point a vertex of both faces) — a 43 % spurious rate against the gate's tenth on the raw filtered list, while the remaining 42 are edge/line contacts (gear-flank line contacts and two plane-plane edge touches) a person would accept. So detection works and is fast, but the deliverable is the classification (coincident-area / line / point-graze / near with counts), not a bare pair list; the ≤1/10-spurious gate is met only after graze filtering, which is exactly the narrowed scope.
 - **If admitted (S–M):** an **Interfaces** table in the Clash panel (pair, gap, area, suggested kind), "create Parts" for a pair with the contact roles set, a `find_interfaces` tool, and a per-pair choice between a shared conformal face and separate matching faces at mesh time.
 - **Out of scope:** contact formulation, friction and search settings (the case builder's).
-
-##### 3.25 Section properties for profiles and frame members {#section-properties}
-
-*Area: Geometry.*
-
-- **Hypothesis:** area, centroid, second moments about the principal axes, the principal angle and a torsion estimate of a planar face can be computed from bound OCCT surface properties, and are exactly the numbers a beam element needs.
-- **Evidence today:**
-  - `get_mass_properties` reports volume properties; `GProp_GProps` over a face is the same family.
-  - [Frame members along wireframe edges](#frame-members-along-edges) proposes solids swept along edges; a solver wants the edge and the section's numbers instead.
-- **Probe (S):** compute the properties for a rectangle, a circle and an I-profile, compare with closed forms, and confirm surface inertia is reachable (`BRepGProp.SurfaceProperties` and `MatrixOfInertia`).
-- **Decision gate:** *pass* — within 0.1 % of the closed forms; ships. *Fail* — recorded.
-- **If admitted (S):** a **Section properties** row in Mass Properties for a selected planar face or profile, the same in `get_mass_properties`, and, with frame members, a 1-D export of member centrelines with a section table in the handoff manifest.
-- **Out of scope:** warping constants and shear-centre calculation beyond thin-walled estimates, which are labelled as estimates.
 
 ##### 3.26 Symmetry detection and cut {#symmetry-detection-and-cut}
 
