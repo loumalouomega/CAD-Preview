@@ -117,6 +117,8 @@ Existing implementation references were checked against the repository where not
 
 **Closed 2026-12-14 (frame members).** Extension, not a planning review: nothing was re-ranked and no other open ID changed. 2.11 shipped: the `frameMembers` op (pure planner in `src/frameMembers.ts` — profile table, joint classification, cut lengths — executed by `frameMembersShape` in `occtOperations.ts`) and the Build ▸ Frame panel form; profile dimensions are snapshotted into the op. Mitre ships for two-member joints, butt runs the longer member through, degree-3 vertices and curved edges refuse by name. `mcp:smoke` pins both corner styles at exactly 46080 mm³ on the rectangle skeleton and the T-joint refusal. One deferral from the admission text: caller profile-library *files* are parseable/mergeable in the pure module but host file loading is not wired — profiles are the bundled constants for now.
 
+**Probed 2026-12-14 (mid-surface pass; admitted as Ready product work).** Extension, not a planning review: nothing was re-ranked and no other open ID changed. 3.21 (mid-surface extraction) **passed its gate**: analytic face pairing plus `MakeOffsetShape_1` mid-faces give a connected sheet at exactly the mean pair area on the L-bracket and an exact single sheet on the plate; box-tube corners are the partial leg (inner-offset faces end at inner corners, leaving ~1 mm junction gaps for the extension work). It moved to Ready product work as 2.12 with its anchor unchanged (probe `occt-mid-surface.ts`).
+
 Everything previously shipped is tracked in `CHANGELOG.md`, and `AGENTS.md` holds the invariants, traps and verified kernel facts that a future change could break (not per-feature history, which lives in git) — this page is for what's **not** built yet, plus the Non-goals that record why a direction was rejected so it isn't re-proposed.
 
 ## How this file works
@@ -530,6 +532,14 @@ These are outcome groupings, not release numbers. Independent small items can sh
 - **What is left (S):** the cross-repository check — open the exported `.mdpa` in VSCode-MDPA-Preview and confirm both SubModelParts populate. It needs that extension and is not exercised from this repository.
 - **Done when:** that check passes, and KKSS's tutorial links to the page.
 
+#### 2.12 Mid-surface extraction {#mid-surface-extraction}
+
+*Area: Geometry, Meshing. Effort: M. Admitted 2026-12-14 on probe `scripts/probe/examples/occt-mid-surface.ts` (was 3.21; opencascade.js 1.1.1).*
+
+- **Probe result: PASS on the gate (2026-12-14), tube junctions partial.** Analytic pairing (plane pairs under a thin rule t < 0.25·min-extent, coaxial cylinder pairs) is unambiguous on plate (mid area 1200 exact), L-bracket (one sewn shell, area 1725.6637061436 = mean pair area exact, freeEdges 8 = boundary only) and box tube (four exact wall mids, but corners gap ~1 mm — inner-offset faces end at inner corners, so junction extension to the corner midlines is the remaining work). Mid-faces via `MakeOffsetShape_1.PerformByJoin`: inner plane faces offset t/2, OUTER cylinder offset inward (inner-cylinder offset trims to half the bend arc). Variable-thickness walls pair at their own t per wall (bend unpaired when fillet axes offset); `block.stp` yields no pairs under the thin rule. `BRepClass3d_SolidClassifier` does not bind in any tried form — pairing must stay analytic. Full call shapes in `AGENTS.md`.
+- **What ships:** a `midSurface` op producing sheet bodies with a per-face thickness, a Part per distinct thickness, the thickness in the handoff manifest, and a 2-D mesh of the result; junction extension so closed sections (tube) sew into one sheet. The sibling extension reads thickness into shell Properties (cross-repository).
+- **Out of scope:** variable-thickness walls as a solved problem (per-face thickness facts only), and solids that are not thin (the op refuses with the measured ratio).
+
 ### Probe-gated — establish feasibility before estimating
 
 *Admission: a specific hypothesis with a discriminating experiment. Each probe below is a small, self-contained piece of work with a firm **S** estimate of its own; the phases under "If admitted" are what ships if the probe passes, tagged provisionally. A method that accepts arguments but changes nothing is a failed probe.*
@@ -562,7 +572,6 @@ Probes are grouped by area. Each group has its own order table. The order is the
 | 3.15 | B-rep repair by refit | full meshio++ artifact | Re-opens the ShapeFix entry; the decision gate is a real fixture |
 | 3.16 | 3D text through OpenSCAD | — | Re-opens the font entry; first find out whether the WASM has a font |
 | 3.17 | OpenSCAD library staging | — | Re-opens part generators as sourced libraries, not kernel primitives |
-| 3.21 | Mid-surface extraction | — | Shell models are the commonest idealisation this tool cannot prepare |
 | 3.22 | Small-feature detection feeding `defeature` | — | The op exists; finding its input is the missing half |
 | 3.24 | Contact and interface pair detection | — | Reuses the clash machinery; cross-repo, the sibling consumes the pairs |
 | 3.25 | Section properties for profiles and frame members | 3.20 for the member half | Facts only; the profile half is independent |
@@ -632,23 +641,6 @@ None of these depends on another's result.
 - **Decision gate:** *pass* — a BOSL2 gear evaluates through WASM within the kernel watchdog with a bounded staging cost. *Fail* — recorded; the binary stays the route for large libraries.
 - **If admitted (S):** a cap that applies per declared library folder, reported in diagnostics; the Rejected-scope entry gains the pointer.
 - **Out of scope:** bundling any library in the VSIX.
-
-##### 3.21 Mid-surface extraction {#mid-surface-extraction}
-
-*Area: Geometry.*
-
-- **Hypothesis:** for a thin-walled solid whose walls are pairs of offset faces, a sheet body lying midway between each pair, trimmed and sewn at the junctions, can be built with bound OCCT calls, and the wall thickness measured for each sheet can travel to the solver as a shell property.
-- **Evidence today:**
-  - `measure_mesh_thickness` and the wall-thickness facts already find face pairs by ray casting on a tessellation.
-  - `shell` and offset operations are bound and shipped; `addSurfaceFromLines` and the sewing ladder exist.
-  - Nothing turns a solid into sheets: a plate, bracket or sheet-metal part must be meshed with solids, which needs several elements through the thickness or gives a wrong bending stiffness.
-- **Probe (S):**
-  1. On a flat plate, an L-bracket and a box-section tube, pair opposite faces by the existing thickness sampling and check the pairing is unambiguous.
-  2. Build each mid-face by offsetting one face of the pair by half the measured thickness (`BRepOffsetAPI_MakeOffsetShape` or a face offset; confirm which is bound and returns a face), then extend and trim at T- and L-junctions.
-  3. Sew, and compare the sheet's area with the mean of the two faces' areas.
-- **Decision gate:** *pass* — the plate and the L-bracket give a connected sheet within 1 % area; ships for planar and cylindrical walls. *Partial* — sheets are correct but junctions are not joined; ships with the gaps reported and a manual extend. *Fail* — recorded with the failing call.
-- **If admitted (M):** a `midSurface` op producing sheet bodies with a per-face thickness, a Part per distinct thickness, the thickness in the handoff manifest, and a 2-D mesh of the result. The sibling extension reads the thickness into shell Properties (cross-repository).
-- **Out of scope:** variable-thickness walls, and solids that are not thin (the op refuses with the measured ratio).
 
 ##### 3.22 Small-feature detection feeding `defeature` {#small-feature-detection}
 
