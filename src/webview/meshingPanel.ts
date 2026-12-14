@@ -150,6 +150,13 @@ export interface MeshingPanelCallbacks {
     marginMm?: number,
     thickness?: number
   ) => void;
+  /** Extract the flow volume (external enclosure or internal cavity) as a new STEP file with role-set Parts. */
+  onExtractFlowVolume?: (
+    mode: "box" | "cshape" | "internal",
+    upstream: number,
+    downstream: number,
+    lateral: number
+  ) => void;
   /** Attach/detach the viewport transform gizmo on a refinement region (`null` = detach). */
   onEditRegionGizmo?: (index: number | null, mode: "translate" | "scale" | null) => void;
 }
@@ -249,6 +256,12 @@ export class MeshingPanel {
   private readonly wakeMarginInput: HTMLInputElement;
   private readonly wakeThicknessInput: HTMLInputElement;
   private readonly wakeBtn: HTMLButtonElement;
+  private readonly flowVolumeRow: HTMLElement;
+  private readonly flowVolumeModeSelect: HTMLSelectElement;
+  private readonly flowUpstreamInput: HTMLInputElement;
+  private readonly flowDownstreamInput: HTMLInputElement;
+  private readonly flowLateralInput: HTMLInputElement;
+  private readonly flowVolumeBtn: HTMLButtonElement;
   private deviationBtn: HTMLButtonElement | null = null;
   private deviationTolInput: HTMLInputElement | null = null;
   /** Displayed model's volume (null = not a closed volume) / area, for the budget estimate. */
@@ -941,6 +954,66 @@ export class MeshingPanel {
       this.wakeBtn
     );
     form.appendChild(this.wakeRow);
+
+    this.flowVolumeRow = document.createElement("div");
+    this.flowVolumeRow.id = "meshing-flow-volume-row";
+    this.flowVolumeRow.className = "meshing-region-fit-row";
+    this.flowVolumeModeSelect = document.createElement("select");
+    this.flowVolumeModeSelect.id = "meshing-flow-volume-mode";
+    this.flowVolumeModeSelect.setAttribute("aria-label", "Flow volume shape");
+    this.flowVolumeModeSelect.title = "External: the fluid region around the body. Internal: the capped cavity inside a hollow body.";
+    for (const [val, label] of [["box", "Box enclosure"], ["cshape", "C-shape enclosure"], ["internal", "Internal cavity"]] as const) {
+      const opt = document.createElement("option");
+      opt.value = val;
+      opt.textContent = label;
+      this.flowVolumeModeSelect.appendChild(opt);
+    }
+    const flowMarginInput = (id: string, label: string, placeholder: string, title: string): HTMLInputElement => {
+      const input = document.createElement("input");
+      input.id = id;
+      input.type = "text";
+      input.inputMode = "decimal";
+      input.placeholder = placeholder;
+      input.setAttribute("aria-label", label);
+      input.title = title;
+      return input;
+    };
+    this.flowUpstreamInput = flowMarginInput("meshing-flow-upstream", "Flow volume upstream margin in body diagonals", "up (1)", "Upstream enclosure margin in body diagonals (default 1)");
+    this.flowDownstreamInput = flowMarginInput("meshing-flow-downstream", "Flow volume downstream margin in body diagonals", "down (3)", "Downstream enclosure margin in body diagonals (default 3)");
+    this.flowLateralInput = flowMarginInput("meshing-flow-lateral", "Flow volume lateral margin in body diagonals", "lat (0.75)", "Lateral enclosure margin in body diagonals (default 0.75)");
+    const syncFlowMargins = () => {
+      const internal = this.flowVolumeModeSelect.value === "internal";
+      this.flowUpstreamInput.hidden = internal;
+      this.flowDownstreamInput.hidden = internal;
+      this.flowLateralInput.hidden = internal;
+    };
+    this.flowVolumeModeSelect.addEventListener("change", syncFlowMargins);
+    this.flowVolumeBtn = document.createElement("button");
+    this.flowVolumeBtn.id = "meshing-flow-volume-btn";
+    this.flowVolumeBtn.type = "button";
+    this.flowVolumeBtn.textContent = "Extract flow volume…";
+    this.flowVolumeBtn.title = "Write the fluid region as a new STEP file with role-set Parts (the source is never touched)";
+    this.flowVolumeBtn.addEventListener("click", () => {
+      if (!cb.onExtractFlowVolume) return;
+      const mode = this.flowVolumeModeSelect.value as "box" | "cshape" | "internal";
+      const readMargin = (el: HTMLInputElement, label: string, fallback: number): number | null => {
+        const raw = el.value.trim();
+        if (raw === "") return fallback;
+        const v = Number(raw);
+        if (!Number.isFinite(v) || v <= 0) {
+          this.showRegionsNote(`${label} must be a positive number of body diagonals.`, true);
+          return null;
+        }
+        return v;
+      };
+      const upstream = readMargin(this.flowUpstreamInput, "Upstream margin", 1);
+      const downstream = readMargin(this.flowDownstreamInput, "Downstream margin", 3);
+      const lateral = readMargin(this.flowLateralInput, "Lateral margin", 0.75);
+      if (upstream === null || downstream === null || lateral === null) return;
+      cb.onExtractFlowVolume(mode, upstream, downstream, lateral);
+    });
+    this.flowVolumeRow.append(this.flowVolumeModeSelect, this.flowUpstreamInput, this.flowDownstreamInput, this.flowLateralInput, this.flowVolumeBtn);
+    form.appendChild(this.flowVolumeRow);
 
     this.regionHandlesRow = document.createElement("div");
     this.regionHandlesRow.id = "meshing-regions-handles";
@@ -1687,6 +1760,7 @@ export class MeshingPanel {
     this.wakeBtn.disabled = notGmsh;
     const regs = options.refinementRegions ?? [];
     this.regionHandlesRow.hidden = regs.length === 0 || notGmsh || this.sourceKind === "mesh";
+    this.flowVolumeRow.hidden = this.sourceKind === "mesh";
     const prevRegIdx = this.regionHandleSelect.value;
     this.regionHandleSelect.innerHTML = "";
     for (let i = 0; i < regs.length; i++) {

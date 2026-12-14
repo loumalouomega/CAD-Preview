@@ -7013,6 +7013,36 @@ test("wake behind Part: +X posts the exact box, custom flow posts a cylinder, an
   assert(!(await page.isVisible("#meshing-region-fit-row")), "the fit row hides with no Parts");
 });
 
+test("flow volume row: mode switch hides margins for internal, click posts the extract request", async (page) => {
+  await populate(page);
+  await page.evaluate(() => {
+    for (const el of document.querySelectorAll("#meshing-panel .meshing-section.collapsed")) el.classList.remove("collapsed");
+  });
+  await sleep(200);
+  assert(await page.isVisible("#meshing-flow-volume-row"), "the flow volume row is visible for a B-rep source");
+  assert(await page.isVisible("#meshing-flow-upstream"), "upstream margin shows for the box mode");
+  await page.selectOption("#meshing-flow-volume-mode", "internal");
+  await sleep(100);
+  assert(!(await page.isVisible("#meshing-flow-upstream")), "margins hide for the internal cavity mode");
+  await page.selectOption("#meshing-flow-volume-mode", "cshape");
+  await page.fill("#meshing-flow-upstream", "2");
+  await page.fill("#meshing-flow-downstream", "4");
+  await page.fill("#meshing-flow-lateral", "0.5");
+  await page.evaluate(() => (window.__sent.length = 0));
+  await page.click("#meshing-flow-volume-btn");
+  await sleep(200);
+  const sent = await page.evaluate(() => (window.__sent ?? []).filter((m) => m.type === "flowVolumeExtract").at(-1) ?? null);
+  assert(
+    sent && sent.mode === "cshape" && sent.upstream === 2 && sent.downstream === 4 && sent.lateral === 0.5,
+    `the click posts the extract request with the typed margins (got ${JSON.stringify(sent)})`
+  );
+  await page.fill("#meshing-flow-upstream", "-1");
+  await page.evaluate(() => (window.__sent.length = 0));
+  await page.click("#meshing-flow-volume-btn");
+  await sleep(200);
+  assert((await page.evaluate(() => (window.__sent ?? []).filter((m) => m.type === "flowVolumeExtract").length)) === 0, "a bad margin posts nothing");
+});
+
 test("bookmarks: hydrating two bookmarks renders two rows with their names", async (page) => {
   await populate(page);
   await postBookmarks(page, [

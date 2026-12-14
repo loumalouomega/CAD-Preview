@@ -433,6 +433,7 @@ export interface Pipeline {
   convertScadViaWasm: typeof convertScadViaWasm;
   readStepLayerFacts: typeof import("./xcafLayerRead").readStepLayerFactsForBytes;
   readStepPmiFacts: typeof import("./xcafPmiRead").readStepPmiFactsForBytes;
+  extractFlowVolumeModel: typeof import("./flowVolume").extractFlowVolumeModel;
 }
 
 export interface ToolContext {
@@ -6866,6 +6867,68 @@ export async function inspectStepPmiTool(ctx: ToolContext, params: { path: strin
     geometricToleranceCount: facts.geometricToleranceCount,
     labelsWalked: facts.labelsWalked,
     warnings,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// extract_flow_volume (roadmap "Flow volume extraction")
+//
+// Writes the fluid region around (or inside) a B-rep source as a NEW STEP
+// file plus a `<output>.parts.json` sidecar whose Parts are role-set by
+// face classification (inlet/outlet/wall/far-field). The source is never
+// written; outputPath must differ from it and exists only with overwrite.
+
+export async function extractFlowVolumeTool(
+  ctx: ToolContext,
+  params: { path: string; outputPath: string; mode?: string; upstream?: number; downstream?: number; lateral?: number; overwrite?: boolean }
+) {
+  const modelPath = path.resolve(params.path);
+  const route = requireRoute(modelPath);
+  if (route.strategy !== "occt") {
+    return {
+      format: route.format,
+      supported: false as const,
+      warnings: [`${route.format} is not a B-rep source — flow volumes derive from exact B-rep geometry.`],
+    };
+  }
+  const mode = params.mode ?? "box";
+  if (mode !== "box" && mode !== "cshape" && mode !== "internal") {
+    throw new Error(`Invalid mode "${params.mode}" — valid: box, cshape, internal.`);
+  }
+  for (const [nm, v] of [["upstream", params.upstream], ["downstream", params.downstream], ["lateral", params.lateral]] as Array<[string, number | undefined]>) {
+    if (v !== undefined && (!Number.isFinite(v) || v <= 0)) throw new Error(`Flow-volume ${nm} margin must be a positive number of body diagonals.`);
+  }
+  const outputPath = path.resolve(params.outputPath);
+  assertNotSourcePath(modelPath, outputPath);
+  const exists = await fs.access(outputPath).then(() => true, () => false);
+  if (exists && params.overwrite !== true) {
+    throw new Error(`Output "${outputPath}" already exists — pass overwrite: true to replace it.`);
+  }
+  const warnings: string[] = [];
+  const src = await readOcctSource(ctx, modelPath, route, warnings);
+  if (!src.ok) {
+    return { format: route.format, supported: false as const, warnings: [...warnings, src.reason] };
+  }
+  const { ops } = await readEditsResolved(modelPath);
+  const result = await ctx.pipeline.extractFlowVolumeModel?.(
+    ctx.extensionPath,
+    src.bytes,
+    src.format as BRepFormat,
+    ops,
+    { mode, upstream: params.upstream, downstream: params.downstream, lateral: params.lateral }
+  );
+  if (!result) throw new Error("Flow-volume extraction is unavailable in this pipeline.");
+  await fs.writeFile(outputPath, result.bytes);
+  await writeParts(outputPath, result.parts);
+  return {
+    format: route.format,
+    supported: true as const,
+    written: outputPath,
+    bytes: result.bytes.byteLength,
+    mode,
+    parts: result.parts.map((p) => ({ name: p.name, role: p.role ?? null, faces: p.surfaces.length })),
+    facts: result.facts,
+    warnings: [...warnings, ...result.warnings],
   };
 }
 

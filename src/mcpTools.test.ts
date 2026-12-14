@@ -91,6 +91,7 @@ import {
   setMeshOptions,
   createWakeRegion,
   inspectStepPmiTool,
+  extractFlowVolumeTool,
   pinAnnotation,
   saveMeshPreset,
   listMeshPresets,
@@ -257,6 +258,16 @@ const FAKE_XCAF_PMI_FACTS = {
   datumCount: 2,
   geometricToleranceCount: 3,
   labelsWalked: 42,
+};
+
+const FAKE_FLOW_VOLUME_RESULT = {
+  bytes: new Uint8Array([1, 2, 3]),
+  parts: [
+    { name: "Inlet", color: "#e6194b", volumes: [], surfaces: ["face-0"], lines: [], points: [], role: "inlet" as const },
+    { name: "Wall", color: "#3cb44b", volumes: [], surfaces: ["face-1"], lines: [], points: [], role: "wall" as const },
+  ],
+  facts: { mode: "box" as const, solids: 1, faces: 2, volume: 1000, enclosure: { upstream: 1, downstream: 3, lateral: 0.75 }, classified: { inlet: 1, wall: 1 } },
+  warnings: [],
 };
 
 const FAKE_PARTITIONED_MDPA = {
@@ -747,6 +758,7 @@ function fakePipeline(overrides: Partial<Pipeline> = {}): Pipeline {
     }),
     readStepLayerFacts: vi.fn(async () => null),
     readStepPmiFacts: vi.fn(async () => null),
+    extractFlowVolumeModel: vi.fn(async () => FAKE_FLOW_VOLUME_RESULT),
     ...overrides,
   } as Pipeline;
 }
@@ -4715,6 +4727,45 @@ describe("inspect_step_pmi", () => {
     const result = await inspectStepPmiTool(c, { path: stpModel });
     expect(result.supported).toBe(true);
     expect(result.warnings.join(" ")).toMatch(/replayed/);
+  });
+});
+
+describe("extract_flow_volume", () => {
+  const out = () => path.join(dir, "flow.stp");
+
+  it("writes the new STEP and its role-set parts sidecar", async () => {
+    const c = ctx();
+    const result = await extractFlowVolumeTool(c, { path: stpModel, outputPath: out(), mode: "cshape" });
+    expect(result.supported).toBe(true);
+    if (!result.supported) return;
+    expect(result.written).toBe(out());
+    expect(result.mode).toBe("cshape");
+    expect(result.parts.map((p) => p.name)).toEqual(["Inlet", "Wall"]);
+    expect(Array.from(await fs.readFile(out()))).toEqual([1, 2, 3]);
+    const parts = await readParts(out());
+    expect(parts.map((p) => p.name)).toEqual(["Inlet", "Wall"]);
+    expect(parts[0].role).toBe("inlet");
+    expect(c.pipeline.extractFlowVolumeModel).toHaveBeenCalledWith(
+      dir,
+      expect.any(Uint8Array),
+      "step",
+      [],
+      expect.objectContaining({ mode: "cshape" })
+    );
+  });
+
+  it("refuses an existing output without overwrite, and the source path itself", async () => {
+    const c = ctx();
+    await extractFlowVolumeTool(c, { path: stpModel, outputPath: out() });
+    await expect(extractFlowVolumeTool(c, { path: stpModel, outputPath: out() })).rejects.toThrow(/overwrite/);
+    await expect(extractFlowVolumeTool(c, { path: stpModel, outputPath: stpModel })).rejects.toThrow(/source/i);
+  });
+
+  it("refuses a mesh source and an invalid mode", async () => {
+    const c = ctx();
+    const stl = await extractFlowVolumeTool(c, { path: stlModel, outputPath: out() });
+    expect(stl.supported).toBe(false);
+    await expect(extractFlowVolumeTool(c, { path: stpModel, outputPath: out(), mode: "sphere" })).rejects.toThrow(/Invalid mode/);
   });
 });
 

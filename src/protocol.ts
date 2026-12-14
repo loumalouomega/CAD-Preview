@@ -1110,6 +1110,8 @@ export type WebviewToHost =
   | { type: "exportError"; requestId: string; message: string }
   | { type: "meshingChanged"; options: MeshOptions }
   | { type: "meshingGenerate"; requestId: string; options: MeshOptions; stl?: string }
+  /** Extract the flow volume as a new STEP file (host prompts for the destination). External margins are in body diagonals. */
+  | { type: "flowVolumeExtract"; mode: "box" | "cshape" | "internal"; upstream: number; downstream: number; lateral: number }
   /** FE Mesh panel's refinement sweep: mesh the current geometry at each of
    * `sizes` (mm) with `options`' other fields. `stl` is the displayed mesh
    * for a mesh-format source (as for `meshingGenerate`); `writeOutputs` asks

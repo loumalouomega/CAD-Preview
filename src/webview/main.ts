@@ -2159,6 +2159,9 @@ const meshingPanel = new MeshingPanel(document.getElementById("meshing-panel")!,
       `Added ${built.shape} wake behind Part "${part.name}" (flow ${flowLabel}, length ${built.lengthMm} mm, size ${Number(sizeIn.toPrecision(3))} mm)${built.thicknessIgnored ? " — no transition on a cylinder wake" : ""}.`
     );
   },
+  onExtractFlowVolume: (mode, upstream, downstream, lateral) => {
+    post({ type: "flowVolumeExtract", mode, upstream, downstream, lateral });
+  },
   onEditRegionGizmo: (index, mode) => {
     if (index === null || mode === null) {
       activeRegionGizmo = null;

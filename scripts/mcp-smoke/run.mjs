@@ -375,8 +375,8 @@ try {
   assert(capsText.length > 100, "resources/read cad-preview://capabilities returns JSON text");
 
   const tools = (await request("tools/list", {})).tools.map((t) => t.name);
-  assert(tools.length === 118, `tools/list exposes 118 tools (got ${tools.length}: ${tools.join(", ")})`);
-  for (const t of ["select_entities", "check_draft", "check_printability", "list_workspace_models", "check_interference_all", "generate_bom", "generate_hole_table", "render_ops_prefix", "check_tolerance", "inspect_meshio_fields", "pin_annotation", "import_svg", "save_mesh_preset", "list_mesh_presets", "apply_mesh_preset", "compare_mesh_refinement", "export_tessellated_stl", "estimate_mesh_budget", "analyze_passages", "measure_mesh_deviation", "save_sheet_template", "list_sheet_templates", "batch_export", "check_handoff_manifest", "generate_prep_report", "job_status", "job_cancel", "check_brep_health", "list_scad_parameters", "convert_scad", "list_layers", "set_layer", "assign_layer", "segment_mesh_surface", "fit_mesh_to_cad", "mesh_cad_surface", "check_mesh_conformity", "find_mesh_intersections", "measure_mesh_thickness", "select_mesh_region", "analyze_surface_geometry", "mesh_adjacency", "register_meshes", "measure_mesh", "analyze_deviation", "register_landmarks", "find_symmetry_plane", "auto_align_scan", "mesh_sections", "mesh_silhouette", "fit_mesh_curves", "clip_mesh", "offset_mesh_surface", "flip_mesh_normals", "remove_mesh_islands", "constrain_primitives", "write_step_elements", "profile_to_solid", "fit_cad_iterate", "project_to_cad", "grow_prism_layers", "iga_sample", "iga_refine", "iga_evaluate", "check_mesh_quality", "set_configuration", "naca_section", "wing_from_sections", "create_wake_region", "inspect_step_pmi"]) {
+  assert(tools.length === 119, `tools/list exposes 119 tools (got ${tools.length}: ${tools.join(", ")})`);
+  for (const t of ["select_entities", "check_draft", "check_printability", "list_workspace_models", "check_interference_all", "generate_bom", "generate_hole_table", "render_ops_prefix", "check_tolerance", "inspect_meshio_fields", "pin_annotation", "import_svg", "save_mesh_preset", "list_mesh_presets", "apply_mesh_preset", "compare_mesh_refinement", "export_tessellated_stl", "estimate_mesh_budget", "analyze_passages", "measure_mesh_deviation", "save_sheet_template", "list_sheet_templates", "batch_export", "check_handoff_manifest", "generate_prep_report", "job_status", "job_cancel", "check_brep_health", "list_scad_parameters", "convert_scad", "list_layers", "set_layer", "assign_layer", "segment_mesh_surface", "fit_mesh_to_cad", "mesh_cad_surface", "check_mesh_conformity", "find_mesh_intersections", "measure_mesh_thickness", "select_mesh_region", "analyze_surface_geometry", "mesh_adjacency", "register_meshes", "measure_mesh", "analyze_deviation", "register_landmarks", "find_symmetry_plane", "auto_align_scan", "mesh_sections", "mesh_silhouette", "fit_mesh_curves", "clip_mesh", "offset_mesh_surface", "flip_mesh_normals", "remove_mesh_islands", "constrain_primitives", "write_step_elements", "profile_to_solid", "fit_cad_iterate", "project_to_cad", "grow_prism_layers", "iga_sample", "iga_refine", "iga_evaluate", "check_mesh_quality", "set_configuration", "naca_section", "wing_from_sections", "create_wake_region", "inspect_step_pmi", "extract_flow_volume"]) {
     assert(tools.includes(t), `tools/list exposes ${t}`);
   }
 
@@ -9407,6 +9407,69 @@ try {
     assert(meshPmi.supported === false, `inspect_step_pmi refuses a mesh-format source (got ${JSON.stringify(meshPmi).slice(0, 120)})`);
     const brepPmi = await call("inspect_step_pmi", { path: path.join(ROOT, "examples", "BREP", "blank.brep") });
     assert(brepPmi.supported === false, `inspect_step_pmi refuses a non-STEP B-rep source (got ${JSON.stringify(brepPmi).slice(0, 120)})`);
+  }
+
+  // --- Flow volume extraction (roadmap "Flow volume extraction") ------------
+  //
+  // Probe-pinned numbers on bull.stp (diag 185.21 mm): box enclosure
+  // (up 1 / down 3 / lateral 0.75) → 1 solid, 42 faces, volume
+  // 101,952,249.004 (rel err 4e-12 vs box−body), classified inlet 1 /
+  // outlet 1 / wall 36 / far-field 4. C-shape → 44 faces, inlet 2 (curved
+  // face + upstream remnant), volume 88,316,063.73. Internal on the authored
+  // pipe-tee fixture → cavity 44,000 mm³ exact, 3 openings, wall 15.
+  {
+    const flowModel = path.join(dir, "flow-bull.stp");
+    const flowOut = path.join(dir, "flow-bull-volume.stp");
+    const resetFlow = () => {
+      fs.copyFileSync(path.join(ROOT, "examples", "STP", "bull.stp"), flowModel);
+      for (const f of [flowOut, `${flowOut}.parts.json`, `${flowModel}.parts.json`, `${flowModel}.edits.json`]) fs.rmSync(f, { force: true });
+    };
+    resetFlow();
+    const flowBytesBefore = fs.readFileSync(flowModel);
+    const flowBox = await callWithCleanRetry("extract_flow_volume", { path: flowModel, outputPath: flowOut, mode: "box" }, resetFlow);
+    assert(flowBox.supported === true && flowBox.written === flowOut, `box flow volume written (got ${JSON.stringify(flowBox).slice(0, 160)})`);
+    assert(flowBox.facts.solids === 1 && flowBox.facts.faces === 42, `box flow is one solid of 42 faces (got ${JSON.stringify(flowBox.facts)})`);
+    assert(Math.abs(flowBox.facts.volume - 101952249.004) / 101952249.004 < 1e-6, `box flow volume matches the probe (got ${flowBox.facts.volume})`);
+    assert(flowBox.facts.classified.wall === 36 && flowBox.facts.classified.inlet === 1 && flowBox.facts.classified.outlet === 1 && flowBox.facts.classified["far-field"] === 4, `box faces classified (got ${JSON.stringify(flowBox.facts.classified)})`);
+    const flowParts = (await call("get_state", { path: flowOut })).parts;
+    assert(flowParts.map((p) => p.name).join(",") === "Inlet,Outlet,Wall,Far field", `role-set Parts persisted beside the output (got ${JSON.stringify(flowParts.map((p) => p.name))})`);
+    assert(flowParts.find((p) => p.name === "Wall")?.role === "wall" && flowParts.find((p) => p.name === "Wall")?.surfaces.length === 36, "the Wall part carries the 36 body faces with its role");
+    const flowMass = await call("get_mass_properties", { path: flowOut, entityId: "solid-0" });
+    assert(Math.abs(flowMass.volume - flowBox.facts.volume) / flowBox.facts.volume < 1e-6, `the written STEP reopens at the same volume (got ${flowMass.volume})`);
+    assert(fs.readFileSync(flowModel).equals(flowBytesBefore), "the source bytes are unchanged by extract_flow_volume");
+
+    // Existing output refused without overwrite.
+    const flowAgain = await callTolerant("extract_flow_volume", { path: flowModel, outputPath: flowOut, mode: "box" });
+    assert(flowAgain.error !== undefined && /already exists/.test(flowAgain.error), `an existing output is refused by name (got ${JSON.stringify(flowAgain).slice(0, 160)})`);
+
+    // C-shape on a fresh copy/output.
+    resetFlow();
+    const flowC = await callWithCleanRetry("extract_flow_volume", { path: flowModel, outputPath: flowOut, mode: "cshape" }, resetFlow);
+    assert(flowC.supported === true && flowC.facts.faces === 44 && flowC.facts.classified.inlet === 2, `cshape flow classified (got ${JSON.stringify(flowC.facts)})`);
+    assert(Math.abs(flowC.facts.volume - 88316063.726) / 88316063.726 < 1e-6, `cshape volume matches the probe (got ${flowC.facts.volume})`);
+
+    // Internal cavity on the authored pipe tee (3 openings, volume 44,000 exact).
+    const teeModel = path.join(dir, "pipe-tee.stp");
+    const teeOut = path.join(dir, "pipe-tee-cavity.stp");
+    const resetTee = () => {
+      fs.copyFileSync(path.join(ROOT, "examples", "STP", "pipe-tee.stp"), teeModel);
+      for (const f of [teeOut, `${teeOut}.parts.json`]) fs.rmSync(f, { force: true });
+    };
+    resetTee();
+    const teeFlow = await callWithCleanRetry("extract_flow_volume", { path: teeModel, outputPath: teeOut, mode: "internal" }, resetTee);
+    assert(teeFlow.supported === true && teeFlow.facts.openingsFound === 3, `tee cavity found 3 openings (got ${JSON.stringify(teeFlow.facts)})`);
+    assert(Math.abs(teeFlow.facts.volume - 44000) / 44000 < 1e-9, `tee cavity volume is exact (got ${teeFlow.facts.volume})`);
+    assert(teeFlow.facts.classified.wall === 15 && teeFlow.facts.classified.inlet === 1 && teeFlow.facts.classified.outlet === 2, `tee faces classified (got ${JSON.stringify(teeFlow.facts.classified)})`);
+
+    // Internal on a solid body refuses by name (no closable cavity).
+    resetFlow();
+    const bullInternal = await callTolerant("extract_flow_volume", { path: flowModel, outputPath: flowOut, mode: "internal" });
+    assert(bullInternal.error !== undefined && /did not sew closed|No capped openings/.test(bullInternal.error), `internal on a solid body refuses by name (got ${JSON.stringify(bullInternal).slice(0, 200)})`);
+    assert(!fs.existsSync(flowOut), "a refused extraction writes nothing");
+
+    // Mesh source refused without touching the pipeline output.
+    const meshFlow = await call("extract_flow_volume", { path: path.join(ROOT, "examples", "STL", "cube.stl"), outputPath: flowOut });
+    assert(meshFlow.supported === false, `extract_flow_volume refuses a mesh-format source (got ${JSON.stringify(meshFlow).slice(0, 120)})`);
   }
 
   // --- loft guide rail (resampled-intermediate fallback) ------------------

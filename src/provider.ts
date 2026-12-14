@@ -2787,6 +2787,47 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
       }
 
       /**
+       * Extract flow volume (roadmap "Flow volume extraction"): writes the
+       * fluid region as a NEW STEP beside the source (save dialog), with a
+       * role-set parts sidecar. The source document is never written. B-rep
+       * only — the panel hides the row for mesh sources, and this re-checks.
+       */
+      if (msg.type === "flowVolumeExtract") {
+        try {
+          if (!route || route.strategy !== "occt") throw new Error("Flow volume extraction needs a B-rep source.");
+          const baseName = document.uri.path.slice(document.uri.path.lastIndexOf("/") + 1).replace(/\.[^.]+$/, "");
+          const saveUri = await vscode.window.showSaveDialog({
+            defaultUri: vscode.Uri.joinPath(document.uri, "..", `${baseName}-flow-volume.step`),
+            filters: { "STEP files": ["step"] },
+          });
+          if (!saveUri) return;
+          if (saveUri.fsPath === document.uri.fsPath) {
+            throw new Error("Choose a different name — the flow volume is written as a new file, never over the source.");
+          }
+          const scadWarnings: string[] = [];
+          const src = await this.readOcctSource(document.uri, route.format, scadWarnings);
+          const tailOps = resolvePlaneRefs(replayTail(effectiveEdits(), currentBakedThrough), currentPlanes).ops;
+          const result = await this.docPipeline(document.uri).extractFlowVolumeModel(
+            this.context.extensionPath,
+            src.bytes,
+            src.format as Extract<CadFormat, "step" | "iges" | "brep" | "csg">,
+            tailOps,
+            { mode: msg.mode, upstream: msg.upstream, downstream: msg.downstream, lateral: msg.lateral }
+          );
+          await vscode.workspace.fs.writeFile(saveUri, result.bytes);
+          await writeParts(saveUri, result.parts);
+          for (const w of [...scadWarnings, ...result.warnings]) post({ type: "status", text: w });
+          post({
+            type: "status",
+            text: `Flow volume (${result.facts.mode}) written to ${saveUri.fsPath} — ${result.parts.length} role-set Part(s), volume ${Number(result.facts.volume.toPrecision(4))} mm³.`,
+          });
+        } catch (err) {
+          post({ type: "error", message: `Flow volume extraction failed: ${(err as Error).message}` });
+        }
+        return;
+      }
+
+      /**
        * FE Mesh panel's refinement sweep (roadmap Tier 1 "Parity gaps"): the
        * interactive half of `compare_mesh_refinement`. One input resolution
        * for the whole sweep, then the SAME `runMeshSweep` loop the tool runs,

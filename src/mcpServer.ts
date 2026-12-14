@@ -147,6 +147,7 @@ import {
   setMeshOptions,
   createWakeRegion,
   inspectStepPmiTool,
+  extractFlowVolumeTool,
   generateMeshTool,
   exportMeshTool,
   cadJobStatusTool,
@@ -309,6 +310,7 @@ export const MCP_WRITE_TOOLS: ReadonlySet<string> = new Set([
   "remesh_mesh",
   "transform_mesh",
   "promote_mesh_to_brep",
+  "extract_flow_volume",
   "repair_mesh",
   "fit_mesh_to_cad",
   "mesh_cad_surface",
@@ -2659,6 +2661,26 @@ server.registerTool(
     inputSchema: { path: modelPath },
   },
   wrap((args: { path: string }) => inspectStepPmiTool(ctx, args))
+);
+
+server.registerTool(
+  "extract_flow_volume",
+  {
+    description:
+      "Write the fluid region around (or inside) a B-rep source as a NEW STEP file (outputPath, never the source) with a `<output>.parts.json` sidecar whose Parts are role-set by face classification (inlet/outlet/wall/far-field). Modes: box (external bounding-box enclosure minus the body), cshape (half-cylinder upstream fused to a downstream box, minus the body), internal (cavity capped from its opening loops and sewn). Enclosure margins are multiples of the body diagonal (upstream 1, downstream 3, lateral 0.75 by default).",
+    inputSchema: {
+      path: modelPath,
+      outputPath: z.string().describe("Absolute path of the new STEP file to write (must not be the source path)"),
+      mode: z.enum(["box", "cshape", "internal"]).optional().describe("Enclosure shape (default box)"),
+      upstream: z.number().optional().describe("Upstream enclosure margin in body diagonals (default 1)"),
+      downstream: z.number().optional().describe("Downstream enclosure margin in body diagonals (default 3)"),
+      lateral: z.number().optional().describe("Lateral enclosure margin in body diagonals (default 0.75)"),
+      overwrite: z.boolean().optional().describe("Replace outputPath if it exists (default false)"),
+    },
+  },
+  wrap((args: { path: string; outputPath: string; mode?: "box" | "cshape" | "internal"; upstream?: number; downstream?: number; lateral?: number; overwrite?: boolean }) =>
+    extractFlowVolumeTool(ctx, args)
+  )
 );
 
 const presetLibraryPath = z.string().describe("Absolute path to the mesh-preset library JSON file (you name it; it is created on first save)");

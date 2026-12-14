@@ -82,6 +82,8 @@ STEP (ISO 10303) is the most common exchange format for CAD. CAD Preview reads A
 
 **Layers and materials.** Layers and materials a STEP carries become Parts on first load, when the document is unedited and no Parts exist yet (`src/xcafLayerRead.ts` + `src/xcafLayerParts.ts`): one Part per layer naming its solids, material density carried onto the Part (driving BOM and mass), a materialled solid on no layer grouped under its material. Correlation to `solid-N`/`face-N` is by geometry like colours, so a repositioned assembly component stays unmatched and is counted, never guessed. They are ordinary Parts afterwards — editable, deletable, and meshed as physical groups — and a reopen never duplicates them. The headless `load_model` does the same.
 
+**Flow volume.** The fluid region around (or inside) a STEP body can be extracted into a NEW STEP file (`extract_flow_volume`, or **Extract flow volume…** in the FE Mesh panel): a box or C-shape enclosure minus the body, or the internal cavity capped from its openings. The output carries role-set Parts (inlet/outlet/wall/far-field) in a `<output>.parts.json` sidecar; the source file is never written. Margins are multiples of the body diagonal.
+
 **PMI.** The PMI a STEP (AP242) file carries is listed read-only — dimension values with their tolerance bands, datum names, and the geometric-tolerance count — in the Measure menu on an unedited document, and headlessly via `inspect_step_pmi` (`src/xcafPmiRead.ts`). These are facts about the source file only: nothing is pinned, shown as a measurement overlay, or written anywhere, and they clear once an edit is replayed. Geometric tolerance *values* cannot be read in this build (`XCAFDoc_GeomTolerance` is unbound), so they are counted, never valued.
 
 ### IGES

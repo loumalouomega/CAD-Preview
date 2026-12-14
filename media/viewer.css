@@ -6224,6 +6224,19 @@ body.ribbon-compact #ribbon .ribbon-more-item .ribbon-label {
 .meshing-region-fit-row #meshing-wake-thickness {
   width: 78px;
 }
+#meshing-flow-volume-row[hidden] {
+  display: none;
+}
+.meshing-region-fit-row #meshing-flow-upstream,
+.meshing-region-fit-row #meshing-flow-downstream,
+.meshing-region-fit-row #meshing-flow-lateral {
+  width: 78px;
+}
+.meshing-region-fit-row #meshing-flow-upstream[hidden],
+.meshing-region-fit-row #meshing-flow-downstream[hidden],
+.meshing-region-fit-row #meshing-flow-lateral[hidden] {
+  display: none;
+}
 #meshing-region-fit-row[hidden],
 #meshing-wake-row[hidden] {
   display: none;
