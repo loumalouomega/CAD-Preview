@@ -109,6 +109,8 @@ Existing implementation references were checked against the repository where not
 
 **Closed 2026-12-14 (curvature, minimum radius and isocurve overlays).** Extension, not a planning review: nothing was re-ranked and no other open ID changed. 2.9 shipped: a Curvature panel in Advanced ▸ Analysis (B-rep only; Gaussian/mean/max/min colour map over per-vertex SLProps samples with undefined vertices uncoloured, UV iso-line toggle, per-face minimum-radius list with hover highlight) and the headless `check_curvature` facts tool (120 tools), both over the one kernel builder `computeCurvature` (`src/curvature.ts`, compute-once-and-cache: field switches and the iso toggle recolour locally). `mcp:smoke` pins the analytic radii live (sphere r10 → 10 with exactly the 4 pole vertices undefined; cylinder r5 side → 5 with planar caps null; bull face-1 → 14.4272).
 
+**Probed 2026-12-14 (sheet-metal flat pattern pass; admitted as Ready product work).** Extension, not a planning review: nothing was re-ranked and no other open ID changed. 3.19 (sheet-metal flat pattern of an imported part) **passed**: coaxial bend-pair detection (Δr = t exactly) and outer-skin straights reproduce the analytic flat length at K = 0.33 and K = 0.5 with zero error on authored L/U fixtures, rigid flange rotation lands coplanar with straights preserved, and the refusal legs (bull.stp, variable thickness, sphere bend, closed tube) all refuse by name. It moved to Ready product work as 2.10 with its anchor unchanged (probe `occt-sheet-metal.ts`).
+
 Everything previously shipped is tracked in `CHANGELOG.md`, and `AGENTS.md` holds the invariants, traps and verified kernel facts that a future change could break (not per-feature history, which lives in git) — this page is for what's **not** built yet, plus the Non-goals that record why a direction was rejected so it isn't re-proposed.
 
 ## How this file works
@@ -368,7 +370,7 @@ One project, read from its documentation and a screenshot. Nothing was built or 
 | Named appearances and material assignment | SolidCraft | Shipped (Named materials in the Parts panel, 2.42, removed); textures and PBR looks are not proposed |
 | "Report a bug" in the header; Create Issue from a feature error as an editable draft; crash reports that are never sent automatically | SolidCraft | Issue draft from a failure (2.43, shipped and removed) |
 | Start view with sample cards and recent items | SolidCraft | Welcome walkthrough and samples (2.44, shipped and removed). VS Code supplies recent files |
-| Sheet metal: unfold, flat pattern, DXF and bend-table export | SolidCraft | [Sheet-metal flat pattern](#sheet-metal-flat-pattern) (3.19, probe), framed as unfolding an *imported* part; authoring flanges, hems and reliefs is not proposed |
+| Sheet metal: unfold, flat pattern, DXF and bend-table export | SolidCraft | [Sheet-metal flat pattern](#sheet-metal-flat-pattern) (2.10), framed as unfolding an *imported* part; authoring flanges, hems and reliefs is not proposed |
 | Weldments: frame members along a skeleton, from a profile library | SolidCraft | [Frame members along wireframe edges](#frame-members-along-edges) (3.20, probe) |
 | On-canvas drag handles with value boxes (extrude distance, fillet radius, shell thickness, hole depth) | SolidCraft | [On-canvas parameter handles](#on-canvas-parameter-handles) (5.5, probe). Already shipped: the transform gizmo, which sets the precedent |
 | Joints, motion studies, contact sets | SolidCraft | [Kinematic mates and pose-swept clearance](#kinematic-mates-and-pose-sweeps) (6.3), which now cites SolidCraft as evidence too |
@@ -522,6 +524,14 @@ These are outcome groupings, not release numbers. Independent small items can sh
 - **What is left (S):** the cross-repository check — open the exported `.mdpa` in VSCode-MDPA-Preview and confirm both SubModelParts populate. It needs that extension and is not exercised from this repository.
 - **Done when:** that check passes, and KKSS's tutorial links to the page.
 
+#### 2.10 Sheet-metal flat pattern of an imported part {#sheet-metal-flat-pattern}
+
+*Area: Geometry, Drawings. Effort: M. Admitted 2026-12-14 on probe `scripts/probe/examples/occt-sheet-metal.ts` (was 3.19; opencascade.js 1.1.1).*
+
+- **Probe result: PASS (2026-12-14), all legs.** Authored L-bracket and U-channel (box-minus-box + fillets, t=2, r=3/R=5) detect as coaxial cylinder pairs with Δr exactly t=2; outer-skin straights (plane faces tangent to the outer cylinder) sum to 80 / 120 exactly; flat length = straights + Σ(r + K·t)·θ matches analytic at K=0.33 and K=0.5 with error 0 on both fixtures; rigid rotation of a flange plane about the bend axis lands coplanar with its straight preserved exactly. Refusals observed by name: `bull.stp` (no cylinders — 36 freeform faces, zero pairs), variable thickness (walls 3/2 puts fillet axes 1 mm apart, no pair forms), sphere-cut bend (sphere face where the pair should be), closed square tube (4 pairs in a cycle). Theta comes from the adaptor's U-parameter span (V runs along the axis). Full call shapes in `AGENTS.md`.
+- **What ships:** an `unfold_sheet_metal` tool (facts: thickness, bend count/radii/angles, flat bounding box) writing DXF with bend lines on their own layer and a bend table, plus an Advanced ▸ Analysis panel previewing the flat pattern as a drawing — one kernel builder behind both. B-rep sources only; the refusals above ship as named diagnostics.
+- **Out of scope:** flanges, hems, reliefs, rips, refold, sheet-metal authoring rules.
+
 ### Probe-gated — establish feasibility before estimating
 
 *Admission: a specific hypothesis with a discriminating experiment. Each probe below is a small, self-contained piece of work with a firm **S** estimate of its own; the phases under "If admitted" are what ships if the probe passes, tagged provisionally. A method that accepts arguments but changes nothing is a failed probe.*
@@ -554,7 +564,6 @@ Probes are grouped by area. Each group has its own order table. The order is the
 | 3.15 | B-rep repair by refit | full meshio++ artifact | Re-opens the ShapeFix entry; the decision gate is a real fixture |
 | 3.16 | 3D text through OpenSCAD | — | Re-opens the font entry; first find out whether the WASM has a font |
 | 3.17 | OpenSCAD library staging | — | Re-opens part generators as sourced libraries, not kernel primitives |
-| 3.19 | Sheet-metal flat pattern of an imported part | — | Reuses `wrap`'s develop step; the bend detection is the unknown |
 | 3.20 | Frame members along wireframe edges | — | Sweeps and booleans are verified; corner trims are the unknown |
 | 3.21 | Mid-surface extraction | — | Shell models are the commonest idealisation this tool cannot prepare |
 | 3.22 | Small-feature detection feeding `defeature` | — | The op exists; finding its input is the missing half |
@@ -626,27 +635,6 @@ None of these depends on another's result.
 - **Decision gate:** *pass* — a BOSL2 gear evaluates through WASM within the kernel watchdog with a bounded staging cost. *Fail* — recorded; the binary stays the route for large libraries.
 - **If admitted (S):** a cap that applies per declared library folder, reported in diagnostics; the Rejected-scope entry gains the pointer.
 - **Out of scope:** bundling any library in the VSIX.
-
-##### 3.19 Sheet-metal flat pattern of an imported part {#sheet-metal-flat-pattern}
-
-*Area: Geometry, Drawings.*
-
-- **Hypothesis:** a constant-thickness B-rep built from planar faces joined by cylindrical bends, as any sheet-metal CAD exports to STEP, can be unfolded into a flat pattern with a K-factor bend allowance. The pattern would be emitted as DXF through the drawing writer. This is *preparing an existing part for manufacture*, not authoring sheet metal.
-- **Evidence today:**
-  - `wrap` already develops cylindrical and conical faces to the plane and back, and records the analytic parameters.
-  - The DXF writer, with layers, is shipped (`drawingSheet.ts`).
-  - `check_brep_health` and face classification (`BRepAdaptor_Surface_2(...).GetType()`) can tell planes from cylinders.
-  - SolidCraft's sheet metal covers unfold, flat pattern, DXF and bend-table export.
-- **Probe (S):**
-  1. Build a test L-bracket and a U-channel with the existing ops: box, `shell` and fillets of the inner radius r with thickness t. Detect the "A-side" face set and the bends, where each bend is a pair of coaxial cylinders whose radii differ by t.
-  2. Unfold. Each bend becomes a strip of width (r + K·t)·θ, and the flanges rotate rigidly about the bend lines (`BRepBuilderAPI_Transform_2`, the verified call shape).
-  3. Compare the flat outline's length with the analytic flat length for K = 0.33 and K = 0.5 (±1e-6).
-  4. Refuse with a reason: variable thickness, a non-cylindrical bend, or a pattern that overlaps itself.
-- **Decision gate:**
-  - **Pass:** analytic lengths on both fixtures, and clean refusals on a non-sheet part (`bull.stp`).
-  - **Fail:** recorded under Rejected scope with the case that broke it.
-- **If admitted (M):** an `unfold_sheet_metal` tool (facts: thickness, bend count, radii, angles, flat bounding box) with DXF output, bend lines on their own layer and a bend table. An Advanced ▸ Analysis panel that previews the flat pattern as a drawing.
-- **Out of scope:** flanges, hems, reliefs, rips, refold, and sheet-metal rules as authoring features.
 
 ##### 3.20 Frame members along wireframe edges {#frame-members-along-edges}
 
