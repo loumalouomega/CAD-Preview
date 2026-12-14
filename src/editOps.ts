@@ -203,6 +203,25 @@ export interface WrapOp {
   thickness: number; variant: "emboss" | "engrave" | "standalone";
   targets?: string[];
 }
+/** Profile dimensions snapshotted into a `frameMembers` op (resolved from a named starter/caller profile at build time, so replay never depends on the table). */
+export interface FrameProfileSpec {
+  section: "tube" | "bar" | "angle";
+  widthMm: number; heightMm: number; wallMm: number;
+}
+/**
+ * Weldment-style frame: sweep a standard profile along each selected
+ * straight skeleton edge and trim the joints (mitre bisector planes or
+ * butt terminations, planned by `frameMembers.ts`). B-rep only.
+ */
+export interface FrameMembersOp {
+  op: "frameMembers";
+  edgeIds: string[];
+  profile: FrameProfileSpec;
+  /** Profile rotation about each member axis, degrees (default 0). */
+  angleDeg?: number;
+  /** Joint style at degree-2 vertices (default "mitre"). */
+  corner?: "mitre" | "butt";
+}
 /** Add a box centred at `center` with full extents `size`. A cube is a box with equal `size` components. */
 export interface AddBoxOp { op: "addBox"; center: Vec3; size: Vec3; }
 /** Add a sphere of `radius` centred at `center`. */
@@ -354,7 +373,7 @@ export type EditOp = (
   | BooleanOp | FilletOp | ChamferOp
   | ExtrudeOp | RevolveOp | SweepOp | LoftOp
   | ExplodeOp | MateOp
-   | ShellOp | DraftOp | DefeatureOp | UnifySameDomainOp | SplitByPlaneOp | SplitFaceOp | SectionOp | RibOp | WrapOp
+   | ShellOp | DraftOp | DefeatureOp | UnifySameDomainOp | SplitByPlaneOp | SplitFaceOp | SectionOp | RibOp | WrapOp | FrameMembersOp
   | AddBoxOp | AddSphereOp | AddCylinderOp | AddConeOp | AddTorusOp | AddPrismOp
   | AddWedgeOp | AddHoleOp | AddCounterboreHoleOp | AddCountersinkHoleOp
   | AddCircleProfileOp | AddRectangleProfileOp | AddPolygonProfileOp
@@ -500,6 +519,7 @@ export const QUERYABLE_OPERAND_FIELDS: Record<EditOpKind, readonly string[]> = {
   shell: ["openingFaces"], draft: ["faces"], defeature: ["faces"], unifySameDomain: [], splitByPlane: ["targets"], splitFace: ["face", "edgeIds"], section: ["targets"],
   rib: ["spineEdges", "upTo"],
   wrap: ["profile", "targets"],
+  frameMembers: ["edgeIds"],
   addBox: [], addSphere: [], addCylinder: [], addCone: [], addTorus: [], addPrism: [],
   addWedge: [], addHole: ["targets"], addCounterboreHole: ["targets"], addCountersinkHole: ["targets"],
   addCircleProfile: [], addRectangleProfile: [], addPolygonProfile: [],
@@ -565,7 +585,7 @@ export type OutcomeFail = ((diagnostic: string, hint?: string) => void) & {
 /** Ops that change topology and therefore reassign `face-N`/`edge-N` ids on reload. */
 export const TOPOLOGY_CHANGING_OPS: ReadonlySet<EditOpKind> = new Set([
   "boolean", "fillet", "chamfer", "extrude", "revolve", "sweep", "loft",
-  "shell", "draft", "defeature", "unifySameDomain", "splitByPlane", "splitFace", "section", "rib", "wrap",
+  "shell", "draft", "defeature", "unifySameDomain", "splitByPlane", "splitFace", "section", "rib", "wrap", "frameMembers",
   "addBox", "addSphere", "addCylinder", "addCone", "addTorus", "addPrism",
   "addWedge", "addHole", "addCounterboreHole", "addCountersinkHole",
   "addCircleProfile", "addRectangleProfile", "addPolygonProfile",
@@ -580,7 +600,7 @@ export const TOPOLOGY_CHANGING_OPS: ReadonlySet<EditOpKind> = new Set([
  * The hole family is deliberately NOT here — the mesh engine cuts holes via CSG. */
 export const BREP_ONLY_OPS: ReadonlySet<EditOpKind> = new Set([
   "fillet", "chamfer", "extrude", "revolve", "sweep", "loft", "mate",
-  "shell", "draft", "defeature", "unifySameDomain", "splitByPlane", "splitFace", "section", "rib", "wrap",
+  "shell", "draft", "defeature", "unifySameDomain", "splitByPlane", "splitFace", "section", "rib", "wrap", "frameMembers",
   "addWedge",
   "addCircleProfile", "addRectangleProfile", "addPolygonProfile",
   "addEllipseProfile", "addRoundedRectangleProfile", "addSlotProfile", "addTrapezoidProfile",
@@ -1423,6 +1443,28 @@ function validateEditOpCore(raw: unknown): EditOp | null {
       if (o.target === "cone") out.halfAngleDeg = o.halfAngleDeg as number;
       if (targets) out.targets = targets;
       return out;
+    }
+    case "frameMembers": {
+      const edgeIds = asEdgeIdArray(o.edgeIds);
+      if (!edgeIds) return null;
+      const p = o.profile;
+      if (!p || typeof p !== "object" || Array.isArray(p)) return null;
+      const pr = p as Record<string, unknown>;
+      const { section, widthMm, heightMm, wallMm } = pr;
+      if (section !== "tube" && section !== "bar" && section !== "angle") return null;
+      if (!isPositive(widthMm) || !isPositive(heightMm) || !isFiniteNumber(wallMm) || (wallMm as number) < 0) return null;
+      const w = widthMm as number, h = heightMm as number, t = wallMm as number;
+      if (section === "tube" && !(t > 0 && 2 * t < Math.min(w, h))) return null;
+      if (section === "angle" && !(t > 0 && t < Math.min(w, h))) return null;
+      if (section === "bar" && t !== 0) return null;
+      if (o.angleDeg !== undefined && !isFiniteNumber(o.angleDeg)) return null;
+      if (o.corner !== undefined && o.corner !== "mitre" && o.corner !== "butt") return null;
+      return {
+        op: "frameMembers", edgeIds,
+        profile: { section, widthMm: w, heightMm: h, wallMm: t },
+        ...(isFiniteNumber(o.angleDeg) ? { angleDeg: o.angleDeg as number } : {}),
+        ...(o.corner !== undefined ? { corner: o.corner } : {}),
+      };
     }
     case "addBox": {
       const center = asVec3(o.center);

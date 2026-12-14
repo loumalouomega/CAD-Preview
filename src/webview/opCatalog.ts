@@ -21,7 +21,7 @@ export type PanelOpId =
   // EDIT — refine
   | "fillet" | "chamfer"
   // EDIT — features
-  | "extrude" | "revolve" | "sweep" | "loft" | "rib" | "wrap"
+  | "extrude" | "revolve" | "sweep" | "loft" | "rib" | "wrap" | "frameMembers"
   // EDIT — modify
   | "shell" | "draft" | "defeature" | "unifySameDomain" | "splitByPlane" | "splitFace" | "section" | "drill"
   // EDIT — assembly
@@ -188,6 +188,7 @@ export const OP_CATALOG: {
         entry("loft", "Loft", ["loft"]),
         entry("rib", "Rib", ["rib"]),
         entry("wrap", "Wrap", ["wrap"]),
+        entry("frameMembers", "Frame", ["frameMembers"]),
       ],
     },
     {
@@ -294,6 +295,10 @@ function describeOpBase(op: EditOp): string {
     case "wrap": {
       const w = op as Extract<EditOp, { op: "wrap" }>;
       return `Wrap ${w.profile} → ${w.target} r=${w.radius} t=${w.thickness} (${w.variant})`;
+    }
+    case "frameMembers": {
+      const f = op as Extract<EditOp, { op: "frameMembers" }>;
+      return `Frame ${f.edgeIds.length} × ${f.profile.section} ${f.profile.widthMm}×${f.profile.heightMm}${f.profile.section === "bar" ? "" : `×${f.profile.wallMm}`} (${f.corner ?? "mitre"})`;
     }
     case "revolve": return `Revolve ${profileLabel(op)} ${op.angleDeg}°${thinLabel(op)}`;
     case "sweep": return `Sweep ${profileLabel(op)} → ${op.path}${thinLabel(op)}`;
@@ -408,6 +413,8 @@ export function referencedEntities(op: EditOp): string[] {
       return [...op.spineEdges, op.upTo];
     case "wrap":
       return op.targets ? [op.profile, ...op.targets] : [op.profile];
+    case "frameMembers":
+      return [...op.edgeIds];
     case "extrude":
       return [...profileOperandIds(op), ...((op as any).upToFace ? [(op as any).upToFace as string] : [])];
     case "revolve":

@@ -1,4 +1,4 @@
-import type { EditOp, EditOpKind, ExprMap, Vec3, OpOutcome, PointRef, PointRefs } from "../editOps";
+import type { EditOp, EditOpKind, ExprMap, Vec3, OpOutcome, PointRef, PointRefs, FrameProfileSpec } from "../editOps";
 import { GUIDE_KINDS, pointRefSpec } from "../editOps";
 import type { ConstructionPlane } from "../protocol";
 import type { OpBucket } from "../opBuckets";
@@ -10,6 +10,7 @@ import { OP_CATALOG, describeOp, type CatalogCategory, type PanelOpId } from "./
 import { QUERYABLE_PANEL_FORMS, catalogLocation, allCatalogEntries } from "./opCatalog";
 import { OP_ICONS } from "./opIcons";
 import { allHoleSizes, depthPresetsFor, findHoleSize } from "../holeStandards";
+import { STARTER_FRAME_PROFILES, type FrameProfile } from "../frameMembers";
 import { TOOLBAR_ICONS } from "../toolbarIcons";
 import { glyph } from "../uiGlyphs";
 import { attachExpressionAutocomplete } from "./expressionAutocomplete";
@@ -46,6 +47,10 @@ export type FeatureDraft = (
       kind: "wrap"; target: "cylinder" | "cone"; axisPoint: Vec3; axisDir: Vec3;
       radius: number; halfAngleDeg: number; thickness: number;
       variant: "emboss" | "engrave" | "standalone";
+    }
+  | {
+      kind: "frameMembers"; profile: FrameProfileSpec;
+      angleDeg: number; corner: "mitre" | "butt";
     }
 ) & { exprs?: ExprMap; thin?: number; thinOuter?: number; pickRaw?: string };
 
@@ -1481,6 +1486,28 @@ export class EditsPanel {
           variant: this.readEnum("variant", "standalone") as "emboss" | "engrave" | "standalone",
         }), (d) => this.cb.onApplyFeature(d));
         break;
+      case "frameMembers": {
+        f.appendChild(this.hint("Sweeps the profile along the selected straight edges (Line mode) and trims the joints"));
+        const profileOptions: Array<readonly [string, string]> = STARTER_FRAME_PROFILES.map((p) => [
+          p.name,
+          `${p.name} (${p.section} ${p.widthMm}×${p.heightMm}${p.section === "bar" ? "" : `×${p.wallMm}`} mm)`,
+        ]);
+        f.appendChild(this.enumField("frameProfile", "Profile", profileOptions, STARTER_FRAME_PROFILES[0].name));
+        f.appendChild(this.numField("angleDeg", "Orientation°", 0));
+        f.appendChild(this.enumField("corner", "Corners", [["mitre", "Mitre"], ["butt", "Butt"]], "mitre"));
+        f.appendChild(this.hint("Mitre trims two-member corners on the bisector plane; Butt runs the longer member through. A vertex joining 3+ members refuses by name."));
+        this.applyButtonDraft("Apply", "Build the frame from the selected skeleton edges", (): FeatureDraft => {
+          const chosen: FrameProfile =
+            STARTER_FRAME_PROFILES.find((p) => p.name === this.readEnum("frameProfile", STARTER_FRAME_PROFILES[0].name)) ?? STARTER_FRAME_PROFILES[0];
+          return {
+            kind: "frameMembers",
+            profile: { section: chosen.section, widthMm: chosen.widthMm, heightMm: chosen.heightMm, wallMm: chosen.wallMm },
+            angleDeg: this.readNum("angleDeg"),
+            corner: this.readEnum("corner", "mitre") as "mitre" | "butt",
+          };
+        }, (d) => this.cb.onApplyFeature(d));
+        break;
+      }
 
       // ── EDIT · modify ──
       case "shell":

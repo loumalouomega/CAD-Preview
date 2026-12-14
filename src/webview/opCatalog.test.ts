@@ -64,6 +64,7 @@ const REPRESENTATIVE_OPS: Record<EditOpKind, EditOp> = {
   patternLinear: { op: "patternLinear", targets: ["solid-0"], direction: [1, 0, 0], spacing: 10, count: 4 },
   patternCircular: { op: "patternCircular", targets: ["solid-0"], axisPoint: [0, 0, 0], axisDir: [0, 0, 1], angleDeg: 60, count: 6 },
   drill: { op: "drill", targets: ["solid-0"], profile: "face-0", dir: [0, 0, -1], length: 10 },
+  frameMembers: { op: "frameMembers", edgeIds: ["edge-0", "edge-1"], profile: { section: "tube", widthMm: 20, heightMm: 20, wallMm: 2 }, corner: "mitre" },
 };
 
 describe("OP_CATALOG", () => {

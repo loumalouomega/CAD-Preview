@@ -11,6 +11,7 @@ import type { SurfaceType, SurfaceParams } from "./entityFacts";
 import { enumerateEdges, buildEdgeFaceAdjacency, EDGE_DEFLECTION } from "./edgeEnumeration";
 import { volumePropertiesAdaptive, surfacePropertiesAdaptive } from "./brepGProp";
 import { planeBasis as planeFrameBasis } from "./planeFrame";
+import { planFrameMembers, frameSectionPolygons, frameProfileBasis, type FrameEdgeInput, type FrameProfile } from "./frameMembers";
 import { signedArea2d, nestLoops } from "./loopNesting";
 
 /** Bucket capacity for `HashCode`-based shape de-dup (shared by face + vertex dedup; edge dedup has its own copy in `edgeEnumeration.ts`). */
@@ -678,6 +679,8 @@ export function applyOneOp(oc: any, shape: any, op: EditOp, cleanup: Array<{ del
       return unifySameDomainShape(oc, shape, cleanup, fail);
     case "splitByPlane":
       return splitSolidsByPlane(oc, shape, op as any, cleanup, fail);
+    case "frameMembers":
+      return frameMembersShape(oc, shape, op as Extract<EditOp, { op: "frameMembers" }>, cleanup, fail, guideCollector);
     case "splitFace":
       return splitFaceByEdge(oc, shape, op as Extract<EditOp, { op: "splitFace" }>, cleanup, fail);
     case "section":
@@ -5516,6 +5519,127 @@ function splitSolidsByPlane(oc: any, shape: any, op: Extract<EditOp, { op: "spli
     return comp;
   } catch {
     fail?.("the split builder threw");
+    return shape;
+  }
+}
+
+/**
+ * Frame members along wireframe edges (roadmap "Frame members along
+ * wireframe edges", probe 3.20): sweeps the snapshotted profile along each
+ * selected straight skeleton edge and trims the joints per the pure plan
+ * in `frameMembers.ts` — mitre bisector planes (incoming keeps Common,
+ * outgoing keeps Cut, opposite sides) or butt terminations — then fuses
+ * the members and appends the frame to the model. Joint/topology rules,
+ * spine extensions and cut lengths all come from `planFrameMembers`;
+ * this builder only executes them. Any refusal returns the shape
+ * unchanged with a `fail` diagnostic.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function frameMembersShape(oc: any, shape: any, op: Extract<EditOp, { op: "frameMembers" }>, cleanup: Array<{ delete(): void }>, fail?: OutcomeFail, guideCollector?: GuideCollector): any {
+  const keep = <T extends { delete(): void }>(h: T): T => { cleanup.push(h); return h; };
+  try {
+    const edges = collectEdges(oc, shape, cleanup);
+    const inputs: FrameEdgeInput[] = [];
+    for (const id of op.edgeIds) {
+      const e = edges[edgeIndex(id)];
+      if (!e) { fail?.(`frameMembers edge ${id} did not resolve`); return shape; }
+      if (isGuideHandle(e, guideCollector)) { fail?.(`edge ${id} is construction (guide) geometry — guide entities are excluded from frame resolution`); return shape; }
+      const curve = keep(new oc.BRepAdaptor_Curve_2(e));
+      if (curve.GetType().value !== oc.GeomAbs_CurveType.GeomAbs_Line.value) {
+        fail?.(`edge ${id} is curved — frame members sweep straight skeleton edges only`);
+        return shape;
+      }
+      const a = keep(curve.Value(curve.FirstParameter())), b = keep(curve.Value(curve.LastParameter()));
+      inputs.push({ id, start: [a.X(), a.Y(), a.Z()], end: [b.X(), b.Y(), b.Z()] });
+    }
+    const profile: FrameProfile = { name: "op", section: op.profile.section, widthMm: op.profile.widthMm, heightMm: op.profile.heightMm, wallMm: op.profile.wallMm };
+    const plan = planFrameMembers(inputs, profile, { angleDeg: op.angleDeg ?? 0, corner: op.corner ?? "mitre" });
+    if (!plan.ok) { fail?.(`frameMembers refused: ${plan.reason}`); return shape; }
+
+    const pnt = (v: Vec3) => keep(new oc.gp_Pnt_3(v[0], v[1], v[2]));
+    const dirOf = (a: Vec3, b: Vec3): Vec3 => { const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]] as Vec3; const l = Math.hypot(d[0], d[1], d[2]); return [d[0] / l, d[1] / l, d[2] / l]; };
+    const add3 = (a: Vec3, b: Vec3): Vec3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+    const mul3 = (a: Vec3, s: number): Vec3 => [a[0] * s, a[1] * s, a[2] * s];
+
+    const polygonFace = (center: Vec3, dir: Vec3, pts2d: Array<[number, number]>) => {
+      const { e1, e2 } = frameProfileBasis(dir, op.angleDeg ?? 0);
+      const mw = keep(new oc.BRepBuilderAPI_MakeWire_1());
+      for (let i = 0; i < pts2d.length; i++) {
+        const [a2, b2] = pts2d[i], [c2, d2] = pts2d[(i + 1) % pts2d.length];
+        const pa = add3(center, add3(mul3(e1, a2), mul3(e2, b2)));
+        const pb = add3(center, add3(mul3(e1, c2), mul3(e2, d2)));
+        mw.Add_1(keep(keep(new oc.BRepBuilderAPI_MakeEdge_3(pnt(pa), pnt(pb))).Edge()));
+      }
+      return keep(keep(new oc.BRepBuilderAPI_MakeFace_15(keep(mw.Wire()), true)).Face());
+    };
+    const spineWire = (a: Vec3, b: Vec3) => {
+      const mw = keep(new oc.BRepBuilderAPI_MakeWire_1());
+      mw.Add_1(keep(keep(new oc.BRepBuilderAPI_MakeEdge_3(pnt(a), pnt(b))).Edge()));
+      return keep(mw.Wire());
+    };
+    const pipe = (a: Vec3, b: Vec3, face: any) => {
+      const mk = keep(new oc.BRepOffsetAPI_MakePipe_1(spineWire(a, b), face));
+      const s = keep(mk.Shape());
+      return s;
+    };
+    const halfSpaceTool = (point: Vec3, normal: Vec3) => {
+      const d = Math.max(bboxDiagonal(oc, shape, cleanup), 1) * 10;
+      const rawBox = keep(keep(new oc.BRepPrimAPI_MakeBox_3(
+        keep(new oc.gp_Pnt_3(-d / 2, -d / 2, -d)), keep(new oc.gp_Pnt_3(d / 2, d / 2, 0))
+      )).Shape());
+      const t = keep(new oc.gp_Trsf_1());
+      t.SetDisplacement(
+        keep(new oc.gp_Ax3_4(keep(new oc.gp_Pnt_3(0, 0, 0)), keep(new oc.gp_Dir_4(0, 0, 1)))),
+        keep(new oc.gp_Ax3_4(pnt(point), keep(new oc.gp_Dir_4(normal[0], normal[1], normal[2]))))
+      );
+      return keep(keep(new oc.BRepBuilderAPI_Transform_2(rawBox, t, true)).Shape());
+    };
+    const largestSolid = (s: any): any => {
+      const solids = collectSolids(oc, s, cleanup);
+      if (solids.length <= 1) return s;
+      let best = solids[0].solid;
+      let bestV = -1;
+      for (const sol of solids) {
+        const props = keep(new oc.GProp_GProps_1());
+        volumePropertiesAdaptive(oc, sol.solid, props);
+        const v = props.Mass() as number;
+        if (v > bestV) { bestV = v; best = sol.solid; }
+      }
+      return best;
+    };
+
+    const polys = frameSectionPolygons(profile);
+    const members: any[] = [];
+    for (const m of plan.members) {
+      const dir = dirOf(m.from, m.to);
+      let body = pipe(m.from, m.to, polygonFace(m.from, dir, polys.outer));
+      if (polys.inner) {
+        const ai = add3(m.from, mul3(dir, -2)), bi = add3(m.to, mul3(dir, 2));
+        const inner = pipe(ai, bi, polygonFace(ai, dir, polys.inner));
+        const cutOp = keep(new oc.BRepAlgoAPI_Cut_3(body, inner));
+        if (!cutOp.IsDone()) { fail?.(`frameMembers tube cut failed for ${m.edgeId}`); return shape; }
+        body = keep(cutOp.Shape());
+      }
+      for (const c of m.endCuts) {
+        const tool = halfSpaceTool(c.point, c.normal);
+        const op2 = c.keepSign > 0
+          ? keep(new oc.BRepAlgoAPI_Cut_3(body, tool))
+          : keep(new oc.BRepAlgoAPI_Common_3(body, tool));
+        if (!op2.IsDone()) { fail?.(`frameMembers joint cut failed for ${m.edgeId}`); return shape; }
+        body = largestSolid(keep(op2.Shape()));
+      }
+      members.push(body);
+    }
+
+    let frame: any = members[0];
+    for (let i = 1; i < members.length; i++) {
+      const f = keep(new oc.BRepAlgoAPI_Fuse_3(frame, members[i]));
+      if (!f.IsDone()) { fail?.("frameMembers fuse failed"); return shape; }
+      frame = keep(f.Shape());
+    }
+    return combineSolids(oc, [shape, frame], cleanup);
+  } catch {
+    fail?.("the frameMembers builder threw");
     return shape;
   }
 }

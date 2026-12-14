@@ -5712,6 +5712,47 @@ test("sheet metal: the hidden attribute genuinely hides the section", async (pag
   assert(height === 0, `#sheet-panel[hidden] renders nothing (got ${height}px)`);
 });
 
+test("frame form: picked edges post a frameMembers op with the chosen profile snapshot", async (page) => {
+  await populate(page);
+  const st = await runModeFilter(page, "line", "longestN", "4");
+  assert(/matched 4 of \d+/.test(st), `precondition: four edges are selected (got ${JSON.stringify(st)})`);
+  await page.click("#select-menu"); // dismiss: runModeFilter opens the menu itself
+  await sleep(150);
+  await page.evaluate(() => {
+    [...document.querySelectorAll(".op-btn")].find((b) => b.querySelector(".op-name")?.textContent === "Frame")?.click();
+  });
+  await sleep(250);
+  const fields = await page.evaluate(() =>
+    [...document.querySelectorAll("#edits-params [data-name]")].map((el) => el.dataset.name));
+  for (const f of ["frameProfile", "angleDeg", "corner"]) {
+    assert(fields.includes(f), `the Frame form has a ${f} field (got ${JSON.stringify(fields)})`);
+  }
+  const profileOptions = await page.evaluate(() =>
+    [...document.querySelectorAll('#edits-params select[data-name="frameProfile"] option')].map((o) => o.value));
+  assert(profileOptions.includes("tube-20x20x2") && profileOptions.length >= 5, `the profile select lists the starter table (got ${JSON.stringify(profileOptions)})`);
+  const apply = () => page.evaluate(() => {
+    [...document.querySelectorAll("#edits-params .compose-apply")].find((b) => b.textContent === "Apply")?.click();
+  });
+  const lastOp = () => page.evaluate(() => (window.__sent ?? []).findLast((x) => x.type === "editsChanged")?.ops.at(-1));
+
+  await page.evaluate(() => (window.__sent.length = 0));
+  await apply();
+  await sleep(300);
+  let op = await lastOp();
+  assert(op?.op === "frameMembers" && Array.isArray(op.edgeIds) && op.edgeIds.length === 4, `Apply posts the frame over the picked edges (got ${JSON.stringify(op)})`);
+  assert(op?.profile?.section === "tube" && op.profile.widthMm === 20 && op.profile.heightMm === 20 && op.profile.wallMm === 2 && op.corner === "mitre",
+    `the default profile snapshot posts (got ${JSON.stringify(op?.profile)})`);
+
+  await page.selectOption('#edits-params select[data-name="frameProfile"]', "tube-40x40x3");
+  await page.selectOption('#edits-params select[data-name="corner"]', "butt");
+  await page.fill('#edits-params input[data-name="angleDeg"]', "45");
+  await apply();
+  await sleep(300);
+  op = await lastOp();
+  assert(op?.profile?.widthMm === 40 && op.profile.wallMm === 3 && op.corner === "butt" && op.angleDeg === 45,
+    `profile/corners/orientation choices post verbatim (got ${JSON.stringify(op)})`);
+});
+
 test("primitives: reply renders recognized + unrecognized rows; a stale reply is ignored", async (page) => {
   await populate(page);
   await openAdvanced(page);

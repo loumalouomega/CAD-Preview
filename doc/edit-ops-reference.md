@@ -21,7 +21,7 @@ A `parametric` script combining a box primitive, a variable-driven fillet, and a
 The table below is generated from `OP_PARAM_DOCS` (`src/opCommands.ts`), `opCatalog.ts`, `BREP_ONLY_OPS`, and `TOPOLOGY_CHANGING_OPS`. Do not edit inside the markers by hand — run `npm run docs:gen` to update.
 
 <!-- GENERATED:EDIT_OPS:START -->
-Total edit op kinds: **58**.
+Total edit op kinds: **59**.
 
 | Op kind | Catalogue button | Key | Engines | Topology-changing | Parameters |
 | --- | --- | --- | --- | --- | --- |
@@ -47,6 +47,7 @@ Total edit op kinds: **58**.
 | `rib` | Rib | — | B-rep only | yes | `{spineEdges: edgeId[] (open wire, assembled in any order), dir: [x,y,z], thin: n>0 (required; symmetric — thinOuter must be absent or exactly thin/2), upTo: faceId (planar terminator — wall runs to its plane plus one thin of embed, then fuses), blendRadius?: n>=0 (junction blend; default thin/4; 0 = fuse only)}` |
 | `wrap` | Wrap | — | B-rep only | yes | `{profile: faceId (flat sketch face — face-only, no profileEdges form; holed profiles supported, e.g. a letter with a counter — each hole is cut out of the developed shell), target: "cylinder"\|"cone", axisPoint: [x,y,z], axisDir: [x,y,z], radius: n>0, halfAngleDeg?: 0<n<90 (cone only, required; refused on cylinder), thickness: n>0 (total, symmetric about the developed surface), variant: "emboss"\|"engrave"\|"standalone", targets?: solidId[] (required for emboss/engrave, refused for standalone)}` |
 | `section` | Section | — | B-rep only | yes | `{targets: solidId[], planePoint?: [x,y,z], planeNormal?: [x,y,z], planeId?: string (plane-N — XOR; cache may ride alongside), midplaneFaces?: [faceId, faceId] (XOR)}` |
+| `frameMembers` | Frame | — | B-rep only | yes | `{edgeIds: edgeId[] (straight skeleton edges only — a curved edge refuses), profile: {section: "tube"\|"bar"\|"angle", widthMm: n>0, heightMm: n>0, wallMm: n>=0} (snapshotted dimensions; tube needs 0<2*wall<min(w,h), angle 0<wall<min(w,h), bar wall=0), angleDeg?: n (profile rotation about each member axis, default 0), corner?: "mitre"\|"butt" (default "mitre"; degree-2 joints only — a vertex joining 3+ members refuses by name). Sweeps the profile along every edge and trims the joints (mitre bisector planes, or butt: the longer member runs through, the other terminates at its face), then fuses all members into the model}` |
 | `addBox` | Box | — | B-rep + Mesh | yes | `{center: [x,y,z], size: [dx,dy,dz] (full extents)}` |
 | `addSphere` | Sphere | — | B-rep + Mesh | yes | `{center: [x,y,z], radius: n>0}` |
 | `addCylinder` | Cylinder | — | B-rep + Mesh | yes | `{center: [x,y,z] (base), axis: [x,y,z], radius: n>0, height: n>0}` |

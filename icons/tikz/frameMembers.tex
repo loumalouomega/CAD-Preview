@@ -1,0 +1,14 @@
+% Op icon: frameMembers — a rectangular tube frame seen from above: outer
+% and inner rectangles joined by the four mitre diagonals at the corners.
+\documentclass[tikz,border=2mm]{standalone}
+\usetikzlibrary{arrows.meta,calc}
+\begin{document}
+\begin{tikzpicture}[line width=1.3pt, line cap=round, line join=round, >=Stealth, x=1mm,y=1mm]
+  \draw[thick] (-15,-10) rectangle (15,10);
+  \draw[thick] (-11,-6) rectangle (11,6);
+  \draw[thick] (-15,-10) -- (-11,-6);
+  \draw[thick] (15,-10) -- (11,-6);
+  \draw[thick] (15,10) -- (11,6);
+  \draw[thick] (-15,10) -- (-11,6);
+\end{tikzpicture}
+\end{document}

@@ -115,6 +115,8 @@ Existing implementation references were checked against the repository where not
 
 **Probed 2026-12-14 (frame members pass for two-member joints; admitted as Ready product work).** Extension, not a planning review: nothing was re-ranked and no other open ID changed. 3.20 (frame members along wireframe edges) **passed** its two-member legs: mitred and butt corners on the 100×60 rectangle both fuse to the analytic 46080 mm³ at ~1e-16 relative error with member volumes exactly section × centreline, while three-member cube corners fuse validly only as raw overlaps (no planar mitre exists), so mitre trim is two-member-only. It moved to Ready product work as 2.11 with its anchor unchanged (probe `occt-frame-members.ts`).
 
+**Closed 2026-12-14 (frame members).** Extension, not a planning review: nothing was re-ranked and no other open ID changed. 2.11 shipped: the `frameMembers` op (pure planner in `src/frameMembers.ts` — profile table, joint classification, cut lengths — executed by `frameMembersShape` in `occtOperations.ts`) and the Build ▸ Frame panel form; profile dimensions are snapshotted into the op. Mitre ships for two-member joints, butt runs the longer member through, degree-3 vertices and curved edges refuse by name. `mcp:smoke` pins both corner styles at exactly 46080 mm³ on the rectangle skeleton and the T-joint refusal. One deferral from the admission text: caller profile-library *files* are parseable/mergeable in the pure module but host file loading is not wired — profiles are the bundled constants for now.
+
 Everything previously shipped is tracked in `CHANGELOG.md`, and `AGENTS.md` holds the invariants, traps and verified kernel facts that a future change could break (not per-feature history, which lives in git) — this page is for what's **not** built yet, plus the Non-goals that record why a direction was rejected so it isn't re-proposed.
 
 ## How this file works
@@ -527,14 +529,6 @@ These are outcome groupings, not release numbers. Independent small items can sh
 - **Done so far:** [A cantilever beam](/tutorials/cantilever) — a 100 × 10 × 10 box, `FixedEnd` and `LoadFace` Parts, an optional steel density, and an MDPA export with a handoff manifest. `mcp:smoke` pins it on the live kernel: the beam's volume is exactly 10 000 mm³, and every node of each `SubModelPart` sits exactly on its end plane (x = −50 / +50).
 - **What is left (S):** the cross-repository check — open the exported `.mdpa` in VSCode-MDPA-Preview and confirm both SubModelParts populate. It needs that extension and is not exercised from this repository.
 - **Done when:** that check passes, and KKSS's tutorial links to the page.
-
-#### 2.11 Frame members along wireframe edges {#frame-members-along-edges}
-
-*Area: Geometry. Effort: M. Admitted 2026-12-14 on probe `scripts/probe/examples/occt-frame-members.ts` (was 3.20; opencascade.js 1.1.1).*
-
-- **Probe result: PASS for two-member joints (2026-12-14), all legs measured.** On a closed 100×60 skeleton with a 20×20×2 tube swept per edge: mitred corners (bisector half-space per corner, incoming member keeps Common, outgoing keeps Cut — opposite sides) fuse to exactly 46080 mm³ (relErr 6e-16, members 14400/8640/14400/8640 = section × centreline), butt joints fuse to the same exact volume, both `IsValid_2` true. Three-member cube corners have no planar mitre: raw extended overlaps fuse into a valid solid (100352 mm³ union vs 138240 member sum) with a correct exterior corner and stepped interior — so mitre trim ships for two-member joints only and three-member joints refuse (or fuse untrimmed, labelled). Full call shapes and traps in `AGENTS.md`.
-- **What ships:** a `frameMembers` macro or op (`edgeIds`, profile name, orientation angle, corner style mitre|butt), a small shipped profile table (square/rectangular tube, angle, channel — data like `mesh-presets/`), and a per-member cut list in the BOM.
-- **Out of scope:** weld beads, end caps and gussets as authoring features; profile sourcing beyond the bundled table goes through step.parts; mitre trims at three-member joints.
 
 ### Probe-gated — establish feasibility before estimating
 

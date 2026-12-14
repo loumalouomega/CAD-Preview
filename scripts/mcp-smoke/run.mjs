@@ -9555,6 +9555,63 @@ try {
     assert(meshFlat.supported === false, `unfold_sheet_metal refuses a mesh-format source (got ${JSON.stringify(meshFlat).slice(0, 120)})`);
   }
 
+  // --- Frame members (roadmap "Frame members along wireframe edges") -------
+  //
+  // Rectangle skeleton (addLine ops on a blank) + frameMembers tube 20x20x2:
+  // mitre and butt both fuse to exactly 46080 mm3; a T-junction (degree-3
+  // vertex) refuses by name. Edge ids are the creation order on this fixture.
+  {
+    const frameModel = path.join(dir, "frame-rect.brep");
+    const resetFrame = () => {
+      fs.copyFileSync(path.join(ROOT, "examples", "BREP", "blank.brep"), frameModel);
+      for (const ext of [".edits.json", ".parts.json"]) fs.rmSync(`${frameModel}${ext}`, { force: true });
+    };
+    const lineOps = [
+      { op: "addLine", start: [0, 0, 0], end: [100, 0, 0] },
+      { op: "addLine", start: [100, 0, 0], end: [100, 60, 0] },
+      { op: "addLine", start: [100, 60, 0], end: [0, 60, 0] },
+      { op: "addLine", start: [0, 60, 0], end: [0, 0, 0] },
+    ];
+    const frameOp = (corner) => ({
+      op: "frameMembers",
+      edgeIds: ["edge-0", "edge-1", "edge-2", "edge-3"],
+      profile: { section: "tube", widthMm: 20, heightMm: 20, wallMm: 2 },
+      corner,
+    });
+    const frameVolume = async () => (await call("get_mass_properties", { path: frameModel, entityId: "solid-0" })).volume;
+
+    resetFrame();
+    const lines = await callWithCleanRetry("apply_edit_ops", { path: frameModel, ops: lineOps }, resetFrame);
+    assert(lines.applied === 4 && lines.rejected === 0, `skeleton lines apply (got applied=${lines.applied})`);
+    const mitre = await callWithCleanRetry("apply_edit_ops", { path: frameModel, ops: [frameOp("mitre")] }, resetFrame);
+    assert(mitre.applied === 1 && mitre.rejected === 0, `mitre frameMembers applies (got ${JSON.stringify(mitre).slice(0, 160)})`);
+    const mitreVol = await frameVolume();
+    assert(Math.abs(mitreVol - 46080) / 46080 < 1e-9, `mitre frame volume exact (got ${mitreVol})`);
+
+    resetFrame();
+    await callWithCleanRetry("apply_edit_ops", { path: frameModel, ops: lineOps }, resetFrame);
+    const butt = await callWithCleanRetry("apply_edit_ops", { path: frameModel, ops: [frameOp("butt")] }, resetFrame);
+    assert(butt.applied === 1 && butt.rejected === 0, `butt frameMembers applies (got applied=${butt.applied})`);
+    const buttVol = await frameVolume();
+    assert(Math.abs(buttVol - 46080) / 46080 < 1e-9, `butt frame volume exact (got ${buttVol})`);
+
+    // Three-member vertex refused by name (no planar mitre exists there).
+    resetFrame();
+    await callWithCleanRetry("apply_edit_ops", {
+      path: frameModel,
+      ops: [
+        { op: "addLine", start: [0, 0, 0], end: [50, 0, 0] },
+        { op: "addLine", start: [50, 0, 0], end: [100, 0, 0] },
+        { op: "addLine", start: [50, 0, 0], end: [50, 50, 0] },
+      ],
+    }, resetFrame);
+    const tee = await call("apply_edit_ops", {
+      path: frameModel,
+      ops: [{ op: "frameMembers", edgeIds: ["edge-0", "edge-1", "edge-2"], profile: { section: "tube", widthMm: 20, heightMm: 20, wallMm: 2 }, corner: "mitre" }],
+    });
+    assert(tee.applied === 0 && /joins 3 members|three-member/.test(tee.report?.[0]?.diagnostic ?? ""), `three-member joint refuses by name (got ${JSON.stringify(tee).slice(0, 240)})`);
+  }
+
   // --- Loft takeoff (roadmap "Loft takeoff by resampled intermediates") ------
   //
   // Circle-pair fixture from the probe (r10@z0 -> r6@z20 via two

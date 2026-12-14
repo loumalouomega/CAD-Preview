@@ -3435,6 +3435,7 @@ function tintForPanelOp(id: PanelOpId, wrapVariant?: "emboss" | "engrave" | "sta
     case "sweep":
     case "loft":
     case "rib":
+    case "frameMembers":
     case "patternLinear":
     case "patternCircular":
       return "add";
@@ -4170,6 +4171,18 @@ function buildOpForPanelCore(id: PanelOpId, rawDraft: Record<string, unknown>): 
         wrap.targets = selVolumes;
       }
       return { op: withExprs(wrap) };
+    }
+    case "frameMembers": {
+      if (selEdges.length === 0) return { error: "Select one or more skeleton edges (Line mode) to build the frame from." };
+      const guideEdge = selEdges.find((e) => guideEntityIds.has(e));
+      if (guideEdge) return { error: `${guideEdge} is guide (construction) geometry — guides are excluded from frame skeletons.` };
+      return {
+        op: withExprs({
+          op: "frameMembers", edgeIds: selEdges, profile: d.profile,
+          ...(d.angleDeg ? { angleDeg: d.angleDeg } : {}),
+          ...(d.corner ? { corner: d.corner } : {}),
+        }),
+      };
     }
     case "loft": {
       // Smoothing is orthogonal to section sourcing — read once, applied to
