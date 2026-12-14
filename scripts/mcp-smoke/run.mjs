@@ -375,8 +375,8 @@ try {
   assert(capsText.length > 100, "resources/read cad-preview://capabilities returns JSON text");
 
   const tools = (await request("tools/list", {})).tools.map((t) => t.name);
-  assert(tools.length === 116, `tools/list exposes 116 tools (got ${tools.length}: ${tools.join(", ")})`);
-  for (const t of ["select_entities", "check_draft", "check_printability", "list_workspace_models", "check_interference_all", "generate_bom", "generate_hole_table", "render_ops_prefix", "check_tolerance", "inspect_meshio_fields", "pin_annotation", "import_svg", "save_mesh_preset", "list_mesh_presets", "apply_mesh_preset", "compare_mesh_refinement", "export_tessellated_stl", "estimate_mesh_budget", "analyze_passages", "measure_mesh_deviation", "save_sheet_template", "list_sheet_templates", "batch_export", "check_handoff_manifest", "generate_prep_report", "job_status", "job_cancel", "check_brep_health", "list_scad_parameters", "convert_scad", "list_layers", "set_layer", "assign_layer", "segment_mesh_surface", "fit_mesh_to_cad", "mesh_cad_surface", "check_mesh_conformity", "find_mesh_intersections", "measure_mesh_thickness", "select_mesh_region", "analyze_surface_geometry", "mesh_adjacency", "register_meshes", "measure_mesh", "analyze_deviation", "register_landmarks", "find_symmetry_plane", "auto_align_scan", "mesh_sections", "mesh_silhouette", "fit_mesh_curves", "clip_mesh", "offset_mesh_surface", "flip_mesh_normals", "remove_mesh_islands", "constrain_primitives", "write_step_elements", "profile_to_solid", "fit_cad_iterate", "project_to_cad", "grow_prism_layers", "iga_sample", "iga_refine", "iga_evaluate", "check_mesh_quality", "set_configuration", "naca_section", "wing_from_sections"]) {
+  assert(tools.length === 117, `tools/list exposes 117 tools (got ${tools.length}: ${tools.join(", ")})`);
+  for (const t of ["select_entities", "check_draft", "check_printability", "list_workspace_models", "check_interference_all", "generate_bom", "generate_hole_table", "render_ops_prefix", "check_tolerance", "inspect_meshio_fields", "pin_annotation", "import_svg", "save_mesh_preset", "list_mesh_presets", "apply_mesh_preset", "compare_mesh_refinement", "export_tessellated_stl", "estimate_mesh_budget", "analyze_passages", "measure_mesh_deviation", "save_sheet_template", "list_sheet_templates", "batch_export", "check_handoff_manifest", "generate_prep_report", "job_status", "job_cancel", "check_brep_health", "list_scad_parameters", "convert_scad", "list_layers", "set_layer", "assign_layer", "segment_mesh_surface", "fit_mesh_to_cad", "mesh_cad_surface", "check_mesh_conformity", "find_mesh_intersections", "measure_mesh_thickness", "select_mesh_region", "analyze_surface_geometry", "mesh_adjacency", "register_meshes", "measure_mesh", "analyze_deviation", "register_landmarks", "find_symmetry_plane", "auto_align_scan", "mesh_sections", "mesh_silhouette", "fit_mesh_curves", "clip_mesh", "offset_mesh_surface", "flip_mesh_normals", "remove_mesh_islands", "constrain_primitives", "write_step_elements", "profile_to_solid", "fit_cad_iterate", "project_to_cad", "grow_prism_layers", "iga_sample", "iga_refine", "iga_evaluate", "check_mesh_quality", "set_configuration", "naca_section", "wing_from_sections", "create_wake_region"]) {
     assert(tools.includes(t), `tools/list exposes ${t}`);
   }
 
@@ -9299,6 +9299,92 @@ try {
     assert(meshNaca.supported === false, `naca_section refuses a mesh-format source (got ${JSON.stringify(meshNaca).slice(0, 120)})`);
     const meshWing = await call("wing_from_sections", { path: path.join(ROOT, "examples", "STL", "cube.stl"), stations: wingStations });
     assert(meshWing.supported === false, `wing_from_sections refuses a mesh-format source (got ${JSON.stringify(meshWing).slice(0, 120)})`);
+  }
+
+  // --- Wake refinement region behind a Part (roadmap 2.5) -----------------
+  //
+  // A block.stp copy (a 3x4x5 box: x in [-1.5, 1.5], y in [-2, 2], z in
+  // [-2.5, 2.5]) plus a Part naming its solid. +X flow builds the exact box
+  // [1.5,-3,-3.5]..[13.5,3,3.5]; a skew [1,1,0] flow builds a cylinder.
+  {
+    const wakeModel = path.join(dir, "wake.stp");
+    const resetWake = () => {
+      fs.copyFileSync(path.join(ROOT, "examples", "STP", "block.stp"), wakeModel);
+      for (const ext of [".edits.json", ".parts.json", ".mesh.json", ".geo"]) fs.rmSync(`${wakeModel}${ext}`, { force: true });
+    };
+    resetWake();
+    await call("set_part", { path: wakeModel, name: "Body", volumes: ["solid-0"] });
+
+    const wakeDry = await callWithCleanRetry("create_wake_region", { path: wakeModel, part: "Body", flow: [1, 0, 0], bodyLengths: 4, marginMm: 1, sizeIn: 0.5, dryRun: true }, resetWake);
+    assert(wakeDry.supported === true && wakeDry.shape === "box", `wake dryRun builds a box (got ${JSON.stringify(wakeDry.shape)})`);
+    assert(JSON.stringify(wakeDry.region.min) === JSON.stringify([1.5, -3, -3.5]) && JSON.stringify(wakeDry.region.max) === JSON.stringify([13.5, 3, 3.5]), `wake dryRun posts the exact box (got ${JSON.stringify(wakeDry.region)})`);
+    assert(!fs.existsSync(`${wakeModel}.mesh.json`), "wake dryRun persists nothing");
+
+    const wake = await callWithCleanRetry("create_wake_region", { path: wakeModel, part: "Body", flow: [1, 0, 0], bodyLengths: 4, marginMm: 1, sizeIn: 0.5 }, resetWake);
+    assert(wake.supported === true && wake.region.name === "Wake behind Body", `the wake is named (got ${JSON.stringify(wake.region)})`);
+    assert(JSON.stringify(wake.region) === JSON.stringify(wakeDry.region), "wake dryRun and apply build byte-identical regions");
+    const wakeMesh = JSON.parse(fs.readFileSync(`${wakeModel}.mesh.json`, "utf8"));
+    assert(wakeMesh.options.refinementRegions?.length === 1, `the region persisted to .mesh.json (got ${JSON.stringify(wakeMesh.options.refinementRegions)})`);
+    const wakeBytesBefore = fs.readFileSync(wakeModel);
+    assert((await call("get_state", { path: wakeModel })).meshOptions.refinementRegions?.length === 1, "get_state sees the wake region");
+    // Stale revision is refused.
+    const staleWake = await request("tools/call", { name: "create_wake_region", arguments: { path: wakeModel, part: "Body", flow: [1, 0, 0], expectedRevision: "absent" } });
+    assert(staleWake.isError === true && staleWake.structuredContent?.code === "stale-revision", `a stale wake write is refused (got ${JSON.stringify(staleWake.structuredContent)})`);
+
+    // Skew flow builds a cylinder along the flow.
+    resetWake();
+    await call("set_part", { path: wakeModel, name: "Body", volumes: ["solid-0"] });
+    const skew = await callWithCleanRetry("create_wake_region", { path: wakeModel, part: "Body", flow: [1, 1, 0], bodyLengths: 4, marginMm: 1, sizeIn: 0.5 }, resetWake);
+    assert(skew.supported === true && skew.shape === "cylinder" && skew.region.kind === "cylinder", `a skew flow builds a cylinder (got ${JSON.stringify(skew.shape)})`);
+    assert(Math.abs(Math.hypot(skew.region.axis[0], skew.region.axis[1]) - 9.8994949) < 1e-3, `the skew half-length is 14/sqrt(2) (got ${JSON.stringify(skew.region.axis)})`);
+    assert(Math.abs(skew.region.radius - 4.5178118) < 1e-3, `the skew radius is max corner distance + margin (got ${skew.region.radius})`);
+
+    // A mesh source is refused without touching the pipeline.
+    const meshWake = await call("create_wake_region", { path: path.join(ROOT, "examples", "STL", "cube.stl"), part: "Body", flow: [1, 0, 0] });
+    assert(meshWake.supported === false, `create_wake_region refuses a mesh-format source (got ${JSON.stringify(meshWake).slice(0, 120)})`);
+    assert(fs.readFileSync(wakeModel).equals(wakeBytesBefore), "the source bytes are unchanged by the wake calls");
+  }
+
+  // --- STEP layers/materials become Parts (roadmap "Read PMI, layers,
+  // materials and colours from STEP", layers/materials increment) -----------
+  //
+  // examples/STP/layered-material.stp is authored by
+  // scripts/probe/examples/occt-step-layers.ts: box A (10x20x30 at the origin)
+  // on layer "Structure" with Steel 7.85 g/cm3, box B (10x10x10 at x=50) on
+  // "Panels" with Aluminium 2.7 g/cm3. First load of an unedited copy creates
+  // the two Parts; a reopen never duplicates; an edited copy creates none.
+  {
+    const layeredModel = path.join(dir, "layered.stp");
+    const resetLayered = () => {
+      fs.copyFileSync(path.join(ROOT, "examples", "STP", "layered-material.stp"), layeredModel);
+      for (const ext of [".edits.json", ".parts.json", ".mesh.json"]) fs.rmSync(`${layeredModel}${ext}`, { force: true });
+    };
+    resetLayered();
+    const layeredBytes = fs.readFileSync(layeredModel);
+    const loaded = await callWithCleanRetry("load_model", { path: layeredModel }, resetLayered);
+    assert((loaded.warnings ?? []).some((w) => /Created 2 Part\(s\) from STEP layers\/materials/.test(w)), `first load reports the created Parts (got ${JSON.stringify(loaded.warnings)})`);
+    const layeredState = await call("get_state", { path: layeredModel });
+    const layeredParts = layeredState.parts ?? [];
+    assert(layeredParts.length === 2, `two Parts were created (got ${JSON.stringify(layeredParts.map((p) => p.name))})`);
+    const structure = layeredParts.find((p) => p.name === "Structure");
+    const panels = layeredParts.find((p) => p.name === "Panels");
+    assert(structure?.volumes?.length === 1 && Math.abs(structure.density - 7.85) < 1e-9 && structure.material?.name === "Steel", `Structure is the steel solid at 7.85 (got ${JSON.stringify(structure)})`);
+    assert(panels?.volumes?.length === 1 && Math.abs(panels.density - 2.7) < 1e-9 && panels.material?.name === "Aluminium", `Panels is the aluminium solid at 2.7 (got ${JSON.stringify(panels)})`);
+    assert(structure.volumes[0] !== panels.volumes[0], "the two Parts name different solids");
+    const structVol = await call("get_mass_properties", { path: layeredModel, entityId: structure.volumes[0] });
+    assert(Math.abs(structVol.volume - 6000) < 1e-3 && Math.abs(structVol.massGrams - 47.1) < 1e-6, `the steel solid weighs 47.1 g (got volume ${structVol.volume}, mass ${structVol.massGrams})`);
+    const panelsVol = await call("get_mass_properties", { path: layeredModel, entityId: panels.volumes[0] });
+    assert(Math.abs(panelsVol.volume - 1000) < 1e-3 && Math.abs(panelsVol.massGrams - 2.7) < 1e-9, `the aluminium solid weighs 2.7 g (got volume ${panelsVol.volume}, mass ${panelsVol.massGrams})`);
+    const reloaded = await call("load_model", { path: layeredModel });
+    assert(!(reloaded.warnings ?? []).some((w) => /from STEP layers\/materials/.test(w)), "a reopen creates nothing");
+    assert((await call("get_state", { path: layeredModel })).parts.length === 2, "a reopen does not duplicate the Parts");
+    assert(fs.readFileSync(layeredModel).equals(layeredBytes), "the source bytes are unchanged by the layer auto-create");
+
+    // An edited document creates none (ids renumber under ops).
+    resetLayered();
+    await callWithCleanRetry("apply_edit_ops", { path: layeredModel, ops: [{ op: "addBox", center: [100, 0, 0], size: [1, 1, 1] }] }, resetLayered);
+    await call("load_model", { path: layeredModel });
+    assert(((await call("get_state", { path: layeredModel })).parts ?? []).length === 0, "an edited document creates no layer Parts");
   }
 
   // --- loft guide rail (resampled-intermediate fallback) ------------------

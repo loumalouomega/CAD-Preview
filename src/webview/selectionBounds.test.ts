@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import * as THREE from "three";
-import { unionSelectionBounds, padBoxToMinSize, MIN_SELECTION_FRAC } from "./selectionBounds";
+import { unionSelectionBounds, modelSpaceBounds, padBoxToMinSize, MIN_SELECTION_FRAC } from "./selectionBounds";
 
 /** Two unit boxes 10 apart: solid-0 around the origin, solid-1 at x=10. */
 function buildModel(): THREE.Group {
@@ -116,5 +116,71 @@ describe("padBoxToMinSize", () => {
     const box = new THREE.Box3(new THREE.Vector3(4, 4, 4), new THREE.Vector3(4, 4, 4));
     padBoxToMinSize(box, 0);
     expect(box.getSize(new THREE.Vector3()).toArray()).toEqual([0, 0, 0]);
+  });
+});
+
+describe("modelSpaceBounds", () => {
+  /** Real-model shape: geometry positions baked, object transforms identity. */
+  function buildBakedModel(): THREE.Group {
+    const root = new THREE.Group();
+    const g = new THREE.Group();
+    g.userData.groupId = "solid-0";
+    const geo = new THREE.BoxGeometry(2, 2, 2);
+    geo.translate(10, 0, 0);
+    const mesh = new THREE.Mesh(geo);
+    mesh.userData = { entityType: "surface", entityId: "face-0", groupId: "solid-0" };
+    g.add(mesh);
+    const edgeGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(10, 0, 0), new THREE.Vector3(12, 0, 0)]);
+    const line = new THREE.Line(edgeGeo);
+    line.userData = { entityType: "line", entityId: "edge-0" };
+    root.add(g);
+    const edges = new THREE.Group();
+    edges.name = "edges";
+    edges.add(line);
+    root.add(edges);
+    const sprite = new THREE.Sprite();
+    sprite.position.set(10, 5, 0);
+    sprite.scale.setScalar(3);
+    sprite.userData = { entityType: "point", entityId: "point-0" };
+    const points = new THREE.Group();
+    points.name = "points";
+    points.add(sprite);
+    root.add(points);
+    return root;
+  }
+
+  it("unions baked geometry ignoring object transforms", () => {
+    const box = modelSpaceBounds(buildBakedModel(), [{ entityType: "surface", entityId: "face-0" }]);
+    expect(box).not.toBeNull();
+    expect(box!.min.toArray()).toEqual([9, -1, -1]);
+    expect(box!.max.toArray()).toEqual([11, 1, 1]);
+  });
+
+  it("a point contributes its position, not its sprite quad", () => {
+    const box = modelSpaceBounds(buildBakedModel(), [{ entityType: "point", entityId: "point-0" }]);
+    expect(box).not.toBeNull();
+    expect(box!.min.toArray()).toEqual([10, 5, 0]);
+    expect(box!.max.toArray()).toEqual([10, 5, 0]);
+  });
+
+  it("ignores the root display rotation and explode offsets", () => {
+    const root = buildBakedModel();
+    root.rotation.x = -Math.PI / 2;
+    root.children[0].position.set(0, 50, 0);
+    const box = modelSpaceBounds(root, [{ entityType: "surface", entityId: "face-0" }]);
+    expect(box).not.toBeNull();
+    expect(box!.min.toArray()).toEqual([9, -1, -1]);
+    expect(box!.max.toArray()).toEqual([11, 1, 1]);
+  });
+
+  it("includes hidden entities", () => {
+    const root = buildBakedModel();
+    root.traverse((o) => { o.visible = false; });
+    const box = modelSpaceBounds(root, [{ entityType: "surface", entityId: "face-0" }]);
+    expect(box).not.toBeNull();
+  });
+
+  it("returns null for stale ids", () => {
+    expect(modelSpaceBounds(buildBakedModel(), [{ entityType: "surface", entityId: "face-404" }])).toBeNull();
   });
 });

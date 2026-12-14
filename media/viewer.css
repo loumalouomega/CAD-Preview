@@ -6192,6 +6192,31 @@ body.ribbon-compact #ribbon .ribbon-more-item .ribbon-label {
 .meshing-region-fit-row #meshing-region-fit-margin {
   width: 78px;
 }
+.meshing-region-fit-row #meshing-wake-part {
+  flex: 1 1 80px;
+}
+.meshing-region-fit-row #meshing-wake-flow {
+  flex: 0 1 64px;
+}
+.meshing-region-fit-row #meshing-wake-flow-x,
+.meshing-region-fit-row #meshing-wake-flow-y,
+.meshing-region-fit-row #meshing-wake-flow-z {
+  width: 52px;
+}
+.meshing-region-fit-row #meshing-wake-flow-x[hidden],
+.meshing-region-fit-row #meshing-wake-flow-y[hidden],
+.meshing-region-fit-row #meshing-wake-flow-z[hidden] {
+  display: none;
+}
+.meshing-region-fit-row #meshing-wake-lengths,
+.meshing-region-fit-row #meshing-wake-margin,
+.meshing-region-fit-row #meshing-wake-thickness {
+  width: 78px;
+}
+#meshing-region-fit-row[hidden],
+#meshing-wake-row[hidden] {
+  display: none;
+}
 
 /* ── Reduced motion ────────────────────────────────────────────────────────
  * The only motion in the chrome is the ribbon chevron's turn and the meshing

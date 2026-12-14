@@ -129,6 +129,7 @@ import { resolveExternalBuffers, type GltfExternalBuffers } from "./gltfParser";
 import { exportTargetsFor, EXPORT_EXTENSION, MESH_SAVE_IN_PLACE_FORMATS, SAVE_IN_PLACE_FORMATS } from "./exportTargets";
 import {
   DEFAULT_MESH_OPTIONS,
+  MAX_REFINEMENT_REGIONS,
   SIZE_MAX_SENTINEL,
   validateMeshOptions,
   validateMeshGrading,
@@ -142,6 +143,8 @@ import {
   type MeshStructured,
   type MeshBoundaryLayer,
 } from "./meshOptions";
+import { defaultRegionSizeIn } from "./refinementRegionFit";
+import { buildWakeRegion } from "./wakeRegion";
 import { scaleStlBytes } from "./stlParser";
 import { convertScadToCsg, csgWarningDiagnostic, resolveEffectiveSource, ScadUnavailableError, type ScadDiagnostic, type ScadDiagnosticCollector } from "./scadService";
 import { parseScadParameters, validateScadOverrides, type ScadParameter } from "./scadParams";
@@ -196,6 +199,7 @@ import { PALETTE } from "./webview/partsModel";
 import { nacaSectionOps } from "./nacaSection";
 import { averageFaceNormal, classifyWingFaces, validateWingStations, wingFromSectionsBatch, type WingStation } from "./wingFromSections";
 import { buildPartsFromCsgColors, csgColorPartsNote, type CsgColorGroup } from "./csgColorParts";
+import { buildPartsFromXcafFacts, xcafLayerPartsNote } from "./xcafLayerParts";
 import { validateMmgOptions, type MmgOptions } from "./mmgOptions";
 import type { coarsenStlBoundary, CoarsenStlResult } from "./mmgCoarsen";
 import { remeshedParts } from "./mmgParts";
@@ -426,6 +430,7 @@ export interface Pipeline {
   bakeMeshEdits: typeof bakeMeshEdits;
   decodeGltfGeometry: typeof decodeGltfGeometry;
   convertScadViaWasm: typeof convertScadViaWasm;
+  readStepLayerFacts: typeof import("./xcafLayerRead").readStepLayerFactsForBytes;
 }
 
 export interface ToolContext {
@@ -847,6 +852,29 @@ async function maybeAutoCreateCsgParts(modelPath: string, groups: readonly CsgCo
 }
 
 /**
+ * STEP layers/materials → Parts (roadmap "Read PMI, layers, materials and
+ * colours from STEP", layers/materials increment) — the headless twin of
+ * `provider.ts`'s `autoCreateStepLayerParts`. Same rules as the colour-Parts
+ * auto-create above: never overwrites a non-empty parts sidecar, persists
+ * once, never throws. Returns `{ created, warnings }` with builder warnings
+ * (density disagreements) surfaced, not swallowed.
+ */
+async function maybeAutoCreateStepLayerParts(
+  modelPath: string,
+  report: import("./xcafLayerParts").XcafLayerFactsReport
+): Promise<{ created: number; warnings: string[] }> {
+  try {
+    if ((await readParts(modelPath)).length > 0) return { created: 0, warnings: [] };
+    const { parts, warnings } = buildPartsFromXcafFacts(report, PALETTE);
+    if (parts.length === 0) return { created: 0, warnings };
+    await writeParts(modelPath, parts);
+    return { created: parts.length, warnings };
+  } catch {
+    return { created: 0, warnings: [] };
+  }
+}
+
+/**
  * The `node:fs` adapter for `saveRecovery.ts` — the headless half of the
  * interactive path's identical adapter. `askUnrecognised` is a stub returning
  * `null`: this server has no UI, so the unrecognised branch degrades to a
@@ -1068,6 +1096,23 @@ export async function loadModel(ctx: ToolContext, params: { path: string }) {
     }
   }
   const sidecarsAfter = colorGroups.length > 0 ? await sidecarSummary(modelPath) : sidecars; // `parts` reflects the auto-create
+  // STEP layers/materials → Parts (roadmap "Read PMI, layers, materials and
+  // colours from STEP", layers/materials increment). The correlated ids are
+  // base-shape ids, so — like colour() above — only an unedited STEP document
+  // with a still-empty parts sidecar creates Parts; a reopen then finds them
+  // and this whole second XCAF parse is skipped.
+  const layerWarnings: string[] = [];
+  let layerPartsCreated = 0;
+  if (format === "step" && ops.length === 0 && (await readParts(modelPath)).length === 0) {
+    const facts = await ctx.pipeline.readStepLayerFacts?.(ctx.extensionPath, bytes).catch(() => null);
+    if (facts && (facts.solids.length > 0 || facts.faces.length > 0)) {
+      const r = await maybeAutoCreateStepLayerParts(modelPath, facts);
+      layerPartsCreated = r.created;
+      layerWarnings.push(...r.warnings);
+      if (r.created > 0) layerWarnings.push(xcafLayerPartsNote(r.created, facts.unmatchedShapes));
+    }
+  }
+  const sidecarsAfterLayers = layerPartsCreated > 0 ? await sidecarSummary(modelPath) : sidecarsAfter;
   // One structured list for a `.scad` source: openscad's own diagnostics, then
   // the `.csg` importer's notes (skipped nodes, faceting) as severity warning.
   // Absent for every other source and for a quiet conversion, so those
@@ -1084,7 +1129,7 @@ export async function loadModel(ctx: ToolContext, params: { path: string }) {
     strategy: route.strategy,
     ...entitySummary(result),
     ...scadDiagnostics,
-    sidecars: sidecarsAfter,
+    sidecars: sidecarsAfterLayers,
     // A persisted op that silently skipped on a PREVIOUS session is reported
     // here the moment the model is loaded — the agent learns immediately
     // rather than after wondering why nothing changed. Query-freeze warnings
@@ -1092,7 +1137,7 @@ export async function loadModel(ctx: ToolContext, params: { path: string }) {
     // ids; the agent needs to know the query was not honored). `.csg`
     // parse/build warnings (skipped hull/minkowski/2D, faceting
     // approximations) ride it too — same "never silent" rule.
-    warnings: [...opOutcomeWarnings(result.opOutcomes), ...(result.queryWarnings ?? []), ...pointRefRebindWarnings(result.pointRefs ?? [], ops), ...(result.warnings ?? []), ...colorWarnings, ...warnings],
+    warnings: [...opOutcomeWarnings(result.opOutcomes), ...(result.queryWarnings ?? []), ...pointRefRebindWarnings(result.pointRefs ?? [], ops), ...(result.warnings ?? []), ...colorWarnings, ...layerWarnings, ...warnings],
   };
 }
 
@@ -6608,6 +6653,167 @@ export async function setMeshOptions(params: { path: string; options: Partial<Me
     }
   }
   return { options: merged, geoScriptRegenerated: true, warnings };
+}
+
+// ---------------------------------------------------------------------------
+// create_wake_region (roadmap 2.5 "Wake refinement region behind a Part")
+//
+// Headless twin of the FE Mesh panel's Wake-behind-Part row: builds the same
+// pure `buildWakeRegion` region from a Part's tessellated bounds and appends
+// it to `<model>.mesh.json` (+ regenerated `.geo`) through the same
+// `setMeshOptions` write path, so the panel and the tool agree byte for byte
+// on the region for the same inputs.
+
+export async function createWakeRegion(
+  ctx: ToolContext,
+  params: {
+    path: string;
+    part: string;
+    flow: [number, number, number];
+    bodyLengths?: number;
+    marginMm?: number;
+    thickness?: number;
+    sizeIn?: number;
+    dryRun?: boolean;
+  }
+) {
+  const modelPath = path.resolve(params.path);
+  const route = requireRoute(modelPath);
+  if (route.strategy !== "occt") {
+    return {
+      format: route.format,
+      supported: false as const,
+      warnings: [`${route.format} is not a B-rep source — wake refinement regions apply to B-rep sources only.`],
+    };
+  }
+  const partName = params.part?.trim() ?? "";
+  if (partName === "") throw new Error("A Part name is required.");
+  const parts = await readParts(modelPath);
+  const part = parts.find((p) => p.name === partName);
+  if (!part) throw new Error(`No part named "${partName}".`);
+  const volumes = new Set(part.volumes ?? []);
+  const surfaces = new Set(part.surfaces ?? []);
+  const lines = new Set(part.lines ?? []);
+  const points = new Set(part.points ?? []);
+  if (volumes.size === 0 && surfaces.size === 0 && lines.size === 0 && points.size === 0) {
+    throw new Error(`Part "${partName}" has no assigned entities to build a wake behind.`);
+  }
+
+  const current = await readMeshOptions(modelPath);
+  const existing = current.refinementRegions ?? [];
+  if (existing.length >= MAX_REFINEMENT_REGIONS) {
+    throw new Error(`Refinement region cap reached (${MAX_REFINEMENT_REGIONS} regions) — remove one before adding another.`);
+  }
+
+  if (!Array.isArray(params.flow) || params.flow.length !== 3 || params.flow.some((v) => typeof v !== "number" || !Number.isFinite(v))) {
+    throw new Error("Flow must be a finite [x, y, z] vector in model coordinates.");
+  }
+  const bodyLengths = params.bodyLengths ?? 5;
+  if (!Number.isFinite(bodyLengths) || bodyLengths <= 0) throw new Error("Body lengths must be a positive number.");
+  if (params.marginMm !== undefined && (!Number.isFinite(params.marginMm) || params.marginMm < 0)) {
+    throw new Error("Margin must be a non-negative number in mm.");
+  }
+  if (params.thickness !== undefined && (!Number.isFinite(params.thickness) || params.thickness < 0)) {
+    throw new Error("Transition thickness must be a non-negative number in mm.");
+  }
+  if (params.sizeIn !== undefined && (!Number.isFinite(params.sizeIn) || params.sizeIn <= 0)) {
+    throw new Error("Target size inside the region must be a positive number of mm.");
+  }
+
+  const { ops } = await readEditsResolved(modelPath);
+  const warnings: string[] = [];
+  const src = await readOcctSource(ctx, modelPath, route, warnings);
+  if (!src.ok) {
+    return { format: route.format, supported: false as const, warnings: [...warnings, src.reason] };
+  }
+  const result = await ctx.pipeline.loadBRep(ctx.extensionPath, src.bytes, src.format as BRepFormat, ops);
+  warnings.push(...opOutcomeWarnings(result.opOutcomes));
+
+  // The same tessellated positions the webview unions, in model space.
+  const partMin: [number, number, number] = [Infinity, Infinity, Infinity];
+  const partMax: [number, number, number] = [-Infinity, -Infinity, -Infinity];
+  const wholeMin: [number, number, number] = [Infinity, Infinity, Infinity];
+  const wholeMax: [number, number, number] = [-Infinity, -Infinity, -Infinity];
+  const accumulate = (
+    positions: ArrayLike<number>,
+    intoMin: [number, number, number],
+    intoMax: [number, number, number]
+  ) => {
+    for (let i = 0; i + 2 < positions.length; i += 3) {
+      for (let a = 0; a < 3; a++) {
+        const v = positions[i + a];
+        if (v < intoMin[a]) intoMin[a] = v;
+        if (v > intoMax[a]) intoMax[a] = v;
+      }
+    }
+  };
+  for (const group of result.groups) {
+    const owned = volumes.has(group.id);
+    for (const face of group.faces) {
+      accumulate(face.buffers.positions, wholeMin, wholeMax);
+      if (owned || surfaces.has(face.faceId)) accumulate(face.buffers.positions, partMin, partMax);
+    }
+  }
+  for (const edge of result.edges) {
+    accumulate(edge.positions, wholeMin, wholeMax);
+    if (lines.has(edge.edgeId)) accumulate(edge.positions, partMin, partMax);
+  }
+  for (const point of result.points) {
+    accumulate(point.position, wholeMin, wholeMax);
+    if (points.has(point.pointId)) accumulate(point.position, partMin, partMax);
+  }
+  if (!Number.isFinite(partMin[0])) {
+    throw new Error(`Part "${partName}" has no entities in the replayed model to build a wake behind.`);
+  }
+  const partDiag = Math.hypot(partMax[0] - partMin[0], partMax[1] - partMin[1], partMax[2] - partMin[2]);
+  const wholeDiag = Number.isFinite(wholeMin[0])
+    ? Math.hypot(wholeMax[0] - wholeMin[0], wholeMax[1] - wholeMin[1], wholeMax[2] - wholeMin[2])
+    : partDiag;
+  const sizeIn = params.sizeIn ?? defaultRegionSizeIn(current.sizeMax, wholeDiag);
+
+  const built = buildWakeRegion(
+    { min: partMin, max: partMax },
+    { flow: params.flow, bodyLengths, sizeIn, marginMm: params.marginMm, thickness: params.thickness, partName }
+  );
+  if (!built.ok) throw new Error(built.error);
+  if (built.thicknessIgnored) {
+    warnings.push("A cylinder wake has no transition — the given thickness was ignored.");
+  }
+  if (params.dryRun === true) {
+    return {
+      format: route.format,
+      supported: true as const,
+      region: built.region,
+      shape: built.shape,
+      direction: built.direction,
+      partBounds: { min: partMin, max: partMax },
+      bodyLengthMm: built.bodyLengthMm,
+      lengthMm: built.lengthMm,
+      marginMm: built.marginMm,
+      sizeIn,
+      warnings,
+    };
+  }
+  const merged = validateMeshOptions({ ...current, refinementRegions: [...existing, built.region] });
+  if (!merged) throw new Error("options must be an object of MeshOptions fields.");
+  if ((merged.refinementRegions ?? []).length !== existing.length + 1) {
+    throw new Error("The built wake region was refused by validation — nothing was written.");
+  }
+  await writeMeshOptions(modelPath, merged);
+  return {
+    format: route.format,
+    supported: true as const,
+    region: built.region,
+    shape: built.shape,
+    direction: built.direction,
+    partBounds: { min: partMin, max: partMax },
+    bodyLengthMm: built.bodyLengthMm,
+    lengthMm: built.lengthMm,
+    marginMm: built.marginMm,
+    sizeIn,
+    geoScriptRegenerated: true,
+    warnings,
+  };
 }
 
 // ---------------------------------------------------------------------------

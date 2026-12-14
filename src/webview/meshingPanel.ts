@@ -142,6 +142,14 @@ export interface MeshingPanelCallbacks {
   onSweepCopy: (tsv: string) => void;
   /** Fit a refinement region (box or cylinder) around a Part's bounding box plus margin. */
   onFitRegionAroundPart?: (partIndex: number, kind: "box" | "cylinder", marginMm?: number) => void;
+  /** Append a wake refinement region behind a Part (box for axis-aligned flow, cylinder for skew flow). */
+  onWakeRegionBehindPart?: (
+    partIndex: number,
+    flow: [number, number, number],
+    bodyLengths: number,
+    marginMm?: number,
+    thickness?: number
+  ) => void;
   /** Attach/detach the viewport transform gizmo on a refinement region (`null` = detach). */
   onEditRegionGizmo?: (index: number | null, mode: "translate" | "scale" | null) => void;
 }
@@ -231,6 +239,16 @@ export class MeshingPanel {
   private readonly regionFitKindSelect: HTMLSelectElement;
   private readonly regionFitMarginInput: HTMLInputElement;
   private readonly regionFitBtn: HTMLButtonElement;
+  private readonly wakeRow: HTMLElement;
+  private readonly wakePartSelect: HTMLSelectElement;
+  private readonly wakeFlowSelect: HTMLSelectElement;
+  private readonly wakeFlowXInput: HTMLInputElement;
+  private readonly wakeFlowYInput: HTMLInputElement;
+  private readonly wakeFlowZInput: HTMLInputElement;
+  private readonly wakeLengthsInput: HTMLInputElement;
+  private readonly wakeMarginInput: HTMLInputElement;
+  private readonly wakeThicknessInput: HTMLInputElement;
+  private readonly wakeBtn: HTMLButtonElement;
   private deviationBtn: HTMLButtonElement | null = null;
   private deviationTolInput: HTMLInputElement | null = null;
   /** Displayed model's volume (null = not a closed volume) / area, for the budget estimate. */
@@ -799,6 +817,130 @@ export class MeshingPanel {
     });
     this.regionFitRow.append(this.regionFitPartSelect, this.regionFitKindSelect, this.regionFitMarginInput, this.regionFitBtn);
     form.appendChild(this.regionFitRow);
+
+    this.wakeRow = document.createElement("div");
+    this.wakeRow.id = "meshing-wake-row";
+    this.wakeRow.className = "meshing-region-fit-row";
+    this.wakeRow.hidden = true;
+    this.wakePartSelect = document.createElement("select");
+    this.wakePartSelect.id = "meshing-wake-part";
+    this.wakePartSelect.setAttribute("aria-label", "Part to build a wake region behind");
+    this.wakePartSelect.title = "Choose a Part whose downstream face the wake region starts at";
+    this.wakeFlowSelect = document.createElement("select");
+    this.wakeFlowSelect.id = "meshing-wake-flow";
+    this.wakeFlowSelect.setAttribute("aria-label", "Wake flow direction");
+    this.wakeFlowSelect.title = "Flow direction in model coordinates — axis-aligned flow builds a box, skew flow a cylinder";
+    for (const [val, label] of [
+      ["1,0,0", "+X"],
+      ["-1,0,0", "−X"],
+      ["0,1,0", "+Y"],
+      ["0,-1,0", "−Y"],
+      ["0,0,1", "+Z"],
+      ["0,0,-1", "−Z"],
+      ["custom", "Custom…"],
+    ] as const) {
+      const opt = document.createElement("option");
+      opt.value = val;
+      opt.textContent = label;
+      this.wakeFlowSelect.appendChild(opt);
+    }
+    const wakeFlowVec = (id: string, label: string, value: string): HTMLInputElement => {
+      const input = document.createElement("input");
+      input.id = id;
+      input.type = "text";
+      input.inputMode = "decimal";
+      input.value = value;
+      input.setAttribute("aria-label", label);
+      input.title = label;
+      input.hidden = true;
+      return input;
+    };
+    this.wakeFlowXInput = wakeFlowVec("meshing-wake-flow-x", "Custom flow x in model coordinates", "1");
+    this.wakeFlowYInput = wakeFlowVec("meshing-wake-flow-y", "Custom flow y in model coordinates", "0");
+    this.wakeFlowZInput = wakeFlowVec("meshing-wake-flow-z", "Custom flow z in model coordinates", "0");
+    this.wakeFlowSelect.addEventListener("change", () => {
+      const custom = this.wakeFlowSelect.value === "custom";
+      this.wakeFlowXInput.hidden = !custom;
+      this.wakeFlowYInput.hidden = !custom;
+      this.wakeFlowZInput.hidden = !custom;
+    });
+    this.wakeLengthsInput = document.createElement("input");
+    this.wakeLengthsInput.id = "meshing-wake-lengths";
+    this.wakeLengthsInput.type = "text";
+    this.wakeLengthsInput.inputMode = "decimal";
+    this.wakeLengthsInput.placeholder = "lengths (5)";
+    this.wakeLengthsInput.setAttribute("aria-label", "Wake length in body lengths");
+    this.wakeLengthsInput.title = "Wake length in body lengths (default 5)";
+    this.wakeMarginInput = document.createElement("input");
+    this.wakeMarginInput.id = "meshing-wake-margin";
+    this.wakeMarginInput.type = "text";
+    this.wakeMarginInput.inputMode = "decimal";
+    this.wakeMarginInput.placeholder = "margin (auto)";
+    this.wakeMarginInput.setAttribute("aria-label", "Wake cross-section margin in mm");
+    this.wakeMarginInput.title = "Cross-section margin on every side (mm). Empty = 10% of the Part diagonal.";
+    this.wakeThicknessInput = document.createElement("input");
+    this.wakeThicknessInput.id = "meshing-wake-thickness";
+    this.wakeThicknessInput.type = "text";
+    this.wakeThicknessInput.inputMode = "decimal";
+    this.wakeThicknessInput.placeholder = "transition (0)";
+    this.wakeThicknessInput.setAttribute("aria-label", "Wake box transition thickness in mm");
+    this.wakeThicknessInput.title = "Transition thickness for a box wake (mm). Empty = 0; ignored for a cylinder wake.";
+    this.wakeBtn = document.createElement("button");
+    this.wakeBtn.id = "meshing-wake-btn";
+    this.wakeBtn.type = "button";
+    this.wakeBtn.textContent = "Wake behind Part";
+    this.wakeBtn.title = "Append a wake refinement region behind the chosen Part";
+    this.wakeBtn.addEventListener("click", () => {
+      if (!cb.onWakeRegionBehindPart) return;
+      const idx = Number(this.wakePartSelect.value);
+      if (!Number.isInteger(idx) || idx < 0) return;
+      let flow: [number, number, number];
+      if (this.wakeFlowSelect.value === "custom") {
+        flow = [Number(this.wakeFlowXInput.value.trim()), Number(this.wakeFlowYInput.value.trim()), Number(this.wakeFlowZInput.value.trim())];
+      } else {
+        const parts = this.wakeFlowSelect.value.split(",").map(Number);
+        if (parts.length !== 3 || parts.some((v) => !Number.isFinite(v))) {
+          this.showRegionsNote("Flow must be a finite [x, y, z] vector.", true);
+          return;
+        }
+        flow = [parts[0], parts[1], parts[2]];
+      }
+      if (flow.some((v) => !Number.isFinite(v)) || (flow[0] === 0 && flow[1] === 0 && flow[2] === 0)) {
+        this.showRegionsNote("Flow must be a non-zero vector.", true);
+        return;
+      }
+      const rawLengths = this.wakeLengthsInput.value.trim();
+      const bodyLengths = rawLengths === "" ? 5 : Number(rawLengths);
+      if (!Number.isFinite(bodyLengths) || bodyLengths <= 0) {
+        this.showRegionsNote("Wake length must be a positive number of body lengths.", true);
+        return;
+      }
+      const rawMargin = this.wakeMarginInput.value.trim();
+      const marginMm = rawMargin === "" ? undefined : Number(rawMargin);
+      if (marginMm !== undefined && (!Number.isFinite(marginMm) || marginMm < 0)) {
+        this.showRegionsNote("Margin must be a non-negative number in mm.", true);
+        return;
+      }
+      const rawThickness = this.wakeThicknessInput.value.trim();
+      const thickness = rawThickness === "" ? undefined : Number(rawThickness);
+      if (thickness !== undefined && (!Number.isFinite(thickness) || thickness < 0)) {
+        this.showRegionsNote("Transition thickness must be a non-negative number in mm.", true);
+        return;
+      }
+      cb.onWakeRegionBehindPart(idx, flow, bodyLengths, marginMm, thickness);
+    });
+    this.wakeRow.append(
+      this.wakePartSelect,
+      this.wakeFlowSelect,
+      this.wakeFlowXInput,
+      this.wakeFlowYInput,
+      this.wakeFlowZInput,
+      this.wakeLengthsInput,
+      this.wakeMarginInput,
+      this.wakeThicknessInput,
+      this.wakeBtn
+    );
+    form.appendChild(this.wakeRow);
 
     this.regionHandlesRow = document.createElement("div");
     this.regionHandlesRow.id = "meshing-regions-handles";
@@ -1534,6 +1676,15 @@ export class MeshingPanel {
     this.regionFitKindSelect.disabled = notGmsh;
     this.regionFitMarginInput.disabled = notGmsh;
     this.regionFitBtn.disabled = notGmsh;
+    this.wakePartSelect.disabled = notGmsh;
+    this.wakeFlowSelect.disabled = notGmsh;
+    this.wakeFlowXInput.disabled = notGmsh;
+    this.wakeFlowYInput.disabled = notGmsh;
+    this.wakeFlowZInput.disabled = notGmsh;
+    this.wakeLengthsInput.disabled = notGmsh;
+    this.wakeMarginInput.disabled = notGmsh;
+    this.wakeThicknessInput.disabled = notGmsh;
+    this.wakeBtn.disabled = notGmsh;
     const regs = options.refinementRegions ?? [];
     this.regionHandlesRow.hidden = regs.length === 0 || notGmsh || this.sourceKind === "mesh";
     const prevRegIdx = this.regionHandleSelect.value;
@@ -2174,6 +2325,7 @@ export class MeshingPanel {
     }
     this.partsSection.hidden = parts.length === 0;
     this.regionFitRow.hidden = parts.length === 0;
+    this.wakeRow.hidden = parts.length === 0;
     const prevFitPart = this.regionFitPartSelect.value;
     this.regionFitPartSelect.textContent = "";
     parts.forEach((p, idx) => {
@@ -2186,6 +2338,19 @@ export class MeshingPanel {
       this.regionFitPartSelect.value = prevFitPart;
     } else if (parts.length > 0) {
       this.regionFitPartSelect.value = "0";
+    }
+    const prevWakePart = this.wakePartSelect.value;
+    this.wakePartSelect.textContent = "";
+    parts.forEach((p, idx) => {
+      const opt = document.createElement("option");
+      opt.value = String(idx);
+      opt.textContent = p.name;
+      this.wakePartSelect.appendChild(opt);
+    });
+    if (parts.length > 0 && prevWakePart !== "" && Number(prevWakePart) < parts.length) {
+      this.wakePartSelect.value = prevWakePart;
+    } else if (parts.length > 0) {
+      this.wakePartSelect.value = "0";
     }
     this.partsBody.textContent = "";
     this.layerRows = [];

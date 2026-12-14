@@ -38,6 +38,18 @@ function roundNice(n: number): number {
 }
 
 /**
+ * Shared default for the target size inside a generated refinement region —
+ * the exact expression the Fit-around-Part handler always used: a third of
+ * the explicit `sizeMax` when one is set, else a third of a twelfth of the
+ * model diagonal, floored at 1e-4 mm. Shared by Fit, Wake and the headless
+ * wake tool so all three agree.
+ */
+export function defaultRegionSizeIn(sizeMax: number, modelDiagonal: number): number {
+  const base = sizeMax < 1e20 && sizeMax > 0 ? sizeMax : modelDiagonal / 12;
+  return Math.max(1e-4, base / 3);
+}
+
+/**
  * Constructs a `box` or `cylinder` `RefinementRegion` that strictly encloses
  * every corner (and therefore every vertex) of `bounds`, expanded by `margin`.
  *

@@ -89,6 +89,7 @@ import {
   setLayer,
   assignLayer,
   setMeshOptions,
+  createWakeRegion,
   pinAnnotation,
   saveMeshPreset,
   listMeshPresets,
@@ -235,6 +236,14 @@ const FAKE_BREP_RESULT: BRepResult = {
   opOutcomes: [],
   opBuckets: [],
   guideIds: [],
+};
+
+const FAKE_XCAF_LAYER_FACTS = {
+  solids: [{ solidId: "solid-0", layers: ["Structure"], densityGcm3: 7.85 }],
+  faces: [],
+  layerNames: ["Structure"],
+  materials: [{ name: "Steel", densityGcm3: 7.85 }],
+  unmatchedShapes: 0,
 };
 
 const FAKE_PARTITIONED_MDPA = {
@@ -723,6 +732,7 @@ function fakePipeline(overrides: Partial<Pipeline> = {}): Pipeline {
       err.name = "ScadWasmFallbackError";
       throw err;
     }),
+    readStepLayerFacts: vi.fn(async () => null),
     ...overrides,
   } as Pipeline;
 }
@@ -812,6 +822,28 @@ describe("load_model", () => {
     expect(result.solids).toEqual([{ id: "solid-0", label: "Solid 1", faceIds: ["face-0", "face-1"] }]);
     expect(result.bbox).toEqual({ min: [0, 0, 0], max: [1, 1, 5], diagonal: Math.hypot(1, 1, 5) });
     expect(result.edgeCount).toBe(1);
+  });
+
+  it("auto-creates Parts from STEP layers/materials on first load only", async () => {
+    const pipeline = fakePipeline({ readStepLayerFacts: vi.fn(async () => FAKE_XCAF_LAYER_FACTS) });
+    const c = ctx(pipeline);
+    const result = await loadModel(c, { path: stpModel });
+    expect(result.warnings.join(" ")).toMatch(/Created 1 Part\(s\) from STEP layers\/materials/);
+    const parts = await readParts(stpModel);
+    expect(parts).toHaveLength(1);
+    expect(parts[0]).toMatchObject({ name: "Structure", volumes: ["solid-0"], density: 7.85, material: { name: "Steel", density: 7.85 } });
+    // A reopen finds the sidecar populated and never duplicates.
+    await loadModel(c, { path: stpModel });
+    expect(await readParts(stpModel)).toHaveLength(1);
+  });
+
+  it("creates no layer Parts when edit ops are replayed", async () => {
+    const pipeline = fakePipeline({ readStepLayerFacts: vi.fn(async () => FAKE_XCAF_LAYER_FACTS) });
+    const c = ctx(pipeline);
+    await applyEditOps(c, { path: stpModel, ops: [{ op: "addBox", center: [0, 0, 0], size: [1, 1, 1] }] });
+    await loadModel(c, { path: stpModel });
+    expect(await readParts(stpModel)).toHaveLength(0);
+    expect(pipeline.readStepLayerFacts).not.toHaveBeenCalled();
   });
 
   it("replays sidecar ops on load", async () => {
@@ -4597,6 +4629,48 @@ describe("set_mesh_options", () => {
     const result = await setMeshOptions({ path: stpModel, options: { dimension: 7 as never } });
     expect(result.options.dimension).toBe(DEFAULT_MESH_OPTIONS.dimension);
     expect(result.warnings.some((w) => w.includes("dimension"))).toBe(true);
+  });
+});
+
+
+describe("create_wake_region", () => {
+  async function writePart() {
+    await writeParts(stpModel, [
+      { name: "Body", color: "#ff0000", volumes: ["solid-0"], surfaces: [], lines: [], points: [] },
+    ]);
+  }
+
+  it("appends a box wake and persists it", async () => {
+    await writePart();
+    const c = ctx();
+    const result = await createWakeRegion(c, { path: stpModel, part: "Body", flow: [1, 0, 0], bodyLengths: 4, marginMm: 1, sizeIn: 0.5 });
+    expect(result.supported).toBe(true);
+    if (!result.supported) return;
+    expect(result.shape).toBe("box");
+    expect(result.region).toMatchObject({ kind: "box", name: "Wake behind Body", sizeIn: 0.5 });
+    if (result.region.kind !== "box") return;
+    expect(result.region.min[0]).toBeCloseTo(1, 6);
+    expect(result.region.max[0]).toBeCloseTo(5, 6);
+    const { readMeshOptions } = await import("./mcpSidecars");
+    const persisted = await readMeshOptions(stpModel);
+    expect(persisted.refinementRegions).toHaveLength(1);
+    expect(c.pipeline.loadBRep).toHaveBeenCalled();
+  });
+
+  it("dryRun builds without persisting", async () => {
+    await writePart();
+    const result = await createWakeRegion(ctx(), { path: stpModel, part: "Body", flow: [0, 0, 1], dryRun: true });
+    expect(result.supported).toBe(true);
+    const { readMeshOptions } = await import("./mcpSidecars");
+    const persisted = await readMeshOptions(stpModel);
+    expect(persisted.refinementRegions ?? []).toHaveLength(0);
+  });
+
+  it("refuses a missing part and a non-B-rep source", async () => {
+    await writePart();
+    await expect(createWakeRegion(ctx(), { path: stpModel, part: "Missing", flow: [1, 0, 0] })).rejects.toThrow(/No part named/);
+    const stl = await createWakeRegion(ctx(), { path: stlModel, part: "Body", flow: [1, 0, 0] });
+    expect(stl.supported).toBe(false);
   });
 });
 

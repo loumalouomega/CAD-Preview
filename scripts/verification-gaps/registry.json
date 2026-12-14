@@ -4,13 +4,13 @@
     {
       "id": "verification",
       "section": "Verification (Phase 2+3)",
-      "gap": "no real Extension Development Host session was run in this environment. The interactive flow this change touches most \u2014 opening a B-rep file, editing it repeatedly, confi",
+      "gap": "no real Extension Development Host session was run in this environment. The interactive flow this change touches most — opening a B-rep file, editing it repeatedly, confi",
       "status": "open"
     },
     {
       "id": "mesh-health-panel",
-      "section": "Mesh \u2192 B-rep promotion (roadmap item, closed \u2014 both phases)",
-      "gap": "this environment cannot run a real Extension Development Host session, so the panel's actual button click \u2192 request \u2192 render round trip has NOT been exercised end-to-end ",
+      "section": "Mesh → B-rep promotion (roadmap item, closed — both phases)",
+      "gap": "this environment cannot run a real Extension Development Host session, so the panel's actual button click → request → render round trip has NOT been exercised end-to-end ",
       "status": "closed",
       "closedBy": [
         "mesh health: a native STL shows the panel, Check posts a request, the report renders",
@@ -19,8 +19,8 @@
     },
     {
       "id": "phase-2",
-      "section": "Phase 2 \u2014 actual promotion (a one-shot export)",
-      "gap": "the actual button click \u2192 quick-picks \u2192 save dialog \u2192 write flow has NOT been exercised in a real Extension Development Host session. See \"Verify a change\" below.",
+      "section": "Phase 2 — actual promotion (a one-shot export)",
+      "gap": "the actual button click → quick-picks → save dialog → write flow has NOT been exercised in a real Extension Development Host session. See \"Verify a change\" below.",
       "status": "closed",
       "closedBy": [
         "Promote to B-rep writes a new STEP file and leaves the source alone"
@@ -59,13 +59,13 @@
     {
       "id": "per-band-operation-preview-colouring",
       "section": "Per-band operation-preview colouring (roadmap Tier 1, closed)",
-      "gap": "no real Extension Development Host session was run here \u2014 the two-tone overlay's feel in a live webview (light and dark themes) needs the F5 checklist below (extrude \u2192 ca",
+      "gap": "no real Extension Development Host session was run here — the two-tone overlay's feel in a live webview (light and dark themes) needs the F5 checklist below (extrude → ca",
       "status": "open"
     },
     {
       "id": "author-profiles-on-a-named-construction-pl",
       "section": "Author profiles on a named construction plane (roadmap Tier 1, closed)",
-      "gap": "the plane-picker feel and tilted-rectangle stability across reopen need the F5 checklist below (pick a plane \u2192 sketch lands on it; move the plane \u2192 sketch follows; delete",
+      "gap": "the plane-picker feel and tilted-rectangle stability across reopen need the F5 checklist below (pick a plane → sketch lands on it; move the plane → sketch follows; delete",
       "status": "open"
     },
     {
@@ -92,7 +92,7 @@
     {
       "id": "transform-gizmo",
       "section": "Transform gizmo (roadmap item, closed)",
-      "gap": "(`clipCap.ts`, `labelOverlay.ts`, the external-change-reconciliation watchers, \u2026): this environment cannot run a real Extension Development Host session, so the actual mo",
+      "gap": "(`clipCap.ts`, `labelOverlay.ts`, the external-change-reconciliation watchers, …): this environment cannot run a real Extension Development Host session, so the actual mo",
       "status": "closed",
       "closedBy": [
         "gizmo: dragging the X arrow previews a Move along X only; Apply commits it once",
@@ -102,7 +102,7 @@
     },
     {
       "id": "split-view",
-      "section": "Split view \u2014 synchronized quad viewports (roadmap item, all 3 phases closed)",
+      "section": "Split view — synchronized quad viewports (roadmap item, all 3 phases closed)",
       "gap": "the Transform Gizmo drag inside a split view and the human feel of the toggle are F5-only; see \"Verify a change\" below for the manual steps.",
       "status": "open"
     },
@@ -121,24 +121,24 @@
       "closedBy": [
         "a free point and a free line assigned to a Part become mesh nodes at their own coordinates"
       ],
-      "note": "Written 2026-10-22; awaiting a green CI run. The webview harness already covers the Point/Line composers, the coincident-point prompt and the Part-assignment UI; this case covers the host generate half. Curved free edges (arcs, splines) are not in this case \u2014 only the straight-line and point path \u2014 and the feel of a live Generate stays a manual check."
+      "note": "Written 2026-10-22; awaiting a green CI run. The webview harness already covers the Point/Line composers, the coincident-point prompt and the Part-assignment UI; this case covers the host generate half. Curved free edges (arcs, splines) are not in this case — only the straight-line and point path — and the feel of a live Generate stays a manual check."
     },
     {
       "id": "distance-graded-mesh-sizing-anchored-on-a",
       "section": "Distance-graded mesh sizing anchored on a Part (roadmap \"Boundary-layer and distance-threshold mesh sizing\", Phase 1, closed)",
-      "gap": "the panel click-through (dragging the toggle, typing into the four fields) has NOT been exercised in a real Extension Development Host session \u2014 `npm run test:webview` dr",
+      "gap": "the panel click-through (dragging the toggle, typing into the four fields) has NOT been exercised in a real Extension Development Host session — `npm run test:webview` dr",
       "status": "open"
     },
     {
       "id": "ftetwild-robust-volume-meshing",
-      "section": "fTetWild robust volume meshing (roadmap \"Robust volumetric meshing from a skin mesh\", closed \u2014 via a route the item's own text never considered)",
+      "section": "fTetWild robust volume meshing (roadmap \"Robust volumetric meshing from a skin mesh\", closed — via a route the item's own text never considered)",
       "gap": "The FE Mesh Engine select posts `engine: \"ftetwild\"`, enables its own fields and greys the Gmsh-only ones; Generate through the real host tetrahedralizes the one-facet-holed cube that Gmsh's own path renders as zero elements, with non-inverted elements and real indices.",
       "status": "test-written",
       "closedBy": [
         "FE Mesh: the fTetWild engine enables its own fields, greys the Gmsh-only ones, and posts the engine",
         "the FE Mesh fTetWild engine generates a tetrahedral mesh from a holed skin"
       ],
-      "note": "Written 2026-10-22; awaiting a green CI run. The integration fixture is `examples/STL/holed-cube.stl`, which the smoke case already pins as zero elements under Gmsh, so ignoring the engine choice fails the gate. The Mesh Health panel's Repair (robust)\u2026 button is still not exercised by either harness, and how the engine's result row reads beside a real theme stays a manual check."
+      "note": "Written 2026-10-22; awaiting a green CI run. The integration fixture is `examples/STL/holed-cube.stl`, which the smoke case already pins as zero elements under Gmsh, so ignoring the engine choice fails the gate. The Mesh Health panel's Repair (robust)… button is still not exercised by either harness, and how the engine's result row reads beside a real theme stays a manual check."
     },
     {
       "id": "chrome-redesign-toolbar-dock-document-chip",
@@ -148,26 +148,26 @@
     },
     {
       "id": "pass-3",
-      "section": "Pass 3 \u2014 matching the mockup (sidebar, status bar, pill, kernel readiness)",
-      "gap": "no Extension Development Host session \u2014 the hover-reveal feel of the Parts and tree rows, how the new line glyphs read in light and high-contrast themes, and the real ker",
+      "section": "Pass 3 — matching the mockup (sidebar, status bar, pill, kernel readiness)",
+      "gap": "no Extension Development Host session — the hover-reveal feel of the Parts and tree rows, how the new line glyphs read in light and high-contrast themes, and the real ker",
       "status": "open"
     },
     {
       "id": "pass-4",
-      "section": "Pass 4 \u2014 the remaining gaps to the mockup",
-      "gap": "no Extension Development Host session \u2014 the feel of the smaller toolbar, the new glyphs in light and high-contrast themes, and the collapse chevron's placement in a real ",
+      "section": "Pass 4 — the remaining gaps to the mockup",
+      "gap": "no Extension Development Host session — the feel of the smaller toolbar, the new glyphs in light and high-contrast themes, and the collapse chevron's placement in a real ",
       "status": "open"
     },
     {
       "id": "pass-5",
-      "section": "Pass 5 \u2014 the last gaps to the mockup",
-      "gap": "how a 0.35 tint reads in light and high-contrast themes \u2014 where the accent and the face colours differ from the dark-theme fixture \u2014 is F5-only.",
+      "section": "Pass 5 — the last gaps to the mockup",
+      "gap": "how a 0.35 tint reads in light and high-contrast themes — where the accent and the face colours differ from the dark-theme fixture — is F5-only.",
       "status": "open"
     },
     {
       "id": "region-fit-actions",
-      "section": "Phase 2 \u2014 turn a fit into a stored plane / a primitive op (S, gated on item 7\u2019s `plane-N` sidecar, now closed)",
-      "gap": "the actual click \u2192 request \u2192 render \u2192 save/add round trip has NOT been exercised end-to-end in a real Extension Development Host session \u2014 see \u201cVerify a change\u201d below. Th",
+      "section": "Phase 2 — turn a fit into a stored plane / a primitive op (S, gated on item 7’s `plane-N` sidecar, now closed)",
+      "gap": "the actual click → request → render → save/add round trip has NOT been exercised end-to-end in a real Extension Development Host session — see “Verify a change” below. Th",
       "status": "closed",
       "closedBy": [
         "region fit: Pick seed is one-shot, posts a world point, and the reply gates the three actions",
@@ -177,13 +177,13 @@
     {
       "id": "standard-parts-thumbnails",
       "section": "Standard-parts thumbnails (roadmap Tier 1, closed)",
-      "gap": "no live-network run here \u2014 a real step.parts search in a live webview (thumbnails appear; airplane-mode search still lists text with no hangs) needs the F5 checklist belo",
+      "gap": "no live-network run here — a real step.parts search in a live webview (thumbnails appear; airplane-mode search still lists text with no hangs) needs the F5 checklist belo",
       "status": "open"
     },
     {
       "id": "macros-panel-save-prompt",
-      "section": "Saved parametric scripts \u2014 the macro library (roadmap Tier 1, closed)",
-      "gap": "The Macros panel's Save current \u2192 name prompt \u2192 write flow in a real Extension Development Host: the prompt, the library file written beside the model, the recorded op list, and a dismissed prompt writing nothing.",
+      "section": "Saved parametric scripts — the macro library (roadmap Tier 1, closed)",
+      "gap": "The Macros panel's Save current → name prompt → write flow in a real Extension Development Host: the prompt, the library file written beside the model, the recorded op list, and a dismissed prompt writing nothing.",
       "status": "closed",
       "closedBy": [
         "saving a macro writes the library beside the model, records the op list, and a dismissed prompt writes nothing"
@@ -203,13 +203,13 @@
     {
       "id": "hole-table-feature-schedule",
       "section": "Hole table / feature schedule (roadmap Tier 1, closed)",
-      "gap": "Zero webview surface \u2014 fully covered by unit + smoke in this environment, stated plainly instead of the usual F5 caveat.",
+      "gap": "Zero webview surface — fully covered by unit + smoke in this environment, stated plainly instead of the usual F5 caveat.",
       "status": "none",
       "note": "The feature has zero webview surface and is fully covered by unit + mcp:smoke tests."
     },
     {
       "id": "explain-the-geometry-under-the-cursor",
-      "section": "Explain the geometry under the cursor (roadmap Tier 1, closed \u2014 hover tooltip + inspector card)",
+      "section": "Explain the geometry under the cursor (roadmap Tier 1, closed — hover tooltip + inspector card)",
       "gap": "the visual placement/edge-flipping of the tooltip near the viewport border, and how the card reads at a glance.",
       "status": "open"
     },
@@ -227,16 +227,16 @@
     {
       "id": "svg-silhouette-export",
       "section": "SVG silhouette export (roadmap item, closed)",
-      "gap": "The File \u25be \u2192 Export Silhouette SVG\u2026 click \u2192 view quick-pick \u2192 unit quick-pick \u2192 save dialog flow in a real Extension Development Host.",
+      "gap": "The File ▾ → Export Silhouette SVG… click → view quick-pick → unit quick-pick → save dialog flow in a real Extension Development Host.",
       "status": "closed",
       "closedBy": [
-        "Export Silhouette SVG\u2026 offers the view list and writes a parseable drawing"
+        "Export Silhouette SVG… offers the view list and writes a parseable drawing"
       ],
-      "note": "Seen green in CI run 39595473671 (master @ 0f46ebf) and in a local `test:integration` run on 2026-10-21. The case drives the command, picks a view and a unit from the REAL offered lists, writes through the save dialog and parses the SVG \u2014 the export-join entry's sibling."
+      "note": "Seen green in CI run 39595473671 (master @ 0f46ebf) and in a local `test:integration` run on 2026-10-21. The case drives the command, picks a view and a unit from the REAL offered lists, writes through the save dialog and parses the SVG — the export-join entry's sibling."
     },
     {
       "id": "progress-reporting-and-cancellation",
-      "section": "Progress reporting and cancellation (roadmap item, closed as stage-boundary only \u2014 explicitly NOT the OCCT-forked-child-process item)",
+      "section": "Progress reporting and cancellation (roadmap item, closed as stage-boundary only — explicitly NOT the OCCT-forked-child-process item)",
       "gap": "Batch Export through the real command with the withProgress seam under test control: the notification contract (location, title, cancellable), one stage-boundary message per file, and a mid-run cancellation marking the remaining rows cancelled instead of running them.",
       "status": "closed",
       "closedBy": [
@@ -246,14 +246,14 @@
     },
     {
       "id": "cheap-thin-wrapper-ops-mined-from-fluidcad",
-      "section": "Cheap thin-wrapper ops mined from FluidCAD (roadmap item 10, closed \u2014 all six sub-items)",
-      "gap": "`npm test` could not execute \u2014 vitest 4 needs Node \u2265 20 and the shell had Node 18 \u2014 so the new unit tests were validated by `tsc` alone and left to CI, and `edits-edit.pn",
+      "section": "Cheap thin-wrapper ops mined from FluidCAD (roadmap item 10, closed — all six sub-items)",
+      "gap": "`npm test` could not execute — vitest 4 needs Node ≥ 20 and the shell had Node 18 — so the new unit tests were validated by `tsc` alone and left to CI, and `edits-edit.pn",
       "status": "none",
       "note": "Retracted in its own entry: the toolchain now runs under VS Code's Electron as Node 24, so vitest and the new unit tests do run here."
     },
     {
       "id": "thin-walled-sweep-family-features",
-      "section": "Thin-walled sweep-family features \u2014 `.thin()` (roadmap item 8, first cut)",
+      "section": "Thin-walled sweep-family features — `.thin()` (roadmap item 8, first cut)",
       "gap": "the panel's new Wall/Outward fields have NOT been exercised in a real Extension Development Host session. See \"Verify a change\".",
       "status": "open"
     },
@@ -271,25 +271,25 @@
     },
     {
       "id": "wrap-sketch-onto-cylinder-cone",
-      "section": "Wrap sketch onto cylinder/cone \u2014 `wrap()` (roadmap item 1, closed)",
+      "section": "Wrap sketch onto cylinder/cone — `wrap()` (roadmap item 1, closed)",
       "gap": "the Wrap composer (target Type/Axis/Radius/Half-angle/Thickness/Variant row) has NOT been exercised in a real Extension Development Host session. See \"Verify a change\".",
       "status": "open"
     },
     {
       "id": "loft-guide-rails",
-      "section": "Loft guide rails \u2014 resampled-intermediate fallback (roadmap item 1, closed as fallback)",
+      "section": "Loft guide rails — resampled-intermediate fallback (roadmap item 1, closed as fallback)",
       "gap": "the **Set rail** row has NOT been exercised in a real Extension Development Host session. See \"Verify a change\".",
       "status": "open"
     },
     {
       "id": "build-time-classification-buckets",
       "section": "Build-time classification buckets (roadmap item 7 Phase 1, closed)",
-      "gap": "the chip rendering, click-to-highlight feel, and tooltip layout have NOT been exercised in a real Extension Development Host session \u2014 see \"Verify a change\" below.",
+      "gap": "the chip rendering, click-to-highlight feel, and tooltip layout have NOT been exercised in a real Extension Development Host session — see \"Verify a change\" below.",
       "status": "open"
     },
     {
       "id": "interactive-half",
-      "section": "Interactive half \u2014 pin-as-query row (follow-up, closed)",
+      "section": "Interactive half — pin-as-query row (follow-up, closed)",
       "gap": "The pin-as-query host handler: the server-side synthesis of a query for a face an op produced, and the refusal for an op index the host cannot replay.",
       "status": "closed",
       "closedBy": [
@@ -309,7 +309,7 @@
     },
     {
       "id": "complete-the-openscad-csg-node-coverage",
-      "section": "Complete the OpenSCAD `.csg` node coverage (roadmap Tier 1 item 2, closed \u2014 *issue #35*)",
+      "section": "Complete the OpenSCAD `.csg` node coverage (roadmap Tier 1 item 2, closed — *issue #35*)",
       "gap": "an extrude-bearing .csg through the real editor: linear_extrude/rotate_extrude of polygon/square/circle children build 5 analytic solids (bbox and mass pinned to the fixture's analytic values), and the twist=/paths= refusals are named.",
       "status": "closed",
       "closedBy": [
@@ -320,7 +320,7 @@
     {
       "id": "openscad-scad-via-installed-binary",
       "section": "OpenSCAD `.scad` via installed binary (roadmap Tier 2 item 2, path (b), closed)",
-      "gap": "a .scad model through the real editor on all three conversion paths: WASM-first with no binary installed, the fallback binary, and the configured binary \u2014 each opening to geometry with the source byte-identical.",
+      "gap": "a .scad model through the real editor on all three conversion paths: WASM-first with no binary installed, the fallback binary, and the configured binary — each opening to geometry with the source byte-identical.",
       "status": "closed",
       "closedBy": [
         "a .scad model opens with no binary and editing an include reloads it (WASM-first)",
@@ -358,13 +358,13 @@
     {
       "id": "bom-copy-button",
       "section": "BOM \"Copy\" button (roadmap Tier 2 item, closed)",
-      "gap": "no real Extension Development Host session was run here \u2014 the click \u2192 host compute \u2192 clipboard round trip in a real VS Code webview (clipboard permission, focus) needs th",
+      "gap": "no real Extension Development Host session was run here — the click → host compute → clipboard round trip in a real VS Code webview (clipboard permission, focus) needs th",
       "status": "open"
     },
     {
       "id": "tier-0-phase-1",
-      "section": "Tier 0 Phase 1 \u2014 same-format save-in-place (roadmap Tier 0, all three phases closed; Phase 3 below)",
-      "gap": "the interactive click-through (Export \u2192 own format \u2192 modal \u2192 save dialog \u2192 reload, `.bak` on disk, watcher silence) has NOT been exercised in a real Extension Development",
+      "section": "Tier 0 Phase 1 — same-format save-in-place (roadmap Tier 0, all three phases closed; Phase 3 below)",
+      "gap": "the interactive click-through (Export → own format → modal → save dialog → reload, `.bak` on disk, watcher silence) has NOT been exercised in a real Extension Development",
       "status": "closed",
       "closedBy": [
         "Empty-tail Export save-in-place still confirms and stays consistent"
@@ -372,8 +372,8 @@
     },
     {
       "id": "tier-0-phase-2",
-      "section": "Tier 0 Phase 2 \u2014 genuinely editable document (roadmap Tier 0, Phase 2 closed; Phase 3 closed below)",
-      "gap": "no live Extension Development Host session here \u2014 the five API members, dirty-dot feel, Ctrl+S bake + clear, `File: Revert File`, Save-As copy, and hot-exit restore need ",
+      "section": "Tier 0 Phase 2 — genuinely editable document (roadmap Tier 0, Phase 2 closed; Phase 3 closed below)",
+      "gap": "no live Extension Development Host session here — the five API members, dirty-dot feel, Ctrl+S bake + clear, `File: Revert File`, Save-As copy, and hot-exit restore need ",
       "status": "closed",
       "closedBy": [
         "The tab dirties on an op and the chip clears on save"
@@ -381,8 +381,8 @@
     },
     {
       "id": "tier-0-phase-3",
-      "section": "Tier 0 Phase 3 \u2014 mesh save-in-place + headless save_model (roadmap Tier 0, closed)",
-      "gap": "no live Extension Development Host session here \u2014 the Export-own-format modal \u2192 `.bak` \u2192 reload, Ctrl+S mesh bake + clear, and glTF-exclusion need the F5 checklist below.",
+      "section": "Tier 0 Phase 3 — mesh save-in-place + headless save_model (roadmap Tier 0, closed)",
+      "gap": "no live Extension Development Host session here — the Export-own-format modal → `.bak` → reload, Ctrl+S mesh bake + clear, and glTF-exclusion need the F5 checklist below.",
       "status": "closed",
       "closedBy": [
         "A glTF source is never written by save"
@@ -396,7 +396,7 @@
     },
     {
       "id": "parity-gaps",
-      "section": "Parity gaps (roadmap Tier 1, closed \u2014 all four)",
+      "section": "Parity gaps (roadmap Tier 1, closed — all four)",
       "gap": "the host halves of the hole-table copy and the sweep (`provider.ts` handlers) and the feel of the inline note field are F5-only; the sweep's folder dialog is not exercise",
       "status": "closed",
       "closedBy": [
@@ -406,7 +406,7 @@
     },
     {
       "id": "primitive-recognition-panel",
-      "section": "Primitive-recognition panel (roadmap Tier 2 item, closed \u2014 Tier 2 now empty)",
+      "section": "Primitive-recognition panel (roadmap Tier 2 item, closed — Tier 2 now empty)",
       "gap": "The host half of the panel's click-through: Recognize over the real kernel reports the block fixture as one box; Export's format and unit quick-picks plus the save dialog write a real STEP file from the emitted ops; Save macro's name prompt writes the op list into cad-preview-macros.json; a dismissed prompt writes nothing. The source stays byte-identical throughout.",
       "status": "test-written",
       "closedBy": [
@@ -424,7 +424,7 @@
     {
       "id": "contribution-templates-and-durable-referen",
       "section": "Contribution templates and durable references (roadmap Tier 1 item 2, closed)",
-      "gap": "no real GitHub render pass was run \u2014 the templates' actual button appearance/live behavior on the GitHub UI is inferred from its documented shapes, not viewed.",
+      "gap": "no real GitHub render pass was run — the templates' actual button appearance/live behavior on the GitHub UI is inferred from its documented shapes, not viewed.",
       "status": "open"
     },
     {
@@ -475,7 +475,7 @@
       "status": "closed",
       "closedBy": [
         "Preparation Report covers a mesh source end to end",
-        "Preparation Report\u2026 writes report.json and a self-contained report.html with a status per section"
+        "Preparation Report… writes report.json and a self-contained report.html with a status per section"
       ]
     },
     {
@@ -486,7 +486,7 @@
     },
     {
       "id": "meshio-16-22-0-16-27-0",
-      "section": "meshio++ 16.22.0 \u2192 16.27.0 \u2014 five releases, and the one assertion that was pinning a fix rather than a bug",
+      "section": "meshio++ 16.22.0 → 16.27.0 — five releases, and the one assertion that was pinning a fix rather than a bug",
       "gap": "the Nastran **viewer** open is still",
       "status": "closed",
       "closedBy": [
@@ -495,7 +495,7 @@
     },
     {
       "id": "macros-panel-run-delete",
-      "section": "Saved parametric scripts \u2014 the macro library",
+      "section": "Saved parametric scripts — the macro library",
       "gap": "The Macros panel rows, parameter fields, Run payload, Delete and macroApplyOps had never been driven in a real webview.",
       "status": "closed",
       "closedBy": [
@@ -536,7 +536,7 @@
     {
       "id": "pin-tolerance-fields",
       "section": "Dimension-style rendering + tolerance bands",
-      "gap": "The inline nom/+/\u2212 pin fields, the symmetric default, the half-filled-band warning and out-of-band flagging were F5-only.",
+      "gap": "The inline nom/+/− pin fields, the symmetric default, the half-filled-band warning and out-of-band flagging were F5-only.",
       "status": "closed",
       "closedBy": [
         "pin: the tolerance fields exist only while pinnable; a band pins with its frozen measurement",
@@ -556,7 +556,7 @@
     },
     {
       "id": "linked-cameras",
-      "section": "Split view \u2014 synchronized quad viewports",
+      "section": "Split view — synchronized quad viewports",
       "gap": "Applying a relayed camera without echoing viewChanged (the documented ping-pong hazard) was F5-only.",
       "status": "closed",
       "closedBy": [
@@ -566,11 +566,11 @@
     {
       "id": "export-mesh-join",
       "section": "Webview and host-side test harnesses",
-      "gap": "The Export command's mesh targets end to end: format pick \u2192 the real webview serializes \u2192 save dialog \u2192 bytes on disk.",
+      "gap": "The Export command's mesh targets end to end: format pick → the real webview serializes → save dialog → bytes on disk.",
       "status": "closed",
       "closedBy": [
-        "Export\u2026 writes a structurally valid binary STL serialized by the real webview",
-        "Export\u2026 writes a glTF Binary (.glb) serialized by the real webview"
+        "Export… writes a structurally valid binary STL serialized by the real webview",
+        "Export… writes a glTF Binary (.glb) serialized by the real webview"
       ],
       "note": "Seen green in CI on PR #90 (run 36875850807): STL is 84 + 50 x 12 bytes, glTF carries the glTF magic and a declared length equal to the file size, both serialized by the real webview."
     },
@@ -586,7 +586,7 @@
     },
     {
       "id": "layers-distinct-from-parts",
-      "section": "Layers, distinct from Parts (roadmap 2.8, closed \u2014 both increments)",
+      "section": "Layers, distinct from Parts (roadmap 2.8, closed — both increments)",
       "gap": "Layers panel create/assign/hide/lock, the host watcher/dirty-guard round trip, and the real filtered drawing export.",
       "status": "closed",
       "closedBy": [
@@ -599,8 +599,8 @@
     },
     {
       "id": "layers-sheet-form",
-      "section": "Layers, distinct from Parts (roadmap 2.8, closed \u2014 both increments)",
-      "gap": "The Export Drawing Sheet form's Layers checkboxes (rendering, check/uncheck, template round trip) in a live session \u2014 the form has a Test seam the integration suite cannot drive through a webview panel.",
+      "section": "Layers, distinct from Parts (roadmap 2.8, closed — both increments)",
+      "gap": "The Export Drawing Sheet form's Layers checkboxes (rendering, check/uncheck, template round trip) in a live session — the form has a Test seam the integration suite cannot drive through a webview panel.",
       "status": "open"
     },
     {
@@ -633,12 +633,12 @@
     {
       "id": "post-geometry-before-the-xcaf-assembly-tree",
       "section": "Post geometry before the XCAF assembly tree (roadmap Tier 1, closed)",
-      "gap": "The live feel of the flat \u2192 nested Components upgrade in a real webview, and the host `void` follow-up in `provider.ts` against a real Extension Development Host. The webview's handling of the second `tree` message is covered over the real bundle (tree: a second `tree` message upgrades flat to nested without losing state) and the kernel half against the live WASM, so this entry stays open only for the host/feel half.",
+      "gap": "The live feel of the flat → nested Components upgrade in a real webview, and the host `void` follow-up in `provider.ts` against a real Extension Development Host. The webview's handling of the second `tree` message is covered over the real bundle (tree: a second `tree` message upgrades flat to nested without losing state) and the kernel half against the live WASM, so this entry stays open only for the host/feel half.",
       "status": "open"
     },
     {
       "id": "mesh-display-fidelity",
-      "section": "Mesh display fidelity \u2014 OBJ materials and PLY colours (roadmap, closed)",
+      "section": "Mesh display fidelity — OBJ materials and PLY colours (roadmap, closed)",
       "gap": "an OBJ's .mtl fetch and material colours under the real VS Code webview CSP (connect-src/img-src cspSource, localResourceRoots): the displayed model carries both diffuse colours into a 3MF export's basematerials, a missing .mtl exports with no basematerials, and a texture-bearing file loads intact.",
       "status": "closed",
       "closedBy": [
@@ -648,7 +648,7 @@
     },
     {
       "id": "compressed-gltf",
-      "section": "Compressed glTF \u2014 Draco and meshopt (roadmap Tier 1, closed)",
+      "section": "Compressed glTF — Draco and meshopt (roadmap Tier 1, closed)",
       "gap": "The two new CSP directives (script-src 'wasm-unsafe-eval' and worker-src blob:) that let the Draco and meshopt glTF decoders run in a real VS Code webview. test:webview's harness sets no CSP, so only the integration case can prove them; it is written but has not been run (this environment cannot download VS Code). Real-world compressed files beyond the two generated cubes are also unexercised.",
       "status": "closed",
       "closedBy": [
@@ -685,7 +685,7 @@
     },
     {
       "id": "3mf-real-webview",
-      "section": "3MF \u2014 a display-only mesh format, read and written (roadmap Tier 2, geometry increment closed)",
+      "section": "3MF — a display-only mesh format, read and written (roadmap Tier 2, geometry increment closed)",
       "gap": "3MFLoader (DOMParser) and fflate under a real VS Code webview's CSP, and how a 3MF reads in light and high-contrast themes. test:webview sets no CSP; the integration case (the 3MF half of the compressed-glTF case) is written but has not been run because this environment cannot download VS Code.",
       "status": "closed",
       "closedBy": [
@@ -695,13 +695,13 @@
     },
     {
       "id": "dae-real-webview",
-      "section": "Collada \u2014 a display-only, import-only mesh format (roadmap 2.1, Collada increment)",
-      "gap": "ColladaLoader (DOMParser) under a real VS Code webview's CSP \u2014 the loader path the CSP-free webview harness cannot exercise.",
+      "section": "Collada — a display-only, import-only mesh format (roadmap 2.1, Collada increment)",
+      "gap": "ColladaLoader (DOMParser) under a real VS Code webview's CSP — the loader path the CSP-free webview harness cannot exercise.",
       "status": "closed",
       "closedBy": [
         "Compressed glTF (Draco and meshopt) loads under the real webview CSP"
       ],
-      "note": "Seen green in CI run 39595473671 (master @ 0f46ebf) and in a local `test:integration` run on 2026-10-21. The case opens cube.dae, cube-metre.dae and cube-inch.dae through the real editor and exports each to STL, pinning the triangle count and the unit scale. What is left is how a Collada file READS in the light and high-contrast themes \u2014 a look, not a claim a harness can assert."
+      "note": "Seen green in CI run 39595473671 (master @ 0f46ebf) and in a local `test:integration` run on 2026-10-21. The case opens cube.dae, cube-metre.dae and cube-inch.dae through the real editor and exports each to STL, pinning the triangle count and the unit scale. What is left is how a Collada file READS in the light and high-contrast themes — a look, not a claim a harness can assert."
     },
     {
       "id": "openscad-customizer-panel",
@@ -752,7 +752,7 @@
       "closedBy": [
         "Ctrl+S bakes through the same join as Export save-in-place"
       ],
-      "note": "Seen green in CI run 39595473671 (master @ 0f46ebf) and in a local `test:integration` run on 2026-10-21. The relative path is asserted in the document-chip case, which already opens a document with a pending sidecar op \u2014 the lifecycle the chip has to track."
+      "note": "Seen green in CI run 39595473671 (master @ 0f46ebf) and in a local `test:integration` run on 2026-10-21. The relative path is asserted in the document-chip case, which already opens a document with a pending sidecar op — the lifecycle the chip has to track."
     },
     {
       "id": "unify-same-domain-faces",
@@ -768,30 +768,30 @@
     },
     {
       "id": "amf-real-webview",
-      "section": "AMF \u2014 a display-only, import-only mesh format (roadmap 2.1, AMF increment)",
-      "gap": "AMFLoader (DOMParser) under a real VS Code webview's CSP \u2014 the loader path the CSP-free webview harness cannot exercise.",
+      "section": "AMF — a display-only, import-only mesh format (roadmap 2.1, AMF increment)",
+      "gap": "AMFLoader (DOMParser) under a real VS Code webview's CSP — the loader path the CSP-free webview harness cannot exercise.",
       "status": "closed",
       "closedBy": [
         "Compressed glTF (Draco and meshopt) loads under the real webview CSP"
       ],
-      "note": "Seen green in CI run 39595473671 (master @ 0f46ebf) and in a local `test:integration` run on 2026-10-21. The case opens cube.amf, cube-inch.amf and the zipped cube-zip.amf through the real editor and exports each to STL, pinning the triangle count and that the viewer does not scale the AMF a second time. What is left is how an AMF file READS in the light and high-contrast themes \u2014 a look, not a claim a harness can assert."
+      "note": "Seen green in CI run 39595473671 (master @ 0f46ebf) and in a local `test:integration` run on 2026-10-21. The case opens cube.amf, cube-inch.amf and the zipped cube-zip.amf through the real editor and exports each to STL, pinning the triangle count and that the viewer does not scale the AMF a second time. What is left is how an AMF file READS in the light and high-contrast themes — a look, not a claim a harness can assert."
     },
     {
       "id": "hanging-octree-mpc-kratos",
       "section": "All-hexahedra octree with multi-point constraints in MDPA (roadmap item, closed)",
-      "gap": "no Kratos installation was available in this environment, so a hanging-node octree's exported MDPA (`Begin Constraints LinearMasterSlaveConstraint` blocks plus a `HangingNodes` SubModelPart) was checked only against Kratos' own reader SOURCE (`ModelPartIO::ReadConstraintsBlock`, model_part_io.cpp), against VSCode-MDPA-Preview's writer/reader of the same layout, and by an independent parse + patch test in `mcp:smoke` \u2014 never by actually reading the file into Kratos and solving with it.",
+      "gap": "no Kratos installation was available in this environment, so a hanging-node octree's exported MDPA (`Begin Constraints LinearMasterSlaveConstraint` blocks plus a `HangingNodes` SubModelPart) was checked only against Kratos' own reader SOURCE (`ModelPartIO::ReadConstraintsBlock`, model_part_io.cpp), against VSCode-MDPA-Preview's writer/reader of the same layout, and by an independent parse + patch test in `mcp:smoke` — never by actually reading the file into Kratos and solving with it.",
       "status": "open"
     },
     {
       "id": "partitioned-mdpa-kratos",
       "section": "Partitioned Kratos MDPA export (roadmap item, closed)",
-      "gap": "no Kratos installation was available, so the per-rank files (global node/cell ids, an `InterfaceNodes` SubModelPart, neighbour lists only in `<stem>.partition.json`) were checked only against the single-file export of the same mesh (every element id once, node union and coordinates identical \u2014 `scripts/probe/examples/mdpa-partition.ts` and `mcp:smoke`), never by reading them into a Kratos MPI run; they are NOT Kratos' native `CommunicatorData` layout. The FE Mesh panel's save-dialog \u2192 sibling-files \u2192 overwrite-confirmation flow in `provider.ts` was not driven in a real Extension Development Host session either (the panel's controls are covered by `test:webview`, the headless writer by `mcp:smoke`).",
+      "gap": "no Kratos installation was available, so the per-rank files (global node/cell ids, an `InterfaceNodes` SubModelPart, neighbour lists only in `<stem>.partition.json`) were checked only against the single-file export of the same mesh (every element id once, node union and coordinates identical — `scripts/probe/examples/mdpa-partition.ts` and `mcp:smoke`), never by reading them into a Kratos MPI run; they are NOT Kratos' native `CommunicatorData` layout. The FE Mesh panel's save-dialog → sibling-files → overwrite-confirmation flow in `provider.ts` was not driven in a real Extension Development Host session either (the panel's controls are covered by `test:webview`, the headless writer by `mcp:smoke`).",
       "status": "open"
     },
     {
       "id": "surface-tools-dialogs",
       "section": "Surface Tools panel (meshio++ 17.23 project_to_cad / grow_prism_layers)",
-      "gap": "the Surface Tools panel's host half: the real showOpenDialog/showSaveDialog chain (provider.ts handleSurfaceTool) for both tools \u2014 the prism save-dialog filter/default/write/result rows and the project open-dialog label/filter/refusal/cancel.",
+      "gap": "the Surface Tools panel's host half: the real showOpenDialog/showSaveDialog chain (provider.ts handleSurfaceTool) for both tools — the prism save-dialog filter/default/write/result rows and the project open-dialog label/filter/refusal/cancel.",
       "status": "closed",
       "closedBy": [
         "Surface Tools: the host dialog chain grows prisms and refuses a non-surface mesh"
@@ -823,10 +823,10 @@
     {
       "id": "report-issue-command-flow",
       "section": "Report issue from a failure (roadmap 2.43)",
-      "gap": "the Report Issue\u2026 host flow (reportIssueRequest -> untitled draft tab -> Open on GitHub -> prefilled URL) is covered by a test:integration case, seen green in CI on PR #171.",
+      "gap": "the Report Issue… host flow (reportIssueRequest -> untitled draft tab -> Open on GitHub -> prefilled URL) is covered by a test:integration case, seen green in CI on PR #171.",
       "status": "closed",
       "closedBy": [
-        "Report Issue\u2026 drafts the failed op, redacted, and hands the prefilled URL to the browser only on a click"
+        "Report Issue… drafts the failed op, redacted, and hands the prefilled URL to the browser only on a click"
       ]
     },
     {
@@ -838,11 +838,17 @@
     {
       "id": "open-sample-command-flow",
       "section": "Welcome walkthrough and sample gallery (roadmap 2.44)",
-      "gap": "the Open Sample\u2026 flow (gallery quick-pick -> folder chooser -> copy -> open the copy) is covered by a test:integration case, seen green in CI on PR #171. Residual, F5-only: how the Get-started walkthrough looks and completes on VS Code's Welcome page.",
+      "gap": "the Open Sample… flow (gallery quick-pick -> folder chooser -> copy -> open the copy) is covered by a test:integration case, seen green in CI on PR #171. Residual, F5-only: how the Get-started walkthrough looks and completes on VS Code's Welcome page.",
       "status": "closed",
       "closedBy": [
-        "Open Sample\u2026 copies the chosen sample into the chosen folder, opens the copy, and never touches the bundled original"
+        "Open Sample… copies the chosen sample into the chosen folder, opens the copy, and never touches the bundled original"
       ]
+    },
+    {
+      "id": "wake-region-gizmo-z-up",
+      "section": "Wake refinement region behind a Part (roadmap 2.5)",
+      "gap": "the refinement-region Move/Resize gizmo under cadPreview.upAxis z applies world-space translate/scale deltas to model-space region coordinates; creation and the overlay are model-space-correct but a gizmo drag on a z-up document has not been verified and is expected to move the wrong way.",
+      "status": "open"
     }
   ]
 }

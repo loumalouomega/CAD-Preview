@@ -48,6 +48,8 @@ import { COMPARABLE_MESH_FORMATS, DISPLAY_ONLY_MESH_FORMATS, ambiguityCaveatFor,
 import { bundledProcessLimitsPath, parseProcessLimits, resolvePlate, resolveProcess, type ProcessLimitsLibrary } from "./processLimits";
 import { onScadDependencies, resolveEffectiveSource } from "./scadService";
 import { buildPartsFromCsgColors, csgColorPartsNote, type CsgColorGroup } from "./csgColorParts";
+import { buildPartsFromXcafFacts, xcafLayerPartsNote, type XcafLayerFactsReport } from "./xcafLayerParts";
+import { PALETTE } from "./webview/partsModel";
 import { readScadSettings } from "./scadSettings";
 import { parseScadParameters, validateScadOverrides } from "./scadParams";
 import type { ScadValue } from "./scadParams";
@@ -1697,6 +1699,33 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
       }
     };
 
+    /**
+     * Roadmap "Read PMI, layers, materials and colours from STEP" (layers/
+     * materials increment) — the interactive twin of `mcpTools.ts`'s
+     * `maybeAutoCreateStepLayerParts`. Same rules as `autoCreateCsgColorParts`
+     * above: only into a still-empty parts sidecar, only while no replayed op
+     * can renumber the base solids/faces the facts name, after parts hydration.
+     * Builder warnings (density disagreements) ride the status line.
+     */
+    const autoCreateStepLayerParts = async (report: XcafLayerFactsReport | null | undefined): Promise<void> => {
+      if (!report || (report.solids.length === 0 && report.faces.length === 0)) return;
+      try {
+        await partsHydration;
+        if (replayTail(effectiveEdits(), currentBakedThrough).length > 0) return;
+        if (currentParts.length > 0 || (await readParts(document.uri)).length > 0) return;
+        const { parts, warnings } = buildPartsFromXcafFacts(report, PALETTE);
+        if (parts.length === 0) return;
+        currentParts = parts;
+        await writeParts(document.uri, parts);
+        revisions.noteSynced("parts", await diskFingerprint("parts"));
+        post({ type: "parts", parts });
+        for (const w of warnings) post({ type: "status", text: w });
+        post({ type: "status", text: xcafLayerPartsNote(parts.length, report.unmatchedShapes) });
+      } catch (err) {
+        post({ type: "status", text: `Could not create Parts from STEP layers/materials: ${(err as Error).message}` });
+      }
+    };
+
     const loadModel = (showProgress = false) => {
       if (!route) return;
       if (route.strategy === "three") {
@@ -1745,11 +1774,16 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
                 // that raced the cancel.
                 docPipeline.cancel();
               });
-              await autoCreateCsgColorParts(await this.handleBRep(document.uri, format, post, resolvedEdits, documentKey, generation, brepLoadGeneration, autoFit, progress, currentBakedThrough, currentEdits.slice(0, currentBakedThrough).map((o) => o.op)));
+              const outcome = await this.handleBRep(document.uri, format, post, resolvedEdits, documentKey, generation, brepLoadGeneration, autoFit, progress, currentBakedThrough, currentEdits.slice(0, currentBakedThrough).map((o) => o.op));
+              await autoCreateCsgColorParts(outcome?.csgColors);
+              await autoCreateStepLayerParts(outcome?.stepLayerFacts);
             }
           );
         } else {
-          void this.handleBRep(document.uri, format, post, resolvedEdits, documentKey, generation, brepLoadGeneration, autoFit, undefined, currentBakedThrough, currentEdits.slice(0, currentBakedThrough).map((o) => o.op)).then(autoCreateCsgColorParts);
+          void this.handleBRep(document.uri, format, post, resolvedEdits, documentKey, generation, brepLoadGeneration, autoFit, undefined, currentBakedThrough, currentEdits.slice(0, currentBakedThrough).map((o) => o.op)).then(async (outcome) => {
+            await autoCreateCsgColorParts(outcome?.csgColors);
+            await autoCreateStepLayerParts(outcome?.stepLayerFacts);
+          });
         }
       }
     };
@@ -4102,7 +4136,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
      */
     bakedThrough = 0,
     bakedKinds: EditOpKind[] = []
-  ): Promise<CsgColorGroup[] | undefined> {
+  ): Promise<{ csgColors: CsgColorGroup[] | undefined; stepLayerFacts: XcafLayerFactsReport | null } | undefined> {
     try {
       post({ type: "status", text: `Loading ${format.toUpperCase()} kernel…` });
       progress?.report({ message: `Loading ${format.toUpperCase()} kernel…` });
@@ -4214,9 +4248,27 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
             .catch(() => { /* default colours stay */ });
         }
       }
+      // Roadmap "Read PMI, layers, materials and colours from STEP"
+      // (layers/materials increment): STEP layers/materials correlated onto
+      // the base shape's solid/face ids. Only for an unedited STEP document
+      // whose parts sidecar is still empty (the caller re-checks both before
+      // persisting) — a reopen with Parts in place skips this second parse.
+      // Awaited (unlike the fire-and-forget colours above) because the caller
+      // creates Parts from the returned facts; non-fatal on any failure.
+      let stepLayerFacts: XcafLayerFactsReport | null = null;
+      if (effectiveFormat === "step" && ops.length === 0) {
+        try {
+          if ((await readParts(uri)).length === 0) {
+            stepLayerFacts = await this.docPipeline(uri)
+              .readStepLayerFacts(this.context.extensionPath, bytes)
+              .catch(() => null);
+          }
+        } catch { /* no Parts from layers/materials this load */ }
+        if (generation !== genHolder.current) return; // superseded while reading
+      }
       // `.csg`/`.scad` colour groups (undefined for every other source): the
       // caller decides whether to turn them into Parts.
-      return result.csgColors;
+      return { csgColors: result.csgColors, stepLayerFacts };
     } catch (err) {
       if (generation !== genHolder.current) return; // superseded or cancelled — see doc comment above
       if (err instanceof JobCancelledError) return; // this document's kernel work was cancelled (Cancel, or the tab closed)

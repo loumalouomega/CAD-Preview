@@ -145,6 +145,7 @@ import {
   setLayer,
   assignLayer,
   setMeshOptions,
+  createWakeRegion,
   generateMeshTool,
   exportMeshTool,
   cadJobStatusTool,
@@ -2026,7 +2027,7 @@ server.registerTool(
   "get_state",
   {
     description:
-      "Read the model's sidecar state without loading geometry: the edit-op stack (indexed, with descriptions), parametric variables (with evaluated values), parts, and mesh options. `revisions` holds a content fingerprint per sidecar (edits, parts, layers, planes, annotations, mesh): pass one as `expectedRevision` to a write tool (apply_edit_ops, naca_section, wing_from_sections, run_parametric_script, remove_edit_op, set_variables, set_part, set_plane, set_layer, assign_layer, pin_annotation, set_mesh_options, apply_mesh_preset) and the write is refused with code stale-revision if that sidecar changed in the meantime. Every such write returns its new `revision`.",
+      "Read the model's sidecar state without loading geometry: the edit-op stack (indexed, with descriptions), parametric variables (with evaluated values), parts, and mesh options. `revisions` holds a content fingerprint per sidecar (edits, parts, layers, planes, annotations, mesh): pass one as `expectedRevision` to a write tool (apply_edit_ops, naca_section, wing_from_sections, run_parametric_script, remove_edit_op, set_variables, set_part, set_plane, set_layer, assign_layer, pin_annotation, set_mesh_options, apply_mesh_preset, create_wake_region) and the write is refused with code stale-revision if that sidecar changed in the meantime. Every such write returns its new `revision`.",
     inputSchema: { path: modelPath },
   },
   wrap((args: { path: string }) => getState(args))
@@ -2625,6 +2626,27 @@ server.registerTool(
   },
   wrap((args: { path: string; options: Record<string, unknown> }) =>
     setMeshOptions({ path: args.path, options: args.options as Partial<MeshOptions> })
+  )
+);
+
+server.registerTool(
+  "create_wake_region",
+  {
+    description:
+      "Append a wake refinement region behind a Part (box for axis-aligned flow, cylinder for skew flow) to the persisted mesh options (<model>.mesh.json; also regenerates the one-way <model>.geo script) — the headless twin of the FE Mesh panel's Wake behind Part row, same pure builder so both produce the same region. The region starts at the Part's downstream face and extends bodyLengths body lengths downstream, sized from the Part's streamwise extent plus margin.",
+    inputSchema: {
+      path: modelPath,
+      part: z.string().describe("Exact Part name to build the wake behind"),
+      flow: z.tuple([z.number(), z.number(), z.number()]).describe("Flow direction in model coordinates (non-zero [x, y, z])"),
+      bodyLengths: z.number().optional().describe("Wake length in body lengths (default 5)"),
+      marginMm: z.number().optional().describe("Cross-section margin in mm (default 10% of the Part diagonal)"),
+      thickness: z.number().optional().describe("Transition thickness in mm for a box wake (default 0; ignored for a cylinder wake)"),
+      sizeIn: z.number().optional().describe("Target element size inside the region in mm (default a third of sizeMax, else a twelfth of the model diagonal)"),
+      dryRun: z.boolean().optional().describe("Preview the region without persisting it"),
+    },
+  },
+  wrap((args: { path: string; part: string; flow: [number, number, number]; bodyLengths?: number; marginMm?: number; thickness?: number; sizeIn?: number; dryRun?: boolean }) =>
+    createWakeRegion(ctx, args)
   )
 );
 

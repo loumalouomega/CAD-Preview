@@ -113,8 +113,10 @@ import {
 } from "./selectFilters";
 import { parseSelectIdList } from "./selectIdList";
 import { axisFromEntityFacts, planeFromAxis, alignAxisRotation, type FeatureAxis, type PrincipalAxis } from "../axisFromFeature";
-import { fitRegionAroundBounds } from "../refinementRegionFit";
-import { unionSelectionBounds } from "./selectionBounds";
+import { fitRegionAroundBounds, defaultRegionSizeIn } from "../refinementRegionFit";
+import { buildWakeRegion } from "../wakeRegion";
+import { MAX_REFINEMENT_REGIONS } from "../meshOptions";
+import { modelSpaceBounds, unionSelectionBounds } from "./selectionBounds";
 import { captureExplodeBase, applyExplodePreview, resetExplodePreview, type ExplodeBase } from "./explodePreview";
 import { applyTranslateDelta, applyRotateDelta, applyScaleDelta, quaternionToAxisAngle, snapTranslateDelta, nearestSnapPoint, type TransformBase } from "./gizmoTransform";
 import {
@@ -1447,7 +1449,7 @@ function syncRefinementRegionOverlay(): void {
     activeRegionGizmo = null;
     viewer.detachTransformGizmo();
   }
-  viewer.setRefinementRegions(regions, activeRegionGizmo?.index ?? null, viewer.getModelWorldBounds());
+  viewer.setRefinementRegions(regions, activeRegionGizmo?.index ?? null, viewer.getModelSpaceBounds());
 }
 
 viewer.setGizmoHandlers(
@@ -1461,7 +1463,7 @@ viewer.setGizmoHandlers(
       activeRegionGizmo.liveRegion = updated;
       const regions = [...(meshingModel.get().refinementRegions ?? [])];
       regions[activeRegionGizmo.index] = updated;
-      viewer.setRefinementRegions(regions, activeRegionGizmo.index, viewer.getModelWorldBounds());
+      viewer.setRefinementRegions(regions, activeRegionGizmo.index, viewer.getModelSpaceBounds());
       return;
     }
     // Fires continuously while dragging ("objectChange"). `gizmoTargets` is
@@ -2054,16 +2056,25 @@ const meshingPanel = new MeshingPanel(document.getElementById("meshing-panel")!,
       ...part.lines.map((entityId) => ({ entityType: "line" as const, entityId })),
       ...part.points.map((entityId) => ({ entityType: "point" as const, entityId })),
     ];
-    const box = unionSelectionBounds(model, entities);
+    const box = modelSpaceBounds(model, entities);
     if (!box) {
-      setStatus(`Part "${part.name}" has no visible entities to fit a region around.`, true);
+      setStatus(`Part "${part.name}" has no entities in the model to fit a region around.`, true);
       return;
     }
     const cur = meshingModel.get();
+    if ((cur.refinementRegions ?? []).length >= MAX_REFINEMENT_REGIONS) {
+      setStatus(`Refinement region cap reached (${MAX_REFINEMENT_REGIONS} regions) — remove one before adding another.`, true);
+      return;
+    }
     const diag = box.getSize(new THREE.Vector3()).length();
-    const modelDiag = viewer.getModelExtents()?.diagonal ?? diag;
-    const baseSize = cur.sizeMax < 1e20 && cur.sizeMax > 0 ? cur.sizeMax : modelDiag / 12;
-    const sizeIn = Math.max(1e-4, baseSize / 3);
+    const modelDiag = viewer.getModelSpaceBounds()
+      ? Math.hypot(
+          viewer.getModelSpaceBounds()!.max[0] - viewer.getModelSpaceBounds()!.min[0],
+          viewer.getModelSpaceBounds()!.max[1] - viewer.getModelSpaceBounds()!.min[1],
+          viewer.getModelSpaceBounds()!.max[2] - viewer.getModelSpaceBounds()!.min[2]
+        )
+      : diag;
+    const sizeIn = defaultRegionSizeIn(cur.sizeMax, modelDiag);
     const region = fitRegionAroundBounds(
       { min: [box.min.x, box.min.y, box.min.z], max: [box.max.x, box.max.y, box.max.z] },
       { kind, sizeIn, marginMm, name: part.name }
@@ -2071,6 +2082,50 @@ const meshingPanel = new MeshingPanel(document.getElementById("meshing-panel")!,
     const next = [...(cur.refinementRegions ?? []), region];
     meshingModel.update({ refinementRegions: next });
     setStatus(`Added ${kind} refinement region around Part "${part.name}" (size ${Number(sizeIn.toPrecision(3))} mm).`);
+  },
+  onWakeRegionBehindPart: (partIndex, flow, bodyLengths, marginMm, thickness) => {
+    const part = partsModel.list()[partIndex];
+    const model = viewer.getModel();
+    if (!part || !model) {
+      setStatus("No Part or model loaded to build a wake region behind.", true);
+      return;
+    }
+    const entities: SelectedEntity[] = [
+      ...part.volumes.map((entityId) => ({ entityType: "volume" as const, entityId })),
+      ...part.surfaces.map((entityId) => ({ entityType: "surface" as const, entityId })),
+      ...part.lines.map((entityId) => ({ entityType: "line" as const, entityId })),
+      ...part.points.map((entityId) => ({ entityType: "point" as const, entityId })),
+    ];
+    const box = modelSpaceBounds(model, entities);
+    if (!box) {
+      setStatus(`Part "${part.name}" has no entities in the model to build a wake behind.`, true);
+      return;
+    }
+    const cur = meshingModel.get();
+    if ((cur.refinementRegions ?? []).length >= MAX_REFINEMENT_REGIONS) {
+      setStatus(`Refinement region cap reached (${MAX_REFINEMENT_REGIONS} regions) — remove one before adding another.`, true);
+      return;
+    }
+    const space = viewer.getModelSpaceBounds();
+    const partDiag = box.getSize(new THREE.Vector3()).length();
+    const modelDiag = space
+      ? Math.hypot(space.max[0] - space.min[0], space.max[1] - space.min[1], space.max[2] - space.min[2])
+      : partDiag;
+    const sizeIn = defaultRegionSizeIn(cur.sizeMax, modelDiag);
+    const built = buildWakeRegion(
+      { min: [box.min.x, box.min.y, box.min.z], max: [box.max.x, box.max.y, box.max.z] },
+      { flow, bodyLengths, sizeIn, marginMm, thickness, partName: part.name }
+    );
+    if (!built.ok) {
+      setStatus(built.error, true);
+      return;
+    }
+    const next = [...(cur.refinementRegions ?? []), built.region];
+    meshingModel.update({ refinementRegions: next });
+    const flowLabel = `${Number(built.direction[0].toPrecision(3))} ${Number(built.direction[1].toPrecision(3))} ${Number(built.direction[2].toPrecision(3))}`;
+    setStatus(
+      `Added ${built.shape} wake behind Part "${part.name}" (flow ${flowLabel}, length ${built.lengthMm} mm, size ${Number(sizeIn.toPrecision(3))} mm)${built.thicknessIgnored ? " — no transition on a cylinder wake" : ""}.`
+    );
   },
   onEditRegionGizmo: (index, mode) => {
     if (index === null || mode === null) {

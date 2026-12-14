@@ -6960,6 +6960,59 @@ test("refinement regions: typed lines post parsed regions, a bad line posts noth
   assert(await page.evaluate(() => /^sphere 0 0 0\s+1\s+0\.5$/.test(document.getElementById("meshing-regions").value)), "the stored region is shown as text");
 });
 
+test("wake behind Part: +X posts the exact box, custom flow posts a cylinder, and bad input says why", async (page) => {
+  await populate(page);
+  await page.evaluate(() => {
+    for (const el of document.querySelectorAll("#meshing-panel .meshing-section.collapsed")) el.classList.remove("collapsed");
+  });
+  await sleep(200);
+  const lastOptions = () => page.evaluate(() => (window.__sent ?? []).filter((m) => m.type === "meshingChanged").at(-1)?.options ?? null);
+  const note = () =>
+    page.evaluate(() => {
+      const n = document.getElementById("meshing-regions-note");
+      return n && !n.hidden && getComputedStyle(n).display !== "none" ? n.textContent ?? "" : "";
+    });
+  assert(await page.isVisible("#meshing-wake-row"), "the wake row is visible when Parts exist");
+  assert(await page.isVisible("#meshing-region-fit-row"), "the fit row is visible when Parts exist");
+
+  await page.evaluate(() => (window.__sent.length = 0));
+  await page.selectOption("#meshing-wake-part", "0");
+  await page.selectOption("#meshing-wake-flow", "1,0,0");
+  await page.fill("#meshing-wake-lengths", "4");
+  await page.fill("#meshing-wake-margin", "1");
+  await page.fill("#meshing-wake-thickness", "");
+  await page.click("#meshing-wake-btn");
+  await sleep(200);
+  let o = await lastOptions();
+  assert(o?.refinementRegions?.length === 1, `one click posts one region (got ${JSON.stringify(o?.refinementRegions)})`);
+  assert(o.refinementRegions[0].kind === "box" && o.refinementRegions[0].name === "Wake behind Body", "the wake is a named box");
+
+  await page.evaluate(() => (window.__sent.length = 0));
+  await page.selectOption("#meshing-wake-flow", "custom");
+  await page.fill("#meshing-wake-flow-x", "1");
+  await page.fill("#meshing-wake-flow-y", "1");
+  await page.fill("#meshing-wake-flow-z", "0");
+  await page.fill("#meshing-wake-lengths", "4");
+  await page.fill("#meshing-wake-margin", "1");
+  await page.click("#meshing-wake-btn");
+  await sleep(200);
+  o = await lastOptions();
+  assert(o?.refinementRegions?.length === 2, `a second click appends (got ${JSON.stringify(o?.refinementRegions)})`);
+  assert(o.refinementRegions[1].kind === "cylinder", "a skew flow posts a cylinder");
+
+  await page.evaluate(() => (window.__sent.length = 0));
+  await page.fill("#meshing-wake-lengths", "-2");
+  await page.click("#meshing-wake-btn");
+  await sleep(200);
+  assert((await page.evaluate(() => (window.__sent ?? []).filter((m) => m.type === "meshingChanged").length)) === 0, "a bad length posts nothing");
+  assert(/body lengths/i.test(await note()), `and says why (got ${JSON.stringify(await note())})`);
+
+  await post(page, { type: "parts", parts: [] });
+  await sleep(200);
+  assert(!(await page.isVisible("#meshing-wake-row")), "the wake row hides with no Parts");
+  assert(!(await page.isVisible("#meshing-region-fit-row")), "the fit row hides with no Parts");
+});
+
 test("bookmarks: hydrating two bookmarks renders two rows with their names", async (page) => {
   await populate(page);
   await postBookmarks(page, [

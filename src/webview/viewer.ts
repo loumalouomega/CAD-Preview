@@ -790,6 +790,9 @@ export class Viewer {
     this.upAxis = d.upAxis;
     this.constructionPlanesGroup.rotation.x = this.upAxis === "z" ? -Math.PI / 2 : 0;
     this.roleGlyphsGroup.rotation.x = this.constructionPlanesGroup.rotation.x;
+    if (this.refinementRegionGroup) {
+      this.refinementRegionGroup.rotation.x = this.constructionPlanesGroup.rotation.x;
+    }
     this.requestRender();
   }
 
@@ -2157,6 +2160,44 @@ export class Viewer {
   }
 
   /**
+   * Model-space bounds of the loaded model — the same space refinement
+   * regions persist in. Unions every face/edge vertex position and point-sprite
+   * position directly from geometry, ignoring the root display rotation
+   * (`upAxis: "z"`), explode-preview offsets and sprite sizes. Feeds the
+   * refinement-region overlay's outside test so a region is never misread as
+   * outside under z-up.
+   */
+  getModelSpaceBounds(): { min: [number, number, number]; max: [number, number, number] } | null {
+    if (!this.model) return null;
+    const box = new THREE.Box3();
+    let matched = false;
+    this.model.traverse((o) => {
+      if (o instanceof THREE.Sprite) {
+        if (o.userData.entityType !== "point") return;
+        box.expandByPoint(o.position.clone());
+        matched = true;
+        return;
+      }
+      const geo = (o as unknown as { geometry?: THREE.BufferGeometry }).geometry;
+      const pos = geo?.getAttribute("position") as THREE.BufferAttribute | undefined;
+      if (!pos || pos.count === 0) return;
+      // Only model geometry counts — overlays/helpers carry no entity tags
+      // and must not stretch the bounds.
+      const ud = (o.userData ?? {}) as { entityType?: string };
+      if (ud.entityType !== "surface" && ud.entityType !== "line" && ud.entityType !== "mesh") return;
+      for (let i = 0; i < pos.count; i++) {
+        box.expandByPoint(new THREE.Vector3(pos.getX(i), pos.getY(i), pos.getZ(i)));
+      }
+      matched = true;
+    });
+    if (!matched || box.isEmpty()) return null;
+    return {
+      min: [box.min.x, box.min.y, box.min.z],
+      max: [box.max.x, box.max.y, box.max.z],
+    };
+  }
+
+  /**
    * Renders translucent 3D overlays (sphere/box/cylinder) for `MeshOptions.refinementRegions`
    * as an unpickable scene sibling of `model`. Regions outside `modelBounds` are drawn dimmed.
    */
@@ -2182,6 +2223,10 @@ export class Viewer {
     }
     const group = new THREE.Group();
     group.name = "refinementRegionsOverlay";
+    // Regions persist in model mm; the model root itself is rotated for
+    // display under `upAxis: "z"`, so the overlay — a scene sibling, never
+    // picked — carries the same rotation to stay aligned with the model.
+    group.rotation.x = this.upAxis === "z" ? -Math.PI / 2 : 0;
     for (let i = 0; i < regions.length; i++) {
       const r = regions[i];
       const outside = modelBounds ? regionOutsideBounds(r, modelBounds.min, modelBounds.max) : false;
