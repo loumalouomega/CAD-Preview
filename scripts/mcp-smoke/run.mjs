@@ -375,8 +375,8 @@ try {
   assert(capsText.length > 100, "resources/read cad-preview://capabilities returns JSON text");
 
   const tools = (await request("tools/list", {})).tools.map((t) => t.name);
-  assert(tools.length === 114, `tools/list exposes 114 tools (got ${tools.length}: ${tools.join(", ")})`);
-  for (const t of ["select_entities", "check_draft", "check_printability", "list_workspace_models", "check_interference_all", "generate_bom", "generate_hole_table", "render_ops_prefix", "check_tolerance", "inspect_meshio_fields", "pin_annotation", "import_svg", "save_mesh_preset", "list_mesh_presets", "apply_mesh_preset", "compare_mesh_refinement", "export_tessellated_stl", "estimate_mesh_budget", "analyze_passages", "measure_mesh_deviation", "save_sheet_template", "list_sheet_templates", "batch_export", "check_handoff_manifest", "generate_prep_report", "job_status", "job_cancel", "check_brep_health", "list_scad_parameters", "convert_scad", "list_layers", "set_layer", "assign_layer", "segment_mesh_surface", "fit_mesh_to_cad", "mesh_cad_surface", "check_mesh_conformity", "find_mesh_intersections", "measure_mesh_thickness", "select_mesh_region", "analyze_surface_geometry", "mesh_adjacency", "register_meshes", "measure_mesh", "analyze_deviation", "register_landmarks", "find_symmetry_plane", "auto_align_scan", "mesh_sections", "mesh_silhouette", "fit_mesh_curves", "clip_mesh", "offset_mesh_surface", "flip_mesh_normals", "remove_mesh_islands", "constrain_primitives", "write_step_elements", "profile_to_solid", "fit_cad_iterate", "project_to_cad", "grow_prism_layers", "iga_sample", "iga_refine", "iga_evaluate", "check_mesh_quality", "set_configuration"]) {
+  assert(tools.length === 116, `tools/list exposes 116 tools (got ${tools.length}: ${tools.join(", ")})`);
+  for (const t of ["select_entities", "check_draft", "check_printability", "list_workspace_models", "check_interference_all", "generate_bom", "generate_hole_table", "render_ops_prefix", "check_tolerance", "inspect_meshio_fields", "pin_annotation", "import_svg", "save_mesh_preset", "list_mesh_presets", "apply_mesh_preset", "compare_mesh_refinement", "export_tessellated_stl", "estimate_mesh_budget", "analyze_passages", "measure_mesh_deviation", "save_sheet_template", "list_sheet_templates", "batch_export", "check_handoff_manifest", "generate_prep_report", "job_status", "job_cancel", "check_brep_health", "list_scad_parameters", "convert_scad", "list_layers", "set_layer", "assign_layer", "segment_mesh_surface", "fit_mesh_to_cad", "mesh_cad_surface", "check_mesh_conformity", "find_mesh_intersections", "measure_mesh_thickness", "select_mesh_region", "analyze_surface_geometry", "mesh_adjacency", "register_meshes", "measure_mesh", "analyze_deviation", "register_landmarks", "find_symmetry_plane", "auto_align_scan", "mesh_sections", "mesh_silhouette", "fit_mesh_curves", "clip_mesh", "offset_mesh_surface", "flip_mesh_normals", "remove_mesh_islands", "constrain_primitives", "write_step_elements", "profile_to_solid", "fit_cad_iterate", "project_to_cad", "grow_prism_layers", "iga_sample", "iga_refine", "iga_evaluate", "check_mesh_quality", "set_configuration", "naca_section", "wing_from_sections"]) {
     assert(tools.includes(t), `tools/list exposes ${t}`);
   }
 
@@ -9237,6 +9237,68 @@ try {
     fs.writeFileSync(meshSvgPath, `<svg><rect x="0" y="0" width="4" height="4"/></svg>`, "utf8");
     const meshRefused = await call("import_svg", { path: path.join(ROOT, "examples", "STL", "cube.stl"), svgPath: meshSvgPath });
     assert(meshRefused.supported === false, `import_svg refuses a mesh-format source (got ${JSON.stringify(meshRefused)})`);
+  }
+
+  // --- NACA four-digit sections and lofted wings (roadmap 2.4) ------------
+  //
+  // Fresh copies of blank.brep (the empty compound New Blank Model writes),
+  // so the section's predicted edge ids start at edge-0.
+  {
+    const nacaModel = path.join(dir, "naca-wing.brep");
+    const resetNaca = () => {
+      fs.copyFileSync(path.join(ROOT, "examples", "BREP", "blank.brep"), nacaModel);
+      for (const ext of [".edits.json", ".parts.json"]) fs.rmSync(`${nacaModel}${ext}`, { force: true });
+    };
+    resetNaca();
+
+    // dryRun previews without persisting.
+    const dry = await callWithCleanRetry("naca_section", { path: nacaModel, code: "0012", chord: 1000, dryRun: true }, resetNaca);
+    assert(dry.supported === true && dry.ops.length === 2, `naca_section dryRun emits 2 spline ops (got ${JSON.stringify(dry.ops?.map((o) => o.op))})`);
+    assert(JSON.stringify(dry.sectionEdgeIds) === JSON.stringify(["edge-0", "edge-1"]), `naca_section dryRun predicts edge-0/edge-1 (got ${JSON.stringify(dry.sectionEdgeIds)})`);
+    assert(!fs.existsSync(`${nacaModel}.edits.json`), "naca_section dryRun persists nothing");
+
+    // The real insert: same inputs, byte-identical ops, live edge ids.
+    const one = await callWithCleanRetry("naca_section", { path: nacaModel, code: "0012", chord: 1000 }, resetNaca);
+    assert(JSON.stringify(one.ops) === JSON.stringify(dry.ops), "naca_section dryRun and apply emit byte-identical ops");
+    assert(JSON.stringify(one.sectionEdgeIds) === JSON.stringify(["edge-0", "edge-1"]), `the applied section owns edge-0/edge-1 (got ${JSON.stringify(one.sectionEdgeIds)})`);
+
+    // Invalid codes throw (callTolerant to inspect the refusal, not fail).
+    const bad = await callTolerant("naca_section", { path: nacaModel, code: "0000", chord: 1000 });
+    assert(bad.error !== undefined && /four-digit/.test(bad.error), `naca_section refuses code "0000" by name (got ${JSON.stringify(bad).slice(0, 160)})`);
+
+    // A three-station tapered wing lofts to one valid solid with 4 faces,
+    // and the loft's produced faces become the four named wing Parts.
+    resetNaca();
+    const wingStations = [
+      { span: 0, chord: 1000, twist: 0, dihedral: 0, code: "2412" },
+      { span: 500, chord: 700, twist: -2, dihedral: 50, code: "2412" },
+      { span: 1000, chord: 400, twist: -4, dihedral: 120, code: "0012" },
+    ];
+    const wing = await callWithCleanRetry("wing_from_sections", { path: nacaModel, stations: wingStations }, resetNaca);
+    assert(wing.supported === true && wing.ops.length === 7, `wing_from_sections emits 6 splines + 1 loft (got ${wing.ops?.length} ops)`);
+    assert((wing.parts ?? []).map((p) => p.name).join(",") === "Root,Tip,Upper skin,Lower skin", `the wing names Root/Tip/Upper/Lower Parts (got ${JSON.stringify(wing.parts)})`);
+    const wingState = await call("load_model", { path: nacaModel });
+    assert(wingState.solids.length === 1, `the wing is one valid solid (got ${wingState.solids.length} solids)`);
+    assert(wingState.solids[0].faceIds.length === 4, `the closed-TE wing has 4 faces (got ${wingState.solids[0].faceIds.length})`);
+    const wingParts = (await call("get_state", { path: nacaModel })).parts.map((p) => p.name);
+    assert(JSON.stringify(wingParts) === JSON.stringify(["Root", "Tip", "Upper skin", "Lower skin"]), `the Parts persisted (got ${JSON.stringify(wingParts)})`);
+    const wingMass = await call("get_mass_properties", { path: nacaModel, entityId: "solid-0" });
+    assert(wingMass.volume > 40000000 && wingMass.volume < 45000000, `the wing encloses ~42.5M mm3 (got ${wingMass.volume})`);
+
+    // A blunt trailing edge adds the closing line per section: 5 faces, with
+    // a Trailing edge Part alongside the other four.
+    resetNaca();
+    const blunt = await callWithCleanRetry("wing_from_sections", { path: nacaModel, stations: wingStations, teGap: 0.01 }, resetNaca);
+    assert(blunt.ops.length === 10, `the blunt wing emits 9 section edges + 1 loft (got ${blunt.ops?.length} ops)`);
+    assert((blunt.parts ?? []).some((p) => p.name === "Trailing edge"), `the blunt wing has a Trailing edge Part (got ${JSON.stringify(blunt.parts?.map((p) => p.name))})`);
+    const bluntState = await call("load_model", { path: nacaModel });
+    assert(bluntState.solids.length === 1 && bluntState.solids[0].faceIds.length === 5, `the blunt wing is one solid with 5 faces (got ${JSON.stringify(bluntState.solids.map((s) => s.faceIds.length))})`);
+
+    // Mesh sources are refused without touching the pipeline.
+    const meshNaca = await call("naca_section", { path: path.join(ROOT, "examples", "STL", "cube.stl"), code: "0012", chord: 1000 });
+    assert(meshNaca.supported === false, `naca_section refuses a mesh-format source (got ${JSON.stringify(meshNaca).slice(0, 120)})`);
+    const meshWing = await call("wing_from_sections", { path: path.join(ROOT, "examples", "STL", "cube.stl"), stations: wingStations });
+    assert(meshWing.supported === false, `wing_from_sections refuses a mesh-format source (got ${JSON.stringify(meshWing).slice(0, 120)})`);
   }
 
   // --- loft guide rail (resampled-intermediate fallback) ------------------

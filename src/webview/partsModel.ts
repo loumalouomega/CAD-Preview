@@ -49,6 +49,30 @@ export class PartsModel {
     this.onChange();
   }
 
+  /**
+   * Creates many Parts as ONE change (one `onChange` → one sidecar write):
+   * the batch-insert path for flows like a lofted wing (Root/Tip/skins in
+   * one go), where N `create`+`assign` calls would cost N sidecar writes.
+   * Colours default to the palette in order; empty input is a no-op.
+   */
+  createMany(entries: Array<{ name: string; color?: string; surfaces?: string[]; volumes?: string[]; lines?: string[]; points?: string[] }>): boolean {
+    if (entries.length === 0) return false;
+    for (const e of entries) {
+      const trimmed = e.name.trim();
+      if (!trimmed) continue;
+      this.parts.push({
+        name: trimmed,
+        color: e.color ?? PALETTE[this.parts.length % PALETTE.length],
+        volumes: [...(e.volumes ?? [])],
+        surfaces: [...(e.surfaces ?? [])],
+        lines: [...(e.lines ?? [])],
+        points: [...(e.points ?? [])],
+      });
+    }
+    this.onChange();
+    return true;
+  }
+
   rename(index: number, name: string): void {
     const p = this.parts[index];
     if (!p) return;

@@ -50,12 +50,13 @@ The webview runs in a Chromium browser context. These modules are bundled into `
 | `src/webview/scadCustomizerPanel.ts` | OpenSCAD Customizer panel DOM — per-parameter number/checkbox/select/text fields grouped by `[Group]`, Apply/Reset actions (roadmap "OpenSCAD Customizer panel in the viewer") |
 | `src/webview/units.ts` | Display-unit conversion for Mass Properties/Measurement (mm/cm/m/in/ft), presentation-layer only (vscode/DOM-free, unit-tested) |
 | `src/webview/meshMassProperties.ts` | Client-side volume/area/centroid for mesh sources (Three.js triangle math, unit-tested) |
-| `src/webview/partsModel.ts` | Parts data model + operations, colour resolution (unit-testable) |
+| `src/webview/partsModel.ts` | Parts data model + operations, colour resolution (unit-testable); `createMany` inserts a batch with one `onChange` (one sidecar write) |
 | `src/webview/partsPanel.ts` | Editable Parts panel DOM management, including the per-row Material picker (`onPickMaterial` → `PartsModel.setMaterial`: density only, palette-colour-guarded colour offer; the shown name is session-only) |
 | `src/webview/layersModel.ts` | Layers data model + operations (visibility/lock/assign/move semantics, never-reused id counter adopted from the sidecar; unit-tested) |
 | `src/webview/layersPanel.ts` | Layers panel DOM management (reuses the Parts row classes; eye = persisted visibility, lock = operand refusal) |
 | `src/webview/standardPartsPanel.ts` | Standard Parts (step.parts) search/insert panel DOM management, no dedicated data model — request/response state is tracked directly in `main.ts`. Rows render text-first; `setThumbnails()` decorates listed rows with fetched images by part id (unknown ids dropped, errors hide the image) |
-| `src/webview/editsModel.ts` | Edit op-stack (push/undo/redo/clear + redo buffer + save-point gates), DOM-free (unit-tested) |
+| `src/webview/editsModel.ts` | Edit op-stack (push/undo/redo/clear + redo buffer + save-point gates), DOM-free (unit-tested); `pushMany` appends a batch with one `onChange` (one replay) and no per-op `onPush` |
+| `src/webview/nacaDialog.ts` | NACA Section / Wing-from-sections modal dialogs (File menu + ribbon Sketch group): expression-aware numeric fields baked to literals, validated through the shared pure emitters; DOM-only |
 | `src/webview/variablesModel.ts` | Parametric variables store (add/rename/setExpr/remove), DOM-free (unit-tested) |
 | `src/webview/configurationsModel.ts` | Configurations (design table) store over the pure `src/configurations.ts` helpers, DOM-free |
 | `src/webview/configTablePanel.ts` | Config Table: collapsible grid (configurations x variables) built into `#variables-section` at construction |

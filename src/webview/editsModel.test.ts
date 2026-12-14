@@ -85,6 +85,22 @@ describe("EditsModel", () => {
     expect(onChange).toHaveBeenCalledTimes(2);
   });
 
+  it("pushMany appends a batch with one onChange, clears redo, and fires no onPush", () => {
+    const onChange = vi.fn();
+    const m = new EditsModel(onChange);
+    const pushed: unknown[] = [];
+    m.onPush = (op) => { pushed.push(op); };
+    expect(m.pushMany([])).toBe(false);
+    expect(onChange).not.toHaveBeenCalled();
+    expect(m.pushMany([T(1), T(2), T(3)])).toBe(true);
+    expect(m.list().map((o) => (o as { vec: number[] }).vec[0])).toEqual([1, 2, 3]);
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(pushed).toEqual([]);
+    m.undo();
+    m.pushMany([T(4)]);
+    expect(m.list().map((o) => (o as { vec: number[] }).vec[0])).toEqual([1, 2, 4]);
+  });
+
   it("undo/redo move ops across the redo buffer", () => {
     const m = new EditsModel(() => {});
     m.push(T(1));

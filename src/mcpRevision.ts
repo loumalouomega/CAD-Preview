@@ -34,6 +34,8 @@ import {
  * covered by the edits guard, not guarded independently. */
 export const REVISION_GUARDED_TOOLS: Readonly<Record<string, SidecarKind>> = {
   apply_edit_ops: "edits",
+  naca_section: "edits",
+  wing_from_sections: "edits",
   run_parametric_script: "edits",
   remove_edit_op: "edits",
   move_edit_op: "edits",

@@ -192,6 +192,9 @@ import type { MeshConformityFacts, TetrahedraCheckFacts, SurfaceAnalysisResult, 
 import { SURFACE_ANALYSIS_MAX_ENTRIES, SURFACE_GEOMETRY_MAX_MODES } from "./meshioService";
 import type { convertToStlBoundary, convertToStlBoundaryWithRegions, convertFoamCaseToStlBoundary, exportViaMeshio, readMeshioMetadata, checkMeshQuality, checkMeshConformity, checkTetrahedra, analyzeSurfaceMesh, analyzeSurfaceGeometry, meshAdjacency, registerMeshes, readMeshioDataInfo, readMeshioProvenance, runMeshioOps, MeshioDataArrayInfo } from "./meshioService";
 import { buildPartsFromMeshioRegions } from "./meshioRegionParts";
+import { PALETTE } from "./webview/partsModel";
+import { nacaSectionOps } from "./nacaSection";
+import { averageFaceNormal, classifyWingFaces, validateWingStations, wingFromSectionsBatch, type WingStation } from "./wingFromSections";
 import { buildPartsFromCsgColors, csgColorPartsNote, type CsgColorGroup } from "./csgColorParts";
 import { validateMmgOptions, type MmgOptions } from "./mmgOptions";
 import type { coarsenStlBoundary, CoarsenStlResult } from "./mmgCoarsen";
@@ -4888,6 +4891,226 @@ export async function importSvgTool(
     dryRun,
     warnings,
   };
+}
+
+// ---------------------------------------------------------------------------
+// naca_section / wing_from_sections (roadmap "NACA four-digit sections and
+// lofted wings", 2.4)
+//
+// Both tools emit EXISTING ops (addSpline/addLine/loft) through the same pure
+// modules the webview dialog uses (`nacaSection.ts`, `wingFromSections.ts`),
+// so the two surfaces can never disagree.
+
+/**
+ * Appends one NACA four-digit section (two `addSpline` edges, plus a closing
+ * `addLine` for a blunt trailing edge) to the model's op stack. The
+ * interactive twin is File ▸ NACA Section… — same emitter, byte-identical
+ * ops for the same inputs. `dryRun` validates and reports the ops without
+ * persisting (nothing is replayed on a dry run).
+ */
+export async function nacaSectionTool(
+  ctx: ToolContext,
+  params: {
+    path: string;
+    code: string;
+    chord: number;
+    points?: number;
+    teGap?: number;
+    twistDeg?: number;
+    position?: [number, number, number];
+    dryRun?: boolean;
+  }
+): Promise<{
+  supported: boolean;
+  ops: unknown[];
+  sectionEdgeIds: string[] | null;
+  model?: Awaited<ReturnType<typeof applyEditOps>>["model"];
+  dryRun: boolean;
+  warnings: string[];
+}> {
+  const modelPath = params.path;
+  const route = requireRoute(modelPath);
+  const warnings: string[] = [];
+  const dryRun = params.dryRun === true;
+  if (route.strategy !== "occt") {
+    return {
+      supported: false,
+      ops: [],
+      sectionEdgeIds: null,
+      dryRun,
+      warnings: [`${route.format} is a mesh-format source: NACA sections are sketch ops needing host-side B-rep topology.`],
+    };
+  }
+  const emitted = nacaSectionOps({
+    code: params.code,
+    chord: params.chord,
+    points: params.points ?? 60,
+    teGap: params.teGap ?? 0,
+    twistDeg: params.twistDeg ?? 0,
+    position: params.position ?? [0, 0, 0],
+  });
+  if ("error" in emitted) throw new Error(`Invalid NACA section: ${emitted.error}.`);
+  if (dryRun) {
+    // Validate through the same gate every persisted op passes, but persist nothing.
+    const checked = emitted.ops.map((op) => validateEditOp(op));
+    if (checked.some((op) => !op)) throw new Error("Invalid NACA section: the emitted ops failed validation (internal error).");
+    const before = await currentEntitySummary(ctx, modelPath, route, warnings);
+    const start = before?.edgeCount ?? 0;
+    const ids = emitted.ops.map((_, i) => `edge-${start + i}`);
+    return { supported: true, ops: emitted.ops, sectionEdgeIds: ids, dryRun, warnings };
+  }
+  const before = await currentEntitySummary(ctx, modelPath, route, warnings);
+  const start = before?.edgeCount ?? 0;
+  const result = await applyEditOps(ctx, { path: modelPath, ops: emitted.ops });
+  warnings.push(...result.warnings);
+  const appliedAll = result.report.filter((r) => r.accepted).every((r) => r.applied !== false);
+  const sectionEdgeIds = appliedAll ? emitted.ops.map((_, i) => `edge-${start + i}`) : null;
+  if (!appliedAll) {
+    warnings.push("Not every section op applied — sectionEdgeIds are withheld so no later op names a wrong edge.");
+  }
+  return { supported: true, ops: emitted.ops, sectionEdgeIds, model: result.model, dryRun, warnings };
+}
+
+/**
+ * Lofts a tapered wing from 2+ NACA stations in ONE batch (section ops plus
+ * a single `loft { profileEdgeSets }`), then names the loft's produced faces
+ * as wing Parts (Root / Tip / Upper skin / Lower skin, plus Trailing edge
+ * for a blunt TE) — created only into an empty Parts sidecar, never
+ * overwriting existing Parts. Always applies (a dry run of the op list would
+ * not yield the live face ids the Parts step needs); use `naca_section`
+ * with `dryRun` to preview a single station's emission.
+ */
+export async function wingFromSectionsTool(
+  ctx: ToolContext,
+  params: {
+    path: string;
+    stations: WingStation[];
+    points?: number;
+    teGap?: number;
+    smoothing?: boolean;
+  }
+): Promise<{
+  supported: boolean;
+  ops: unknown[];
+  sectionEdgeIds: string[][] | null;
+  parts: { name: string; surfaces: string[] }[] | null;
+  model?: Awaited<ReturnType<typeof applyEditOps>>["model"];
+  warnings: string[];
+}> {
+  const modelPath = params.path;
+  const route = requireRoute(modelPath);
+  const warnings: string[] = [];
+  if (route.strategy !== "occt") {
+    return {
+      supported: false,
+      ops: [],
+      sectionEdgeIds: null,
+      parts: null,
+      warnings: [`${route.format} is a mesh-format source: lofted wings need host-side B-rep topology.`],
+    };
+  }
+  const bad = validateWingStations(params.stations);
+  if (bad) throw new Error(`Invalid stations: ${bad}.`);
+  const before = await currentEntitySummary(ctx, modelPath, route, warnings);
+  const start = before?.edgeCount ?? 0;
+  const built = wingFromSectionsBatch(
+    params.stations,
+    { points: params.points ?? 30, teGap: params.teGap ?? 0, smoothing: params.smoothing ?? true },
+    start
+  );
+  if ("error" in built) throw new Error(`Invalid wing: ${built.error}.`);
+  const { batch } = built;
+  const result = await applyEditOps(ctx, { path: modelPath, ops: batch.ops });
+  warnings.push(...result.warnings);
+  const report = result.report;
+  const loftEntry = report[report.length - 1];
+  const loftApplied = !!loftEntry?.accepted && loftEntry.applied !== false;
+  if (!loftApplied) {
+    warnings.push("The loft op did not apply — no Parts were created and sectionEdgeIds are withheld.");
+    return { supported: true, ops: batch.ops, sectionEdgeIds: null, parts: null, model: result.model, warnings };
+  }
+  // Edge-growth tripwire (the `import_svg` precedent): the sections must
+  // have landed as one contiguous run from `start` — the loft already proved
+  // the predicted ids by applying, but if the model somehow gained FEWER
+  // edges than the sections alone contribute, the enumeration is not the
+  // append-order this prediction assumes, so the ids are withheld rather
+  // than trusted. (The loft adds its own seam edges on top — growth is
+  // routinely MORE than the section count, e.g. 12 for a 3-station closed
+  // wing — so this is a floor, never an equality.)
+  const afterEdges = result.model?.edgeCount ?? start;
+  const expectedGrowth = params.stations.length * batch.edgesPerSection;
+  if (afterEdges - start < expectedGrowth) {
+    warnings.push(
+      `Expected the sections to add at least ${expectedGrowth} edge(s) but the model gained only ${afterEdges - start} — edge ids after this call may not match sectionEdgeIds; Parts were not created.`
+    );
+    return { supported: true, ops: batch.ops, sectionEdgeIds: null, parts: null, model: result.model, warnings };
+  }
+  // Parts: only into an empty sidecar (never clobber), only when the loft
+  // bucket has the expected produced faces.
+  const existing = await readParts(modelPath);
+  if (existing.length > 0) {
+    warnings.push(`Kept the existing ${existing.length} Part(s) — wing Parts are only auto-created into an empty Parts sidecar.`);
+    return { supported: true, ops: batch.ops, sectionEdgeIds: batch.edgeSets, parts: null, model: result.model, warnings };
+  }
+  const buckets = (result.model?.opBuckets ?? []) as Array<{ op: number; kind: string; roles: Record<string, string[]> }>;
+  const loftBucket = [...buckets].reverse().find((b) => b.kind === "loft");
+  const produced = loftBucket ? [...new Set(Object.values(loftBucket.roles).flat())] : [];
+  if (produced.length === 0) {
+    warnings.push("The loft reported no produced faces — Parts were not created.");
+    return { supported: true, ops: batch.ops, sectionEdgeIds: batch.edgeSets, parts: null, model: result.model, warnings };
+  }
+  // Normals + centres from the replayed tessellation (BSpline loft faces
+  // carry no analytic normal, so EntityFacts normals stay null for them).
+  const src = await readOcctSource(ctx, modelPath, route, warnings);
+  if (!src.ok) {
+    warnings.push(`${src.reason} — Parts were not created.`);
+    return { supported: true, ops: batch.ops, sectionEdgeIds: batch.edgeSets, parts: null, model: result.model, warnings };
+  }
+  const current = await readEditsResolved(modelPath);
+  const replayed = await ctx.pipeline.loadBRep(ctx.extensionPath, src.bytes, src.format as BRepFormat, current.ops);
+  const byId = new Map<string, { positions: ArrayLike<number>; indices: ArrayLike<number> }>();
+  for (const group of replayed.groups) {
+    for (const face of group.faces) byId.set(face.faceId, { positions: face.buffers.positions, indices: face.buffers.indices });
+  }
+  const facts = produced
+    .map((id) => {
+      const buffers = byId.get(id);
+      if (!buffers) return null;
+      const { positions, indices } = buffers;
+      let minX = Infinity, minY = Infinity, minZ = Infinity, maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+      for (let i = 0; i + 2 < positions.length; i += 3) {
+        const x = positions[i], y = positions[i + 1], z = positions[i + 2];
+        if (x < minX) minX = x; if (y < minY) minY = y; if (z < minZ) minZ = z;
+        if (x > maxX) maxX = x; if (y > maxY) maxY = y; if (z > maxZ) maxZ = z;
+      }
+      if (!Number.isFinite(minX)) return null;
+      return {
+        id,
+        center: [(minX + maxX) / 2, (minY + maxY) / 2, (minZ + maxZ) / 2] as Vec3,
+        normal: averageFaceNormal(positions, indices),
+        area: 0,
+      };
+    })
+    .filter((f): f is { id: string; center: Vec3; normal: Vec3; area: number } => f !== null);
+  const classified = classifyWingFaces(facts, (params.teGap ?? 0) > 0);
+  warnings.push(...classified.warnings);
+  let parts: { name: string; surfaces: string[] }[] | null = null;
+  if (classified.parts.length > 0) {
+    const toWrite: Part[] = classified.parts.map((p, i) => ({
+      name: p.name,
+      color: PALETTE[i % PALETTE.length],
+      volumes: [],
+      surfaces: [...p.surfaces],
+      lines: [],
+      points: [],
+    }));
+    await writeParts(modelPath, toWrite);
+    parts = classified.parts;
+  }
+  if (classified.unclassified.length > 0) {
+    warnings.push(`Left unassigned (not guessed): ${classified.unclassified.join(", ")}.`);
+  }
+  return { supported: true, ops: batch.ops, sectionEdgeIds: batch.edgeSets, parts, model: result.model, warnings };
 }
 
 // ---------------------------------------------------------------------------

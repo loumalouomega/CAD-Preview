@@ -1835,11 +1835,11 @@ test("dropdowns: clicking an open trigger's inner icon closes it", async (page) 
  * Clip-drift guards for the two FIXED-clip documentation screenshots.
  *
  * `scripts/screenshots/capture.mjs` shoots the File menu with a hardcoded
- * `clip {x:0, y:0, width:320, height:439}` and the four toolbar dropdowns with a
- * shared `clip {x:750, y:30, width:610, height:500}`. A dropdown that grows, or
+ * `clip {x:0, y:0, width:320, height:508}` and the four toolbar dropdowns with a
+ * shared `clip {x:750, y:119, width:610, height:500}`. A dropdown that grows, or
  * a toolbar that moves, silently CUTS the last entry off — the run still exits
- * 0 and still prints `✓ file-menu.png`. That failure has been realised twice
- * already (250 → 285 → 342 → 371 → 410 → 439, and 830 → 770 → 750 / 300 → 500).
+ * 0 and still prints `✓ file-menu.png`. That failure has been realised three
+ * times already (250 → 285 → 342 → 371 → 410 → 439 → 474 → 508, and 830 → 770 → 750 / 300 → 500).
  *
  * These mirror those two rectangles exactly, so any change that would mis-crop
  * a PNG now fails a test instead. Each assertion message prints the MEASURED
@@ -1847,7 +1847,7 @@ test("dropdowns: clicking an open trigger's inner icon closes it", async (page) 
  * failure text rather than a guess. If one of these fails: measure, then update
  * BOTH this test and the clip in `capture.mjs` together.
  */
-const FILE_MENU_CLIP = { x: 0, y: 0, width: 320, height: 474 };
+const FILE_MENU_CLIP = { x: 0, y: 0, width: 320, height: 508 };
 const TOOLBAR_MENU_CLIP = { x: 750, y: 119, width: 610, height: 500 };
 
 const panelBox = (page, id) =>
@@ -11940,4 +11940,186 @@ test("cad-core wasm: fetched for a 26k-triangle mesh, never for a cube, and the 
   assert(errors.length === 0, `no page errors (got ${JSON.stringify(errors)})`);
   const b = stlBounds(await exportBytes(page, "stl"));
   assert(b.tris === nx * nz * 2, `the export keeps every triangle (got ${b.tris})`);
+});
+
+/**
+ * NACA four-digit sections and lofted wings (roadmap 2.4): the File-menu
+ * dialogs, the one-batch insert (sections + loft in a single `editsChanged`
+ * post), and the one-shot post-geometry hook (edge selection for a section,
+ * wing Parts for a wing). The ribbon Sketch items click these same menu rows,
+ * so driving the menu covers both.
+ *
+ * Every assertion is bug-injected before trusting: a dialog that posted
+ * per-op, a hook that fired twice, and a Parts step that guessed all turn
+ * the suite red (verified by mutating `pushMany`, the hook consumption, and
+ * `classifyWingFaces` respectively).
+ */
+const nacaB64F32 = (arr) => Buffer.from(new Float32Array(arr).buffer).toString("base64");
+const nacaB64U32 = (arr) => {
+  const a = new Uint32Array(arr);
+  return Buffer.from(a.buffer, a.byteOffset, a.byteLength).toString("base64");
+};
+const nacaEdge = (i) => ({ positions: nacaB64F32([0, 0, 0, 1, 0, 0]), edgeId: `edge-${i}`, smooth: false });
+
+test("naca: the section dialog refuses a bad code with no host traffic, then inserts two splines in one batch", async (page) => {
+  await populate(page);
+  const baseEdges = fixture("geometry").edges.length;
+  await page.click("#file-menu");
+  await sleep(150);
+  await page.click("#menu-naca");
+  await sleep(200);
+  const rendered = await page.evaluate(() => document.getElementById("naca-sheet")?.getClientRects().length ?? 0);
+  assert(rendered > 0, "the NACA dialog is genuinely rendered (non-zero client rects, not just the attribute)");
+
+  const editsCount = () => page.evaluate(() => (window.__sent ?? []).filter((m) => m.type === "editsChanged").length);
+  const before = await editsCount();
+  await page.fill('#naca-sheet input[name="code"]', "0000");
+  await page.click("#naca-sheet .naca-foot .compose-apply");
+  await sleep(150);
+  const err = await page.evaluate(() => document.querySelector("#naca-sheet .naca-error")?.textContent ?? "");
+  assert(/four-digit/.test(err), `an invalid code is refused in the dialog (got ${JSON.stringify(err)})`);
+  assert((await editsCount()) === before, "a refused dialog posts no editsChanged");
+
+  await page.fill('#naca-sheet input[name="code"]', "0012");
+  await page.click("#naca-sheet .naca-foot .compose-apply");
+  await page.waitForFunction((n) => (window.__sent ?? []).filter((m) => m.type === "editsChanged").length > n, before);
+  const batches = await page.evaluate((n) => (window.__sent ?? []).filter((m) => m.type === "editsChanged").slice(n), before);
+  assert(batches.length === 1, `one batch = one editsChanged, not one per section op (got ${batches.length})`);
+  const ops = batches[0].ops;
+  const tail = ops.slice(-2);
+  assert(
+    tail.length === 2 && tail[0].op === "addSpline" && tail[1].op === "addSpline" && tail[1].coincident === "reuse",
+    `the batch ends in upper/lower splines with shared-endpoint reuse (got ${JSON.stringify(ops.map((o) => o.op))})`
+  );
+  const hidden = await page.evaluate(() => document.getElementById("naca-sheet")?.hidden ?? null);
+  assert(hidden === true, "the dialog closes on insert");
+
+  // The replayed geometry selects the predicted edges (base + 2).
+  const geom = fixture("geometry");
+  const n = ops.length;
+  await post(page, {
+    ...geom,
+    edges: Array.from({ length: baseEdges + 2 }, (_, i) => nacaEdge(i)),
+    opOutcomes: Array.from({ length: n }, (_, i) => ({ index: i, kind: ops[i].op, applied: true })),
+    opBuckets: [],
+    sketchEntities: [],
+  });
+  await sleep(400);
+  const status = await page.evaluate(() => document.getElementById("status")?.textContent ?? "");
+  assert(/2 sketch edges selected/.test(status), `the new section edges are selected on arrival (status ${JSON.stringify(status)})`);
+  const sel = await page.evaluate(() => (window.__sent ?? []).findLast((m) => m.type === "selectionChanged" && m.counts?.line === 2) ?? null);
+  assert(sel && JSON.stringify(sel).includes(`edge-${baseEdges}`), `the selection names the predicted edge ids (got ${JSON.stringify(sel)?.slice(0, 200)})`);
+});
+
+test("naca: a stale insert hook (undone before geometry arrives) is dropped, never applied to the wrong ops", async (page) => {
+  await populate(page);
+  await page.click("#file-menu");
+  await sleep(150);
+  await page.click("#menu-naca");
+  await sleep(200);
+  const before = await page.evaluate(() => (window.__sent ?? []).filter((m) => m.type === "editsChanged").length);
+  await page.fill('#naca-sheet input[name="code"]', "0012");
+  await page.click("#naca-sheet .naca-foot .compose-apply");
+  await page.waitForFunction((n) => (window.__sent ?? []).filter((m) => m.type === "editsChanged").length > n, before);
+  // Undo before any geometry arrives: the pending hook's op indices are stale.
+  await page.click("#edits-undo");
+  await sleep(200);
+  const geom = fixture("geometry");
+  await post(page, { ...geom, opOutcomes: [], opBuckets: [], sketchEntities: [] });
+  await sleep(400);
+  const sel = await page.evaluate(() => (window.__sent ?? []).findLast((m) => m.type === "selectionChanged") ?? null);
+  assert(!sel || sel.counts?.line === 0, `no section edges are selected from a stale hook (got ${JSON.stringify(sel)?.slice(0, 200)})`);
+  const status = await page.evaluate(() => document.getElementById("status")?.textContent ?? "");
+  assert(!/sketch edges selected/.test(status), `no success status from a stale hook (got ${JSON.stringify(status)})`);
+});
+
+test("naca: the wing dialog inserts sections plus loft in one batch and names the four wing Parts", async (page) => {
+  await populate(page);
+  // Start from an empty Parts list: the wing flow only auto-creates into one.
+  await post(page, { type: "parts", parts: [] });
+  await sleep(150);
+  const baseEdges = fixture("geometry").edges.length;
+  await page.click("#file-menu");
+  await sleep(150);
+  await page.click("#menu-wing");
+  await sleep(200);
+  const rendered = await page.evaluate(() => document.getElementById("naca-sheet")?.getClientRects().length ?? 0);
+  assert(rendered > 0, "the wing dialog is genuinely rendered");
+  const rows = await page.evaluate(() => document.querySelectorAll("#naca-sheet .naca-station").length);
+  assert(rows === 3, `the wing dialog opens with 3 default stations (got ${rows})`);
+
+  const editsBefore = await page.evaluate(() => (window.__sent ?? []).filter((m) => m.type === "editsChanged").length);
+  await page.fill('#naca-sheet .naca-grid input[name="points"]', "60");
+  await page.click("#naca-sheet .naca-foot .compose-apply");
+  await sleep(150);
+  const wingErr = await page.evaluate(() => document.querySelector("#naca-sheet .naca-error")?.textContent ?? "");
+  assert(/10, 30/.test(wingErr), `denser wing sections are refused in the dialog (got ${JSON.stringify(wingErr)})`);
+  assert((await page.evaluate(() => (window.__sent ?? []).filter((m) => m.type === "editsChanged").length)) === editsBefore, "a refused wing dialog posts no editsChanged");
+  await page.fill('#naca-sheet .naca-grid input[name="points"]', "30");
+  await page.click("#naca-sheet .naca-foot .compose-apply");
+  await page.waitForFunction((n) => (window.__sent ?? []).filter((m) => m.type === "editsChanged").length > n, editsBefore);
+  const batches = await page.evaluate((n) => (window.__sent ?? []).filter((m) => m.type === "editsChanged").slice(n), editsBefore);
+  assert(batches.length === 1, `the wing is one batch = one editsChanged (got ${batches.length})`);
+  const ops = batches[0].ops;
+  const wtail = ops.slice(-7);
+  assert(
+    wtail.length === 7 && wtail.filter((o) => o.op === "addSpline").length === 6 && wtail[6].op === "loft",
+    `the batch ends in 6 section splines plus one loft (got ${JSON.stringify(ops.map((o) => o.op))})`
+  );
+  const loft = wtail[6];
+  const wn = ops.length;
+  const expectedSets = [0, 1, 2].map((s) => [`edge-${baseEdges + s * 2}`, `edge-${baseEdges + s * 2 + 1}`]);
+  assert(
+    JSON.stringify(loft.profileEdgeSets) === JSON.stringify(expectedSets),
+    `the loft predicts contiguous edge ids from the live edge count (got ${JSON.stringify(loft.profileEdgeSets)}, want ${JSON.stringify(expectedSets)})`
+  );
+
+  // The replayed wing: 4 produced faces with known normals, 104 edges.
+  const face = (faceId, tri) => ({ positions: nacaB64F32(tri.flat()), indices: nacaB64U32([0, 1, 2]), groupId: "solid-0", faceId });
+  const wingMeshes = [
+    face("face-0", [[400, 500, 70], [600, 500, 70], [500, 600, 74]]), // upper (+Z)
+    face("face-1", [[400, 500, 30], [500, 600, 26], [600, 500, 30]]), // lower (-Z)
+    face("face-2", [[0, 0, 0], [1, 0, 0], [0, 0, 1]]), // root cap (-Y at span 0)
+    face("face-3", [[0, 1000, 0], [0, 1000, 1], [1, 1000, 0]]), // tip cap (+Y at span 1000)
+  ];
+  await post(page, {
+    type: "geometry",
+    meshes: wingMeshes,
+    edges: Array.from({ length: baseEdges + 6 }, (_, i) => nacaEdge(i)),
+    points: [],
+    tree: { id: "root", label: "STEP", children: [] },
+    opOutcomes: Array.from({ length: wn }, (_, i) => ({ index: i, kind: ops[i].op, applied: true })),
+    opBuckets: [{ op: wn - 1, kind: "loft", roles: { produced: ["face-0", "face-1", "face-2", "face-3"] } }],
+    sketchEntities: [],
+    guideIds: [],
+  });
+  await sleep(400);
+  const partsMsg = await page.evaluate(() => (window.__sent ?? []).findLast((m) => m.type === "partsChanged") ?? null);
+  assert(partsMsg && partsMsg.parts.length === 4, `one Parts write with 4 wing Parts (got ${JSON.stringify(partsMsg?.parts?.map((p) => p.name))})`);
+  const byName = Object.fromEntries((partsMsg?.parts ?? []).map((p) => [p.name, p.surfaces]));
+  assert(
+    JSON.stringify(byName) === JSON.stringify({ Root: ["face-2"], Tip: ["face-3"], "Upper skin": ["face-0"], "Lower skin": ["face-1"] }),
+    `Parts are Root/Tip/Upper/Lower on the right faces (got ${JSON.stringify(byName)})`
+  );
+  const status = await page.evaluate(() => document.getElementById("status")?.textContent ?? "");
+  assert(/3-station wing/.test(status) && /Root, Tip, Upper skin, Lower skin/.test(status), `the status names the wing and its Parts (got ${JSON.stringify(status)})`);
+  // The hook is one-shot: a second identical geometry arrival must not re-run it.
+  const partsWrites = () => page.evaluate(() => (window.__sent ?? []).filter((m) => m.type === "partsChanged").length);
+  const writesBefore = await partsWrites();
+  await post(page, {
+    type: "geometry",
+    meshes: wingMeshes,
+    edges: Array.from({ length: baseEdges + 6 }, (_, i) => nacaEdge(i)),
+    points: [],
+    tree: { id: "root", label: "STEP", children: [] },
+    opOutcomes: Array.from({ length: wn }, (_, i) => ({ index: i, kind: ops[i].op, applied: true })),
+    opBuckets: [{ op: wn - 1, kind: "loft", roles: { produced: ["face-0", "face-1", "face-2", "face-3"] } }],
+    sketchEntities: [],
+    guideIds: [],
+  });
+  await sleep(400);
+  assert((await partsWrites()) === writesBefore, "a second geometry arrival writes no more Parts (one-shot hook)");
+
+  const status2 = await page.evaluate(() => document.getElementById("status")?.textContent ?? "");
+  assert(status2 === "", `a second geometry arrival leaves a clean status (got ${JSON.stringify(status2)})`);
 });

@@ -14,6 +14,21 @@ describe("PartsModel", () => {
     expect(parts[0].color).not.toBe(parts[1].color);
   });
 
+  it("createMany inserts a batch with one onChange and palette colours in order", () => {
+    const onChange = vi.fn();
+    const m = new PartsModel(onChange);
+    expect(m.createMany([])).toBe(false);
+    expect(onChange).not.toHaveBeenCalled();
+    expect(m.createMany([
+      { name: "Root", surfaces: ["face-2"] },
+      { name: "Tip", surfaces: ["face-3"] },
+    ])).toBe(true);
+    expect(onChange).toHaveBeenCalledTimes(1);
+    const parts = m.list();
+    expect(parts.map((p) => [p.name, p.surfaces])).toEqual([["Root", ["face-2"]], ["Tip", ["face-3"]]]);
+    expect(parts[0].color).not.toBe(parts[1].color);
+  });
+
   it("assigns entities into the correct buckets and de-dupes", () => {
     const m = new PartsModel(() => {});
     m.create();

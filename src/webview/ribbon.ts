@@ -114,6 +114,14 @@ export function modelGroups(): RibbonGroup[] {
     used.add(cat);
     groups.push(groupFromCategory(cat, spec.as ?? spec.title));
   }
+  // NACA airfoil flows emit sketch ops (splines + loft), so they ride the
+  // existing Sketch group — never a second group titled Sketch (the title
+  // lookup below is exact, and ribbon.test.ts pins one Sketch group).
+  const sketch = groups.find((g) => g.title === "Sketch");
+  sketch?.items.push(
+    click("naca-section", "NACA Section", "Insert a NACA four-digit airfoil section as two sketch splines", "#menu-naca", tb("open")),
+    click("wing-sections", "Wing", "Loft a tapered wing from NACA section stations", "#menu-wing", tb("open")),
+  );
   // A category added to the catalog later lands here instead of vanishing from the strip.
   for (const key of ["geometry3d", "edit", "geometry2d"] as const) {
     for (const cat of OP_CATALOG[key]) {

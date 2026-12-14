@@ -127,6 +127,8 @@ import {
   getState,
   applyEditOps,
   importSvgTool,
+  nacaSectionTool,
+  wingFromSectionsTool,
   runParametricScriptTool,
   removeEditOp,
   diagnosticsReport,
@@ -2024,7 +2026,7 @@ server.registerTool(
   "get_state",
   {
     description:
-      "Read the model's sidecar state without loading geometry: the edit-op stack (indexed, with descriptions), parametric variables (with evaluated values), parts, and mesh options. `revisions` holds a content fingerprint per sidecar (edits, parts, layers, planes, annotations, mesh): pass one as `expectedRevision` to a write tool (apply_edit_ops, run_parametric_script, remove_edit_op, set_variables, set_part, set_plane, set_layer, assign_layer, pin_annotation, set_mesh_options, apply_mesh_preset) and the write is refused with code stale-revision if that sidecar changed in the meantime. Every such write returns its new `revision`.",
+      "Read the model's sidecar state without loading geometry: the edit-op stack (indexed, with descriptions), parametric variables (with evaluated values), parts, and mesh options. `revisions` holds a content fingerprint per sidecar (edits, parts, layers, planes, annotations, mesh): pass one as `expectedRevision` to a write tool (apply_edit_ops, naca_section, wing_from_sections, run_parametric_script, remove_edit_op, set_variables, set_part, set_plane, set_layer, assign_layer, pin_annotation, set_mesh_options, apply_mesh_preset) and the write is refused with code stale-revision if that sidecar changed in the meantime. Every such write returns its new `revision`.",
     inputSchema: { path: modelPath },
   },
   wrap((args: { path: string }) => getState(args))
@@ -2057,6 +2059,57 @@ server.registerTool(
   wrap(
     (args: { path: string; svgPath: string; scale?: number; origin?: [number, number, number]; buildSurfaces?: boolean; dryRun?: boolean }) =>
       importSvgTool(ctx, args)
+  )
+);
+
+server.registerTool(
+  "naca_section",
+  {
+    description:
+      "Append one NACA four-digit airfoil section (two addSpline edges, plus a closing addLine for a blunt trailing edge) to the model's op stack — the headless twin of File ▸ NACA Section… (same emitter, byte-identical ops for the same inputs). Frame: chord +X from the leading edge, thickness +Z, span +Y; position sets the leading edge, twistDeg twists about the quarter chord. B-rep sources only. Persists to <model>.edits.json like apply_edit_ops; dryRun validates and predicts sectionEdgeIds without persisting.",
+    inputSchema: {
+      path: modelPath,
+      code: z.string().describe('Four-digit NACA code, e.g. "0012" or "2412" (leading zeros significant — pass a string, not a number)'),
+      chord: z.number().describe("Chord length in mm (> 0)"),
+      points: z.number().int().optional().describe("Cosine-spaced stations per surface, 10–500 (default 60)"),
+      teGap: z.number().optional().describe("Trailing-edge opening as a fraction of chord: 0 = closed (default), up to 0.05 for a blunt edge"),
+      twistDeg: z.number().optional().describe("Twist about the quarter chord in degrees, + = leading edge up (default 0)"),
+      position: z.tuple([z.number(), z.number(), z.number()]).optional().describe("Leading-edge position in mm (default [0,0,0])"),
+      dryRun: z.boolean().optional(),
+    },
+  },
+  wrap(
+    (args: { path: string; code: string; chord: number; points?: number; teGap?: number; twistDeg?: number; position?: [number, number, number]; dryRun?: boolean }) =>
+      nacaSectionTool(ctx, args)
+  )
+);
+
+server.registerTool(
+  "wing_from_sections",
+  {
+    description:
+      "Loft a tapered wing from 2+ NACA stations in ONE batch (section ops plus a single loft { profileEdgeSets }) and name the loft's produced faces as wing Parts (Root / Tip / Upper skin / Lower skin, plus Trailing edge for a blunt TE) — created only into an empty Parts sidecar, never overwriting existing Parts. Each station: { span (strictly increasing, +Y), chord (> 0), twist (+ = LE up, about the quarter chord), dihedral (absolute +Z offset), code }. points/teGap/smoothing are uniform across stations (defaults 30 / 0 / true; points is 10–30 — denser sections lose their end caps in the loft). B-rep sources only. Always applies (a dry run could not yield the live face ids the Parts step needs); preview a single station with naca_section dryRun.",
+    inputSchema: {
+      path: modelPath,
+      stations: z
+        .array(
+          z.looseObject({
+            span: z.number(),
+            chord: z.number(),
+            twist: z.number(),
+            dihedral: z.number(),
+            code: z.string(),
+          })
+        )
+        .describe("2+ wing stations in span order, e.g. [{span:0,chord:1000,twist:0,dihedral:0,code:'2412'},{span:1000,chord:400,twist:-4,dihedral:120,code:'0012'}]"),
+      points: z.number().int().optional().describe("Cosine-spaced stations per surface per section, 10–30 (default 30; denser sections lose their end caps in the loft)"),
+      teGap: z.number().optional().describe("Trailing-edge opening as a fraction of chord, uniform across stations (default 0 = closed)"),
+      smoothing: z.boolean().optional().describe("Loft smoothing passthrough (default true)"),
+    },
+  },
+  wrap(
+    (args: { path: string; stations: Array<{ span: number; chord: number; twist: number; dihedral: number; code: string }>; points?: number; teGap?: number; smoothing?: boolean }) =>
+      wingFromSectionsTool(ctx, args)
   )
 );
 

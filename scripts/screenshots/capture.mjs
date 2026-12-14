@@ -200,8 +200,9 @@ const SHOTS = [
     // with Import/Export DXF (285 → 342), one more with Export Technical
     // Drawing (342 → 371), and one more plus a separator with New Blank Model
     // (371 → 410), and one more with Export Drawing Sheet (410 → 439).
-    // (439 → 474 with Report Issue…)
-    target: { clip: { x: 0, y: 0, width: 320, height: 474 } },
+    // (439 → 474 with Report Issue…), and two more with NACA Section /
+    // Wing from Sections (474 → 508).
+    target: { clip: { x: 0, y: 0, width: 320, height: 508 } },
   },
   // The toolbar's four dropdowns. `clip` rather than `sel: "#toolbar"` — a
   // locator screenshot clips to the element box, which would cut off the

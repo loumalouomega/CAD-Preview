@@ -26,8 +26,10 @@ import { splitMeshesIntoFacets } from "./meshFacets";
 import { prepareCadCoreWeb, CAD_CORE_MIN_WORK } from "../cadCoreWasm";
 import { parseSvgDocument, svgSubpathsToPolylineOps } from "../svgImport";
 import { parseDxf } from "../dxfImport";
+import { NacaDialog } from "./nacaDialog";
+import { averageFaceNormal, classifyWingFaces, type WingFaceFact } from "../wingFromSections";
 import { TreePanel } from "./treePanel";
-import { PartsModel } from "./partsModel";
+import { PartsModel, PALETTE } from "./partsModel";
 import { PartsPanel } from "./partsPanel";
 import { LayersModel } from "./layersModel";
 import { LayersPanel } from "./layersPanel";
@@ -828,6 +830,19 @@ let lastOpOutcomes: OpOutcome[] | null = null;
 /** Row whose ✕ is waiting for a dependents confirm. */
 let pendingRemoveConfirm: number | null = null;
 let lastOpBuckets: import("../opBuckets").OpBucket[] | null = null;
+/** Edge count of the displayed model (B-rep `"geometry"` handler) — the next
+ * new edge id is `edge-${lastEdgeCount}`. The NACA dialogs predict section
+ * edge ids from it (the same positional-id rule `import_svg` relies on). */
+let lastEdgeCount = 0;
+/** One-shot NACA insert hook, armed by the dialog submit and consumed by the
+ * next B-rep `"geometry"` arrival: selects new section edges (section flow)
+ * or names the loft's produced faces as wing Parts (wing flow). Keyed by op
+ * index — an undo (or any edit) that moves the stack meanwhile drops it as
+ * stale, never applied to the wrong ops. */
+let pendingNacaInsert:
+  | { kind: "section"; firstOp: number; opCount: number; edgeIds: string[]; code: string }
+  | { kind: "wing"; firstOp: number; opCount: number; edgeSets: string[][]; blunt: boolean; startEdge: number }
+  | null = null;
 /** Guide-entity ids from the last B-rep `geometry` post — construction
  * geometry the feature ops (extrude/revolve/sweep/loft/buildSurface/
  * buildVolume) refuse as operands, mirrored host-side by the same rule. */
@@ -3632,6 +3647,118 @@ editsModel.onPush = (op) => {
   if (!commandBarCommitting) commandBar.echo(op);
 };
 
+// ── NACA sections / wings (roadmap "NACA four-digit sections and lofted wings") ──
+// The dialogs validate through the same pure emitters the MCP tools share, so
+// both surfaces emit byte-identical ops. Insertion is ONE pushMany (one
+// replay); a one-shot pending hook consumed by the next B-rep "geometry"
+// arrival selects the new edges / creates the wing Parts.
+const nacaDialog = new NacaDialog({
+  variableValues: () => evaluateEffective(variablesModel.list(), configurationsModel.state).values,
+  isBrepSource: () => sourceKind === "brep",
+  currentEdgeCount: () => lastEdgeCount,
+  submitSectionOps: (ops, edgeIds, code) => {
+    const firstOp = editsModel.size;
+    editsModel.pushMany(ops);
+    pendingNacaInsert = { kind: "section", firstOp, opCount: ops.length, edgeIds, code };
+    setStatus(`Inserted NACA ${code} — rebuilding…`);
+  },
+  submitWingBatch: (ops, edgeSets, blunt) => {
+    const firstOp = editsModel.size;
+    const startEdge = lastEdgeCount;
+    editsModel.pushMany(ops);
+    pendingNacaInsert = { kind: "wing", firstOp, opCount: ops.length, edgeSets, blunt, startEdge };
+    setStatus(`Inserted ${edgeSets.length}-station wing — rebuilding…`);
+  },
+  setStatus: (text, isError) => setStatus(text, isError ?? false),
+});
+
+/** Consumes {@link pendingNacaInsert} on the B-rep "geometry" arrival. Stale
+ * hooks (the stack moved meanwhile) are dropped, never applied to wrong ops. */
+function runPendingNacaHook(edgeCount: number): void {
+  const p = pendingNacaInsert;
+  if (!p) return;
+  if (editsModel.size < p.firstOp + p.opCount) {
+    pendingNacaInsert = null; // stale: undone or edited before geometry arrived
+    return;
+  }
+  const slice = lastOpOutcomes?.slice(p.firstOp, p.firstOp + p.opCount) ?? [];
+  pendingNacaInsert = null;
+  if (slice.length < p.opCount || slice.some((o) => !o.applied)) {
+    const failed = slice.find((o) => !o.applied);
+    setStatus(
+      `The NACA insert did not fully apply${failed?.diagnostic ? ` (${failed.kind}: ${failed.diagnostic})` : ""} — the op history marks the skipped step.`,
+      true
+    );
+    return;
+  }
+  if (p.kind === "section") {
+    selectBodyIds({ edges: p.edgeIds });
+    setStatus(`Inserted NACA ${p.code} — ${p.edgeIds.length} sketch edges selected.`);
+    return;
+  }
+  // Wing flow: the predicted section ids are only safe if the sections
+  // landed as one contiguous run from `startEdge` (the import_svg
+  // edge-count-guard precedent). The loft already proved the ids by applying,
+  // but if the model somehow gained FEWER edges than the sections alone
+  // contribute, the enumeration is not the append-order the prediction
+  // assumes — withhold, don't guess. (The loft adds its own seam edges on
+  // top, so this is a floor, never an equality.)
+  const expected = p.edgeSets.flat().length;
+  const gained = edgeCount - p.startEdge;
+  if (gained < expected) {
+    setStatus(
+      `The wing sections added ${gained} edge(s), fewer than the predicted ${expected} — leaving Parts unassigned.`,
+      true
+    );
+    return;
+  }
+  const loftBucket = lastOpBuckets?.find((b) => b.op === p.firstOp + p.opCount - 1 && b.kind === "loft");
+  const produced = loftBucket ? [...new Set(Object.values(loftBucket.roles).flat())] : [];
+  if (produced.length === 0) {
+    setStatus("The wing lofted, but reported no produced faces — leaving Parts unassigned.", true);
+    return;
+  }
+  // Normals + centres from the displayed tessellation (loft sides are
+  // BSplines with no analytic normal, so EntityFacts normals stay null).
+  const wanted = new Set(produced);
+  const facts: WingFaceFact[] = [];
+  viewer.getModel()?.traverse((o) => {
+    const ud = o.userData as { entityType?: string; entityId?: string };
+    if (ud.entityType !== "surface" || !ud.entityId || !wanted.has(ud.entityId)) return;
+    const geo = (o as THREE.Mesh).geometry as THREE.BufferGeometry;
+    const pos = geo.getAttribute("position");
+    const idx = geo.getIndex();
+    if (!pos || !idx) return;
+    const positions = pos.array as ArrayLike<number>;
+    const indices = idx.array as ArrayLike<number>;
+    let minX = Infinity, minY = Infinity, minZ = Infinity, maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+    for (let i = 0; i + 2 < positions.length; i += 3) {
+      const x = positions[i], y = positions[i + 1], z = positions[i + 2];
+      if (x < minX) minX = x; if (y < minY) minY = y; if (z < minZ) minZ = z;
+      if (x > maxX) maxX = x; if (y > maxY) maxY = y; if (z > maxZ) maxZ = z;
+    }
+    facts.push({
+      id: ud.entityId,
+      center: [(minX + maxX) / 2, (minY + maxY) / 2, (minZ + maxZ) / 2],
+      normal: averageFaceNormal(positions, indices),
+      area: 0,
+    });
+  });
+  const classified = classifyWingFaces(
+    produced.map((id) => facts.find((f) => f.id === id)).filter((f): f is WingFaceFact => !!f),
+    p.blunt
+  );
+  const notes: string[] = [...classified.warnings];
+  if (partsModel.size === 0 && classified.parts.length > 0) {
+    partsModel.createMany(classified.parts.map((part, i) => ({ name: part.name, color: PALETTE[i % PALETTE.length], surfaces: part.surfaces })));
+  } else if (partsModel.size > 0) {
+    notes.push(`Kept the existing ${partsModel.size} Part(s) — wing Parts are only auto-created into an empty Parts list.`);
+  }
+  if (classified.unclassified.length > 0) notes.push(`Left unassigned: ${classified.unclassified.join(", ")}.`);
+  const names = classified.parts.map((part) => part.name).join(", ");
+  setStatus(`Inserted ${p.edgeSets.length}-station wing${names ? ` — Parts: ${names}` : ""}.${notes.length > 0 ? ` ${notes.join(" ")}` : ""}`, notes.length > 0);
+}
+
 /** After a replay: report a graceful skip of the op the bar just pushed (a typed op must never fail silently). */
 function reportCommandBarOutcome(): void {
   if (commandBarWatchIndex === null || !lastOpOutcomes) return;
@@ -5643,6 +5770,8 @@ function setupFileMenu(): void {
   item("menu-load-preprocess", () => post({ type: "loadPreprocessRequest" }));
   item("menu-import-svg", () => post({ type: "importSvgRequest" }));
   item("menu-import-dxf", () => post({ type: "importDxfRequest" }));
+  item("menu-naca", () => nacaDialog.openSection());
+  item("menu-wing", () => nacaDialog.openWing());
   item("menu-report-issue", () => post({ type: "reportIssueRequest" }));
   item("menu-export-svg", () => post({ type: "exportSvgRequest" }));
   item("menu-export-dxf", () => post({ type: "exportDxfRequest" }));
@@ -7156,6 +7285,7 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
         reportCommandBarOutcome();
         lastOpBuckets = msg.opBuckets ?? null; // fresh produced-face classification for the Edits history chips
         lastSketchEntities = msg.sketchEntities ?? [];
+        lastEdgeCount = msg.edges.length; // next new edge id is `edge-${lastEdgeCount}`
         lastGroupFaceIds.clear();
         for (const m of msg.meshes) {
           let list = lastGroupFaceIds.get(m.groupId);
@@ -7216,6 +7346,7 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
         applyInitialViewIfNeeded();
         showSidebar();
         setStatus("");
+        runPendingNacaHook(msg.edges.length); // one-shot NACA select/Parts hook (sets its own status)
       } catch (err) {
         setStatus(`Failed to build geometry: ${(err as Error).message}`, true);
       }

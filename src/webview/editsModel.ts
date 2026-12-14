@@ -79,6 +79,22 @@ export class EditsModel {
     return true;
   }
 
+  /**
+   * Appends many ops as ONE change (one `onChange` → one `editsChanged` post
+   * → one host replay): the batch-insert path for multi-op flows like a
+   * lofted wing (sections + loft), where N `push` calls would cost N full
+   * replays. Clears the redo buffer like {@link push}. Deliberately fires no
+   * per-op `onPush` — a batch is not N command-bar commits. Empty input is a
+   * no-op with no `onChange`.
+   */
+  pushMany(ops: EditOp[]): boolean {
+    if (ops.length === 0) return false;
+    for (const op of ops) this.ops.push(clone(op));
+    this.redoBuffer = [];
+    this.onChange();
+    return true;
+  }
+
   /** Pops the last op onto the redo buffer. Refused at/inside the save point. */
   undo(): boolean {
     if (this.ops.length <= this.bakedThrough) return false;

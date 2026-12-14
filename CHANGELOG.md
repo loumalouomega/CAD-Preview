@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 
 ## [Unreleased]
 
+### Added
+
+- **NACA four-digit sections and lofted wings (roadmap 2.4).** **File ▸ NACA Section…** inserts a NACA four-digit section (e.g. `0012`, `2412`) as two sketch splines (upper TE→LE, lower LE→TE with shared-endpoint reuse, plus a closing line for a blunt trailing edge); numeric fields accept document-variable expressions and bake literals. **File ▸ Wing from Sections…** lofts a tapered wing from 2+ stations (span, chord, twist, dihedral, code; at most 30 stations per surface — denser wires silently lose their loft end caps in `ThruSections`) in one batch — section splines plus a single `loft` — and names the loft's faces as Parts (`Root`, `Tip`, `Upper skin`, `Lower skin`, plus `Trailing edge` for a blunt edge) into an empty Parts list. Both dialogs also live in the ribbon's Sketch group. Nothing new is stored: a section replays, undoes and exports like any sketch. Measured fit at 60 points and 1 m chord: NACA 0012 area −0.004 %, max thickness +0.07 %, crest at x/c = 0.306 (analytic 0.30); NACA 2412 area +0.09 %. A three-station tapered wing lofts to one valid solid (4 faces closed, 5 blunt). Headless twins `naca_section` / `wing_from_sections` share the same emitters, so both surfaces produce byte-identical ops (`tools/list` moves 114 → 116).
+
 ## [3.47.0] - 2026-12-13
 
 ### Added

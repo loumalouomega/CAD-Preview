@@ -70,6 +70,8 @@ import {
   getState,
   applyEditOps,
   importSvgTool,
+  nacaSectionTool,
+  wingFromSectionsTool,
   runParametricScriptTool,
   runSavedScript,
   saveParametricScript,
@@ -3155,6 +3157,111 @@ describe("import_svg", () => {
     expect(result.polylines).toBe(0);
     expect(result.surfaces).toBe(0);
     expect(result.warnings[0]).toMatch(/No usable paths found/);
+  });
+});
+
+describe("naca_section / wing_from_sections", () => {
+  // Every emitted sketch op contributes one edge; the loft contributes none
+  // itself but the kernel adds seam edges around it (a 3-station closed wing
+  // gains 12 edges for 6 section edges live) — the mock adds 3 per loft so
+  // the tool's growth check is exercised as a floor, never an equality.
+  function wingPipeline(): Pipeline {
+    return fakePipeline({
+      loadBRep: vi.fn(async (_ext: string, _bytes: Uint8Array, _format: string, ops: EditOp[] = []) => {
+        let n = 1; // the one edge FAKE_BREP_RESULT already carries
+        for (const op of ops) {
+          if (op.op === "addSpline" || op.op === "addLine") n += 1;
+        }
+        if (ops.some((op) => op.op === "loft")) n += 3;
+        return {
+          ...FAKE_BREP_RESULT,
+          edges: Array.from({ length: n }, (_, i) => ({ edgeId: `edge-${i}`, positions: new Float32Array(), smooth: false })),
+          opOutcomes: ops.map((op, index) => ({ index, kind: op.op, applied: true })),
+          opBuckets:
+            ops.length > 0 && ops[ops.length - 1].op === "loft"
+              ? [{ op: ops.length - 1, kind: "loft", roles: { produced: ["face-0", "face-1", "face-2", "face-3"] } }]
+              : [],
+          groups: [
+            {
+              id: "solid-0",
+              label: "Solid 1",
+              faceCount: 4,
+              faces: [
+                { faceId: "face-0", buffers: { positions: new Float32Array([400, 500, 70, 600, 500, 70, 500, 600, 74]), normals: new Float32Array(), indices: new Uint32Array([0, 1, 2]) } },
+                { faceId: "face-1", buffers: { positions: new Float32Array([400, 500, 30, 500, 600, 26, 600, 500, 30]), normals: new Float32Array(), indices: new Uint32Array([0, 1, 2]) } },
+                { faceId: "face-2", buffers: { positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 0, 1]), normals: new Float32Array(), indices: new Uint32Array([0, 1, 2]) } },
+                { faceId: "face-3", buffers: { positions: new Float32Array([0, 1000, 0, 0, 1000, 1, 1, 1000, 0]), normals: new Float32Array(), indices: new Uint32Array([0, 1, 2]) } },
+              ],
+            },
+          ],
+        };
+      }),
+    });
+  }
+
+  const stations = [
+    { span: 0, chord: 1000, twist: 0, dihedral: 0, code: "2412" },
+    { span: 1000, chord: 400, twist: -4, dihedral: 120, code: "0012" },
+  ];
+
+  it("naca_section dryRun predicts edge ids without persisting", async () => {
+    const result = await nacaSectionTool(ctx(wingPipeline()), { path: stpModel, code: "0012", chord: 1000, dryRun: true });
+    expect(result.supported).toBe(true);
+    expect(result.ops).toHaveLength(2);
+    expect(result.sectionEdgeIds).toEqual(["edge-1", "edge-2"]);
+    expect(result.model).toBeUndefined();
+    expect((await readEdits(stpModel)).ops).toHaveLength(0);
+  });
+
+  it("naca_section persists two reusing splines and names their edge ids", async () => {
+    const result = await nacaSectionTool(ctx(wingPipeline()), { path: stpModel, code: "0012", chord: 1000 });
+    expect(result.sectionEdgeIds).toEqual(["edge-1", "edge-2"]);
+    const edits = await readEdits(stpModel);
+    expect(edits.ops).toHaveLength(2);
+    expect(edits.ops[1]).toMatchObject({ op: "addSpline", coincident: "reuse" });
+    expect(result.warnings).toEqual([]);
+  });
+
+  it("naca_section rejects an invalid code without touching the model", async () => {
+    await expect(nacaSectionTool(ctx(), { path: stpModel, code: "0000", chord: 1000 })).rejects.toThrow(/Invalid NACA section/);
+    expect((await readEdits(stpModel)).ops).toHaveLength(0);
+  });
+
+  it("naca_section refuses a mesh-format source", async () => {
+    const result = await nacaSectionTool(ctx(), { path: stlModel, code: "0012", chord: 1000 });
+    expect(result.supported).toBe(false);
+  });
+
+  it("wing_from_sections lofts one batch and names the four wing Parts", async () => {
+    const result = await wingFromSectionsTool(ctx(wingPipeline()), { path: stpModel, stations });
+    expect(result.supported).toBe(true);
+    expect(result.ops).toHaveLength(5); // 4 section splines + 1 loft
+    expect(result.sectionEdgeIds).toEqual([
+      ["edge-1", "edge-2"],
+      ["edge-3", "edge-4"],
+    ]);
+    expect(result.parts?.map((p) => p.name)).toEqual(["Root", "Tip", "Upper skin", "Lower skin"]);
+    expect(result.warnings).toEqual([]);
+    const parts = await readParts(stpModel);
+    expect(parts.map((p) => p.name)).toEqual(["Root", "Tip", "Upper skin", "Lower skin"]);
+    const edits = await readEdits(stpModel);
+    expect(edits.ops[edits.ops.length - 1]).toMatchObject({ op: "loft" });
+  });
+
+  it("wing_from_sections keeps existing Parts and says so", async () => {
+    await writeParts(stpModel, [{ name: "Keep", color: "#fff", volumes: [], surfaces: [], lines: [], points: [] }]);
+    const result = await wingFromSectionsTool(ctx(wingPipeline()), { path: stpModel, stations });
+    expect(result.parts).toBeNull();
+    expect(result.warnings.some((w) => /Kept the existing 1 Part/.test(w))).toBe(true);
+    expect((await readParts(stpModel)).map((p) => p.name)).toEqual(["Keep"]);
+  });
+
+  it("wing_from_sections withholds Parts when the edge-count guard mismatches", async () => {
+    const frozen = fakePipeline({ loadBRep: vi.fn(async () => ({ ...FAKE_BREP_RESULT, opOutcomes: [], opBuckets: [] })) });
+    const result = await wingFromSectionsTool(ctx(frozen), { path: stpModel, stations });
+    expect(result.sectionEdgeIds).toBeNull();
+    expect(result.parts).toBeNull();
+    expect(result.warnings.some((w) => /did not apply|gained/.test(w))).toBe(true);
   });
 });
 

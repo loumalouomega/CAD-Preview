@@ -34,6 +34,8 @@ export function viewerBodyHtml(): string {
         <div class="tb-sep"></div>
         <button id="menu-import-svg" role="menuitem" title="Import an SVG file's paths as standalone sketch polylines (Vol/Surf mode → Extrude to build a solid)">${icon("open")} Import SVG…</button>
         <button id="menu-import-dxf" role="menuitem" title="Import a DXF file's entities as standalone sketch primitives (lines, arcs, circles, polylines, splines — pick in Vol/Surf/Line mode, extrude to build a solid)">${icon("open")} Import DXF…</button>
+        <button id="menu-naca" role="menuitem" title="Insert a NACA four-digit airfoil section as two sketch splines (closing line for a blunt trailing edge) — pick in Line mode, extrude or loft to build a solid">${icon("add")} NACA Section…</button>
+        <button id="menu-wing" role="menuitem" title="Loft a tapered wing from NACA section stations (span, chord, twist, dihedral, code) and name its skins as Parts">${icon("add")} Wing from Sections…</button>
         <button id="menu-report-issue" role="menuitem" title="Draft a redacted GitHub issue for the first edit that did not apply (opens a draft for review first)">${icon("export")} Report Issue…</button>
         <button id="menu-export-svg" role="menuitem" title="Export a 2D outline (silhouette) of the model as an SVG drawing — outline only, no hidden-line removal">${icon("export")} Export Silhouette SVG…</button>
         <button id="menu-export-dxf" role="menuitem" title="Export a 2D outline (silhouette) of the model as a DXF drawing — chained polylines (LWPOLYLINE with bulges for arcs) plus singletons as LINEs, outline only">${icon("export")} Export Silhouette DXF…</button>
