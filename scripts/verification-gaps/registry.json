@@ -267,13 +267,20 @@
       "id": "open-profile",
       "section": "Open-profile (wire) operand for the sweep-family ops (roadmap item 8, second cut, closed)",
       "gap": "the `Set path` / `Add section` buttons and picking a profile in Line mode have NOT been exercised in a real Extension Development Host session. See \"Verify a change\".",
-      "status": "open"
+      "status": "closed",
+      "closedBy": [
+        "open profile: Set path and Add section captures post edge operands"
+      ]
     },
     {
       "id": "region-pick-drill",
       "section": "Region pick + drill (roadmap item 1, `.pick(regions)` + `.drill()`, closed)",
       "gap": "the Regions row and Drill composer have NOT been exercised in a real Extension Development Host session. See \"Verify a change\".",
-      "status": "open"
+      "status": "closed",
+      "closedBy": [
+        "drill form renders with regions row; extrude form carries one too",
+        "drill composer: typed Dir/Length and Regions pick post on the drill op; a bad pick refuses"
+      ]
     },
     {
       "id": "wrap-sketch-onto-cylinder-cone",

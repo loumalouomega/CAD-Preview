@@ -3262,6 +3262,145 @@ test("wrap composer: Target/Axis/Radius/Half-angle/Thick/Variant fields post a w
   assert(JSON.stringify(op?.axisDir) === JSON.stringify([0, 0, 1]), `the default axis posts (got ${JSON.stringify(op?.axisDir)})`);
 });
 
+test("open profile: Set path and Add section captures post edge operands", async (page) => {
+  await populate(page);
+  const openForm = async (name) => {
+    await page.evaluate((n) => {
+      [...document.querySelectorAll(".op-btn")].find((b) => b.querySelector(".op-name")?.textContent === n)?.click();
+    }, name);
+    await sleep(250);
+  };
+  const clickNamedButton = (text) => page.evaluate((t) => {
+    [...document.querySelectorAll("#edits-params button")].find((b) => b.textContent === t)?.click();
+  }, text);
+  const statusSpan = (prefix) => page.evaluate((p) =>
+    [...document.querySelectorAll("#edits-params span")].map((s) => s.textContent ?? "").find((t) => t.startsWith(p)) ?? "", prefix);
+  const clickApply = () => page.evaluate(() => {
+    [...document.querySelectorAll("#edits-params .compose-apply")].find((b) => b.textContent === "Apply")?.click();
+  });
+  const lastOp = () => page.evaluate(() => (window.__sent ?? []).findLast((x) => x.type === "editsChanged")?.ops.at(-1));
+
+  // Sweep half: capture one edge as the path, then pick the profile edges.
+  let st = await runModeFilter(page, "line", "longestN", "1");
+  assert(/matched 1 of \d+/.test(st), `precondition: one path edge is selected (got ${JSON.stringify(st)})`);
+  await page.click("#select-menu"); // dismiss: runModeFilter opens the menu itself
+  await sleep(150);
+  await openForm("Sweep");
+  await clickNamedButton("Set path");
+  await sleep(200);
+  const pathId = /^path: (edge-\d+)$/.exec(await statusSpan("path:"))?.[1];
+  assert(!!pathId, `Set path captures the selected edge (got ${JSON.stringify(await statusSpan("path:"))})`);
+
+  st = await runModeFilter(page, "line", "longestN", "2");
+  assert(/matched 2 of \d+/.test(st), `precondition: two profile edges are selected (got ${JSON.stringify(st)})`);
+  await page.fill('#edits-params input[data-name="thin"]', "1");
+  await page.evaluate(() => (window.__sent.length = 0));
+  await clickApply();
+  await sleep(300);
+  let op = await lastOp();
+  assert(op?.op === "sweep" && op.path === pathId, `the captured edge posts as the sweep path (got ${JSON.stringify(op)})`);
+  assert(Array.isArray(op?.profileEdges) && op.profileEdges.length === 1 && op.profileEdges[0] !== pathId && op.thin === 1,
+    `the remaining picked edge posts as the open profile with its wall (got ${JSON.stringify(op)})`);
+
+  // Loft half: capture two edge sections one at a time (Apply above reset the captures).
+  await page.click("#select-menu"); // dismiss: the profile filter left it open, and runModeFilter assumes it closed
+  await sleep(150);
+  await openForm("Loft");
+  st = await runModeFilter(page, "line", "longestN", "1");
+  assert((await page.evaluate(() => (window.__sent ?? []).findLast((m) => m.type === "selectionChanged")?.counts?.line ?? 0)) === 1, `precondition: first section edge selected (status ${JSON.stringify(st)})`);
+  await page.click("#select-menu"); // dismiss before the next filter
+  await sleep(150);
+  await clickNamedButton("Add section");
+  await sleep(200);
+  assert((await statusSpan("sections:")) === "sections: 1", `the first Add section captures one section (got ${JSON.stringify(await statusSpan("sections:"))})`);
+  st = await runModeFilter(page, "line", "shortestN", "1");
+  assert((await page.evaluate(() => (window.__sent ?? []).findLast((m) => m.type === "selectionChanged")?.counts?.line ?? 0)) === 1, `precondition: second section edge selected (status ${JSON.stringify(st)})`);
+  await clickNamedButton("Add section");
+  await sleep(200);
+  assert((await statusSpan("sections:")) === "sections: 2", `the second Add section captures a second section (got ${JSON.stringify(await statusSpan("sections:"))})`);
+  await page.fill('#edits-params input[data-name="thin"]', "1");
+  await page.evaluate(() => (window.__sent.length = 0));
+  await clickApply();
+  await sleep(300);
+  op = await lastOp();
+  assert(op?.op === "loft" && !("profiles" in op) && op.thin === 1, `edge sections post as profileEdgeSets, not face profiles (got ${JSON.stringify(op)})`);
+  assert(Array.isArray(op?.profileEdgeSets) && op.profileEdgeSets.length === 2 && op.profileEdgeSets.every((s) => Array.isArray(s) && s.length === 1),
+    `both captured sections post, one edge each (got ${JSON.stringify(op?.profileEdgeSets)})`);
+  assert(op.profileEdgeSets[0][0] !== op.profileEdgeSets[1][0], `the two sections are the two different picks (got ${JSON.stringify(op.profileEdgeSets)})`);
+});
+
+test("drill composer: typed Dir/Length and Regions pick post on the drill op; a bad pick refuses", async (page) => {
+  await populate(page);
+  let st = await runModeFilter(page, "volume", "smallestN", "1");
+  assert(/matched 1 of \d+/.test(st), `precondition: one volume is selected (got ${JSON.stringify(st)})`);
+  await page.click("#select-menu"); // dismiss: the next filter assumes the menu closed
+  await sleep(150);
+  // Additive face pick: a REPLACE here would drop the volume (the drill needs both).
+  await page.click("#select-menu");
+  await page.click('.sel-mode[data-mode="surface"]');
+  await page.selectOption("#filter-pred", "largestN");
+  await page.fill("#filter-arg", "1");
+  await page.click("#filter-add");
+  await sleep(250);
+  const counts = await page.evaluate(() => (window.__sent ?? []).findLast((m) => m.type === "selectionChanged")?.counts ?? null);
+  assert(counts?.volume === 1 && counts?.surface === 1, `precondition: volume and face both selected (got ${JSON.stringify(counts)})`);
+  await page.click("#select-menu"); // dismiss: runModeFilter opens the menu itself
+  await sleep(150);
+  await page.evaluate(() => {
+    [...document.querySelectorAll(".op-btn")].find((b) => b.querySelector(".op-name")?.textContent === "Drill")?.click();
+  });
+  await sleep(250);
+  const clickApply = () => page.evaluate(() => {
+    [...document.querySelectorAll("#edits-params .compose-apply")].find((b) => b.textContent === "Apply")?.click();
+  });
+  const lastOp = () => page.evaluate(() => (window.__sent ?? []).findLast((x) => x.type === "editsChanged")?.ops.at(-1));
+  const status = () => page.evaluate(() => document.getElementById("status")?.textContent ?? "");
+
+  // A malformed Regions value refuses by name and posts nothing.
+  await page.fill('#edits-params input[data-name="pick"]', "1,x");
+  await page.evaluate(() => (window.__sent.length = 0));
+  await clickApply();
+  await sleep(300);
+  assert(/Regions must be/.test(await status()), `a malformed Regions value refuses by name (got ${JSON.stringify(await status())})`);
+  assert((await page.evaluate(() => (window.__sent ?? []).filter((m) => m.type === "editsChanged").length)) === 0, "the refused Apply posts no editsChanged");
+
+  // Dir = +X (typed into the vec field), Length 25, Regions "0".
+  const dirInputs = await page.evaluate(() =>
+    [...document.querySelectorAll('#edits-params input[data-name="dir"]')].map((i) => i.value));
+  assert(dirInputs.length === 3, `the Dir vec field renders three inputs (got ${JSON.stringify(dirInputs)})`);
+  await page.fill('#edits-params input[data-name="dir"] >> nth=0', "1");
+  await page.fill('#edits-params input[data-name="dir"] >> nth=1', "0");
+  await page.fill('#edits-params input[data-name="dir"] >> nth=2', "0");
+  await page.fill('#edits-params input[data-name="length"]', "25");
+  await page.fill('#edits-params input[data-name="pick"]', "0");
+  await clickApply();
+  await sleep(300);
+  const op = await lastOp();
+  assert(op?.op === "drill" && typeof op.profile === "string" && /^face-\d+$/.test(op.profile), `the drill adopts the picked face as profile (got ${JSON.stringify(op)})`);
+  assert(Array.isArray(op?.targets) && op.targets.length === 1 && /^solid-\d+$/.test(op.targets[0]), `the picked volume is the drill target (got ${JSON.stringify(op?.targets)})`);
+  assert(JSON.stringify(op?.dir) === JSON.stringify([1, 0, 0]) && op.length === 25, `typed Dir/Length post verbatim (got dir=${JSON.stringify(op?.dir)} length=${op?.length})`);
+  assert(JSON.stringify(op?.pick) === JSON.stringify([0]), `Regions "0" posts pick [0] (got ${JSON.stringify(op?.pick)})`);
+});
+
+test("import SVG downstream: paths become placed sketch polyline ops (Y-flip applied)", async (page) => {
+  await populate(page);
+  await page.evaluate(() => (window.__sent.length = 0));
+  await page.evaluate(() => window.postMessage({
+    type: "importSvgResult",
+    text: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 20"><path d="M0 0 L30 0 L0 10 Z"/></svg>',
+  }, "*"));
+  await sleep(400);
+  const op = await page.evaluate(() => (window.__sent ?? []).findLast((x) => x.type === "editsChanged")?.ops.at(-1));
+  assert(op?.op === "addPolyline" && op.closed === true, `the imported triangle posts one closed polyline (got ${JSON.stringify(op)})`);
+  const pts = op?.points ?? [];
+  assert(Array.isArray(pts) && pts.length >= 3 && pts.every((p) => Array.isArray(p) && p.every(Number.isFinite)), `every placed point is finite (got ${JSON.stringify(pts)})`);
+  const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+  assert(Math.max(...xs) === 30 && Math.min(...ys) === -10,
+    `placement is unscaled with Y flipped (xMax=${Math.max(...xs)}, yMin=${Math.min(...ys)})`);
+  const status = await page.evaluate(() => document.getElementById("status")?.textContent ?? "");
+  assert(/Imported 1 path/.test(status), `the import confirms in the status line (got ${JSON.stringify(status)})`);
+});
+
 /** Turns picking on in the given mode and closes the dropdown behind it. */
 async function enablePicking(page, mode) {
   await page.click("#select-menu");
