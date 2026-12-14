@@ -9612,6 +9612,50 @@ try {
     assert(tee.applied === 0 && /joins 3 members|three-member/.test(tee.report?.[0]?.diagnostic ?? ""), `three-member joint refuses by name (got ${JSON.stringify(tee).slice(0, 240)})`);
   }
 
+  // --- Mid-surface (roadmap "Mid-surface extraction") -----------------------
+  //
+  // L-bracket fixture: sheet appends 3 faces totalling exactly the mean pair
+  // area (900 + 700 + 125.6637); plate via addBox gives one 1200 mm2 sheet;
+  // block.stp (thick) refuses by name.
+  {
+    const midModel = path.join(dir, "mid-l.stp");
+    const resetMid = () => {
+      fs.copyFileSync(path.join(ROOT, "examples", "STP", "sheet-l-bracket.stp"), midModel);
+      for (const ext of [".edits.json", ".parts.json"]) fs.rmSync(`${midModel}${ext}`, { force: true });
+    };
+    resetMid();
+    const midApplied = await callWithCleanRetry("apply_edit_ops", { path: midModel, ops: [{ op: "midSurface" }] }, resetMid);
+    assert(midApplied.applied === 1 && midApplied.rejected === 0, `midSurface applies on the L-bracket (got ${JSON.stringify(midApplied).slice(0, 160)})`);
+    let sheetArea = 0;
+    const sheetAreas = [];
+    for (const fid of ["face-10", "face-11", "face-12"]) {
+      const f = await call("inspect", { path: midModel, entityId: fid });
+      assert(typeof f.area === "number" && f.area > 0, `sheet face ${fid} inspects with an area (got ${JSON.stringify(f).slice(0, 120)})`);
+      sheetAreas.push(f.area);
+      sheetArea += f.area;
+    }
+    assert(Math.abs(sheetArea - 1725.6637061436) / 1725.6637061436 < 1e-9, `L sheet area exact (got ${sheetArea} from ${sheetAreas})`);
+    assert(Math.abs(Math.max(...sheetAreas) - 900) < 1e-6, `largest sheet face is the 900 mm2 bottom wall (got ${sheetAreas})`);
+
+    const plateModel = path.join(dir, "mid-plate.brep");
+    const resetPlate = () => {
+      fs.copyFileSync(path.join(ROOT, "examples", "BREP", "blank.brep"), plateModel);
+      for (const ext of [".edits.json", ".parts.json"]) fs.rmSync(`${plateModel}${ext}`, { force: true });
+    };
+    resetPlate();
+    await callWithCleanRetry("apply_edit_ops", { path: plateModel, ops: [{ op: "addBox", center: [20, 15, 1], size: [40, 30, 2] }] }, resetPlate);
+    const plateMid = await callWithCleanRetry("apply_edit_ops", { path: plateModel, ops: [{ op: "midSurface" }] }, resetPlate);
+    assert(plateMid.applied === 1, `midSurface applies on the plate (got applied=${plateMid.applied})`);
+    const plateFace = await call("inspect", { path: plateModel, entityId: "face-6" });
+    assert(Math.abs(plateFace.area - 1200) < 1e-6, `plate mid-sheet area exact (got ${plateFace.area})`);
+
+    const blockCopy = path.join(dir, "mid-block.stp");
+    fs.copyFileSync(path.join(ROOT, "examples", "STP", "block.stp"), blockCopy);
+    for (const ext of [".edits.json", ".parts.json"]) fs.rmSync(`${blockCopy}${ext}`, { force: true });
+    const blockMid = await call("apply_edit_ops", { path: blockCopy, ops: [{ op: "midSurface" }] });
+    assert(blockMid.applied === 0 && /no thin-walled/.test(blockMid.report?.[0]?.diagnostic ?? ""), `thick block refuses by name (got ${JSON.stringify(blockMid).slice(0, 200)})`);
+  }
+
   // --- Loft takeoff (roadmap "Loft takeoff by resampled intermediates") ------
   //
   // Circle-pair fixture from the probe (r10@z0 -> r6@z20 via two

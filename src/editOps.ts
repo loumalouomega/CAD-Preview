@@ -320,6 +320,12 @@ export interface DraftOp { op: "draft"; faces: string[]; angleDeg: number; plane
 export interface DefeatureOp { op: "defeature"; faces: string[]; }
 /** Merge adjacent faces and edges that lie on the same underlying surface/curve (the seam a boolean union leaves between coplanar faces), via `ShapeUpgrade_UnifySameDomain`. Acts on the whole model; a model with nothing to merge is left unchanged. Explicit only — never run automatically. */
 export interface UnifySameDomainOp { op: "unifySameDomain"; }
+/**
+ * Mid-surface extraction (roadmap "Mid-surface extraction"): appends a
+ * sewn mid-surface sheet (one face per detected wall pair) beside the
+ * solids. Parameter-free and whole-model, like `unifySameDomain`.
+ */
+export interface MidSurfaceOp { op: "midSurface"; }
 /** Stadium slot around an existing edge: width across, length = edge length + width. */
 export interface AddEdgeSlotOp { op: "addEdgeSlot"; edge: string; width: number; }
 /** Split the target solids by the plane (`planePoint`, `planeNormal`), the saved construction plane `planeId` (`plane-N`), or the midplane of two planar `midplaneFaces`, keeping the half on the normal side ("positive"), the other half ("negative"), or both pieces. `planePoint`/`planeNormal` may ride alongside `planeId` as the resolved cache. */
@@ -373,7 +379,7 @@ export type EditOp = (
   | BooleanOp | FilletOp | ChamferOp
   | ExtrudeOp | RevolveOp | SweepOp | LoftOp
   | ExplodeOp | MateOp
-   | ShellOp | DraftOp | DefeatureOp | UnifySameDomainOp | SplitByPlaneOp | SplitFaceOp | SectionOp | RibOp | WrapOp | FrameMembersOp
+   | ShellOp | DraftOp | DefeatureOp | UnifySameDomainOp | MidSurfaceOp | SplitByPlaneOp | SplitFaceOp | SectionOp | RibOp | WrapOp | FrameMembersOp
   | AddBoxOp | AddSphereOp | AddCylinderOp | AddConeOp | AddTorusOp | AddPrismOp
   | AddWedgeOp | AddHoleOp | AddCounterboreHoleOp | AddCountersinkHoleOp
   | AddCircleProfileOp | AddRectangleProfileOp | AddPolygonProfileOp
@@ -516,7 +522,7 @@ export const QUERYABLE_OPERAND_FIELDS: Record<EditOpKind, readonly string[]> = {
   extrude: ["profile", "profileEdges", "upToFace"], revolve: ["profile", "profileEdges"],
   sweep: ["profile", "profileEdges", "path"], loft: ["profiles", "profileEdgeSets", "guides"],
   explode: [], mate: ["faceA", "faceB"],
-  shell: ["openingFaces"], draft: ["faces"], defeature: ["faces"], unifySameDomain: [], splitByPlane: ["targets"], splitFace: ["face", "edgeIds"], section: ["targets"],
+  shell: ["openingFaces"], draft: ["faces"], defeature: ["faces"], unifySameDomain: [], midSurface: [], splitByPlane: ["targets"], splitFace: ["face", "edgeIds"], section: ["targets"],
   rib: ["spineEdges", "upTo"],
   wrap: ["profile", "targets"],
   frameMembers: ["edgeIds"],
@@ -585,7 +591,7 @@ export type OutcomeFail = ((diagnostic: string, hint?: string) => void) & {
 /** Ops that change topology and therefore reassign `face-N`/`edge-N` ids on reload. */
 export const TOPOLOGY_CHANGING_OPS: ReadonlySet<EditOpKind> = new Set([
   "boolean", "fillet", "chamfer", "extrude", "revolve", "sweep", "loft",
-  "shell", "draft", "defeature", "unifySameDomain", "splitByPlane", "splitFace", "section", "rib", "wrap", "frameMembers",
+  "shell", "draft", "defeature", "unifySameDomain", "midSurface", "splitByPlane", "splitFace", "section", "rib", "wrap", "frameMembers",
   "addBox", "addSphere", "addCylinder", "addCone", "addTorus", "addPrism",
   "addWedge", "addHole", "addCounterboreHole", "addCountersinkHole",
   "addCircleProfile", "addRectangleProfile", "addPolygonProfile",
@@ -600,7 +606,7 @@ export const TOPOLOGY_CHANGING_OPS: ReadonlySet<EditOpKind> = new Set([
  * The hole family is deliberately NOT here — the mesh engine cuts holes via CSG. */
 export const BREP_ONLY_OPS: ReadonlySet<EditOpKind> = new Set([
   "fillet", "chamfer", "extrude", "revolve", "sweep", "loft", "mate",
-  "shell", "draft", "defeature", "unifySameDomain", "splitByPlane", "splitFace", "section", "rib", "wrap", "frameMembers",
+  "shell", "draft", "defeature", "unifySameDomain", "midSurface", "splitByPlane", "splitFace", "section", "rib", "wrap", "frameMembers",
   "addWedge",
   "addCircleProfile", "addRectangleProfile", "addPolygonProfile",
   "addEllipseProfile", "addRoundedRectangleProfile", "addSlotProfile", "addTrapezoidProfile",
@@ -1282,6 +1288,8 @@ function validateEditOpCore(raw: unknown): EditOp | null {
     }
     case "unifySameDomain":
       return { op: "unifySameDomain" };
+    case "midSurface":
+      return { op: "midSurface" };
     case "filletProfile": {
       const edges = asEdgeIdArray(o.edges, 2);
       if (!edges || edges.length !== 2 || edges[0] === edges[1]) return null;

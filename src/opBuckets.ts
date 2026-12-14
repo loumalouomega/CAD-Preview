@@ -30,6 +30,7 @@ export type OpRole =
   | "cutFace"
   | "splitRegion"
   | "sectionFace"
+  | "sheet"
   | "copies"
   | "body"
   | "produced";
@@ -57,6 +58,7 @@ export const PRODUCED_ROLE: Record<string, string> = {
   chamfer: "band",
   draft: "band",
   shell: "inner",
+  midSurface: "sheet",
   addHole: "wall",
   addCounterboreHole: "wall",
   addCountersinkHole: "wall",
@@ -112,6 +114,7 @@ export const ROLE_LABELS: Record<string, string> = {
   cutFace: "cut face",
   splitRegion: "split regions",
   sectionFace: "section face",
+  sheet: "mid-surface sheet",
   copies: "pattern copies",
   body: "new body",
   produced: "produced",

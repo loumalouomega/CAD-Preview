@@ -3435,6 +3435,7 @@ function tintForPanelOp(id: PanelOpId, wrapVariant?: "emboss" | "engrave" | "sta
     case "sweep":
     case "loft":
     case "rib":
+    case "midSurface":
     case "frameMembers":
     case "patternLinear":
     case "patternCircular":
@@ -4265,6 +4266,8 @@ function buildOpForPanelCore(id: PanelOpId, rawDraft: Record<string, unknown>): 
     }
     case "unifySameDomain":
       return { op: { op: "unifySameDomain" } };
+    case "midSurface":
+      return { op: { op: "midSurface" } };
     case "splitByPlane": {
       if (selVolumes.length === 0) return { error: "Select one or more volumes (Vol mode) to split." };
       if (!d.planeId && !d.planeNormal.some((v: number) => v !== 0)) return { error: "Plane normal must be non-zero." };

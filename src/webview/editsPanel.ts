@@ -111,6 +111,7 @@ export type ModifyDraft = (
   | { kind: "draft"; angleDeg: number; planePoint?: Vec3; planeNormal?: Vec3; planeId?: string }
   | { kind: "defeature" }
   | { kind: "unifySameDomain" }
+  | { kind: "midSurface" }
   | { kind: "splitByPlane"; planePoint: Vec3; planeNormal: Vec3; planeId?: string; keep: "both" | "positive" | "negative" }
   | { kind: "splitFace"; p1: Vec3; p2: Vec3 }
   | { kind: "section"; planePoint: Vec3; planeNormal: Vec3; planeId?: string }
@@ -1545,6 +1546,10 @@ export class EditsPanel {
       case "unifySameDomain":
         f.appendChild(this.hint("Merges adjacent faces and edges on the same underlying surface — e.g. the seam a union leaves — across the whole model. Face and edge ids are renumbered; Parts are rebound or dropped"));
         this.applyButtonDraft("Apply", "Unify same-domain faces", (): ModifyDraft => ({ kind: "unifySameDomain" }), (d) => this.cb.onApplyModify(d));
+        break;
+      case "midSurface":
+        f.appendChild(this.hint("Appends the mid-surface sheet of a thin-walled part beside the solids (one face per detected wall pair; the solids stay). A part with no thin-walled pairs is left unchanged. Face and edge ids are renumbered"));
+        this.applyButtonDraft("Apply", "Extract the mid-surface sheet", (): ModifyDraft => ({ kind: "midSurface" }), (d) => this.cb.onApplyModify(d));
         break;
       case "splitByPlane":
         f.appendChild(this.hint("Splits the selected volumes (Vol mode) by the plane"));

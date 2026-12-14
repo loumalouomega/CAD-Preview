@@ -119,6 +119,8 @@ Existing implementation references were checked against the repository where not
 
 **Probed 2026-12-14 (mid-surface pass; admitted as Ready product work).** Extension, not a planning review: nothing was re-ranked and no other open ID changed. 3.21 (mid-surface extraction) **passed its gate**: analytic face pairing plus `MakeOffsetShape_1` mid-faces give a connected sheet at exactly the mean pair area on the L-bracket and an exact single sheet on the plate; box-tube corners are the partial leg (inner-offset faces end at inner corners, leaving ~1 mm junction gaps for the extension work). It moved to Ready product work as 2.12 with its anchor unchanged (probe `occt-mid-surface.ts`).
 
+**Closed 2026-12-14 (mid-surface extraction).** Extension, not a planning review: nothing was re-ranked and no other open ID changed. 2.12 shipped: the `midSurface` op (pure pairing in `src/midSurface.ts`, kernel builder in `occtOperations.ts`) and the Modify ▸ Mid-surface form — outer-route offsets trimmed at junctions, inner-route fallback when bend junctions won't sew, sheet appended beside the solids. `mcp:smoke` pins the L-bracket sheet areas by inspect (900/700/125.66), the exact plate sheet, and the thick-block refusal. Deferred from the admission text, recorded honestly: per-thickness Parts, handoff-manifest thickness and the 2-D mesh of the result are a follow-up increment (the sheet faces carry no thickness metadata yet); junction extension beyond trimming (tube corners) is done here via outer-route trim — verified sewn on the box tube.
+
 Everything previously shipped is tracked in `CHANGELOG.md`, and `AGENTS.md` holds the invariants, traps and verified kernel facts that a future change could break (not per-feature history, which lives in git) — this page is for what's **not** built yet, plus the Non-goals that record why a direction was rejected so it isn't re-proposed.
 
 ## How this file works
@@ -531,14 +533,6 @@ These are outcome groupings, not release numbers. Independent small items can sh
 - **Done so far:** [A cantilever beam](/tutorials/cantilever) — a 100 × 10 × 10 box, `FixedEnd` and `LoadFace` Parts, an optional steel density, and an MDPA export with a handoff manifest. `mcp:smoke` pins it on the live kernel: the beam's volume is exactly 10 000 mm³, and every node of each `SubModelPart` sits exactly on its end plane (x = −50 / +50).
 - **What is left (S):** the cross-repository check — open the exported `.mdpa` in VSCode-MDPA-Preview and confirm both SubModelParts populate. It needs that extension and is not exercised from this repository.
 - **Done when:** that check passes, and KKSS's tutorial links to the page.
-
-#### 2.12 Mid-surface extraction {#mid-surface-extraction}
-
-*Area: Geometry, Meshing. Effort: M. Admitted 2026-12-14 on probe `scripts/probe/examples/occt-mid-surface.ts` (was 3.21; opencascade.js 1.1.1).*
-
-- **Probe result: PASS on the gate (2026-12-14), tube junctions partial.** Analytic pairing (plane pairs under a thin rule t < 0.25·min-extent, coaxial cylinder pairs) is unambiguous on plate (mid area 1200 exact), L-bracket (one sewn shell, area 1725.6637061436 = mean pair area exact, freeEdges 8 = boundary only) and box tube (four exact wall mids, but corners gap ~1 mm — inner-offset faces end at inner corners, so junction extension to the corner midlines is the remaining work). Mid-faces via `MakeOffsetShape_1.PerformByJoin`: inner plane faces offset t/2, OUTER cylinder offset inward (inner-cylinder offset trims to half the bend arc). Variable-thickness walls pair at their own t per wall (bend unpaired when fillet axes offset); `block.stp` yields no pairs under the thin rule. `BRepClass3d_SolidClassifier` does not bind in any tried form — pairing must stay analytic. Full call shapes in `AGENTS.md`.
-- **What ships:** a `midSurface` op producing sheet bodies with a per-face thickness, a Part per distinct thickness, the thickness in the handoff manifest, and a 2-D mesh of the result; junction extension so closed sections (tube) sew into one sheet. The sibling extension reads thickness into shell Properties (cross-repository).
-- **Out of scope:** variable-thickness walls as a solved problem (per-face thickness facts only), and solids that are not thin (the op refuses with the measured ratio).
 
 ### Probe-gated — establish feasibility before estimating
 

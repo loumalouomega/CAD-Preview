@@ -5753,6 +5753,23 @@ test("frame form: picked edges post a frameMembers op with the chosen profile sn
     `profile/corners/orientation choices post verbatim (got ${JSON.stringify(op)})`);
 });
 
+test("mid-surface form: Apply posts the parameter-free midSurface op", async (page) => {
+  await populate(page);
+  await page.evaluate(() => {
+    [...document.querySelectorAll(".op-btn")].find((b) => b.querySelector(".op-name")?.textContent === "Mid-surface")?.click();
+  });
+  await sleep(250);
+  const hint = await page.evaluate(() => document.querySelector("#edits-params .compose-hint")?.textContent ?? "");
+  assert(/thin-walled/.test(hint), `the form explains the thin-walled scope (got ${JSON.stringify(hint)})`);
+  await page.evaluate(() => (window.__sent.length = 0));
+  await page.evaluate(() => {
+    [...document.querySelectorAll("#edits-params .compose-apply")].find((b) => b.textContent === "Apply")?.click();
+  });
+  await sleep(300);
+  const op = await page.evaluate(() => (window.__sent ?? []).findLast((x) => x.type === "editsChanged")?.ops.at(-1));
+  assert(op?.op === "midSurface" && Object.keys(op).length === 1, `Apply posts exactly {op:"midSurface"} (got ${JSON.stringify(op)})`);
+});
+
 test("primitives: reply renders recognized + unrecognized rows; a stale reply is ignored", async (page) => {
   await populate(page);
   await openAdvanced(page);

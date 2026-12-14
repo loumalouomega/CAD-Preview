@@ -12,6 +12,8 @@ import { enumerateEdges, buildEdgeFaceAdjacency, EDGE_DEFLECTION } from "./edgeE
 import { volumePropertiesAdaptive, surfacePropertiesAdaptive } from "./brepGProp";
 import { planeBasis as planeFrameBasis } from "./planeFrame";
 import { planFrameMembers, frameSectionPolygons, frameProfileBasis, type FrameEdgeInput, type FrameProfile } from "./frameMembers";
+import { pairMidFaces, type MidFaceFact } from "./midSurface";
+import { tessellationParamsFor } from "./tessellationQuality";
 import { signedArea2d, nestLoops } from "./loopNesting";
 
 /** Bucket capacity for `HashCode`-based shape de-dup (shared by face + vertex dedup; edge dedup has its own copy in `edgeEnumeration.ts`). */
@@ -681,6 +683,8 @@ export function applyOneOp(oc: any, shape: any, op: EditOp, cleanup: Array<{ del
       return splitSolidsByPlane(oc, shape, op as any, cleanup, fail);
     case "frameMembers":
       return frameMembersShape(oc, shape, op as Extract<EditOp, { op: "frameMembers" }>, cleanup, fail, guideCollector);
+    case "midSurface":
+      return midSurfaceShape(oc, shape, cleanup, fail, guideCollector);
     case "splitFace":
       return splitFaceByEdge(oc, shape, op as Extract<EditOp, { op: "splitFace" }>, cleanup, fail);
     case "section":
@@ -5640,6 +5644,252 @@ function frameMembersShape(oc: any, shape: any, op: Extract<EditOp, { op: "frame
     return combineSolids(oc, [shape, frame], cleanup);
   } catch {
     fail?.("the frameMembers builder threw");
+    return shape;
+  }
+}
+
+/**
+ * Mid-surface extraction (roadmap "Mid-surface extraction", probe 3.21):
+ * pairs opposite faces analytically (`midSurface.ts`), offsets each OUTER
+ * face inward by t/2 (`MakeOffsetShape_1.PerformByJoin` — inner-cylinder
+ * offset trims to half the arc, hence outer), trims plane-pair junctions
+ * to each other's mid-planes, sews the sheet and appends it beside the
+ * solids. No pairs → unchanged with a `fail` diagnostic.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function midSurfaceShape(oc: any, shape: any, cleanup: Array<{ delete(): void }>, fail?: OutcomeFail, guideCollector?: GuideCollector): any {
+  const keep = <T extends { delete(): void }>(h: T): T => { cleanup.push(h); return h; };
+  try {
+    const params = tessellationParamsFor("standard");
+    keep(new oc.BRepMesh_IncrementalMesh_2(shape, params.linearDeflection, false, params.angularDeflectionRad, true));
+    const faces = collectFaces(oc, shape, cleanup);
+    const E = oc.GeomAbs_SurfaceType;
+    const facts: MidFaceFact[] = [];
+    const handles = new Map<string, any>();
+    faces.forEach((face, idx) => {
+      const faceId = `face-${idx}`;
+      if (isGuideHandle(face, guideCollector)) return;
+      handles.set(faceId, face);
+      const ad = keep(new oc.BRepAdaptor_Surface_2(face, true));
+      const t = ad.GetType().value;
+      const loc = keep(new oc.TopLoc_Location_1());
+      const handle = oc.BRep_Tool.Triangulation(face, loc);
+      const nodes: Vec3[] = [];
+      if (handle && !handle.IsNull()) {
+        const tri = handle.get();
+        const trsf = loc.IsIdentity() ? null : loc.Transformation();
+        if (trsf) cleanup.push(trsf);
+        const m = trsf
+          ? [trsf.Value(1,1),trsf.Value(1,2),trsf.Value(1,3),trsf.Value(1,4),trsf.Value(2,1),trsf.Value(2,2),trsf.Value(2,3),trsf.Value(2,4),trsf.Value(3,1),trsf.Value(3,2),trsf.Value(3,3),trsf.Value(3,4)]
+          : null;
+        for (let i = 1; i <= tri.NbNodes(); i++) {
+          const p = tri.Node(i);
+          let px = p.X(), py = p.Y(), pz = p.Z();
+          p.delete();
+          if (m) {
+            const nx = m[0] * px + m[1] * py + m[2] * pz + m[3];
+            const ny = m[4] * px + m[5] * py + m[6] * pz + m[7];
+            const nz = m[8] * px + m[9] * py + m[10] * pz + m[11];
+            px = nx; py = ny; pz = nz;
+          }
+          nodes.push([px, py, pz]);
+        }
+      }
+      const wex = keep(new oc.TopExp_Explorer_2(face, oc.TopAbs_ShapeEnum.TopAbs_WIRE, oc.TopAbs_ShapeEnum.TopAbs_SHAPE));
+      let wires = 0;
+      while (wex.More()) { wires++; wex.Next(); }
+      const ptOf = (h: any): Vec3 => [h.X(), h.Y(), h.Z()];
+      if (t === E.GeomAbs_Plane.value) {
+        const pl = keep(ad.Plane());
+        const o = pl.Location(); cleanup.push(o);
+        const ax = pl.Axis(); const d = ax.Direction(); cleanup.push(ax, d);
+        facts.push({ faceId, kind: "plane", normal: ptOf(d), origin: ptOf(o), nodes, wires });
+      } else if (t === E.GeomAbs_Cylinder.value) {
+        const cy = keep(ad.Cylinder());
+        const ax = cy.Axis(); const l = ax.Location(); const d = ax.Direction(); cleanup.push(ax, l, d);
+        facts.push({
+          faceId, kind: "cylinder", radius: cy.Radius(), axisLoc: ptOf(l), axisDir: ptOf(d),
+          thetaRad: Math.abs(ad.LastUParameter() - ad.FirstUParameter()), nodes, wires,
+        });
+      } else {
+        facts.push({ faceId, kind: "other", nodes, wires });
+      }
+    });
+
+    const bb = keep(new oc.Bnd_Box_1());
+    oc.BRepBndLib.Add(shape, bb, false);
+    const mnH = keep(bb.CornerMin()), mxH = keep(bb.CornerMax());
+    const bbox = { min: [mnH.X(), mnH.Y(), mnH.Z()] as Vec3, max: [mxH.X(), mxH.Y(), mxH.Z()] as Vec3 };
+    const pairs = pairMidFaces(facts, bbox);
+    if (pairs.length === 0) {
+      fail?.("midSurface: no thin-walled face pairs detected (plane pairs need t < 0.25×min-extent; cylinder pairs need a coaxial partner) — this does not look like a thin-walled part");
+      return shape;
+    }
+    const factOf = (id: string): MidFaceFact => facts.find((f) => f.faceId === id)!;
+    const centerOf = (f: MidFaceFact): Vec3 => {
+      const s = f.nodes.reduce((acc, p) => [acc[0] + p[0], acc[1] + p[1], acc[2] + p[2]] as Vec3, [0, 0, 0]);
+      return [s[0] / f.nodes.length, s[1] / f.nodes.length, s[2] / f.nodes.length];
+    };
+    const bboxCenter = (s: any): Vec3 => {
+      const b2 = keep(new oc.Bnd_Box_1());
+      oc.BRepBndLib.Add(s, b2, false);
+      const a = keep(b2.CornerMin()), c = keep(b2.CornerMax());
+      return [(a.X() + c.X()) / 2, (a.Y() + c.Y()) / 2, (a.Z() + c.Z()) / 2];
+    };
+    const faceArea = (s: any): number => {
+      const props = keep(new oc.GProp_GProps_1());
+      surfacePropertiesAdaptive(oc, s, props);
+      return props.Mass() as number;
+    };
+    const offsetFace = (face: any, d: number): any => {
+      const mk = keep(new oc.BRepOffsetAPI_MakeOffsetShape_1());
+      mk.PerformByJoin(face, d, 1e-6, oc.BRepOffset_Mode.BRepOffset_Skin.value, false, false, oc.GeomAbs_JoinType.GeomAbs_Arc.value, false);
+      if (!mk.IsDone()) return null;
+      const exp = keep(new oc.TopExp_Explorer_2(keep(mk.Shape()), oc.TopAbs_ShapeEnum.TopAbs_FACE, oc.TopAbs_ShapeEnum.TopAbs_SHAPE));
+      const found: any[] = [];
+      while (exp.More()) { found.push(keep(exp.Current())); exp.Next(); }
+      if (found.length === 0) return null;
+      return found.reduce((best: any, f: any) => (faceArea(f) > faceArea(best) ? f : best), found[0]);
+    };
+    const largestSolid = (s: any): any => {
+      const solids = collectSolids(oc, s, cleanup);
+      if (solids.length <= 1) return s;
+      let best = solids[0].solid, bestV = -1;
+      for (const sol of solids) {
+        const props = keep(new oc.GProp_GProps_1());
+        volumePropertiesAdaptive(oc, sol.solid, props);
+        const v = props.Mass() as number;
+        if (v > bestV) { bestV = v; best = sol.solid; }
+      }
+      return best;
+    };
+    const halfSpaceTool = (point: Vec3, normal: Vec3) => {
+      const d = Math.max(bboxDiagonal(oc, shape, cleanup), 1) * 10;
+      const rawBox = keep(keep(new oc.BRepPrimAPI_MakeBox_3(
+        keep(new oc.gp_Pnt_3(-d / 2, -d / 2, -d)), keep(new oc.gp_Pnt_3(d / 2, d / 2, 0))
+      )).Shape());
+      const t = keep(new oc.gp_Trsf_1());
+      t.SetDisplacement(
+        keep(new oc.gp_Ax3_4(keep(new oc.gp_Pnt_3(0, 0, 0)), keep(new oc.gp_Dir_4(0, 0, 1)))),
+        keep(new oc.gp_Ax3_4(keep(new oc.gp_Pnt_3(point[0], point[1], point[2])), keep(new oc.gp_Dir_4(normal[0], normal[1], normal[2]))))
+      );
+      return keep(keep(new oc.BRepBuilderAPI_Transform_2(rawBox, t, true)).Shape());
+    };
+
+    // Build one mid-face per pair. Plane route "outer" offsets the outer
+    // face inward (overhangs at junctions, then trimmed flush); route
+    // "inner" offsets the inner face outward (exact at bend tangents,
+    // gapped at closed corners). Cylinders always use the outer route.
+    const buildMidFaces = (route: "outer" | "inner"): Map<number, any> => {
+      const byPair = new Map<number, any>();
+      pairs.forEach((pair, pi) => {
+        const outer = factOf(pair.outer);
+        const inner = factOf(pair.inner);
+        if (pair.kind === "plane") {
+          const src = route === "outer" ? outer : inner;
+          const other = route === "outer" ? inner : outer;
+          const handle = handles.get(src.faceId);
+          if (!handle) throw new Error("missing handle");
+          const n = src.normal!;
+          const sign = Math.sign((centerOf(other)[0] - centerOf(src)[0]) * n[0] + (centerOf(other)[1] - centerOf(src)[1]) * n[1] + (centerOf(other)[2] - centerOf(src)[2]) * n[2]) || 1;
+          const mf = offsetFace(handle, (sign * pair.thicknessMm) / 2);
+          if (!mf) throw new Error(`offset failed for pair ${pair.outer}/${pair.inner}`);
+          byPair.set(pi, mf);
+        } else {
+          const handle = handles.get(pair.outer);
+          if (!handle) throw new Error("missing handle");
+          const axial = outer.nodes.map((p) => p[0] * outer.axisDir![0] + p[1] * outer.axisDir![1] + p[2] * outer.axisDir![2]);
+          const span = Math.max(...axial) - Math.min(...axial);
+          const rMid = Math.min(outer.radius!, inner.radius!) + pair.thicknessMm / 2;
+          const expect = rMid * (outer.thetaRad ?? 0) * span;
+          let chosen: any = null, bestErr = Infinity;
+          for (const dtry of [-pair.thicknessMm / 2, pair.thicknessMm / 2]) {
+            const cand = offsetFace(handle, dtry);
+            if (!cand) continue;
+            const err = Math.abs(faceArea(cand) - expect);
+            if (err < bestErr) { bestErr = err; chosen = cand; }
+          }
+          if (!chosen || bestErr > 0.05 * expect) throw new Error(`cylinder offset for pair ${pair.outer}/${pair.inner} did not validate (area error ${bestErr.toFixed(3)})`);
+          byPair.set(pi, chosen);
+        }
+      });
+      return byPair;
+    };
+
+    const trySew = (faces: any[]): { sheet: any; ok: boolean } => {
+      let sheet: any = null;
+      for (const tol of [1e-6, 1e-5, 1e-4, 1e-3]) {
+        const sew = keep(new oc.BRepBuilderAPI_Sewing(tol, true, true, true, false));
+        for (const f of faces) sew.Add(f);
+        sew.Perform(keep(new oc.Handle_Message_ProgressIndicator_1()));
+        const sewn = keep(sew.SewedShape());
+        const shexp = keep(new oc.TopExp_Explorer_2(sewn, oc.TopAbs_ShapeEnum.TopAbs_SHELL, oc.TopAbs_ShapeEnum.TopAbs_SHAPE));
+        let shells = 0;
+        while (shexp.More()) { shells++; shexp.Next(); }
+        if (shells === 1 || faces.length === 1) return { sheet: sewn, ok: true };
+        sheet = sewn;
+      }
+      return { sheet, ok: false };
+    };
+
+    // Primary route: outer offsets trimmed flush at plane-plane junctions.
+    const midByPair = buildMidFaces("outer");
+    const { edgeFaces } = buildEdgeFaceAdjacency(oc, shape, cleanup);
+    const pairIndexByInnerFace = new Map<string, number>();
+    pairs.forEach((p, pi) => { if (p.kind === "plane") pairIndexByInnerFace.set(p.inner, pi); });
+    const midPlaneOf = (pi: number): { point: Vec3; normal: Vec3 } => {
+      const pair = pairs[pi];
+      const outer = factOf(pair.outer), inner = factOf(pair.inner);
+      const n = outer.normal!;
+      const offO = outer.origin![0] * n[0] + outer.origin![1] * n[1] + outer.origin![2] * n[2];
+      const offI = inner.origin![0] * n[0] + inner.origin![1] * n[1] + inner.origin![2] * n[2];
+      const mid = (offO + offI) / 2;
+      const delta = mid - offO;
+      return {
+        point: [outer.origin![0] + n[0] * delta, outer.origin![1] + n[1] * delta, outer.origin![2] + n[2] * delta],
+        normal: n,
+      };
+    };
+    const trimmed = new Set<string>();
+    for (const list of edgeFaces.values()) {
+      for (const entry of list) {
+        const idxs = entry.faceIdxs;
+        if (idxs.length !== 2) continue;
+        const fa = `face-${idxs[0]}`, fb = `face-${idxs[1]}`;
+        const pa = pairIndexByInnerFace.get(fa), pb = pairIndexByInnerFace.get(fb);
+        if (pa === undefined || pb === undefined || pa === pb) continue;
+        for (const [self, other] of [[pa, pb], [pb, pa]] as Array<[number, number]>) {
+          const key = `${self}:${other}`;
+          if (trimmed.has(key)) continue;
+          trimmed.add(key);
+          const mp = midPlaneOf(other);
+          const face = midByPair.get(self);
+          const centre = bboxCenter(face);
+          const side = (centre[0] - mp.point[0]) * mp.normal[0] + (centre[1] - mp.point[1]) * mp.normal[1] + (centre[2] - mp.point[2]) * mp.normal[2];
+          const tool = halfSpaceTool(mp.point, mp.normal);
+          const op2 = side >= 0
+            ? keep(new oc.BRepAlgoAPI_Cut_3(face, tool))
+            : keep(new oc.BRepAlgoAPI_Common_3(face, tool));
+          if (!op2.IsDone()) throw new Error("junction trim failed");
+          midByPair.set(self, largestSolid(keep(op2.Shape())));
+        }
+      }
+    }
+
+    let attempt = trySew([...midByPair.values()]);
+    if (!attempt.ok && pairs.some((p) => p.kind === "plane")) {
+      // Fallback: inner-route plane faces meet bend tangents exactly (the
+      // probe's sewn L), at the cost of gapped closed corners.
+      const innerFaces = buildMidFaces("inner");
+      const innerAttempt = trySew([...innerFaces.values()]);
+      if (innerAttempt.ok) attempt = innerAttempt;
+    }
+    if (!attempt.ok && fail?.note) {
+      fail.note("mid-surface junctions did not sew into one shell — the sheet is appended as separate faces (junction gaps remain)");
+    }
+    return combineSolids(oc, [shape, attempt.sheet], cleanup);
+  } catch (e) {
+    fail?.(`midSurface builder threw: ${e instanceof Error ? e.message : String(e)}`);
     return shape;
   }
 }

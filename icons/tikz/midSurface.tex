@@ -1,0 +1,11 @@
+% Op icon: midSurface — a wall pair (two solid lines) with the dashed
+% mid-surface line between them.
+\documentclass[tikz,border=2mm]{standalone}
+\usetikzlibrary{arrows.meta,calc}
+\begin{document}
+\begin{tikzpicture}[line width=1.3pt, line cap=round, line join=round, >=Stealth, x=1mm,y=1mm]
+  \draw[thick] (-15,7) -- (15,7);
+  \draw[thick,dashed] (-15,0) -- (15,0);
+  \draw[thick] (-15,-7) -- (15,-7);
+\end{tikzpicture}
+\end{document}

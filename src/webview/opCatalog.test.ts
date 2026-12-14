@@ -23,6 +23,7 @@ const REPRESENTATIVE_OPS: Record<EditOpKind, EditOp> = {
   draft: { op: "draft", faces: ["face-0"], angleDeg: 10 },
   defeature: { op: "defeature", faces: ["face-0"] },
   unifySameDomain: { op: "unifySameDomain" },
+  midSurface: { op: "midSurface" },
   splitByPlane: { op: "splitByPlane", targets: ["solid-0"], planePoint: [0, 0, 0], planeNormal: [0, 0, 1], keep: "both" },
   splitFace: { op: "splitFace", face: "face-0", edgeIds: ["edge-1"] },
   section: { op: "section", targets: ["solid-0"], planePoint: [0, 0, 0], planeNormal: [0, 0, 1] },
