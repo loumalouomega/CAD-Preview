@@ -105,6 +105,8 @@ Existing implementation references were checked against the repository where not
 
 **Closed 2026-12-14 (loft takeoff).** Extension, not a planning review: nothing was re-ranked and no other open ID changed. 2.8 shipped: `takeoff?: { startDeg?, endDeg? }` on the `loft` op (approximate rim-angle steering by one displaced near-end resampled station per requested end; closed sections, XOR guides/thin), in the Loft panel form and `OP_PARAM_DOCS` with the probe's sensitivity limits published. `mcp:smoke` pins the directional volumes (startDeg 85 steepens +9.6 %, endDeg 85 −15 % on the circle-pair fixture) and range/XOR refusals.
 
+**Probed 2026-12-14 (curvature overlays pass; admitted as Ready product work).** Extension, not a planning review: nothing was re-ranked and no other open ID changed. 3.18 (curvature, minimum radius and isocurve overlays) **passed**: SLProps principal curvatures match analytic values to float precision on plane/cylinder/sphere/torus fixtures (UVs via `Poly_Triangulation.UVNode`), iso-lines lie on-surface, sphere poles are the only undefined samples, and per-vertex evaluation fits a ~1 s budget on the tested documents. It moved to Ready product work as 2.9 with its anchor unchanged (probe `occt-curvature.ts`).
+
 Everything previously shipped is tracked in `CHANGELOG.md`, and `AGENTS.md` holds the invariants, traps and verified kernel facts that a future change could break (not per-feature history, which lives in git) — this page is for what's **not** built yet, plus the Non-goals that record why a direction was rejected so it isn't re-proposed.
 
 ## How this file works
@@ -516,6 +518,14 @@ These are outcome groupings, not release numbers. Independent small items can sh
 - **What is left (S):** the cross-repository check — open the exported `.mdpa` in VSCode-MDPA-Preview and confirm both SubModelParts populate. It needs that extension and is not exercised from this repository.
 - **Done when:** that check passes, and KKSS's tutorial links to the page.
 
+#### 2.9 Curvature, minimum radius and isocurve overlays {#curvature-and-isocurve-overlays}
+
+*Area: Geometry, Interface. Effort: S–M. Admitted 2026-12-14 on probe `scripts/probe/examples/occt-curvature.ts` (was 3.18; opencascade.js 1.1.1).*
+
+- **Probe result: PASS (2026-12-14), all legs.** SLProps curvature accessors are exact on analytic fixtures (plane 0; cylinder r5 {0, −0.2}; sphere r10 {−0.1, −0.1} with signs following surface orientation; torus spot checks match |1/r| and |cos v/(R+r·cos v)| at v = 0, π/2, π); UVs come from `Poly_Triangulation.UVNode(i)` (`BRep_Tool.UVs` is not a function in this build); sphere poles: 4 of 233 vertices undefined (overlay leaves those uncoloured); iso-lines via `Geom_Surface.UIso/VIso` lie on-surface to 2e-15. Timing at deflection-0.5 tessellation: as1_pe (6,532 verts) 116–816 ms across runs — inside a ~1 s budget for typical documents, with denser tessellations needing the overlay computed once and cached. Full call shapes in `AGENTS.md`.
+- **What ships:** a Curvature panel in Advanced ▸ Analysis (Gaussian/mean/max/min colour maps reusing the Draft overlay pattern, host-computed per-vertex curvature arrays aligned with the encoded tessellation, undefined vertices uncoloured), a minimum-radius-per-face list (smallest |1/κ| over defined samples) with face select, an iso-line display toggle, and a `check_curvature` facts tool returning per-face minimum radius with `face-N` ids. B-rep sources only.
+- **Out of scope:** curvature on mesh sources, the curvature comb on edges, G2/G3 continuity verdicts.
+
 ### Probe-gated — establish feasibility before estimating
 
 *Admission: a specific hypothesis with a discriminating experiment. Each probe below is a small, self-contained piece of work with a firm **S** estimate of its own; the phases under "If admitted" are what ships if the probe passes, tagged provisionally. A method that accepts arguments but changes nothing is a failed probe.*
@@ -548,7 +558,6 @@ Probes are grouped by area. Each group has its own order table. The order is the
 | 3.15 | B-rep repair by refit | full meshio++ artifact | Re-opens the ShapeFix entry; the decision gate is a real fixture |
 | 3.16 | 3D text through OpenSCAD | — | Re-opens the font entry; first find out whether the WASM has a font |
 | 3.17 | OpenSCAD library staging | — | Re-opens part generators as sourced libraries, not kernel primitives |
-| 3.18 | Curvature, minimum radius and isocurve overlays | — | The curvature accessors have never been called; analytic fixtures decide it |
 | 3.19 | Sheet-metal flat pattern of an imported part | — | Reuses `wrap`'s develop step; the bend detection is the unknown |
 | 3.20 | Frame members along wireframe edges | — | Sweeps and booleans are verified; corner trims are the unknown |
 | 3.21 | Mid-surface extraction | — | Shell models are the commonest idealisation this tool cannot prepare |
@@ -621,27 +630,6 @@ None of these depends on another's result.
 - **Decision gate:** *pass* — a BOSL2 gear evaluates through WASM within the kernel watchdog with a bounded staging cost. *Fail* — recorded; the binary stays the route for large libraries.
 - **If admitted (S):** a cap that applies per declared library folder, reported in diagnostics; the Rejected-scope entry gains the pointer.
 - **Out of scope:** bundling any library in the VSIX.
-
-##### 3.18 Curvature, minimum radius and isocurve overlays {#curvature-and-isocurve-overlays}
-
-*Area: Geometry, Interface.*
-
-- **Hypothesis:** OCCT's surface-property evaluator can give principal curvatures at every tessellation vertex of a B-rep face fast enough for an interactive colour overlay. The same pass yields minimum-radius facts (the smallest |1/κ| per face) and iso-parameter lines for display.
-- **Evidence today:**
-  - `GeomLProp_SLProps_1` is already constructed for edge pcurve normals (`AGENTS.md`, face/curve classification). Its curvature accessors (`MaxCurvature`, `MinCurvature`, `MeanCurvature`, `GaussianCurvature`, `IsCurvatureDefined`) have never been called.
-  - The Draft panel shows the overlay pattern: per-vertex scalars and a colour map in the webview.
-  - SolidCraft lists curvature map, comb, isocurve and minimum-radius analyses.
-- **Probe (S):**
-  1. On `bull.stp` and a sphere-plus-cylinder fixture with known radii, evaluate the curvatures at each vertex's UV, as stored by the tessellation, and compare them with the analytic 1/r. Plane: 0. Cylinder: 1/r and 0. Sphere: 1/r twice. Tolerance 1e-6 relative.
-  2. Time the pass on the largest perf fixture, against a starting budget of 1 s to be confirmed with the maintainer.
-  3. Build an iso-U and iso-V curve on one face (`GeomAdaptor`/`Geom_Surface.UIso`/`VIso`, or sampled points in UV) and check that it lies on the surface.
-  4. Record behaviour at singular points (the sphere poles), where the curvature may be undefined.
-- **Decision gate:**
-  - **Pass:** analytic match and within budget.
-  - **Partial:** curvature works but iso-lines do not. Ship the map only.
-  - **Fail:** recorded under Kernel-blocked with the failing call.
-- **If admitted (S–M):** a Curvature panel in Advanced ▸ Analysis (Gaussian, mean, max and min colour maps, and a minimum-radius list per face with "select"), an iso-line display toggle, and a `check_curvature` facts tool (minimum radius per face, with `face-N` ids).
-- **Out of scope:** curvature on mesh sources (a discrete estimate, which would be a separate item), the curvature comb on edges, and G2/G3 continuity verdicts.
 
 ##### 3.19 Sheet-metal flat pattern of an imported part {#sheet-metal-flat-pattern}
 
