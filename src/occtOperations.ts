@@ -2959,6 +2959,143 @@ function resampledGuideWires(
 }
 
 /**
+ * Approximate takeoff steering (probed `occt-loft-takeoff.ts`, PASS): insert
+ * ONE extra resampled station near each requested end (t = 0.05 from that
+ * end section), displaced along the end section's normal by the δ that makes
+ * the first/last segment meet the requested rim angle to the section plane.
+ * Original section wires are returned unchanged at both ends; station count
+ * alone steers nothing (probed identical at 1/6/12), only the displacement
+ * does. Solved from the aligned loop pair's mean axial/in-plane separation:
+ * `δ = 0.05·(V·tanθ − A)`. A solved station landing outside the end planes
+ * (axial travel ≤ 0 or ≥ the end gap) fails gracefully — the request cannot
+ * be honoured at this t. Closed sections only (caller checks), exactly as
+ * the guides fallback. Never an exact tangent constraint.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function takeoffWires(
+  oc: any,
+  sections: ProfileSection[],
+  takeoff: { startDeg?: number; endDeg?: number },
+  cleanup: Array<{ delete(): void }>,
+  fail?: OutcomeFail,
+): any[] | null {
+  const keep = <T extends { delete(): void }>(h: T): T => { cleanup.push(h); return h; };
+  try {
+    const loops: Vec3[][] = [];
+    for (const s of sections) {
+      const loop = chainWirePoints(oc, s.wire, cleanup, true);
+      if (!loop) { fail?.("loft takeoff could not walk a section loop", "the takeoff approximation resamples section loops — an unwalkable section cannot be steered"); return null; }
+      loops.push(loop);
+    }
+    const m = Math.min(GUIDE_RESAMPLE_MAX, Math.max(GUIDE_RESAMPLE_MIN, ...loops.map((l) => l.length)));
+    const dist2 = (a: Vec3, b: Vec3): number => {
+      const dx = a[0] - b[0], dy = a[1] - b[1], dz = a[2] - b[2];
+      return dx * dx + dy * dy + dz * dz;
+    };
+    const rot = (pts: Vec3[], anchor: Vec3): Vec3[] => {
+      let best = 0, bd = Infinity;
+      for (let i = 0; i < pts.length; i++) { const d = dist2(pts[i], anchor); if (d < bd) { bd = d; best = i; } }
+      return pts.slice(best).concat(pts.slice(0, best));
+    };
+    // Align every loop to its predecessor (winding + rotation), guides-style.
+    const aligned: Vec3[][] = [resampleLoop(loops[0], m)];
+    for (let i = 1; i < loops.length; i++) {
+      let rb = resampleLoop(loops[i], m);
+      const na = newellNormal(aligned[i - 1]), nb = newellNormal(rb);
+      if (na[0] * nb[0] + na[1] * nb[1] + na[2] * nb[2] < 0) rb = [...rb].reverse();
+      const ca = loopCentroid(aligned[i - 1]), cb = loopCentroid(rb);
+      rb = rot(rb, [aligned[i - 1][0][0] + (cb[0] - ca[0]), aligned[i - 1][0][1] + (cb[1] - ca[1]), aligned[i - 1][0][2] + (cb[2] - ca[2])]);
+      aligned.push(rb);
+    }
+    const T = 0.05;
+    const stationWire = (pts: Vec3[]): any => {
+      const mk = keep(new oc.BRepBuilderAPI_MakeWire_1());
+      let built = 0;
+      for (let i = 0; i < pts.length; i++) {
+        const a = pts[i], b = pts[(i + 1) % pts.length];
+        if (dist2(a, b) < 1e-18) continue;
+        mk.Add_1(keep(new oc.BRepBuilderAPI_MakeEdge_3(keep(new oc.gp_Pnt_3(a[0], a[1], a[2])), keep(new oc.gp_Pnt_3(b[0], b[1], b[2]))).Edge()));
+        built++;
+      }
+      return built >= 3 && mk.IsDone() ? keep(mk.Wire()) : null;
+    };
+    // Solves δ for one end from the aligned pair (prev -> next along the loft):
+    // segment axial travel 0.05*A + δ against in-plane travel 0.05*V.
+    const solveDelta = (from: Vec3[], to: Vec3[], normal: Vec3, deg: number): { delta: number; axial: number } => {
+      let A = 0, V = 0;
+      for (let i = 0; i < from.length; i++) {
+        const d: Vec3 = [to[i][0] - from[i][0], to[i][1] - from[i][1], to[i][2] - from[i][2]];
+        const a = d[0] * normal[0] + d[1] * normal[1] + d[2] * normal[2];
+        const px = d[0] - a * normal[0], py = d[1] - a * normal[1], pz = d[2] - a * normal[2];
+        A += a;
+        V += Math.hypot(px, py, pz);
+      }
+      A /= from.length;
+      V /= from.length;
+      return { delta: T * (V * Math.tan((deg * Math.PI) / 180) - A), axial: A };
+    };
+    const wires: any[] = [sections[0].wire];
+    let startAxialPos = -Infinity;
+    if (takeoff.startDeg !== undefined) {
+      const n0raw = newellNormal(aligned[0]);
+      const toNext: Vec3 = [loopCentroid(aligned[1])[0] - loopCentroid(aligned[0])[0], loopCentroid(aligned[1])[1] - loopCentroid(aligned[0])[1], loopCentroid(aligned[1])[2] - loopCentroid(aligned[0])[2]];
+      const inward: Vec3 = n0raw[0] * toNext[0] + n0raw[1] * toNext[1] + n0raw[2] * toNext[2] < 0 ? [-n0raw[0], -n0raw[1], -n0raw[2]] : n0raw;
+      if (Math.hypot(inward[0], inward[1], inward[2]) < 1e-9) { fail?.("loft takeoff could not orient the start section", "the start loop is degenerate"); return null; }
+      const { delta, axial } = solveDelta(aligned[0], aligned[1], inward, takeoff.startDeg);
+      startAxialPos = T * axial + delta;
+      if (!(startAxialPos > 0) || !(startAxialPos < axial)) {
+        fail?.(`loft takeoff ${takeoff.startDeg}° cannot be honoured at the start section`, "the displaced station would land outside the end planes — lower the angle or lengthen the loft");
+        return null;
+      }
+      const pts: Vec3[] = aligned[0].map((p, i): Vec3 => [
+        p[0] + T * (aligned[1][i][0] - p[0]) + inward[0] * delta,
+        p[1] + T * (aligned[1][i][1] - p[1]) + inward[1] * delta,
+        p[2] + T * (aligned[1][i][2] - p[2]) + inward[2] * delta,
+      ]);
+      const w = stationWire(pts);
+      if (!w) { fail?.("loft takeoff could not build the start station", "the displaced resampled section degenerated"); return null; }
+      wires.push(w);
+    }
+    for (let i = 1; i < sections.length - 1; i++) wires.push(sections[i].wire);
+    if (takeoff.endDeg !== undefined) {
+      const last = aligned.length - 1;
+      const nRaw = newellNormal(aligned[last]);
+      const travel: Vec3 = [loopCentroid(aligned[last])[0] - loopCentroid(aligned[last - 1])[0], loopCentroid(aligned[last])[1] - loopCentroid(aligned[last - 1])[1], loopCentroid(aligned[last])[2] - loopCentroid(aligned[last - 1])[2]];
+      const outward: Vec3 = nRaw[0] * travel[0] + nRaw[1] * travel[1] + nRaw[2] * travel[2] < 0 ? [-nRaw[0], -nRaw[1], -nRaw[2]] : nRaw;
+      if (Math.hypot(outward[0], outward[1], outward[2]) < 1e-9) { fail?.("loft takeoff could not orient the end section", "the end loop is degenerate"); return null; }
+      // Pair ordered prev -> last with the outward normal: same solve as the start.
+      const { delta, axial } = solveDelta(aligned[last - 1], aligned[last], outward, takeoff.endDeg);
+      const axialFromEnd = T * axial + delta; // station sits this far before the end plane, along outward
+      if (!(axialFromEnd > 0) || !(axialFromEnd < axial)) {
+        fail?.(`loft takeoff ${takeoff.endDeg}° cannot be honoured at the end section`, "the displaced station would land outside the end planes — lower the angle or lengthen the loft");
+        return null;
+      }
+      const pts: Vec3[] = aligned[last - 1].map((p, i): Vec3 => [
+        p[0] + (1 - T) * (aligned[last][i][0] - p[0]) - outward[0] * delta,
+        p[1] + (1 - T) * (aligned[last][i][1] - p[1]) - outward[1] * delta,
+        p[2] + (1 - T) * (aligned[last][i][2] - p[2]) - outward[2] * delta,
+      ]);
+      const w = stationWire(pts);
+      if (!w) { fail?.("loft takeoff could not build the end station", "the displaced resampled section degenerated"); return null; }
+      if (startAxialPos !== -Infinity && sections.length === 2) {
+        // Both stations in the single span: they must not cross.
+        const startStationAxialFromStart = startAxialPos;
+        const endStationAxialFromStart = axial - axialFromEnd;
+        if (!(endStationAxialFromStart > startStationAxialFromStart)) {
+          fail?.("loft takeoff start and end stations cross", "request gentler angles at one or both ends");
+          return null;
+        }
+      }
+      wires.push(w);
+    }
+    wires.push(sections[sections.length - 1].wire);
+    return wires;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Thickened closed shell around the developed profile: two one-sided
  * `PerformByJoin` offsets (±thickness/2) pulled as single faces (never ask
  * the offsetter for a solid — the red whole-solid finding), `OuterWire` ×
@@ -3362,9 +3499,26 @@ function buildFeatureSolid(oc: any, shape: any, op: EditOp, cleanup: Array<{ del
           ts.Build();
           return ts.IsDone() ? keep(ts.Shape()) : null;
         };
+        // Approximate takeoff (probed `occt-loft-takeoff.ts`): one displaced
+        // near-end station per requested end through the same resampling
+        // machinery as the guides fallback. XOR guides (both rewrite the wire
+        // list) and thin (band lofts have no single rim), closed sections only.
+        const loftTakeoff = (op as Extract<EditOp, { op: "loft" }>).takeoff;
+        const hasTakeoff = loftTakeoff !== undefined && (loftTakeoff.startDeg !== undefined || loftTakeoff.endDeg !== undefined);
         // Guide-rail fallback (Phase 1): exactly 2 closed sections (enforced
         // at validation), resampled intermediates through plain ThruSections.
         const loftGuides = (op as Extract<EditOp, { op: "loft" }>).guides;
+        if (hasTakeoff && loftGuides && loftGuides.length > 0) {
+          fail?.("loft takeoff cannot combine with a guide rail", "takeoff rewrites the wire list itself — drop one of the two");
+          return null;
+        }
+        if (hasTakeoff) {
+          if (open > 0) { fail?.("loft takeoff needs closed profile sections", "the takeoff approximation resamples section loops — an open wire has no rim angle to steer"); return null; }
+          if (thinSpecOf(op)) { fail?.("loft takeoff cannot combine with thin", "a thin band loft has no single rim to steer — drop takeoff or thin"); return null; }
+          const ws = takeoffWires(oc, sections, loftTakeoff!, cleanup, fail);
+          if (!ws) return null;
+          return loftWires(ws, (op as Extract<EditOp, { op: "loft" }>).smoothing);
+        }
         if (loftGuides && loftGuides.length > 0) {
           if (open > 0) { fail?.("loft guides need closed profile sections", "the rail fallback resamples section loops — an open wire has no loop to resample"); return null; }
           if (sections.length !== 2) { fail?.("loft guides need exactly 2 profile sections", "guides across 3+ sections are deferred — split the loft into guided pairs"); return null; }

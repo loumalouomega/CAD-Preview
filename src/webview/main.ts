@@ -4078,21 +4078,32 @@ function buildOpForPanelCore(id: PanelOpId, rawDraft: Record<string, unknown>): 
         if (g) return { error: `${g} is guide (construction) geometry — guides are excluded from loft rails.` };
         rail.guides = [...loftRail];
       }
+      const takeoff: { takeoff?: { startDeg?: number; endDeg?: number } } = {};
+      if (d.takeoff && (d.takeoff.startDeg !== undefined || d.takeoff.endDeg !== undefined)) {
+        for (const [nm, v] of [["start", d.takeoff.startDeg], ["end", d.takeoff.endDeg]] as Array<[string, number | undefined]>) {
+          if (v !== undefined && !(Number.isFinite(v) && v > 0 && v < 90)) {
+            return { error: `Loft takeoff ${nm} angle must be between 0 and 90 degrees (exclusive).` };
+          }
+        }
+        if (rail.guides) return { error: "Loft takeoff cannot combine with a guide rail — drop one of the two." };
+        if (d.thin !== undefined) return { error: "Loft takeoff cannot combine with thin — drop one of the two." };
+        takeoff.takeoff = d.takeoff;
+      }
       if (loftSections.length > 0) {
         if (loftSections.length < 2) return { error: "Capture at least 2 loft sections (Add section)." };
         const guide = loftSections.flatMap((s) => s.ids).find((id) => guideEntityIds.has(id));
         if (guide) return { error: `${guide} is guide (construction) geometry — guides are excluded from loft profiles.` };
         if (loftSections.every((s) => s.kind === "face")) {
-          return { op: withExprs({ op: "loft", profiles: loftSections.map((s) => s.ids[0]), ...smoothing, ...thinOf(d), ...rail }) };
+          return { op: withExprs({ op: "loft", profiles: loftSections.map((s) => s.ids[0]), ...smoothing, ...thinOf(d), ...rail, ...takeoff }) };
         }
         if (loftSections.every((s) => s.kind === "edges")) {
-          return { op: withExprs({ op: "loft", profileEdgeSets: loftSections.map((s) => s.ids), ...smoothing, ...thinOf(d), ...rail }) };
+          return { op: withExprs({ op: "loft", profileEdgeSets: loftSections.map((s) => s.ids), ...smoothing, ...thinOf(d), ...rail, ...takeoff }) };
         }
         return { error: "Loft sections must be all faces or all edge wires — clear and re-capture." };
       }
       if (selFaces.length < 2) return { error: "Select 2+ profile faces (Surf mode) to loft, or capture sections one at a time." };
       if (selFaces.some((f) => guideEntityIds.has(f))) return { error: "Guide (construction) faces are excluded from loft profiles." };
-      return { op: withExprs({ op: "loft", profiles: selFaces, ...smoothing, ...thinOf(d), ...rail }) };
+      return { op: withExprs({ op: "loft", profiles: selFaces, ...smoothing, ...thinOf(d), ...rail, ...takeoff }) };
     }
 
     // ── assembly ──

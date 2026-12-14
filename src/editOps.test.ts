@@ -641,6 +641,29 @@ describe("thin (sweep-family thin-walled features)", () => {
     expect(loft({ smoothing: "true" })).toBeNull();
   });
 
+  it("accepts loft takeoff angles in (0, 90), refusing range/XOR violations", () => {
+    const loft = (extra: Record<string, unknown>) =>
+      validateEditOp({ op: "loft", profiles: ["face-1", "face-2"], ...extra });
+    expect(loft({ takeoff: { startDeg: 80 } })).toMatchObject({ op: "loft", takeoff: { startDeg: 80 } });
+    expect(loft({ takeoff: { startDeg: 80, endDeg: 70 } })).toMatchObject({ op: "loft", takeoff: { startDeg: 80, endDeg: 70 } });
+    expect(loft({ takeoff: { endDeg: 85 } })).toMatchObject({ op: "loft", takeoff: { endDeg: 85 } });
+    // Omitted takeoff leaves no trace — plain lofts replay exactly as before.
+    const bare = loft({});
+    expect(bare).not.toBeNull();
+    expect(bare && "takeoff" in bare).toBe(false);
+    // Range is the OPEN interval: 0 and 90 are degenerate requests.
+    expect(loft({ takeoff: { startDeg: 0 } })).toBeNull();
+    expect(loft({ takeoff: { startDeg: 90 } })).toBeNull();
+    expect(loft({ takeoff: { endDeg: 120 } })).toBeNull();
+    expect(loft({ takeoff: { startDeg: -5 } })).toBeNull();
+    expect(loft({ takeoff: { startDeg: "80" } })).toBeNull();
+    expect(loft({ takeoff: {} })).toBeNull();
+    expect(loft({ takeoff: 80 })).toBeNull();
+    // XOR with guides and thin (both rewrite the wire list / band path).
+    expect(loft({ takeoff: { startDeg: 80 }, guides: ["edge-0"] })).toBeNull();
+    expect(loft({ takeoff: { startDeg: 80 }, thin: 2 })).toBeNull();
+  });
+
   it("accepts thinOuter across its whole range, including fully outward", () => {
     expect(extrude({ thin: 2, thinOuter: 0 })).toMatchObject({ thin: 2, thinOuter: 0 });
     expect(extrude({ thin: 2, thinOuter: 1 })).toMatchObject({ thin: 2, thinOuter: 1 });

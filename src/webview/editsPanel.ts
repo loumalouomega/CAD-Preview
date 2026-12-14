@@ -40,7 +40,7 @@ export type FeatureDraft = (
   | { kind: "extrude"; dir: Vec3; length: number }
   | { kind: "revolve"; axisPoint: Vec3; axisDir: Vec3; angleDeg: number }
   | { kind: "sweep" }
-  | { kind: "loft"; smoothing?: boolean }
+  | { kind: "loft"; smoothing?: boolean; takeoff?: { startDeg?: number; endDeg?: number } }
   | { kind: "rib"; dir: Vec3; blendRadius: number }
   | {
       kind: "wrap"; target: "cylinder" | "cone"; axisPoint: Vec3; axisDir: Vec3;
@@ -1439,8 +1439,17 @@ export class EditsPanel {
         f.appendChild(this.loftSectionRow());
         f.appendChild(this.loftRailRow());
         f.appendChild(this.boolField("smoothing", "Smooth", false));
+        f.appendChild(this.numField("takeoffStart", "Takeoff start°", 0));
+        f.appendChild(this.numField("takeoffEnd", "Takeoff end°", 0));
+        f.appendChild(this.hint("Takeoff: approximate rim angle to the section plane (0 = off) — one displaced near-end station steers it; not an exact tangent constraint."));
         this.thinFields(f);
-        this.applyButtonDraft("Apply", "Build the feature from the loft sections", (): FeatureDraft => ({ kind: "loft", ...(this.readBool("smoothing") ? { smoothing: true as const } : {}), ...this.readThin() }), (d) => this.cb.onApplyFeature(d));
+        this.applyButtonDraft("Apply", "Build the feature from the loft sections", (): FeatureDraft => {
+          const ts = this.readNum("takeoffStart"), te = this.readNum("takeoffEnd");
+          const takeoff = ts !== 0 || te !== 0
+            ? { takeoff: { ...(ts !== 0 ? { startDeg: ts } : {}), ...(te !== 0 ? { endDeg: te } : {}) } }
+            : {};
+          return { kind: "loft", ...(this.readBool("smoothing") ? { smoothing: true as const } : {}), ...takeoff, ...this.readThin() };
+        }, (d) => this.cb.onApplyFeature(d));
         break;
       case "rib":
         f.appendChild(this.hint("Spine = selected open wire (Line mode) · terminator = captured face"));

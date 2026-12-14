@@ -3128,6 +3128,43 @@ test("drill form renders with regions row; extrude form carries one too", async 
   assert(extrudeNames.includes("pick"), `the Extrude form carries the Regions row (got ${JSON.stringify(extrudeNames)})`);
 });
 
+test("loft form: takeoff fields validate range before selection, then post through Apply", async (page) => {
+  await populate(page);
+  const openForm = async (name) => {
+    await page.evaluate((n) => {
+      const btn = [...document.querySelectorAll(".op-btn")].find(
+        (b) => b.querySelector(".op-name")?.textContent === n
+      );
+      btn?.click();
+    }, name);
+    await sleep(200);
+  };
+  const clickApply = () =>
+    page.evaluate(() => {
+      [...document.querySelectorAll("#edits-params .compose-apply")]
+        .find((b) => b.textContent === "Apply")
+        ?.click();
+    });
+  const status = () => page.evaluate(() => document.getElementById("status")?.textContent ?? "");
+  const editsPosted = () => page.evaluate(() => (window.__sent ?? []).filter((m) => m.type === "editsChanged").length);
+
+  await openForm("Loft");
+  const names = await page.evaluate(() => [...document.querySelectorAll("#edits-params [data-name]")].map((el) => el.dataset.name));
+  assert(names.includes("takeoffStart") && names.includes("takeoffEnd"), `the Loft form carries both takeoff fields (got ${JSON.stringify(names)})`);
+
+  await page.fill('#edits-params input[data-name="takeoffStart"]', "120");
+  await page.evaluate(() => (window.__sent.length = 0));
+  await clickApply();
+  await sleep(300);
+  assert(/takeoff.*between 0 and 90/i.test(await status()), `an out-of-range takeoff refuses by name (got ${JSON.stringify(await status())})`);
+  assert((await editsPosted()) === 0, "the refused Apply posts no editsChanged");
+
+  await page.fill('#edits-params input[data-name="takeoffStart"]', "85");
+  await clickApply();
+  await sleep(300);
+  assert(/Select 2\+ profile faces/.test(await status()), `a valid takeoff passes validation and reaches the selection check (got ${JSON.stringify(await status())})`);
+});
+
 /** Turns picking on in the given mode and closes the dropdown behind it. */
 async function enablePicking(page, mode) {
   await page.click("#select-menu");

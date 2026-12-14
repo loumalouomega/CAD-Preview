@@ -153,6 +153,15 @@ export interface LoftOp extends ThinSpec {
    * today's behavior, byte-identical.
    */
   smoothing?: boolean;
+  /**
+   * Approximate takeoff steering (probed `occt-loft-takeoff.ts`): `startDeg`/
+   * `endDeg` are the desired rim angles (degrees to the section plane, in
+   * (0, 90)) at the first/last section, reached by ONE extra resampled
+   * station near that end displaced along the section normal — never an
+   * exact tangent/curvature constraint, and the kernel conditions API stays
+   * dead. Closed sections only, no `thin`, XOR `guides`.
+   */
+  takeoff?: { startDeg?: number; endDeg?: number };
 }
 /** Spread every solid radially from the model centre by `factor`. */
 export interface ExplodeOp { op: "explode"; factor: number; }
@@ -1183,12 +1192,29 @@ function validateEditOpCore(raw: unknown): EditOp | null {
         if (sectionCount !== 2) return null;
         guides = { guides: g };
       }
+      // Takeoff (approximate rim-angle steering): finite degrees in the OPEN
+      // interval (0, 90) — 0/90 are degenerate (folded-back / infinitely
+      // displaced station) — at least one end present, and XOR with guides
+      // (both rewrite the wire list) and with thin (band lofts have no single
+      // rim to steer). Shape/range only here; closedness is replay-checked.
+      let takeoff: { takeoff: { startDeg?: number; endDeg?: number } } | Record<string, never> = {};
+      if (o.takeoff !== undefined) {
+        if (typeof o.takeoff !== "object" || o.takeoff === null || Array.isArray(o.takeoff)) return null;
+        if ((guides as { guides?: string[] }).guides !== undefined || o.thin !== undefined) return null;
+        const t = o.takeoff as Record<string, unknown>;
+        const deg = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 && v < 90 ? v : undefined);
+        const startDeg = t.startDeg !== undefined ? deg(t.startDeg) : undefined;
+        const endDeg = t.endDeg !== undefined ? deg(t.endDeg) : undefined;
+        if ((t.startDeg !== undefined && startDeg === undefined) || (t.endDeg !== undefined && endDeg === undefined)) return null;
+        if (startDeg === undefined && endDeg === undefined) return null;
+        takeoff = { takeoff: { ...(startDeg !== undefined ? { startDeg } : {}), ...(endDeg !== undefined ? { endDeg } : {}) } };
+      }
       if (hasFaces) {
         const profiles = asIdArray(o.profiles, 2);
-        return profiles ? { op: "loft", profiles, ...thin, ...smoothing, ...guides } : null;
+        return profiles ? { op: "loft", profiles, ...thin, ...smoothing, ...guides, ...takeoff } : null;
       }
       const profileEdgeSets = asEdgeIdArrayList(o.profileEdgeSets, 2);
-      return profileEdgeSets ? { op: "loft", profileEdgeSets, ...thin, ...smoothing, ...guides } : null;
+      return profileEdgeSets ? { op: "loft", profileEdgeSets, ...thin, ...smoothing, ...guides, ...takeoff } : null;
     }
     case "explode": {
       return isFiniteNumber(o.factor) ? { op: "explode", factor: o.factor } : null;

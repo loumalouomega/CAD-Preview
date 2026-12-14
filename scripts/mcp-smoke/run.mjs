@@ -9472,6 +9472,52 @@ try {
     assert(meshFlow.supported === false, `extract_flow_volume refuses a mesh-format source (got ${JSON.stringify(meshFlow).slice(0, 120)})`);
   }
 
+  // --- Loft takeoff (roadmap "Loft takeoff by resampled intermediates") ------
+  //
+  // Circle-pair fixture from the probe (r10@z0 -> r6@z20 via two
+  // addCircleProfile ops on a blank compound). Plain loft solid volume is
+  // the exact frustum 4105.01; startDeg 85 steers steeper (volume up),
+  // endDeg 85 arrives steeper (volume down) — directional pins relative
+  // to the plain loft measured in this same block.
+  {
+    const tkModel = path.join(dir, "loft-takeoff.brep");
+    const resetTk = () => {
+      fs.copyFileSync(path.join(ROOT, "examples", "BREP", "blank.brep"), tkModel);
+      for (const ext of [".edits.json", ".parts.json"]) fs.rmSync(`${tkModel}${ext}`, { force: true });
+    };
+    const tkOps = (loftExtra) => [
+      { op: "addCircleProfile", center: [0, 0, 0], normal: [0, 0, 1], radius: 10 },
+      { op: "addCircleProfile", center: [0, 0, 20], normal: [0, 0, 1], radius: 6 },
+      { op: "loft", profiles: ["face-0", "face-1"], ...loftExtra },
+    ];
+    const tkVolume = async () => (await call("get_mass_properties", { path: tkModel, entityId: "solid-0" })).volume;
+
+    resetTk();
+    const plain = await callWithCleanRetry("apply_edit_ops", { path: tkModel, ops: tkOps({}) }, resetTk);
+    assert(plain.applied === 3 && plain.rejected === 0, `plain loft applies (got applied=${plain.applied} rejected=${plain.rejected})`);
+    const plainVol = await tkVolume();
+    assert(plainVol > 4100 && plainVol < 4110, `plain loft volume is the exact frustum (got ${plainVol})`);
+
+    resetTk();
+    const steep = await callWithCleanRetry("apply_edit_ops", { path: tkModel, ops: tkOps({ takeoff: { startDeg: 85 } }) }, resetTk);
+    assert(steep.applied === 3 && steep.rejected === 0, `takeoff loft applies (got applied=${steep.applied})`);
+    const steepVol = await tkVolume();
+    assert(steepVol > plainVol * 1.05 && steepVol < plainVol * 1.15, `startDeg 85 steepens the start (volume up vs plain; got ${steepVol} vs plain ${plainVol})`);
+
+    resetTk();
+    const endSteep = await callWithCleanRetry("apply_edit_ops", { path: tkModel, ops: tkOps({ takeoff: { endDeg: 85 } }) }, resetTk);
+    assert(endSteep.applied === 3 && endSteep.rejected === 0, `end-takeoff loft applies (got applied=${endSteep.applied})`);
+    const endVol = await tkVolume();
+    assert(endVol < plainVol * 0.92, `endDeg 85 steepens the arrival (volume down vs plain; got ${endVol} vs plain ${plainVol})`);
+
+    resetTk();
+    const badRange = await call("apply_edit_ops", { path: tkModel, ops: tkOps({ takeoff: { startDeg: 120 } }) });
+    assert(badRange.rejected === 1 && badRange.applied === 2, `an out-of-range takeoff angle rejects the loft op (got applied=${badRange.applied} rejected=${badRange.rejected})`);
+    resetTk();
+    const badCombo = await call("apply_edit_ops", { path: tkModel, ops: tkOps({ takeoff: { startDeg: 80 }, thin: 1 }) });
+    assert(badCombo.rejected === 1, `takeoff with thin rejects the loft op (got rejected=${badCombo.rejected})`);
+  }
+
   // --- loft guide rail (resampled-intermediate fallback) ------------------
   //
   // The kernel's MakePipeShell rail wiring is unreachable in this build
