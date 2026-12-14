@@ -135,6 +135,8 @@ Existing implementation references were checked against the repository where not
 
 **Probed 2026-12-14 (queued kernel follow-ups: four pass, one fails).** Extension, not a planning review: nothing was re-ranked and no other open ID changed. 3.27 measured per limit: curved up-to-face extrusion (overshoot ∩ under-face prism, relErr 3e-10), arc-segment profile fillets (ChFi2d direct), wire-form splitFace (Add_2 wire splits where per-edge Add_3 does not), and drill up-to-face length derivation (exact 2000 mm³ removal) all pass; multi-section loft guides fail because `ThruSections` exposes no guide binding in this build (enumerated — only AddWire/Wires). The item stays open for the L1 implementation; L3/L4/L5 extensions follow in their existing ops (probe `occt-queued-followups.ts`).
 
+**Probed 2026-12-14 (split by extended face partial; narrowed to planar faces).** Extension, not a planning review: nothing was re-ranked and no other open ID changed. 3.29 came back PARTIAL: extended planar faces and extruded-edge curtains split solids with volumes conserved (2.4e-9 relative; 22.5+37.5=60), but the splitter aborts the module on an extended periodic cylinder face — so the surviving scope is planar extended faces plus edge curtains as `splitByPlane` sources (probe `occt-split-extended.ts`).
+
 Everything previously shipped is tracked in `CHANGELOG.md`, and `AGENTS.md` holds the invariants, traps and verified kernel facts that a future change could break (not per-feature history, which lives in git) — this page is for what's **not** built yet, plus the Non-goals that record why a direction was rejected so it isn't re-proposed.
 
 ## How this file works
@@ -731,6 +733,7 @@ None of these depends on another's result.
   2. On a drilled plate, extend the hole's cylindrical face and split; check the split solid's faces.
   3. Extrude two picked edges along a direction into a face and split with it.
 - **Decision gate:** *pass* — all three split with volumes conserved to 1e-6 and the original handle returned on a no-op, as `splitFace` does; ships as two new modes of `splitByPlane`. *Partial* — planar faces only. *Fail* — recorded with the failing call.
+- **Probe result (2026-12-14, `scripts/probe/examples/occt-split-extended.ts`): PARTIAL, narrowed to planar faces.** Extended plane face (L-bracket inner-bottom plane, 200×200 wire face) splits via `BRepAlgoAPI_Splitter_1` with volumes conserved to 2.4e-9 relative; an extruded-edge curtain (edge extended past the solid, swept diagonally inward) splits block.stp 22.5 + 37.5 = 60 (a flush boundary-coincident curtain silently returns one solid). The extended cylinder face itself constructs fine (`MakeFace_21(surface, on-surface wire)`) but `BRepAlgoAPI_Splitter` aborts the module on the periodic face tool (`___cxa_can_catch is not defined`) — the failing call. Surviving scope: `splitByPlane` gains an extended-planar-face source and an extruded-edge curtain source; cylindrical terminators stay out.
 - **If admitted (S):** `splitByPlane` gains `extendFace` and `extrudeEdges` sources, the form gains the two pick modes, and buckets record the `splitRegion` role like `splitFace`.
 - **Out of scope:** splitting by a free-standing surface the user models separately (that is a boolean with a sheet, already reachable).
 
