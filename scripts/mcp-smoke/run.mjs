@@ -9687,6 +9687,28 @@ try {
     assert(drilled.applied === 1, `drill upToFace applies (got ${JSON.stringify(drilled.report?.[0]?.diagnostic ?? "").slice(0, 160)})`);
     const drilledVol = (await call("get_mass_properties", { path: fuModel, entityId: "solid-0" })).volume;
     assert(Math.abs(drilledVol - 22000) < 1e-6, `drill upToFace removes exactly 2000 mm3 (got ${drilledVol})`);
+
+    // L1: extrude up to a curved (half-cylinder) terminator patch.
+    resetFu();
+    await callWithCleanRetry("apply_edit_ops", {
+      path: fuModel,
+      ops: [
+        { op: "addCylinder", center: [-20, 0, 20], axis: [1, 0, 0], radius: 10, height: 40 },
+        { op: "addBox", center: [20, 0, 30], size: [80, 60, 20] },
+        { op: "boolean", kind: "subtract", a: ["solid-0"], b: ["solid-1"] },
+        { op: "addRectangleProfile", center: [5, 5, 0], normal: [0, 0, 1], up: [0, 1, 0], width: 10, height: 10 },
+      ],
+    }, resetFu);
+    const termFace = await findFaceBy((f) => f.surfaceType === "cylinder" && f.center[2] < 20 && f.center[2] > 9);
+    const profFace2 = await findFaceBy((f) => Math.abs(f.area - 100) < 1e-6 && Math.abs(f.center[2]) < 1e-6);
+    assert(termFace !== null && profFace2 !== null, `curved terminator and profile faces found (term=${termFace} prof=${profFace2})`);
+    const curved = await callWithCleanRetry("apply_edit_ops", {
+      path: fuModel,
+      ops: [{ op: "extrude", profile: profFace2, dir: [0, 0, 1], upToFace: termFace }],
+    }, resetFu);
+    assert(curved.applied === 1, `curved up-to-face extrude applies (got ${JSON.stringify(curved.report?.[0]?.diagnostic ?? "").slice(0, 160)})`);
+    const sheetVol = (await call("get_mass_properties", { path: fuModel, entityId: "solid-1" })).volume;
+    assert(Math.abs(sheetVol - 1214.6018366025517) < 1e-3, `curved up-to-face sheet volume exact (got ${sheetVol})`);
   }
 
   // --- Mid-surface (roadmap "Mid-surface extraction") -----------------------

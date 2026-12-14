@@ -3435,6 +3435,59 @@ function buildFeatureSolid(oc: any, shape: any, op: EditOp, cleanup: Array<{ del
         // profile shares its sketch plane.
         let length = op.length;
         if (op.upToFace !== undefined) {
+          // Terminator kind decides the route: planar keeps the exact
+          // derived-length prism; curved uses overshoot ∩ under-face prism
+          // (probe 3.27 L1, relErr 3e-10 on the analytic fixture).
+          const termFace = collectFaces(oc, shape, cleanup)[faceIndex(op.upToFace)];
+          const termInfo = termFace ? faceSurfaceInfo(oc, termFace, cleanup) : null;
+          if (termInfo && termInfo.type !== "plane") {
+            const profInfo = faceSurfaceInfo(oc, faces[0], cleanup);
+            if (profInfo.type !== "plane" || !profInfo.params || profInfo.params.kind !== "plane") {
+              fail?.("up-to-face extrusion needs a planar profile face", "sketch a flat profile (Circle, Rectangle, Polygon) instead");
+              return null;
+            }
+            if (termInfo.type === "cylinder") {
+              const ad = keep(new oc.BRepAdaptor_Surface_2(termFace, true));
+              const span = Math.abs(ad.LastUParameter() - ad.FirstUParameter());
+              if (span >= 2 * Math.PI - 1e-6) {
+                fail?.(`up-to-face ${op.upToFace} is a full-wrap cylinder — section it first (split the face, then terminate on one patch)`);
+                return null;
+              }
+            }
+            const dirLen = Math.hypot(op.dir[0], op.dir[1], op.dir[2]);
+            if (!(dirLen > 0)) { fail?.("extrusion direction has zero length", "give a non-zero dir vector"); return null; }
+            const dn: Vec3 = [op.dir[0] / dirLen, op.dir[1] / dirLen, op.dir[2] / dirLen];
+            const p0 = profInfo.params.origin;
+            const tbb = bboxExtent(oc, termFace, cleanup);
+            let tMax = 0;
+            for (const cx of [tbb.min[0], tbb.max[0]]) for (const cy of [tbb.min[1], tbb.max[1]]) for (const cz of [tbb.min[2], tbb.max[2]]) {
+              tMax = Math.max(tMax, (cx - p0[0]) * dn[0] + (cy - p0[1]) * dn[1] + (cz - p0[2]) * dn[2]);
+            }
+            const diag = bboxDiagonal(oc, shape, cleanup);
+            const overshoot = tMax + diag * 0.1 + 1;
+            if (!(overshoot > 0)) {
+              fail?.(`up-to-face ${op.upToFace} lies behind the profile along the extrusion direction — it never meets the terminator`);
+              return null;
+            }
+            const prism = prismsForFaces(oc, faces, op.dir, overshoot, cleanup, fail);
+            if (!prism) return null;
+            const underVec = new oc.gp_Vec_4(-dn[0] * (overshoot + diag), -dn[1] * (overshoot + diag), -dn[2] * (overshoot + diag));
+            cleanup.push(underVec);
+            let under: any = null;
+            try {
+              under = keep(keep(new oc.BRepPrimAPI_MakePrism_1(termFace, underVec, false, true)).Shape());
+            } catch {
+              fail?.(`up-to-face ${op.upToFace}: building the under-terminator solid failed`);
+              return null;
+            }
+            const common = keep(new oc.BRepAlgoAPI_Common_3(prism, under));
+            if (!common.IsDone()) {
+              fail?.(`up-to-face ${op.upToFace}: the overshoot intersection did not complete`);
+              return null;
+            }
+            const tool = keep(common.Shape());
+            return finishThin(oc, op, tool, cleanup);
+          }
           const derived = extrudeLengthUpToFace(oc, shape, faces[0], op, cleanup, fail);
           if (derived === null) return null;
           length = derived;
