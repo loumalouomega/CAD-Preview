@@ -78,6 +78,7 @@ import { PassagesPanel } from "./passagesPanel";
 import { PrintabilityPanel } from "./printabilityPanel";
 import { DraftPanel } from "./draftPanel";
 import { CurvaturePanel, type CurvatureFaceFact, type CurvatureField } from "./curvaturePanel";
+import { SheetMetalPanel } from "./sheetMetalPanel";
 import { emitPrimitiveOps } from "../primitiveEmit";
 import { fitConstructionPlane, fitOpForKind, fitStoreWarning } from "../fitMapping";
 import { validateEditOp, GUIDE_KINDS, COINCIDENT_CURVE_KINDS, curveEndpointSlots, getVec3Slot } from "../editOps";
@@ -2960,6 +2961,29 @@ function setCurvatureEligible(eligible: boolean): void {
     curvatureOverlayShown = false;
     curvatureCache = null;
   }
+}
+
+// Sheet-metal panel (roadmap "Sheet-metal flat pattern of an imported
+// part"): facts + inline SVG outline from a host sheetRequest; the K
+// field is read at Check time and the host recomputes per request.
+let sheetRequestId: string | null = null;
+let sheetPanelEligible = false;
+const sheetPanel = new SheetMetalPanel(document.getElementById("sheet-panel")!, {
+  onCheck: (kFactor) => {
+    const requestId = `${Date.now()}-${Math.random()}`;
+    sheetRequestId = requestId;
+    sheetPanel.setBusy(true);
+    sheetPanel.renderMessage("Developing…");
+    post({ type: "sheetRequest", requestId, kFactor });
+  },
+  onClear: () => {
+    sheetPanel.renderMessage("Click Check to detect the bends and develop the flat pattern at your K-factor.");
+  },
+});
+
+function setSheetEligible(eligible: boolean): void {
+  sheetPanel.setEligible(eligible);
+  if (!eligible) sheetRequestId = null;
 }
 
 function setDraftEligible(eligible: boolean): void {
@@ -7510,6 +7534,10 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
           curvaturePanelEligible = true;
           setCurvatureEligible(true);
         }
+        if (!sheetPanelEligible) {
+          sheetPanelEligible = true;
+          setSheetEligible(true);
+        }
         meshingPanel.setMeshioOpsAvailable(false); // B-rep has exact geometry — no meshio mesh model
         clashPanel.setEligible(true); // exact booleans exist only for B-rep
         clearClashResults(); // re-tessellation may renumber the ids results name
@@ -7652,6 +7680,8 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
       setDraftEligible(draftPanelEligible);
       curvaturePanelEligible = false;
       setCurvatureEligible(false); // a mesh has no analytic surfaces to evaluate
+      sheetPanelEligible = false;
+      setSheetEligible(false); // a mesh has no analytic bends to develop
       setMeshHealthEligibility(COMPARABLE_MESH_FORMATS.has(msg.format) ? (msg.format as MeshParseFormat) : null);
       meshingPanel.setMeshioOpsAvailable(false); // native mesh has no meshio++ mesh model
       clashPanel.setEligible(false); // no exact boolean geometry for a mesh
@@ -7680,6 +7710,8 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
       setDraftEligible(true);
       curvaturePanelEligible = false;
       setCurvatureEligible(false); // a meshio boundary has no analytic surfaces
+      sheetPanelEligible = false;
+      setSheetEligible(false); // a meshio boundary has no analytic bends
       // Mesh-ops needs a meshio++ mesh model — every loadMeshBytes source has
       // one except OpenFOAM (geometry-only case staging, no readMesh path).
       meshingPanel.setMeshioOpsAvailable(msg.sourceFormat !== "openfoam");
@@ -8399,6 +8431,23 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
       curvatureRequestId = null;
       curvaturePanel.setBusy(false);
       curvaturePanel.renderMessage(msg.message, true);
+      break;
+    case "sheetResult": {
+      if (msg.requestId !== sheetRequestId) break; // stale — a newer check/load superseded it
+      sheetRequestId = null;
+      sheetPanel.setBusy(false);
+      if (!msg.supported) {
+        sheetPanel.renderMessage(msg.reason ?? "Sheet-metal unfolding refused.", true);
+      } else if (msg.facts && msg.outline) {
+        sheetPanel.render(msg.facts, msg.kFactor, msg.outline, msg.bendLines ?? []);
+      }
+      break;
+    }
+    case "sheetError":
+      if (msg.requestId !== sheetRequestId) break;
+      sheetRequestId = null;
+      sheetPanel.setBusy(false);
+      sheetPanel.renderMessage(msg.message, true);
       break;
     case "printabilityError":
       if (msg.requestId !== printabilityRequestId) break;

@@ -412,6 +412,21 @@ export function viewerBodyHtml(): string {
         </div>
         <div id="curvature-body"></div>
       </div>
+      <div id="sheet-panel" class="side-section" hidden>
+        <div id="sheet-header" class="panel-header">
+          <button class="panel-chevron" type="button" aria-expanded="true" title="Collapse section">${glyph("chevronDown")}</button>
+          <span class="panel-icon" aria-hidden="true">${glyph("layersDim")}</span>
+          <span id="sheet-title" class="panel-title">Sheet metal</span>
+          <div id="sheet-actions">
+            <button id="sheet-check" title="Detect the bends of this folded part and develop its flat pattern at your K-factor">${icon("generate")} Check</button>
+            <button id="sheet-clear" title="Remove the flat-pattern preview">Clear</button>
+          </div>
+        </div>
+        <div id="sheet-options">
+          <label title="Bend-allowance K factor (0 to 1): each bend strip is (r + K·t) per radian wide. The flat length is exact for your K, not detected from the part">K <input id="sheet-k" type="text" inputmode="decimal" size="4" value="0.5" /></label>
+        </div>
+        <div id="sheet-body"></div>
+      </div>
       <div class="advanced-subhead">Library</div>
       <div id="macros-panel" class="side-section">
         <div id="macros-header" class="panel-header">

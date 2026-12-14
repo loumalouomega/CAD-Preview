@@ -375,8 +375,8 @@ try {
   assert(capsText.length > 100, "resources/read cad-preview://capabilities returns JSON text");
 
   const tools = (await request("tools/list", {})).tools.map((t) => t.name);
-  assert(tools.length === 120, `tools/list exposes 120 tools (got ${tools.length}: ${tools.join(", ")})`);
-  for (const t of ["select_entities", "check_draft", "check_printability", "list_workspace_models", "check_interference_all", "generate_bom", "generate_hole_table", "render_ops_prefix", "check_tolerance", "inspect_meshio_fields", "pin_annotation", "import_svg", "save_mesh_preset", "list_mesh_presets", "apply_mesh_preset", "compare_mesh_refinement", "export_tessellated_stl", "estimate_mesh_budget", "analyze_passages", "measure_mesh_deviation", "save_sheet_template", "list_sheet_templates", "batch_export", "check_handoff_manifest", "generate_prep_report", "job_status", "job_cancel", "check_brep_health", "list_scad_parameters", "convert_scad", "list_layers", "set_layer", "assign_layer", "segment_mesh_surface", "fit_mesh_to_cad", "mesh_cad_surface", "check_mesh_conformity", "find_mesh_intersections", "measure_mesh_thickness", "select_mesh_region", "analyze_surface_geometry", "mesh_adjacency", "register_meshes", "measure_mesh", "analyze_deviation", "register_landmarks", "find_symmetry_plane", "auto_align_scan", "mesh_sections", "mesh_silhouette", "fit_mesh_curves", "clip_mesh", "offset_mesh_surface", "flip_mesh_normals", "remove_mesh_islands", "constrain_primitives", "write_step_elements", "profile_to_solid", "fit_cad_iterate", "project_to_cad", "grow_prism_layers", "iga_sample", "iga_refine", "iga_evaluate", "check_mesh_quality", "set_configuration", "naca_section", "wing_from_sections", "create_wake_region", "inspect_step_pmi", "extract_flow_volume", "check_curvature"]) {
+  assert(tools.length === 121, `tools/list exposes 121 tools (got ${tools.length}: ${tools.join(", ")})`);
+  for (const t of ["select_entities", "check_draft", "check_printability", "list_workspace_models", "check_interference_all", "generate_bom", "generate_hole_table", "render_ops_prefix", "check_tolerance", "inspect_meshio_fields", "pin_annotation", "import_svg", "save_mesh_preset", "list_mesh_presets", "apply_mesh_preset", "compare_mesh_refinement", "export_tessellated_stl", "estimate_mesh_budget", "analyze_passages", "measure_mesh_deviation", "save_sheet_template", "list_sheet_templates", "batch_export", "check_handoff_manifest", "generate_prep_report", "job_status", "job_cancel", "check_brep_health", "list_scad_parameters", "convert_scad", "list_layers", "set_layer", "assign_layer", "segment_mesh_surface", "fit_mesh_to_cad", "mesh_cad_surface", "check_mesh_conformity", "find_mesh_intersections", "measure_mesh_thickness", "select_mesh_region", "analyze_surface_geometry", "mesh_adjacency", "register_meshes", "measure_mesh", "analyze_deviation", "register_landmarks", "find_symmetry_plane", "auto_align_scan", "mesh_sections", "mesh_silhouette", "fit_mesh_curves", "clip_mesh", "offset_mesh_surface", "flip_mesh_normals", "remove_mesh_islands", "constrain_primitives", "write_step_elements", "profile_to_solid", "fit_cad_iterate", "project_to_cad", "grow_prism_layers", "iga_sample", "iga_refine", "iga_evaluate", "check_mesh_quality", "set_configuration", "naca_section", "wing_from_sections", "create_wake_region", "inspect_step_pmi", "extract_flow_volume", "check_curvature", "unfold_sheet_metal"]) {
     assert(tools.includes(t), `tools/list exposes ${t}`);
   }
 
@@ -9514,6 +9514,45 @@ try {
 
     const meshCurv = await call("check_curvature", { path: path.join(ROOT, "examples", "STL", "cube.stl") });
     assert(meshCurv.supported === false, `check_curvature refuses a mesh-format source (got ${JSON.stringify(meshCurv).slice(0, 120)})`);
+  }
+
+  // --- Sheet-metal flat pattern (roadmap "Sheet-metal flat pattern") -------
+  //
+  // Authored fixtures (probe constructions): L legs 50/40 t=2 r3/R5 → flat
+  // 80 + (3+K·2)·pi/2; U base 60 legs 40 → 120 + 2·that. DXF carries CUT +
+  // BEND layers; bull refuses (no cylinders); source bytes unchanged.
+  {
+    const sheetL = path.join(ROOT, "examples", "STP", "sheet-l-bracket.stp");
+    const sheetU = path.join(ROOT, "examples", "STP", "sheet-u-channel.stp");
+    const flatOut = path.join(dir, "sheet-l-flat.dxf");
+    const resetSheet = () => fs.rmSync(flatOut, { force: true });
+    resetSheet();
+    const lBytesBefore = fs.readFileSync(sheetL);
+    const flatL = await callWithCleanRetry("unfold_sheet_metal", { path: sheetL, outputPath: flatOut }, resetSheet);
+    assert(flatL.supported === true && flatL.written === flatOut, `L flat pattern written (got ${JSON.stringify(flatL).slice(0, 160)})`);
+    assert(flatL.thicknessMm === 2 && flatL.bends.length === 1 && flatL.bends[0].innerRadiusMm === 3 && flatL.bends[0].outerRadiusMm === 5 && Math.abs(flatL.bends[0].angleDeg - 90) < 1e-9, `L bend facts (got ${JSON.stringify(flatL.bends)})`);
+    const ba5 = (3 + 0.5 * 2) * Math.PI / 2;
+    assert(Math.abs(flatL.flatLengthMm - (80 + ba5)) < 1e-9, `L flat length exact at K=0.5 (got ${flatL.flatLengthMm})`);
+    assert(flatL.flatWidthMm === 20 && flatL.flangeCount === 2, `L flat width/flanges (got ${flatL.flatWidthMm}/${flatL.flangeCount})`);
+    const dxf = fs.readFileSync(flatOut, "utf8");
+    assert(dxf.includes("CUT") && dxf.includes("BEND") && dxf.includes("LWPOLYLINE"), "the DXF carries the CUT outline and BEND lines");
+    assert(fs.readFileSync(sheetL).equals(lBytesBefore), "the source bytes are unchanged by unfold_sheet_metal");
+
+    const flatL33 = await call("unfold_sheet_metal", { path: sheetL, kFactor: 0.33 });
+    assert(Math.abs(flatL33.flatLengthMm - (80 + (3 + 0.33 * 2) * Math.PI / 2)) < 1e-9, `L flat length exact at K=0.33 (got ${flatL33.flatLengthMm})`);
+
+    const again = await callTolerant("unfold_sheet_metal", { path: sheetL, outputPath: flatOut });
+    assert(again.error !== undefined && /already exists/.test(again.error), `an existing DXF output is refused (got ${JSON.stringify(again).slice(0, 160)})`);
+
+    const flatU = await call("unfold_sheet_metal", { path: sheetU });
+    assert(flatU.supported === true && flatU.bends.length === 2 && flatU.flangeCount === 3, `U detects two bends over three flanges (got ${JSON.stringify(flatU).slice(0, 200)})`);
+    assert(Math.abs(flatU.flatLengthMm - (120 + 2 * ba5)) < 1e-9, `U flat length exact (got ${flatU.flatLengthMm})`);
+
+    const bullFlat = await call("unfold_sheet_metal", { path: path.join(ROOT, "examples", "STP", "bull.stp") });
+    assert(bullFlat.supported === false && bullFlat.warnings.some((w) => /no sheet-metal bends/.test(w)), `bull refuses by name (got ${JSON.stringify(bullFlat).slice(0, 200)})`);
+
+    const meshFlat = await call("unfold_sheet_metal", { path: path.join(ROOT, "examples", "STL", "cube.stl") });
+    assert(meshFlat.supported === false, `unfold_sheet_metal refuses a mesh-format source (got ${JSON.stringify(meshFlat).slice(0, 120)})`);
   }
 
   // --- Loft takeoff (roadmap "Loft takeoff by resampled intermediates") ------

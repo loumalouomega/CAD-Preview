@@ -208,6 +208,7 @@ const INSPECT_GROUPS: RibbonGroup[] = [
       panel("clash-panel", "Clash", "Check Parts for overlap and clearance"),
       panel("draft-panel", "Draft", "Draft and undercut analysis along a pull direction"),
       panel("curvature-panel", "Curvature", "Principal-curvature colour map and minimum radius per face"),
+      panel("sheet-panel", "Sheet metal", "Develop a folded part's flat pattern at your K-factor"),
       panel("printability-panel", "Printability", "Overhang, wall thickness and build-plate fit"),
       panel("brep-health-panel", "B-rep Health", "Validity check on the edited model"),
       panel("passages-panel", "Passages", "Annular gaps and slots against the mesh size"),

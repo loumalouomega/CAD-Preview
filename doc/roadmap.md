@@ -111,6 +111,8 @@ Existing implementation references were checked against the repository where not
 
 **Probed 2026-12-14 (sheet-metal flat pattern pass; admitted as Ready product work).** Extension, not a planning review: nothing was re-ranked and no other open ID changed. 3.19 (sheet-metal flat pattern of an imported part) **passed**: coaxial bend-pair detection (Δr = t exactly) and outer-skin straights reproduce the analytic flat length at K = 0.33 and K = 0.5 with zero error on authored L/U fixtures, rigid flange rotation lands coplanar with straights preserved, and the refusal legs (bull.stp, variable thickness, sphere bend, closed tube) all refuse by name. It moved to Ready product work as 2.10 with its anchor unchanged (probe `occt-sheet-metal.ts`).
 
+**Closed 2026-12-14 (sheet-metal flat pattern).** Extension, not a planning review: nothing was re-ranked and no other open ID changed. 2.10 shipped: `src/sheetMetal.ts` (pure `analyzeSheetMetal` pairing/chain/outline core + kernel classification) behind the headless `unfold_sheet_metal` tool (121 tools; DXF via `flatPatternDxf` with CUT/BEND layers) and an Advanced ▸ Analysis panel with an inline SVG outline — single parallel-bend chain only, K a labelled caller input, refusals returned by name. `mcp:smoke` pins both authored fixtures live (L flat 86.283… at K=0.5, 85.749… at K=0.33; U 132.566…), the DXF layers, bull's refusal, and source immutability.
+
 Everything previously shipped is tracked in `CHANGELOG.md`, and `AGENTS.md` holds the invariants, traps and verified kernel facts that a future change could break (not per-feature history, which lives in git) — this page is for what's **not** built yet, plus the Non-goals that record why a direction was rejected so it isn't re-proposed.
 
 ## How this file works
@@ -523,14 +525,6 @@ These are outcome groupings, not release numbers. Independent small items can sh
 - **Done so far:** [A cantilever beam](/tutorials/cantilever) — a 100 × 10 × 10 box, `FixedEnd` and `LoadFace` Parts, an optional steel density, and an MDPA export with a handoff manifest. `mcp:smoke` pins it on the live kernel: the beam's volume is exactly 10 000 mm³, and every node of each `SubModelPart` sits exactly on its end plane (x = −50 / +50).
 - **What is left (S):** the cross-repository check — open the exported `.mdpa` in VSCode-MDPA-Preview and confirm both SubModelParts populate. It needs that extension and is not exercised from this repository.
 - **Done when:** that check passes, and KKSS's tutorial links to the page.
-
-#### 2.10 Sheet-metal flat pattern of an imported part {#sheet-metal-flat-pattern}
-
-*Area: Geometry, Drawings. Effort: M. Admitted 2026-12-14 on probe `scripts/probe/examples/occt-sheet-metal.ts` (was 3.19; opencascade.js 1.1.1).*
-
-- **Probe result: PASS (2026-12-14), all legs.** Authored L-bracket and U-channel (box-minus-box + fillets, t=2, r=3/R=5) detect as coaxial cylinder pairs with Δr exactly t=2; outer-skin straights (plane faces tangent to the outer cylinder) sum to 80 / 120 exactly; flat length = straights + Σ(r + K·t)·θ matches analytic at K=0.33 and K=0.5 with error 0 on both fixtures; rigid rotation of a flange plane about the bend axis lands coplanar with its straight preserved exactly. Refusals observed by name: `bull.stp` (no cylinders — 36 freeform faces, zero pairs), variable thickness (walls 3/2 puts fillet axes 1 mm apart, no pair forms), sphere-cut bend (sphere face where the pair should be), closed square tube (4 pairs in a cycle). Theta comes from the adaptor's U-parameter span (V runs along the axis). Full call shapes in `AGENTS.md`.
-- **What ships:** an `unfold_sheet_metal` tool (facts: thickness, bend count/radii/angles, flat bounding box) writing DXF with bend lines on their own layer and a bend table, plus an Advanced ▸ Analysis panel previewing the flat pattern as a drawing — one kernel builder behind both. B-rep sources only; the refusals above ship as named diagnostics.
-- **Out of scope:** flanges, hems, reliefs, rips, refold, sheet-metal authoring rules.
 
 ### Probe-gated — establish feasibility before estimating
 

@@ -4695,7 +4695,7 @@ test("advanced: the group ships collapsed, hides its eleven children, and opens 
   const shut = await page.evaluate(() => {
     const ids = [
       "mass-panel", "clash-panel", "brep-health-panel", "mesh-health-panel", "surface-tools-panel", "region-fit-panel",
-      "primitives-panel", "passages-panel", "printability-panel", "draft-panel", "curvature-panel", "macros-panel", "standard-parts-panel",
+      "primitives-panel", "passages-panel", "printability-panel", "draft-panel", "curvature-panel", "sheet-panel", "macros-panel", "standard-parts-panel",
     ];
     return {
       collapsed: document.getElementById("advanced-group").classList.contains("collapsed"),
@@ -4711,13 +4711,13 @@ test("advanced: the group ships collapsed, hides its eleven children, and opens 
   assert(shut.collapsed, "the group starts collapsed");
   assert(shut.headerShown, "its header is still visible while collapsed");
   assert(!shut.bodyShown, "its body is hidden while collapsed");
-  assert(!shut.anyChildShown, "none of the thirteen children render while it is collapsed");
+  assert(!shut.anyChildShown, "none of the fourteen children render while it is collapsed");
   assert(shut.topLevel, "Components/Parts/Edits/FE Mesh stayed OUT of the group");
 
   // The badge must report availability, not the raw child count: on this
   // B-rep fixture Mesh Health and Region fit gate themselves out (Surface Tools shows for STEP).
   const badge = await page.evaluate(() => document.getElementById("advanced-count").textContent.trim());
-  assert(badge === "11 of 13", `the badge counts only the available children (got ${JSON.stringify(badge)})`);
+  assert(badge === "12 of 14", `the badge counts only the available children (got ${JSON.stringify(badge)})`);
 
   await openAdvanced(page);
   const open = await page.evaluate(() => ({
@@ -5636,6 +5636,80 @@ test("curvature: the hidden attribute genuinely hides the section", async (page)
     return el.getBoundingClientRect().height;
   });
   assert(height === 0, `#curvature-panel[hidden] renders nothing (got ${height}px)`);
+});
+
+test("sheet metal: Check posts the K-factor; facts and outline render; bad K, stale and refusal are honoured", async (page) => {
+  await populate(page);
+  await openAdvanced(page);
+  assert(await page.evaluate(() => document.getElementById("sheet-panel")?.offsetParent != null), "the Sheet metal section is available for a B-rep source");
+  const payload = {
+    supported: true,
+    kFactor: 0.5,
+    facts: {
+      thicknessMm: 2,
+      bends: [{ innerRadiusMm: 3, outerRadiusMm: 5, angleDeg: 90 }],
+      flangeCount: 2,
+      flatLengthMm: 86.2831853071796,
+      flatWidthMm: 20,
+    },
+    outline: [[0, 0], [86.2831853071796, 0], [86.2831853071796, 20], [0, 20]],
+    bendLines: [[[45, 0], [45, 20]], [[51.2831853071796, 0], [51.2831853071796, 20]]],
+  };
+  // A malformed K refuses in the panel and posts nothing.
+  await page.fill("#sheet-k", "2");
+  await page.click("#sheet-check");
+  await sleep(200);
+  assert(/between 0 and 1/.test(await page.evaluate(() => document.getElementById("sheet-body").textContent)), "an out-of-range K is refused in the panel");
+  assert((await page.evaluate(() => (window.__sent ?? []).filter((m) => m.type === "sheetRequest").length)) === 0, "the refused click posted nothing");
+
+  await page.fill("#sheet-k", "0.5");
+  await page.click("#sheet-check");
+  await sleep(200);
+  const req = await page.evaluate(() => (window.__sent ?? []).filter((m) => m.type === "sheetRequest").at(-1) ?? null);
+  assert(req !== null && req.kFactor === 0.5, `Check posts the K-factor (got ${JSON.stringify(req)})`);
+  await page.evaluate((id) => window.postMessage({ type: "sheetError", requestId: id, message: "boom" }, "*"), req.requestId);
+  await sleep(200);
+  assert(/boom/.test(await page.evaluate(() => document.getElementById("sheet-body").textContent)) && !(await page.evaluate(() => document.getElementById("sheet-check").disabled)), "an error reply is shown and re-enables Check");
+
+  await page.evaluate(([p]) => window.postMessage({ type: "sheetResult", requestId: "stale", ...p }, "*"), [payload]);
+  await sleep(150);
+  assert(!/flat 86/.test(await page.evaluate(() => document.getElementById("sheet-body").textContent)), "a stale reply renders nothing");
+
+  await page.click("#sheet-check");
+  const req2 = await page.evaluate(() => (window.__sent ?? []).filter((m) => m.type === "sheetRequest").at(-1));
+  await page.evaluate(([id, p]) => window.postMessage({ type: "sheetResult", requestId: id, ...p }, "*"), [req2.requestId, payload]);
+  await sleep(250);
+  const view = await page.evaluate(() => ({
+    head: document.querySelector("#sheet-body .printability-message")?.textContent ?? "",
+    bendRow: document.querySelector("#sheet-body .printability-row .printability-facts")?.textContent ?? "",
+    hasSvg: document.querySelector("#sheet-body svg.sheet-outline-svg polygon") !== null,
+    dashLines: document.querySelectorAll("#sheet-body svg line").length,
+  }));
+  assert(/2 flanges · 1 bend · wall 2 mm — flat 86\.28 × 20 mm at K=0\.5/.test(view.head), `the header reports the flat size for this K (got ${JSON.stringify(view.head)})`);
+  assert(/inner r3 · outer r5 · 90°/.test(view.bendRow), `the bend row carries its radii and angle (got ${JSON.stringify(view.bendRow)})`);
+  assert(view.hasSvg && view.dashLines === 2, `the outline SVG renders with both bend lines (got svg=${view.hasSvg} lines=${view.dashLines})`);
+
+  // A refusal renders as an error message naming the reason.
+  await page.click("#sheet-check");
+  const req3 = await page.evaluate(() => (window.__sent ?? []).filter((m) => m.type === "sheetRequest").at(-1));
+  await page.evaluate((id) => window.postMessage({ type: "sheetResult", requestId: id, supported: false, reason: "no sheet-metal bends detected", kFactor: 0.5 }, "*"), req3.requestId);
+  await sleep(200);
+  assert(/no sheet-metal bends detected/.test(await page.evaluate(() => document.getElementById("sheet-body").textContent)), "a refusal renders its reason");
+
+  await page.click("#sheet-clear");
+  await sleep(150);
+  assert(!(await page.evaluate(() => window.__sent.some((m) => m.type === "error"))), "Clear raises no error");
+});
+
+test("sheet metal: the hidden attribute genuinely hides the section", async (page) => {
+  await populate(page);
+  await openAdvanced(page);
+  const height = await page.evaluate(() => {
+    const el = document.getElementById("sheet-panel");
+    el.hidden = true;
+    return el.getBoundingClientRect().height;
+  });
+  assert(height === 0, `#sheet-panel[hidden] renders nothing (got ${height}px)`);
 });
 
 test("primitives: reply renders recognized + unrecognized rows; a stale reply is ignored", async (page) => {

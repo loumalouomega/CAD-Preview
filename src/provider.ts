@@ -4041,6 +4041,46 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
         return;
       }
 
+      if (msg.type === "sheetRequest") {
+        try {
+          if (!route) throw new Error("Unsupported file type.");
+          if (route.strategy !== "occt") throw new Error("Sheet-metal unfolding is B-rep only — mesh sources have no analytic bends to develop.");
+          const scadWarnings: string[] = [];
+          const src = await this.readOcctSource(document.uri, route.format, scadWarnings);
+          for (const w of scadWarnings) post({ type: "status", text: w });
+          const result = await docPipeline.unfoldSheetMetal(
+            this.context.extensionPath,
+            src.bytes,
+            src.format as Extract<CadFormat, "step" | "iges" | "brep" | "csg">,
+            resolvePlaneRefs(replayTail(effectiveEdits(), currentBakedThrough), currentPlanes).ops,
+            { kFactor: msg.kFactor }
+          );
+          for (const w of result.warnings) post({ type: "status", text: w });
+          if (!result.supported) {
+            post({ type: "sheetResult", requestId: msg.requestId, supported: false, reason: result.reason, kFactor: msg.kFactor });
+          } else {
+            post({
+              type: "sheetResult",
+              requestId: msg.requestId,
+              supported: true,
+              kFactor: msg.kFactor,
+              facts: {
+                thicknessMm: result.facts.thicknessMm,
+                bends: result.facts.bends.map((b) => ({ innerRadiusMm: b.innerRadiusMm, outerRadiusMm: b.outerRadiusMm, angleDeg: b.angleDeg })),
+                flangeCount: result.facts.flangeCount,
+                flatLengthMm: result.facts.flatLengthMm,
+                flatWidthMm: result.facts.flatWidthMm,
+              },
+              outline: result.outline,
+              bendLines: result.bendLines,
+            });
+          }
+        } catch (err) {
+          post({ type: "sheetError", requestId: msg.requestId, message: (err as Error).message });
+        }
+        return;
+      }
+
       if (msg.type === "printabilityRequest") {
         try {
           if (!route) throw new Error("Unsupported file type.");

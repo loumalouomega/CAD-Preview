@@ -93,6 +93,7 @@ import {
   inspectStepPmiTool,
   extractFlowVolumeTool,
   checkCurvatureTool,
+  unfoldSheetMetalTool,
   pinAnnotation,
   saveMeshPreset,
   listMeshPresets,
@@ -276,6 +277,21 @@ const FAKE_CURVATURE_RESULT = {
     { faceId: "face-0", minRadiusMm: 10, samples: 100, undefinedSamples: 2 },
     { faceId: "face-1", minRadiusMm: null, samples: 50, undefinedSamples: 0 },
   ],
+  warnings: [],
+};
+
+const FAKE_SHEET_RESULT: import("./sheetMetal").SheetUnfoldResult = {
+  supported: true,
+  facts: {
+    thicknessMm: 2,
+    bends: [{ innerRadiusMm: 3, outerRadiusMm: 5, angleDeg: 90, axisPoint: [5, 0, 5], axisDirection: [0, 1, 0] }],
+    flangeCount: 2,
+    flatLengthMm: 86.2831853071796,
+    flatWidthMm: 20,
+  },
+  outline: [[0, 0], [86.2831853071796, 0], [86.2831853071796, 20], [0, 20]],
+  bendLines: [[[45, 0], [45, 20]], [[51.2831853071796, 0], [51.2831853071796, 20]]],
+  dxf: "0\nSECTION\n",
   warnings: [],
 };
 
@@ -769,6 +785,7 @@ function fakePipeline(overrides: Partial<Pipeline> = {}): Pipeline {
     readStepPmiFacts: vi.fn(async () => null),
     extractFlowVolumeModel: vi.fn(async () => FAKE_FLOW_VOLUME_RESULT),
     computeCurvature: vi.fn(async () => FAKE_CURVATURE_RESULT),
+    unfoldSheetMetal: vi.fn(async () => FAKE_SHEET_RESULT),
     ...overrides,
   } as Pipeline;
 }
@@ -4796,6 +4813,55 @@ describe("check_curvature", () => {
     const result = await checkCurvatureTool(ctx(pipeline), { path: stlModel });
     expect(result.supported).toBe(false);
     expect(pipeline.computeCurvature).not.toHaveBeenCalled();
+  });
+});
+
+describe("unfold_sheet_metal", () => {
+  it("returns facts and writes the DXF to a new file", async () => {
+    const pipeline = fakePipeline({ unfoldSheetMetal: vi.fn(async () => FAKE_SHEET_RESULT) });
+    const outputPath = path.join(dir, "flat.dxf");
+    const result = await unfoldSheetMetalTool(ctx(pipeline), { path: stpModel, outputPath, kFactor: 0.33 });
+    expect(result.supported).toBe(true);
+    if (!result.supported) return;
+    expect(result.kFactor).toBe(0.33);
+    expect(result.thicknessMm).toBe(2);
+    expect(result.bends).toHaveLength(1);
+    expect(result.written).toBe(outputPath);
+    expect(pipeline.unfoldSheetMetal).toHaveBeenCalledWith(dir, expect.any(Uint8Array), "step", [], { kFactor: 0.33 });
+    const dxf = await fs.readFile(outputPath, "utf8");
+    expect(dxf).toBe(FAKE_SHEET_RESULT.dxf);
+  });
+
+  it("defaults kFactor to 0.5 and writes nothing without outputPath", async () => {
+    const pipeline = fakePipeline({ unfoldSheetMetal: vi.fn(async () => FAKE_SHEET_RESULT) });
+    const result = await unfoldSheetMetalTool(ctx(pipeline), { path: stpModel });
+    expect(result.supported).toBe(true);
+    if (!result.supported) return;
+    expect(result.kFactor).toBe(0.5);
+    expect("written" in result).toBe(false);
+    expect(pipeline.unfoldSheetMetal).toHaveBeenCalledWith(dir, expect.any(Uint8Array), "step", [], { kFactor: 0.5 });
+  });
+
+  it("passes a kernel refusal through as supported:false with the reason", async () => {
+    const pipeline = fakePipeline({
+      unfoldSheetMetal: vi.fn(async () => ({ supported: false as const, reason: "no sheet-metal bends detected (no coaxial cylinder pairs) — x", warnings: [] })),
+    });
+    const result = await unfoldSheetMetalTool(ctx(pipeline), { path: stpModel });
+    expect(result.supported).toBe(false);
+    expect(result.warnings.some((w) => /no sheet-metal bends/.test(w))).toBe(true);
+  });
+
+  it("refuses a mesh source, an out-of-range K, and over source/existing outputs before the pipeline", async () => {
+    const pipeline = fakePipeline({ unfoldSheetMetal: vi.fn(async () => FAKE_SHEET_RESULT) });
+    const c = ctx(pipeline);
+    const mesh = await unfoldSheetMetalTool(c, { path: stlModel });
+    expect(mesh.supported).toBe(false);
+    await expect(unfoldSheetMetalTool(c, { path: stpModel, kFactor: 1.5 })).rejects.toThrow(/between 0 and 1/);
+    await expect(unfoldSheetMetalTool(c, { path: stpModel, outputPath: stpModel })).rejects.toThrow(/source/i);
+    const existing = path.join(dir, "exists.dxf");
+    await fs.writeFile(existing, "x");
+    await expect(unfoldSheetMetalTool(c, { path: stpModel, outputPath: existing })).rejects.toThrow(/already exists/);
+    expect(pipeline.unfoldSheetMetal).not.toHaveBeenCalled();
   });
 });
 

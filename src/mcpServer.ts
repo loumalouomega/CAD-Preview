@@ -149,6 +149,7 @@ import {
   inspectStepPmiTool,
   extractFlowVolumeTool,
   checkCurvatureTool,
+  unfoldSheetMetalTool,
   generateMeshTool,
   exportMeshTool,
   cadJobStatusTool,
@@ -2692,6 +2693,20 @@ server.registerTool(
     inputSchema: { path: modelPath },
   },
   wrap((args: { path: string }) => checkCurvatureTool(ctx, args))
+);
+
+server.registerTool(
+  "unfold_sheet_metal",
+  {
+    description:
+      "Develop a constant-thickness folded B-rep part (planar flanges joined by cylindrical bends) into its flat pattern: returns thickness, per-bend radii/angles, flat length/width for the caller's kFactor (default 0.5, bend allowance (r + K t) theta) and the outline polygon; with outputPath it also writes the DXF (outline on CUT layer, bend tangent lines on BEND) to that new file. Refusals — non-sheet part, variable thickness, non-cylindrical bends, closed profile, branching/non-parallel bends — return supported:false with the reason.",
+    inputSchema: {
+      path: modelPath,
+      outputPath: z.string().optional().describe("Absolute path of the new DXF file to write (must not be the source path; refused if it exists)"),
+      kFactor: z.number().optional().describe("Bend-allowance K factor between 0 and 1 (default 0.5); the flat length is exact for this K"),
+    },
+  },
+  wrap((args: { path: string; outputPath?: string; kFactor?: number }) => unfoldSheetMetalTool(ctx, args))
 );
 
 const presetLibraryPath = z.string().describe("Absolute path to the mesh-preset library JSON file (you name it; it is created on first save)");

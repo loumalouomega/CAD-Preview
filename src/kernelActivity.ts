@@ -104,6 +104,7 @@ export const KERNELS_BY_FUNCTION: Record<keyof DocumentPipeline, readonly Kernel
   readStepPmiFacts: O,
   extractFlowVolumeModel: O,
   computeCurvature: O,
+  unfoldSheetMetal: O,
   readMeshioFieldValues: M,
   checkMeshHealth: O,
   checkBrepHealth: O, // OCCT always; meshio++ only with the opt-in sampled self-intersection — listed by what it DEFINITELY touches

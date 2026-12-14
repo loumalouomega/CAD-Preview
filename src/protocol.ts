@@ -929,6 +929,26 @@ export type HostToWebview =
       isoLines?: string;
     }
   | { type: "curvatureError"; requestId: string; message: string }
+  /** Sheet-metal flat pattern (roadmap "Sheet-metal flat pattern of an imported part"):
+   * bend/flat facts plus the developed outline polygon and bend tangent lines
+   * (sheet millimetres), or a named refusal reason. */
+  | {
+      type: "sheetResult";
+      requestId: string;
+      supported: boolean;
+      reason?: string;
+      kFactor: number;
+      facts?: {
+        thicknessMm: number;
+        bends: Array<{ innerRadiusMm: number; outerRadiusMm: number; angleDeg: number }>;
+        flangeCount: number;
+        flatLengthMm: number;
+        flatWidthMm: number;
+      };
+      outline?: Array<[number, number]>;
+      bendLines?: Array<[[number, number], [number, number]]>;
+    }
+  | { type: "sheetError"; requestId: string; message: string }
   /** FE Mesh quality gate (roadmap "meshio++ check_quality as a caller-supplied quality gate"):
    * meshio++'s `checkQuality` over the LAST generated mesh, against the
    * caller's threshold text. Facts only (see `QualityGateResult`); same
@@ -1276,6 +1296,8 @@ export type WebviewToHost =
   | { type: "draftRequest"; requestId: string; pull: string; minDraftDeg?: number; twoSided?: boolean; stl?: string }
   /** Curvature panel check: overlay arrays + iso-lines computed host-side for the current document (B-rep only). */
   | { type: "curvatureRequest"; requestId: string }
+  /** Sheet-metal panel check: develop the flat pattern at the caller's K-factor (B-rep only). */
+  | { type: "sheetRequest"; requestId: string; kFactor: number }
   | { type: "printabilityRequest"; requestId: string; process?: string; plate?: string; up: Axis; overhangLimitDeg?: number; stl?: string }
   /** FE Mesh ▸ Quality gate: gate the last generated mesh (the host keeps its
    * MSH text per document) against `require`. The host answers with

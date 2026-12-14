@@ -348,6 +348,34 @@ class DxfEntityWriter {
 }
 
 /**
+ * Serializes a sheet-metal flat pattern (roadmap "Sheet-metal flat pattern
+ * of an imported part") as DXF: the developed outline as one closed
+ * LWPOLYLINE on layer `CUT`, each bend's two tangent lines on layer `BEND`.
+ * Coordinates are sheet millimetres in this writer's Y-down input frame
+ * (written negated, matching `header`'s extents); the pattern is correct
+ * up to that Y mirror, which a flat pattern does not care about.
+ * `bendLines` are [x1, y1, x2, y2] segments in the same frame.
+ */
+export function flatPatternDxf(
+  outline: ReadonlyArray<readonly [number, number]>,
+  bendLines: ReadonlyArray<readonly [number, number, number, number]>,
+  options: { width: number; height: number; title?: string } = { width: 0, height: 0 }
+): string {
+  const w = new DxfEntityWriter();
+  w.header(options.title, { width: options.width, height: options.height });
+  w.layerTable([
+    { name: "CUT", color: "#ffffff" },
+    { name: "BEND", color: "#ff0000" },
+  ]);
+  w.beginEntities();
+  if (outline.length >= 3) w.chains("CUT", [{ points: outline.map(([x, y]) => [x, y] as [number, number]), closed: true }]);
+  if (bendLines.length > 0) {
+    w.lines("BEND", bendLines.map(([x1, y1, x2, y2]) => [[x1, y1], [x2, y2]] as [[number, number], [number, number]]));
+  }
+  return w.finish();
+}
+
+/**
  * The one chain-then-split step every entry point shares: exact-endpoint
  * chaining, singletons to LINE, everything else to LWPOLYLINE with circular
  * runs fitted to bulges / CIRCLE (`arcTolerance === 0` skips the fit).

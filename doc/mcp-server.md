@@ -334,7 +334,7 @@ Two op-model conventions worth knowing (the "Cheap thin-wrapper ops" feature):
 Generated from the live `server.registerTool` calls in `src/mcpServer.ts` (including injected `expectedRevision` and `configuration` parameters). Do not edit inside the markers by hand — run `npm run docs:gen` to update.
 
 <!-- GENERATED:MCP_TOOLS:START -->
-Total registered MCP tools: **120**.
+Total registered MCP tools: **121**.
 
 | Tool | Writes | Parameters | Summary |
 | --- | --- | --- | --- |
@@ -435,6 +435,7 @@ Total registered MCP tools: **120**.
 | `inspect_step_pmi` | no | `path` (string) | Read the PMI a STEP (AP242) file carries, as facts: dimension values with their tolerance bands (formatted text included), datum names, and the geometric-tolerance count (their values cannot be read in this build — counted, never valued). |
 | `extract_flow_volume` | yes | `path` (string), `outputPath` (string), `mode?` (`box` \\| `cshape` \\| `internal`), `upstream?` (number), `downstream?` (number), `lateral?` (number), `overwrite?` (boolean) | Write the fluid region around (or inside) a B-rep source as a NEW STEP file (outputPath, never the source) with a `<output>.parts.json` sidecar whose Parts are role-set by face classification (inlet/outlet/wall/far-field). |
 | `check_curvature` | no | `path` (string) | Per-face curvature facts for a B-rep source: minimum radius (smallest \|1/κ\| over defined samples; null for planes) with defined/undefined sample counts per face-N. |
+| `unfold_sheet_metal` | no | `path` (string), `outputPath?` (string), `kFactor?` (number) | Develop a constant-thickness folded B-rep part (planar flanges joined by cylindrical bends) into its flat pattern: returns thickness, per-bend radii/angles, flat length/width for the caller's kFactor (default 0.5, bend allowance (r + K t) theta) and the outline polygon; with outputPath it also writes the DXF (outline on CUT layer, bend tangent lines on BEND) to that new file. |
 | `list_scad_parameters` | no | `path` (string), `includeHidden?` (boolean) | List an OpenSCAD .scad file's Customizer parameters — the top-level `name = literal;` assignments before the first module/function, with their type, default, [Group] header, description comment and `// [min:max]` / `// [a, b:Label]` range or option list. |
 | `convert_scad` | no | `path` (string), `outputPath` (string), `parameters?` (object), `backend?` (string), `libraryPaths?` (string[]), `overwrite?` (boolean) | Evaluate an OpenSCAD .scad file with the bundled OpenSCAD WASM (falling back to the user-installed openscad binary for declined constructs) and write the resulting .csg to outputPath — optionally with Customizer parameter overrides (`parameters`, applied as `-D name=value`; see list_scad_parameters), a geometry backend (cgal \| manifold; manifold needs a recent OpenSCAD) and extra library folders (prepended to OPENSCADPATH, e.g. |
 | `save_mesh_preset` | yes | `libraryPath` (string), `name` (string), `options` (object), `unit?` (string), `engine?` (string), `description?` (string), `overwrite?` (boolean) | Save the given mesh options as a named, reusable preset in a library file — the meshing counterpart of save_parametric_script. |

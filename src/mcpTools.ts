@@ -435,6 +435,7 @@ export interface Pipeline {
   readStepPmiFacts: typeof import("./xcafPmiRead").readStepPmiFactsForBytes;
   extractFlowVolumeModel: typeof import("./flowVolume").extractFlowVolumeModel;
   computeCurvature: typeof import("./curvature").computeCurvature;
+  unfoldSheetMetal: typeof import("./sheetMetal").unfoldSheetMetal;
 }
 
 export interface ToolContext {
@@ -6964,6 +6965,70 @@ export async function checkCurvatureTool(ctx: ToolContext, params: { path: strin
     supported: true as const,
     faces: result.faces,
     faceCount: result.faces.length,
+    warnings: [...warnings, ...result.warnings],
+  };
+}
+
+// ---------------------------------------------------------------------------
+// unfold_sheet_metal (roadmap "Sheet-metal flat pattern of an imported part")
+//
+// Facts + optional DXF write: detects coaxial bend pairs (radii differ by
+// exactly the wall thickness) among planar flanges and develops the flat
+// pattern for the caller's K-factor. Refusals (non-sheet part, variable
+// thickness, non-cylindrical bend, closed profile, branching bends) come
+// back as supported:false with the reason, never a partial pattern.
+
+export async function unfoldSheetMetalTool(ctx: ToolContext, params: { path: string; outputPath?: string; kFactor?: number }) {
+  const modelPath = path.resolve(params.path);
+  const route = requireRoute(modelPath);
+  if (params.kFactor !== undefined && (!Number.isFinite(params.kFactor) || params.kFactor < 0 || params.kFactor > 1)) {
+    throw new Error(`kFactor must be between 0 and 1 (got ${params.kFactor}).`);
+  }
+  const kFactor = params.kFactor ?? 0.5;
+  if (route.strategy !== "occt") {
+    return {
+      format: route.format,
+      supported: false as const,
+      warnings: [`${route.format} has no analytic faces — sheet-metal unfolding is B-rep only.`],
+    };
+  }
+  const outputPath = params.outputPath ? path.resolve(params.outputPath) : undefined;
+  if (outputPath) {
+    assertNotSourcePath(modelPath, outputPath);
+    const exists = await fs.access(outputPath).then(() => true, () => false);
+    if (exists) throw new Error(`Output "${outputPath}" already exists — refusing to overwrite it.`);
+  }
+  const warnings: string[] = [];
+  const src = await readOcctSource(ctx, modelPath, route, warnings);
+  if (!src.ok) {
+    return { format: route.format, supported: false as const, warnings: [...warnings, src.reason] };
+  }
+  const { ops } = await readEditsResolved(modelPath);
+  const result = await ctx.pipeline.unfoldSheetMetal?.(ctx.extensionPath, src.bytes, src.format as BRepFormat, ops, { kFactor });
+  if (!result) throw new Error("Sheet-metal unfolding is unavailable in this pipeline.");
+  if (!result.supported) {
+    return { format: route.format, supported: false as const, kFactor, warnings: [...warnings, ...result.warnings, result.reason] };
+  }
+  let written: string | undefined;
+  let bytesWritten: number | undefined;
+  if (outputPath) {
+    if (!result.dxf) throw new Error("Sheet-metal unfolding produced no DXF output.");
+    const buf = Buffer.from(result.dxf, "utf8");
+    await fs.writeFile(outputPath, buf);
+    written = outputPath;
+    bytesWritten = buf.byteLength;
+  }
+  return {
+    format: route.format,
+    supported: true as const,
+    kFactor,
+    thicknessMm: result.facts.thicknessMm,
+    bends: result.facts.bends,
+    flangeCount: result.facts.flangeCount,
+    flatLengthMm: result.facts.flatLengthMm,
+    flatWidthMm: result.facts.flatWidthMm,
+    outline: result.outline,
+    ...(written !== undefined ? { written, bytes: bytesWritten } : {}),
     warnings: [...warnings, ...result.warnings],
   };
 }
