@@ -9612,6 +9612,83 @@ try {
     assert(tee.applied === 0 && /joins 3 members|three-member/.test(tee.report?.[0]?.diagnostic ?? ""), `three-member joint refuses by name (got ${JSON.stringify(tee).slice(0, 240)})`);
   }
 
+  // --- Queued follow-up extensions (roadmap 3.27 L3/L4/L5) ------------------
+  //
+  // L3: filletProfile rounds a line-to-arc corner (arc neighbours allowed).
+  // L4: splitFace with a two-segment polyline splits via the wire form.
+  // L5: drill upToFace derives its length from the terminator plane.
+  {
+    const fuModel = path.join(dir, "followups.brep");
+    const resetFu = () => {
+      fs.copyFileSync(path.join(ROOT, "examples", "BREP", "blank.brep"), fuModel);
+      for (const ext of [".edits.json", ".parts.json"]) fs.rmSync(`${fuModel}${ext}`, { force: true });
+    };
+    const findFaceBy = async (pred) => {
+      for (let i = 0; i < 24; i++) {
+        const f = await call("inspect", { path: fuModel, entityId: `face-${i}` }).catch(() => null);
+        if (f && pred(f)) return `face-${i}`;
+      }
+      return null;
+    };
+
+    resetFu();
+    await callWithCleanRetry("apply_edit_ops", {
+      path: fuModel,
+      ops: [
+        { op: "addLine", start: [-30, 0, 0], end: [0, 0, 0] },
+        { op: "addArc", center: [-10, 0, 0], normal: [0, 0, 1], radius: 10, startAngleDeg: 0, endAngleDeg: 90 },
+      ],
+    }, resetFu);
+    const arcFillet = await callWithCleanRetry("apply_edit_ops", {
+      path: fuModel,
+      ops: [{ op: "filletProfile", edges: ["edge-0", "edge-1"], radius: 2 }],
+    }, resetFu);
+    assert(arcFillet.applied === 1, `filletProfile rounds a line-to-arc corner (got ${JSON.stringify(arcFillet.report?.[0]?.diagnostic ?? arcFillet).slice(0, 160)})`);
+
+    resetFu();
+    await callWithCleanRetry("apply_edit_ops", {
+      path: fuModel,
+      ops: [
+        { op: "addBox", center: [50, 25, 5], size: [100, 50, 10] },
+        { op: "addLine", start: [0, 10, 10], end: [50, 25, 10] },
+        { op: "addLine", start: [50, 25, 10], end: [100, 10, 10] },
+      ],
+    }, resetFu);
+    const topFace = await findFaceBy((f) => Math.abs(f.area - 5000) < 1e-6 && Math.abs(f.center[2] - 10) < 1e-6);
+    assert(topFace !== null, "inspect finds the box top face");
+    // Segment edge ids by centre: seg1 centre (25,17.5,10), seg2 (75,17.5,10).
+    const segIds = [];
+    for (let i = 0; i < 20 && segIds.length < 2; i++) {
+      const f = await call("inspect", { path: fuModel, entityId: `edge-${i}` }).catch(() => null);
+      if (f && Math.abs(f.center[2] - 10) < 1e-6 && (Math.abs(f.center[0] - 25) < 1e-6 || Math.abs(f.center[0] - 75) < 1e-6)) segIds.push(`edge-${i}`);
+    }
+    assert(segIds.length === 2, `both polyline segments found (got ${segIds})`);
+    const splitRes = await callWithCleanRetry("apply_edit_ops", {
+      path: fuModel,
+      ops: [{ op: "splitFace", face: topFace, edgeIds: segIds }],
+    }, resetFu);
+    assert(splitRes.applied === 1, `wire-form splitFace splits (got ${JSON.stringify(splitRes.report?.[0]?.diagnostic ?? "").slice(0, 160)})`);
+
+    resetFu();
+    await callWithCleanRetry("apply_edit_ops", {
+      path: fuModel,
+      ops: [
+        { op: "addBox", center: [20, 15, 10], size: [40, 30, 20] },
+        { op: "addRectangleProfile", center: [20, 15, 25], normal: [0, 0, 1], up: [0, 1, 0], width: 10, height: 10 },
+      ],
+    }, resetFu);
+    const bottomFace = await findFaceBy((f) => Math.abs(f.area - 1200) < 1e-6 && Math.abs(f.center[2]) < 1e-6);
+    const profFace = await findFaceBy((f) => Math.abs(f.area - 100) < 1e-6 && Math.abs(f.center[2] - 25) < 1e-6);
+    assert(bottomFace !== null && profFace !== null, `terminator and profile faces found (bottom=${bottomFace} profile=${profFace})`);
+    const drilled = await callWithCleanRetry("apply_edit_ops", {
+      path: fuModel,
+      ops: [{ op: "drill", targets: ["solid-0"], profile: profFace, dir: [0, 0, -1], upToFace: bottomFace }],
+    }, resetFu);
+    assert(drilled.applied === 1, `drill upToFace applies (got ${JSON.stringify(drilled.report?.[0]?.diagnostic ?? "").slice(0, 160)})`);
+    const drilledVol = (await call("get_mass_properties", { path: fuModel, entityId: "solid-0" })).volume;
+    assert(Math.abs(drilledVol - 22000) < 1e-6, `drill upToFace removes exactly 2000 mm3 (got ${drilledVol})`);
+  }
+
   // --- Mid-surface (roadmap "Mid-surface extraction") -----------------------
   //
   // L-bracket fixture: sheet appends 3 faces totalling exactly the mean pair

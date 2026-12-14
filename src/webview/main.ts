@@ -4333,7 +4333,7 @@ function buildOpForPanelCore(id: PanelOpId, rawDraft: Record<string, unknown>): 
       if ("error" in profile) return { error: `${profile.error} to drill.` };
       const pick = pickOf(d);
       if ("pickError" in pick) return { error: pick.pickError };
-      return { op: withExprs({ op: "drill", targets: selVolumes, ...profile.operand, dir: d.dir, length: d.length, ...pick }) };
+      return { op: withExprs({ op: "drill", targets: selVolumes, ...profile.operand, dir: d.dir, ...(d.upToFace ? { upToFace: d.upToFace } : { length: d.length }), ...pick }) };
     }
 
     // ── holes ──

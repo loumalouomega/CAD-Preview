@@ -360,11 +360,12 @@ export interface AddSurfaceFromLinesOp { op: "addSurfaceFromLines"; edges: strin
  * through the target solids — a region prism subtracted per region, fused
  * into one tool when several are picked. `pick` narrows which enclosed
  * regions are cut (see {@link ProfileOperand}); `dir`/`length` shape the
- * prism exactly like {@link ExtrudeOp}'s explicit-length form (no `upToFace`
- * variant — a through-cut covers the drill use case, and the terminator form
- * stays a follow-up). B-rep only.
+ * prism exactly like {@link ExtrudeOp}'s explicit-length form, or
+ * `upToFace` (probe 3.27 L5) derives the length to a planar terminator
+ * plane by the same plane-distance math as extrude — exactly one of
+ * `length`/`upToFace`. B-rep only.
  */
-export interface DrillOp extends PickSpec { op: "drill"; targets: string[]; profile?: string; profileEdges?: string[]; dir: Vec3; length: number; }
+export interface DrillOp extends PickSpec { op: "drill"; targets: string[]; profile?: string; profileEdges?: string[]; dir: Vec3; length?: number; upToFace?: string; }
 /** Build a new solid by sewing the selected faces into a closed shell. */
 export interface AddVolumeFromSurfacesOp { op: "addVolumeFromSurfaces"; faces: string[]; }
 /** Translate the targets along `axis` so their bbox `extent` (min/center/max) lands at the absolute coordinate `to`. A no-op for a target already there. */
@@ -1207,6 +1208,10 @@ function validateEditOpCore(raw: unknown): EditOp | null {
       // cannot know closedness), no `thin` (the outer/inner-cut path has no
       // rail form yet). A `face-N` smuggled in here would be a silently-wrong
       // operand, so the id SHAPE is refused up front like `profileEdges`.
+      // 3+ sections (probe 3.27 L2, 2026-12-14): BRepOffsetAPI_ThruSections
+      // exposes no guide setter in this build (enumerated: only
+      // AddWire/Wires), so lifting the 2-section limit needs the resampled
+      // route generalized per segment — not done; the limit stands.
       let guides: { guides: string[] } | Record<string, never> = {};
       if (o.guides !== undefined) {
         const g = asEdgeIdArray(o.guides);
@@ -1391,9 +1396,16 @@ function validateEditOpCore(raw: unknown): EditOp | null {
       const dir = asVec3(o.dir);
       const profile = asProfileOperand(o);
       const pick = asPick(o);
-      // Explicit length only (the extrude length-form shape, minus the
-      // terminator variant — a through-cut covers the drill use case).
       if (!(targets && dir && profile && pick)) return null;
+      // Length XOR upToFace (probe 3.27 L5): the terminator derives the
+      // length by the same plane-distance math as extrude upToFace.
+      const hasLength = o.length !== undefined;
+      const hasTerminator = o.upToFace !== undefined;
+      if (hasLength === hasTerminator) return null;
+      if (hasTerminator) {
+        const upToFace = asFaceId(o.upToFace);
+        return upToFace ? { op: "drill", targets, ...profile, dir, upToFace, ...pick } : null;
+      }
       return isFiniteNumber(o.length)
         ? { op: "drill", targets, ...profile, dir, length: o.length as number, ...pick }
         : null;

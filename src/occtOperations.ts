@@ -1201,7 +1201,23 @@ function drillCut(oc: any, shape: any, op: Extract<EditOp, { op: "drill" }>, cle
 
   const faces = featureProfileFaces(oc, shape, op, cleanup, fail);
   if (!faces) return shape;
-  const tool = prismsForFaces(oc, faces, op.dir, op.length, cleanup, fail);
+  // Up-to-face (probe 3.27 L5): derive the prism length by the same plane
+  // math as extrude upToFace (first region face; planar terminators only).
+  let length = op.length;
+  if (op.upToFace !== undefined) {
+    if (faces.length !== 1) {
+      fail?.("drill up-to-face needs a single-region profile (one profile face)", "drill by explicit length, or pick a single-region profile");
+      return shape;
+    }
+    const derived = extrudeLengthUpToFace(oc, shape, faces[0], op, cleanup, fail);
+    if (derived === null) return shape;
+    length = derived;
+  }
+  if (length === undefined || !Number.isFinite(length)) {
+    fail?.("drill has neither a usable length nor a resolvable up-to-face terminator");
+    return shape;
+  }
+  const tool = prismsForFaces(oc, faces, op.dir, length, cleanup, fail);
   if (!tool) return shape;
 
   const a = combineSolids(oc, targets, cleanup);
@@ -2113,7 +2129,7 @@ function extrudeLengthUpToFace(
   oc: any,
   shape: any,
   profileFace: any,
-  op: Extract<EditOp, { op: "extrude" }>,
+  op: { dir: Vec3; upToFace?: string },
   cleanup: Array<{ delete(): void }>,
   fail?: OutcomeFail
 ): number | null {
@@ -3996,39 +4012,70 @@ function filletProfile(oc: any, shape: any, op: Extract<EditOp, { op: "filletPro
     const picked = op.edges.map((id) => all[edgeIndex(id)]);
     if (picked.some((e) => !e)) { fail?.(`corner edges ${op.edges.join(", ")} did not both resolve`, "the ids may have been renumbered by an earlier topology-changing op — re-inspect the model"); return shape; }
     if (picked.some((e) => isGuideHandle(e, guideCollector))) { fail?.("a corner edge is construction (guide) geometry — guide entities are excluded from feature resolution"); return shape; }
-    const ends = (edge: any): [Vec3, Vec3] | null => {
+    // Ends + endpoint tangents + curve length. Straight segments and circular
+    // arcs both qualify (probe 3.27 L3: ChFi2d handles arc neighbours
+    // directly); tangents are sampled from the curve itself so plane/fit
+    // math sees the true corner directions.
+    const ends = (edge: any): { pts: [Vec3, Vec3]; length: number; tangents: [Vec3, Vec3] } | null => {
       const curve = keep(new oc.BRepAdaptor_Curve_2(edge));
-      if (curve.GetType() !== oc.GeomAbs_CurveType.GeomAbs_Line) return null;
-      const a = keep(curve.Value(curve.FirstParameter()));
-      const b = keep(curve.Value(curve.LastParameter()));
-      return [[a.X(), a.Y(), a.Z()], [b.X(), b.Y(), b.Z()]];
+      const gt = curve.GetType();
+      if (gt !== oc.GeomAbs_CurveType.GeomAbs_Line && gt !== oc.GeomAbs_CurveType.GeomAbs_Circle) return null;
+      const u0 = curve.FirstParameter(), u1 = curve.LastParameter();
+      const pa = keep(curve.Value(u0)), pb = keep(curve.Value(u1));
+      const du = (u1 - u0) * 1e-4;
+      const pa2 = keep(curve.Value(u0 + du)), pb2 = keep(curve.Value(u1 - du));
+      const sub3 = (x: Vec3, y: Vec3): Vec3 => [x[0] - y[0], x[1] - y[1], x[2] - y[2]];
+      const nrm = (v: Vec3): Vec3 => { const l = Math.hypot(v[0], v[1], v[2]); return l > 0 ? [v[0] / l, v[1] / l, v[2] / l] : v; };
+      const aPt: Vec3 = [pa.X(), pa.Y(), pa.Z()], bPt: Vec3 = [pb.X(), pb.Y(), pb.Z()];
+      const props = keep(new oc.GProp_GProps_1());
+      oc.BRepGProp.LinearProperties(edge, props, false, false);
+      return {
+        pts: [aPt, bPt],
+        length: props.Mass() as number,
+        tangents: [nrm(sub3([pa2.X(), pa2.Y(), pa2.Z()], aPt)), nrm(sub3([pb2.X(), pb2.Y(), pb2.Z()], bPt))],
+      };
     };
     const e0 = ends(picked[0]);
     const e1 = ends(picked[1]);
-    if (!e0 || !e1) { fail?.("filletProfile rounds a corner between two straight segments", "a curved neighbour is not supported — fillet the other corners, or sketch the curve after rounding"); return shape; }
+    if (!e0 || !e1) { fail?.("filletProfile rounds a corner between two straight or circular segments", "a spline or other curved neighbour is not supported — fillet the other corners, or sketch the curve after rounding"); return shape; }
     const dist = (p: Vec3, q: Vec3) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
     const TOL = 1e-6;
     let corner: Vec3 | null = null;
-    let far0: Vec3 = e0[1];
-    let far1: Vec3 = e1[1];
-    for (const [i, p] of e0.entries()) {
-      for (const [j, q] of e1.entries()) {
-        if (!corner && dist(p, q) < TOL) { corner = p; far0 = e0[1 - i]; far1 = e1[1 - j]; }
+    let far0: Vec3 = e0.pts[1];
+    let far1: Vec3 = e1.pts[1];
+    let tan0: Vec3 = e0.tangents[1];
+    let tan1: Vec3 = e1.tangents[1];
+    for (const [i, p] of e0.pts.entries()) {
+      for (const [j, q] of e1.pts.entries()) {
+        if (!corner && dist(p, q) < TOL) {
+          corner = p; far0 = e0.pts[1 - i]; far1 = e1.pts[1 - j];
+          tan0 = e0.tangents[i]; tan1 = e1.tangents[j];
+        }
       }
     }
     if (!corner) { fail?.(`corner edges ${op.edges.join(", ")} do not meet at a shared endpoint`, "pick two segments that are adjacent in the sketch"); return shape; }
     const d0: Vec3 = [far0[0] - corner[0], far0[1] - corner[1], far0[2] - corner[2]];
     const d1: Vec3 = [far1[0] - corner[0], far1[1] - corner[1], far1[2] - corner[2]];
-    const len0 = Math.hypot(...d0);
-    const len1 = Math.hypot(...d1);
-    const nx = d0[1] * d1[2] - d0[2] * d1[1];
-    const ny = d0[2] * d1[0] - d0[0] * d1[2];
-    const nz = d0[0] * d1[1] - d0[1] * d1[0];
+    const len0 = e0.length;
+    const len1 = e1.length;
+    // Tangent at the corner, oriented away from it (the sampled direction
+    // may point into the corner when the corner is the curve's last parameter).
+    const t0dir: Vec3 = (() => {
+      const s = Math.sign(tan0[0] * d0[0] + tan0[1] * d0[1] + tan0[2] * d0[2]) || 1;
+      return [tan0[0] * s, tan0[1] * s, tan0[2] * s];
+    })();
+    const t1dir: Vec3 = (() => {
+      const s = Math.sign(tan1[0] * d1[0] + tan1[1] * d1[1] + tan1[2] * d1[2]) || 1;
+      return [tan1[0] * s, tan1[1] * s, tan1[2] * s];
+    })();
+    const nx = t0dir[1] * t1dir[2] - t0dir[2] * t1dir[1];
+    const ny = t0dir[2] * t1dir[0] - t0dir[0] * t1dir[2];
+    const nz = t0dir[0] * t1dir[1] - t0dir[1] * t1dir[0];
     const nLen = Math.hypot(nx, ny, nz);
-    if (!(nLen > 1e-9 * len0 * len1)) { fail?.("the two corner segments are collinear — there is no corner to round"); return shape; }
+    if (!(nLen > 1e-9)) { fail?.("the two corner segments are collinear — there is no corner to round"); return shape; }
     const margin = 1 - 1e-6; // a trim that eats a whole segment would leave a zero-length edge
     if (op.radius !== undefined) {
-      const cosA = (d0[0] * d1[0] + d0[1] * d1[1] + d0[2] * d1[2]) / (len0 * len1);
+      const cosA = t0dir[0] * t1dir[0] + t0dir[1] * t1dir[1] + t0dir[2] * t1dir[2];
       const half = Math.acos(Math.max(-1, Math.min(1, cosA))) / 2; // half the interior angle
       const tangent = op.radius / Math.tan(half);
       if (!(tangent < Math.min(len0, len1) * margin)) {
@@ -4061,23 +4108,84 @@ function filletProfile(oc: any, shape: any, op: Extract<EditOp, { op: "filletPro
     }
     if (!join || join.IsNull()) { fail?.("the corner builder returned no edge"); return shape; }
 
-    // The wire that holds both corner edges, and its other edges in order.
+    // The wire(s) holding the corner edges. Same-wire is the common sketch
+    // case; two wires sharing only the corner endpoint (e.g. a line and an
+    // arc sketched as separate ops) merge into one rebuilt wire (probe 3.27).
     const wireEx = keep(new oc.TopExp_Explorer_2(shape, oc.TopAbs_ShapeEnum.TopAbs_WIRE, oc.TopAbs_ShapeEnum.TopAbs_SHAPE));
-    let target: any = null;
-    let rest: any[] = [];
-    for (; wireEx.More() && !target; wireEx.Next()) {
+    interface WireEdges { wire: any; edges: any[] }
+    const wires: WireEdges[] = [];
+    for (; wireEx.More(); wireEx.Next()) {
       const w = keep(oc.TopoDS.Wire_1(wireEx.Current()));
       const edgesOf: any[] = [];
       const ex = keep(new oc.TopExp_Explorer_2(w, oc.TopAbs_ShapeEnum.TopAbs_EDGE, oc.TopAbs_ShapeEnum.TopAbs_SHAPE));
       for (; ex.More(); ex.Next()) edgesOf.push(keep(oc.TopoDS.Edge_1(ex.Current())));
-      if (picked.every((p) => edgesOf.some((e) => e.IsSame(p)))) {
-        target = w;
-        rest = edgesOf.filter((e) => !picked.some((p) => e.IsSame(p)));
-      }
+      wires.push({ wire: w, edges: edgesOf });
     }
-    if (!target) { fail?.("the corner edges are not both in one free wire", "filletProfile edits a sketch polyline — a face or solid edge needs `fillet`/`chamfer` instead"); return shape; }
+    const wireOf = (p: any): WireEdges | undefined => {
+      const found = wires.find((we) => we.edges.some((e) => e.IsSame(p)));
+      // Bare sketch edges (addLine/addArc ops) sit in the compound unwrapped:
+      // treat the edge itself as a one-edge pseudo-wire for the swap.
+      return found ?? { wire: p, edges: [p] };
+    };
+    const wA = wireOf(picked[0]);
+    const wB = wireOf(picked[1]);
+    if (!wA || !wB) { fail?.("a corner edge is not in any free wire", "filletProfile edits a sketch wire — a face or solid edge needs `fillet`/`chamfer` instead"); return shape; }
+    const endpointsOf = (e: any): [Vec3, Vec3] => {
+      const curve = keep(new oc.BRepAdaptor_Curve_2(e));
+      const a = keep(curve.Value(curve.FirstParameter())), b = keep(curve.Value(curve.LastParameter()));
+      return [[a.X(), a.Y(), a.Z()], [b.X(), b.Y(), b.Z()]];
+    };
+    const chainOrder = (edgesOf: any[], cornerEdge: any, cornerFirst: boolean): any[] | null => {
+      if (edgesOf.length <= 1) return edgesOf;
+      const ends = edgesOf.map(endpointsOf);
+      const nearP = (p: Vec3, q: Vec3) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) < 1e-6;
+      // Start at an edge endpoint that touches nothing else (open wire end), else edge 0.
+      let startIdx = 0;
+      outer: for (let i = 0; i < edgesOf.length; i++) {
+        for (const p of ends[i]) {
+          const touches = ends.some((en, j) => j !== i && (nearP(en[0], p) || nearP(en[1], p)));
+          if (!touches) { startIdx = i; break outer; }
+        }
+      }
+      const usedIdx = new Set<number>([startIdx]);
+      const ordered: any[] = [edgesOf[startIdx]];
+      let cursor = ends[startIdx][1];
+      // Orient the first edge so the walk leaves its far end: if the free end
+      // is its SECOND endpoint the walk naturally starts there going backward —
+      // handled by choosing cursor as the endpoint NOT shared (prefer [1], else [0]
+      // when [1] touches another edge).
+      const touchesOther = (p: Vec3, self: number) => ends.some((en, j) => j !== self && (nearP(en[0], p) || nearP(en[1], p)));
+      if (touchesOther(ends[startIdx][0], startIdx) && !touchesOther(ends[startIdx][1], startIdx)) cursor = ends[startIdx][1];
+      else if (touchesOther(ends[startIdx][1], startIdx)) cursor = ends[startIdx][0];
+      while (ordered.length < edgesOf.length) {
+        const nextIdx = ends.findIndex((en, j) => !usedIdx.has(j) && (nearP(en[0], cursor) || nearP(en[1], cursor)));
+        if (nextIdx < 0) return null;
+        usedIdx.add(nextIdx);
+        ordered.push(edgesOf[nextIdx]);
+        cursor = nearP(ends[nextIdx][0], cursor) ? ends[nextIdx][1] : ends[nextIdx][0];
+      }
+      const cornerAtEnd = ordered[ordered.length - 1].IsSame(cornerEdge);
+      const cornerAtStart = ordered[0].IsSame(cornerEdge);
+      if (cornerFirst) return cornerAtStart ? ordered : [...ordered].reverse();
+      return cornerAtEnd ? ordered : [...ordered].reverse();
+    };
+    let sequence: any[];
+    let targets: any[];
+    if (wA === wB) {
+      targets = [wA.wire];
+      const rest = wA.edges.filter((e) => !picked.some((p) => e.IsSame(p)));
+      sequence = [out0, join, out1, ...rest];
+    } else {
+      targets = [wA.wire, wB.wire];
+      const aOrdered = chainOrder(wA.edges, picked[0], false);
+      const bOrdered = chainOrder(wB.edges, picked[1], true);
+      if (!aOrdered || !bOrdered) { fail?.("the corner wires could not be chained into one wire"); return shape; }
+      const aRest = aOrdered.filter((e) => !e.IsSame(picked[0]));
+      const bRest = bOrdered.filter((e) => !e.IsSame(picked[1]));
+      sequence = [...aRest, out0, join, out1, ...bRest];
+    }
     const mkWire = keep(new oc.BRepBuilderAPI_MakeWire_1());
-    for (const e of [out0, join, out1, ...rest]) mkWire.Add_1(e);
+    for (const e of sequence) mkWire.Add_1(e);
     if (!mkWire.IsDone()) { fail?.("the rounded wire did not reconnect"); return shape; }
     const newWire = keep(mkWire.Wire());
 
@@ -4091,7 +4199,10 @@ function filletProfile(oc: any, shape: any, op: Extract<EditOp, { op: "filletPro
       const it = keep(new oc.TopoDS_Iterator_2(parent, true, true));
       for (; it.More(); it.Next()) {
         const child = keep(it.Value());
-        if (child.IsSame(target)) { builder.Add(comp, newWire); swapped = true; }
+        if (targets.some((t: any) => child.IsSame(t))) {
+          if (!swapped) { builder.Add(comp, newWire); swapped = true; }
+          // the second target wire is absorbed into the merged wire — skip it
+        }
         else if (child.ShapeType() === oc.TopAbs_ShapeEnum.TopAbs_COMPOUND) builder.Add(comp, rebuild(child));
         else builder.Add(comp, child);
       }
@@ -5414,6 +5525,47 @@ function splitFaceByEdge(oc: any, shape: any, op: Extract<EditOp, { op: "splitFa
       edges = projected;
     }
     const before = faces.length;
+    // Multi-edge wires: per-edge Add_3 does NOT split (probe 3.27 L4 — the
+    // builder completes but the face count is unchanged); the wire form
+    // Add_2(wire, face) does. Chain the edges by shared endpoints first;
+    // any failure falls back to the per-edge loop below.
+    if (edges.length > 1) {
+      const endsOf = (e: any): [Vec3, Vec3] => {
+        const curve = keep(new oc.BRepAdaptor_Curve_2(e));
+        const a = keep(curve.Value(curve.FirstParameter())), b = keep(curve.Value(curve.LastParameter()));
+        return [[a.X(), a.Y(), a.Z()], [b.X(), b.Y(), b.Z()]];
+      };
+      const near = (p: Vec3, q: Vec3) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) < 1e-6;
+      const endsList = edges.map(endsOf);
+      const usedE = new Set<number>([0]);
+      const ordered: any[] = [edges[0]];
+      let cursor = endsList[0][1];
+      let chained = true;
+      while (ordered.length < edges.length) {
+        const nextIdx = endsList.findIndex((en, i) => !usedE.has(i) && (near(en[0], cursor) || near(en[1], cursor)));
+        if (nextIdx < 0) { chained = false; break; }
+        usedE.add(nextIdx);
+        ordered.push(edges[nextIdx]);
+        cursor = near(endsList[nextIdx][0], cursor) ? endsList[nextIdx][1] : endsList[nextIdx][0];
+      }
+      if (chained) {
+        try {
+          const mw = keep(new oc.BRepBuilderAPI_MakeWire_1());
+          for (const e of ordered) mw.Add_1(keep(oc.TopoDS.Edge_1(e)));
+          if (mw.IsDone()) {
+            const wire = keep(mw.Wire());
+            const splitW = keep(new oc.BRepFeat_SplitShape_2(shape));
+            try { splitW.Add_2(wire, target); } catch { splitW.Add_2(wire); }
+            splitW.Build();
+            if (splitW.IsDone()) {
+              const resW = splitW.Shape();
+              cleanup.push(resW);
+              if (collectFaces(oc, resW, cleanup).length > before) return resW;
+            }
+          }
+        } catch { /* fall through to the per-edge loop */ }
+      }
+    }
     const split = keep(new oc.BRepFeat_SplitShape_2(shape));
     try {
       for (const e of edges) split.Add_3(e, target);

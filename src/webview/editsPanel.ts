@@ -115,7 +115,7 @@ export type ModifyDraft = (
   | { kind: "splitByPlane"; planePoint: Vec3; planeNormal: Vec3; planeId?: string; keep: "both" | "positive" | "negative" }
   | { kind: "splitFace"; p1: Vec3; p2: Vec3 }
   | { kind: "section"; planePoint: Vec3; planeNormal: Vec3; planeId?: string }
-  | { kind: "drill"; dir: Vec3; length: number }
+  | { kind: "drill"; dir: Vec3; length?: number; upToFace?: string }
 ) & { exprs?: ExprMap; pickRaw?: string };
 
 /** Align draft minus its `targets` (the wiring injects the selected volumes) —
@@ -1592,14 +1592,17 @@ export class EditsPanel {
           }, (d) => this.cb.onApplyModify(d));
         break;
       case "drill":
-        f.appendChild(this.hint("Cuts the selected profile (Surf/Line mode) through the selected volumes (Vol mode)"));
+        f.appendChild(this.hint("Cuts the selected profile (Surf/Line mode) through the selected volumes (Vol mode). Set a terminator to drill up to its face instead of the typed Length"));
         f.appendChild(this.vecField("dir", "Dir", [0, 0, -1]));
         f.appendChild(this.numField("length", "Length", 10));
+        f.appendChild(this.terminatorRow());
         f.appendChild(this.pickField());
         f.appendChild(this.hint("Regions = which enclosed areas of a multi-region profile to cut: blank (face as modeled), all, or indices like 0,2 (0 = outer boundary)."));
-        this.applyButtonDraft("Apply", "Cut the profile regions through the selected volumes", (): ModifyDraft => ({
-            kind: "drill", dir: this.readVec("dir"), length: this.readNum("length"), ...this.readPickRaw(),
-          }), (d) => this.cb.onApplyModify(d));
+        this.applyButtonDraft("Apply", "Cut the profile regions through the selected volumes", (): ModifyDraft => (
+          this.terminator
+            ? { kind: "drill", dir: this.readVec("dir"), upToFace: this.terminator, ...this.readPickRaw() }
+            : { kind: "drill", dir: this.readVec("dir"), length: this.readNum("length"), ...this.readPickRaw() }
+          ), (d) => this.cb.onApplyModify(d));
         break;
 
       // ── EDIT · assembly ──
