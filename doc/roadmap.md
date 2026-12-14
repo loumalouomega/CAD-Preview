@@ -113,6 +113,8 @@ Existing implementation references were checked against the repository where not
 
 **Closed 2026-12-14 (sheet-metal flat pattern).** Extension, not a planning review: nothing was re-ranked and no other open ID changed. 2.10 shipped: `src/sheetMetal.ts` (pure `analyzeSheetMetal` pairing/chain/outline core + kernel classification) behind the headless `unfold_sheet_metal` tool (121 tools; DXF via `flatPatternDxf` with CUT/BEND layers) and an Advanced ▸ Analysis panel with an inline SVG outline — single parallel-bend chain only, K a labelled caller input, refusals returned by name. `mcp:smoke` pins both authored fixtures live (L flat 86.283… at K=0.5, 85.749… at K=0.33; U 132.566…), the DXF layers, bull's refusal, and source immutability.
 
+**Probed 2026-12-14 (frame members pass for two-member joints; admitted as Ready product work).** Extension, not a planning review: nothing was re-ranked and no other open ID changed. 3.20 (frame members along wireframe edges) **passed** its two-member legs: mitred and butt corners on the 100×60 rectangle both fuse to the analytic 46080 mm³ at ~1e-16 relative error with member volumes exactly section × centreline, while three-member cube corners fuse validly only as raw overlaps (no planar mitre exists), so mitre trim is two-member-only. It moved to Ready product work as 2.11 with its anchor unchanged (probe `occt-frame-members.ts`).
+
 Everything previously shipped is tracked in `CHANGELOG.md`, and `AGENTS.md` holds the invariants, traps and verified kernel facts that a future change could break (not per-feature history, which lives in git) — this page is for what's **not** built yet, plus the Non-goals that record why a direction was rejected so it isn't re-proposed.
 
 ## How this file works
@@ -526,6 +528,14 @@ These are outcome groupings, not release numbers. Independent small items can sh
 - **What is left (S):** the cross-repository check — open the exported `.mdpa` in VSCode-MDPA-Preview and confirm both SubModelParts populate. It needs that extension and is not exercised from this repository.
 - **Done when:** that check passes, and KKSS's tutorial links to the page.
 
+#### 2.11 Frame members along wireframe edges {#frame-members-along-edges}
+
+*Area: Geometry. Effort: M. Admitted 2026-12-14 on probe `scripts/probe/examples/occt-frame-members.ts` (was 3.20; opencascade.js 1.1.1).*
+
+- **Probe result: PASS for two-member joints (2026-12-14), all legs measured.** On a closed 100×60 skeleton with a 20×20×2 tube swept per edge: mitred corners (bisector half-space per corner, incoming member keeps Common, outgoing keeps Cut — opposite sides) fuse to exactly 46080 mm³ (relErr 6e-16, members 14400/8640/14400/8640 = section × centreline), butt joints fuse to the same exact volume, both `IsValid_2` true. Three-member cube corners have no planar mitre: raw extended overlaps fuse into a valid solid (100352 mm³ union vs 138240 member sum) with a correct exterior corner and stepped interior — so mitre trim ships for two-member joints only and three-member joints refuse (or fuse untrimmed, labelled). Full call shapes and traps in `AGENTS.md`.
+- **What ships:** a `frameMembers` macro or op (`edgeIds`, profile name, orientation angle, corner style mitre|butt), a small shipped profile table (square/rectangular tube, angle, channel — data like `mesh-presets/`), and a per-member cut list in the BOM.
+- **Out of scope:** weld beads, end caps and gussets as authoring features; profile sourcing beyond the bundled table goes through step.parts; mitre trims at three-member joints.
+
 ### Probe-gated — establish feasibility before estimating
 
 *Admission: a specific hypothesis with a discriminating experiment. Each probe below is a small, self-contained piece of work with a firm **S** estimate of its own; the phases under "If admitted" are what ships if the probe passes, tagged provisionally. A method that accepts arguments but changes nothing is a failed probe.*
@@ -558,7 +568,6 @@ Probes are grouped by area. Each group has its own order table. The order is the
 | 3.15 | B-rep repair by refit | full meshio++ artifact | Re-opens the ShapeFix entry; the decision gate is a real fixture |
 | 3.16 | 3D text through OpenSCAD | — | Re-opens the font entry; first find out whether the WASM has a font |
 | 3.17 | OpenSCAD library staging | — | Re-opens part generators as sourced libraries, not kernel primitives |
-| 3.20 | Frame members along wireframe edges | — | Sweeps and booleans are verified; corner trims are the unknown |
 | 3.21 | Mid-surface extraction | — | Shell models are the commonest idealisation this tool cannot prepare |
 | 3.22 | Small-feature detection feeding `defeature` | — | The op exists; finding its input is the missing half |
 | 3.24 | Contact and interface pair detection | — | Reuses the clash machinery; cross-repo, the sibling consumes the pairs |
@@ -629,28 +638,6 @@ None of these depends on another's result.
 - **Decision gate:** *pass* — a BOSL2 gear evaluates through WASM within the kernel watchdog with a bounded staging cost. *Fail* — recorded; the binary stays the route for large libraries.
 - **If admitted (S):** a cap that applies per declared library folder, reported in diagnostics; the Rejected-scope entry gains the pointer.
 - **Out of scope:** bundling any library in the VSIX.
-
-##### 3.20 Frame members along wireframe edges {#frame-members-along-edges}
-
-*Area: Geometry.*
-
-- **Hypothesis:** a weldment-style frame can be built from a skeleton of wireframe edges (`addLine`/`addPolyline`) by sweeping a standard profile along each edge and trimming where members meet. That needs no new kernel family: `sweep` with `profileEdges`, `addSurfaceFromLines` and booleans are all verified.
-- **Evidence today:**
-  - Sweep along an edge ships.
-  - Standard-profile geometry would be data, as macros or a profile table, not code.
-  - SolidCraft's weldments ship frame members and a profile library.
-  - The unknown is the corner. Mitre and butt trims need a cutting half-space per joint, and a joint where three members meet is not a plane.
-- **Probe (S):**
-  1. On a closed 100 × 60 rectangle of lines, sweep a 20 × 20 × 2 square tube along each edge and mitre each corner with a bisector-plane `splitByPlane` cut.
-  2. Fuse, then check the volume against the analytic frame volume (±1e-6 relative) and that `NbFreeEdges() === 0`.
-  3. Repeat with butt joints: one member cut to the other's face.
-  4. Try a three-member corner (a cube skeleton) and record what happens.
-- **Decision gate:**
-  - **Pass:** both two-member corner styles match analytically.
-  - **Partial:** a three-member corner fails, so the probe ships two-member joints only, and refuses the rest with a fail diagnostic.
-  - **Fail:** recorded under Rejected scope.
-- **If admitted (M, provisional):** a `frameMembers` macro or op (`edgeIds`, profile name, orientation angle, corner style), a small profile table (square/rectangular tube, angle, channel) shipped like `mesh-presets/`, and a cut list in the BOM (length per member).
-- **Out of scope:** weld beads, end caps and gussets as authoring features. Standard-profile sourcing beyond the bundled table goes through step.parts.
 
 ##### 3.21 Mid-surface extraction {#mid-surface-extraction}
 
