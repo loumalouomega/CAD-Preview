@@ -148,6 +148,7 @@ import {
   createWakeRegion,
   inspectStepPmiTool,
   extractFlowVolumeTool,
+  checkCurvatureTool,
   generateMeshTool,
   exportMeshTool,
   cadJobStatusTool,
@@ -2681,6 +2682,16 @@ server.registerTool(
   wrap((args: { path: string; outputPath: string; mode?: "box" | "cshape" | "internal"; upstream?: number; downstream?: number; lateral?: number; overwrite?: boolean }) =>
     extractFlowVolumeTool(ctx, args)
   )
+);
+
+server.registerTool(
+  "check_curvature",
+  {
+    description:
+      "Per-face curvature facts for a B-rep source: minimum radius (smallest |1/κ| over defined samples; null for planes) with defined/undefined sample counts per face-N. Facts only — signs follow each surface's own orientation and are not verdicts. B-rep sources only.",
+    inputSchema: { path: modelPath },
+  },
+  wrap((args: { path: string }) => checkCurvatureTool(ctx, args))
 );
 
 const presetLibraryPath = z.string().describe("Absolute path to the mesh-preset library JSON file (you name it; it is created on first save)");

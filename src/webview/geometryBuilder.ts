@@ -334,12 +334,14 @@ export function buildFileConstraintLinks(pointsB64: string, indicesB64: string):
  * replaces the model's own faces (`Viewer` hides them while it's shown),
  * unlike `buildFEMesh`'s coincident wireframe.
  */
-export function buildColorFieldOverlay(basePositions: Float32Array, valuesB64: string, min: number, max: number): THREE.Object3D {
-  const values = decodeF32(valuesB64);
+export function buildColorFieldOverlay(basePositions: Float32Array, valuesB64: string | Float32Array, min: number, max: number): THREE.Object3D {
+  const values = typeof valuesB64 === "string" ? decodeF32(valuesB64) : valuesB64;
   const colors = new Float32Array(basePositions.length);
   const count = Math.min(values.length, basePositions.length / 3);
   for (let i = 0; i < count; i++) {
-    const [r, g, b] = valueToColor(values[i], min, max);
+    // Non-finite samples (undefined curvature at poles/seams) render neutral
+    // grey rather than poisoning the ramp.
+    const [r, g, b] = Number.isFinite(values[i]) ? valueToColor(values[i], min, max) : [0.5, 0.5, 0.5];
     colors[i * 3] = r;
     colors[i * 3 + 1] = g;
     colors[i * 3 + 2] = b;

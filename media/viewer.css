@@ -2025,7 +2025,8 @@ body:not(:has(#side.visible)) #status {
 #primitives-actions,
 #passages-actions,
 #printability-actions,
-#draft-actions {
+#draft-actions,
+#curvature-actions {
   display: flex;
   gap: 2px;
   flex-wrap: wrap;
@@ -2053,6 +2054,7 @@ body:not(:has(#side.visible)) #status {
 #passages-actions button,
 #printability-actions button,
 #draft-actions button,
+#curvature-actions button,
 #mass-refresh {
   font: inherit;
   font-size: var(--ui-fs-sm);
@@ -2073,6 +2075,7 @@ body:not(:has(#side.visible)) #status {
 #passages-actions button:hover:not(:disabled),
 #printability-actions button:hover:not(:disabled),
 #draft-actions button:hover:not(:disabled),
+#curvature-actions button:hover:not(:disabled),
 #mass-refresh:hover:not(:disabled) {
   opacity: 1;
   background: var(--vscode-toolbar-hoverBackground, rgba(255,255,255,0.1));
@@ -2084,7 +2087,8 @@ body:not(:has(#side.visible)) #status {
 #primitives-actions button:disabled,
 #passages-actions button:disabled,
 #printability-actions button:disabled,
-#draft-actions button:disabled { opacity: 0.35; cursor: default; }
+#draft-actions button:disabled,
+#curvature-actions button:disabled { opacity: 0.35; cursor: default; }
 
 #meshing-worst-toggle.active {
   opacity: 1;
@@ -2679,7 +2683,8 @@ input[type="range"].meshing-slider:focus {
 #scad-panel[hidden],
 #passages-panel[hidden],
 #printability-panel[hidden],
-#draft-panel[hidden] {
+#draft-panel[hidden],
+#curvature-panel[hidden] {
   display: none;
 }
 
@@ -3005,7 +3010,8 @@ input[type="range"].meshing-slider:focus {
 }
 
 #printability-options,
-#draft-options {
+#draft-options,
+#curvature-options {
   display: flex;
   flex-wrap: wrap;
   gap: 2px 8px;
@@ -3015,12 +3021,14 @@ input[type="range"].meshing-slider:focus {
 }
 
 #printability-options label,
-#draft-options label { text-transform: none; white-space: nowrap; }
+#draft-options label,
+#curvature-options label { text-transform: none; white-space: nowrap; }
 
 #printability-options select,
 #printability-options input,
 #draft-options select,
-#draft-options input[type="text"] {
+#draft-options input[type="text"],
+#curvature-options select {
   font: inherit;
   font-size: var(--ui-fs-sm);
   color: var(--vscode-input-foreground, #ccc);

@@ -913,6 +913,22 @@ export type HostToWebview =
    * triangle; values, 3 per triangle). */
   | { type: "draftResult"; requestId: string; report: DraftReport; positions: string; values: string }
   | { type: "draftError"; requestId: string; message: string }
+  /** Curvature (roadmap "Curvature, minimum radius and isocurve overlays"):
+   * per-face minimum-radius facts plus the overlay payload (base64 Float32
+   * soup positions and per-corner gaussian/mean/max/min fields; undefined
+   * curvature is NaN) and optional iso-line segment soup. */
+  | {
+      type: "curvatureResult";
+      requestId: string;
+      faces: Array<{ faceId: string; minRadiusMm: number | null; samples: number; undefinedSamples: number }>;
+      positions?: string;
+      gaussian?: string;
+      mean?: string;
+      max?: string;
+      min?: string;
+      isoLines?: string;
+    }
+  | { type: "curvatureError"; requestId: string; message: string }
   /** FE Mesh quality gate (roadmap "meshio++ check_quality as a caller-supplied quality gate"):
    * meshio++'s `checkQuality` over the LAST generated mesh, against the
    * caller's threshold text. Facts only (see `QualityGateResult`); same
@@ -1258,6 +1274,8 @@ export type WebviewToHost =
   /** Draft panel: measure draft/undercuts of the open model along `pull` (an axis name);
    * `stl` as for printabilityRequest. */
   | { type: "draftRequest"; requestId: string; pull: string; minDraftDeg?: number; twoSided?: boolean; stl?: string }
+  /** Curvature panel check: overlay arrays + iso-lines computed host-side for the current document (B-rep only). */
+  | { type: "curvatureRequest"; requestId: string }
   | { type: "printabilityRequest"; requestId: string; process?: string; plate?: string; up: Axis; overhangLimitDeg?: number; stl?: string }
   /** FE Mesh ▸ Quality gate: gate the last generated mesh (the host keeps its
    * MSH text per document) against `require`. The host answers with

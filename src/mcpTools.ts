@@ -434,6 +434,7 @@ export interface Pipeline {
   readStepLayerFacts: typeof import("./xcafLayerRead").readStepLayerFactsForBytes;
   readStepPmiFacts: typeof import("./xcafPmiRead").readStepPmiFactsForBytes;
   extractFlowVolumeModel: typeof import("./flowVolume").extractFlowVolumeModel;
+  computeCurvature: typeof import("./curvature").computeCurvature;
 }
 
 export interface ToolContext {
@@ -6928,6 +6929,41 @@ export async function extractFlowVolumeTool(
     mode,
     parts: result.parts.map((p) => ({ name: p.name, role: p.role ?? null, faces: p.surfaces.length })),
     facts: result.facts,
+    warnings: [...warnings, ...result.warnings],
+  };
+}
+
+// ---------------------------------------------------------------------------
+// check_curvature (roadmap "Curvature, minimum radius and isocurve overlays")
+//
+// Facts only: per-face minimum radius (smallest |1/κ| over defined
+// samples; null for planes), defined/undefined sample counts. Signs of
+// curvature follow each surface's own orientation and are not reported
+// here — the panel colour maps show them as sampled.
+
+export async function checkCurvatureTool(ctx: ToolContext, params: { path: string }) {
+  const modelPath = path.resolve(params.path);
+  const route = requireRoute(modelPath);
+  if (route.strategy !== "occt") {
+    return {
+      format: route.format,
+      supported: false as const,
+      warnings: [`${route.format} has no analytic surfaces — curvature is B-rep only (a mesh-source estimate would be a separate item).`],
+    };
+  }
+  const warnings: string[] = [];
+  const src = await readOcctSource(ctx, modelPath, route, warnings);
+  if (!src.ok) {
+    return { format: route.format, supported: false as const, warnings: [...warnings, src.reason] };
+  }
+  const { ops } = await readEditsResolved(modelPath);
+  const result = await ctx.pipeline.computeCurvature?.(ctx.extensionPath, src.bytes, src.format as BRepFormat, ops, {});
+  if (!result) throw new Error("Curvature evaluation is unavailable in this pipeline.");
+  return {
+    format: route.format,
+    supported: true as const,
+    faces: result.faces,
+    faceCount: result.faces.length,
     warnings: [...warnings, ...result.warnings],
   };
 }

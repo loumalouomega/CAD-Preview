@@ -92,6 +92,7 @@ import {
   createWakeRegion,
   inspectStepPmiTool,
   extractFlowVolumeTool,
+  checkCurvatureTool,
   pinAnnotation,
   saveMeshPreset,
   listMeshPresets,
@@ -267,6 +268,14 @@ const FAKE_FLOW_VOLUME_RESULT = {
     { name: "Wall", color: "#3cb44b", volumes: [], surfaces: ["face-1"], lines: [], points: [], role: "wall" as const },
   ],
   facts: { mode: "box" as const, solids: 1, faces: 2, volume: 1000, enclosure: { upstream: 1, downstream: 3, lateral: 0.75 }, classified: { inlet: 1, wall: 1 } },
+  warnings: [],
+};
+
+const FAKE_CURVATURE_RESULT = {
+  faces: [
+    { faceId: "face-0", minRadiusMm: 10, samples: 100, undefinedSamples: 2 },
+    { faceId: "face-1", minRadiusMm: null, samples: 50, undefinedSamples: 0 },
+  ],
   warnings: [],
 };
 
@@ -759,6 +768,7 @@ function fakePipeline(overrides: Partial<Pipeline> = {}): Pipeline {
     readStepLayerFacts: vi.fn(async () => null),
     readStepPmiFacts: vi.fn(async () => null),
     extractFlowVolumeModel: vi.fn(async () => FAKE_FLOW_VOLUME_RESULT),
+    computeCurvature: vi.fn(async () => FAKE_CURVATURE_RESULT),
     ...overrides,
   } as Pipeline;
 }
@@ -4766,6 +4776,26 @@ describe("extract_flow_volume", () => {
     const stl = await extractFlowVolumeTool(c, { path: stlModel, outputPath: out() });
     expect(stl.supported).toBe(false);
     await expect(extractFlowVolumeTool(c, { path: stpModel, outputPath: out(), mode: "sphere" })).rejects.toThrow(/Invalid mode/);
+  });
+});
+
+describe("check_curvature", () => {
+  it("returns per-face minimum-radius facts without requesting overlay arrays", async () => {
+    const pipeline = fakePipeline({ computeCurvature: vi.fn(async () => FAKE_CURVATURE_RESULT) });
+    const result = await checkCurvatureTool(ctx(pipeline), { path: stpModel });
+    expect(result.supported).toBe(true);
+    if (!result.supported) return;
+    expect(result.faceCount).toBe(2);
+    expect(result.faces[0]).toMatchObject({ faceId: "face-0", minRadiusMm: 10, undefinedSamples: 2 });
+    expect(result.faces[1].minRadiusMm).toBeNull();
+    expect(pipeline.computeCurvature).toHaveBeenCalledWith(dir, expect.any(Uint8Array), "step", [], {});
+  });
+
+  it("refuses a mesh source without touching the pipeline", async () => {
+    const pipeline = fakePipeline({ computeCurvature: vi.fn(async () => FAKE_CURVATURE_RESULT) });
+    const result = await checkCurvatureTool(ctx(pipeline), { path: stlModel });
+    expect(result.supported).toBe(false);
+    expect(pipeline.computeCurvature).not.toHaveBeenCalled();
   });
 });
 

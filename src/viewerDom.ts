@@ -396,6 +396,22 @@ export function viewerBodyHtml(): string {
         </div>
         <div id="draft-body"></div>
       </div>
+      <div id="curvature-panel" class="side-section" hidden>
+        <div id="curvature-header" class="panel-header">
+          <button class="panel-chevron" type="button" aria-expanded="true" title="Collapse section">${glyph("chevronDown")}</button>
+          <span class="panel-icon" aria-hidden="true">${glyph("target")}</span>
+          <span id="curvature-title" class="panel-title">Curvature</span>
+          <div id="curvature-actions">
+            <button id="curvature-check" title="Measure per-vertex principal curvatures and per-face minimum radius. Facts only; signs follow each surface's own orientation">${icon("generate")} Check</button>
+            <button id="curvature-clear" title="Remove the curvature colouring from the view">Clear</button>
+          </div>
+        </div>
+        <div id="curvature-options">
+          <label title="Curvature field shown as the colour overlay (undefined vertices are uncoloured)">field <select id="curvature-field"><option value="gaussian">Gaussian</option><option value="mean">Mean</option><option value="max">Max principal</option><option value="min">Min principal</option></select></label>
+          <label title="Show UV iso-parameter lines sampled on each face"><input id="curvature-iso" type="checkbox" /> iso-lines</label>
+        </div>
+        <div id="curvature-body"></div>
+      </div>
       <div class="advanced-subhead">Library</div>
       <div id="macros-panel" class="side-section">
         <div id="macros-header" class="panel-header">

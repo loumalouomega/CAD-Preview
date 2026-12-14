@@ -220,7 +220,7 @@ Under the menu bar, a **ribbon** gathers the commands that otherwise live in the
 | --- | --- | --- |
 | **View** | Navigate, Display, Show, Layout, Pick & mark | Fit, Reset, Zoom to selection, Tree; the six display modes; Grid, Edges, Projection; the four split layouts; Select, Markup, Screenshot |
 | **Model** | One group per Edits-panel category: Primitives, Holes, Features, Refine, Boolean, Modify, Transform, Assembly, Build (3D), Wireframe, Curves, Sketch, Build (2D), then Import | Every Edits-panel operation (the same list as the GEOMETRY and EDIT tabs), plus Import SVG and Import DXF; the Sketch group also holds **NACA Section** and **Wing** (they open the same File-menu dialogs) |
-| **Inspect** | Measure, Analysis | Measure mode and its four tools, Clear; Mass Properties, Clash, Draft, Printability, B-rep Health, Passages, Primitives (each expands its sidebar panel) |
+| **Inspect** | Measure, Analysis | Measure mode and its four tools, Clear; Mass Properties, Clash, Draft, Curvature, Printability, B-rep Health, Passages, Primitives (each expands its sidebar panel) |
 | **Mesh** | FE mesh, Repair & fit, Surface | FE Mesh overlay toggle, Mesh settings; Mesh Health, Region fit; Surface Tools |
 | **Export** | Model, Drawings, Bundle, Mesh | Save, Save As, Export; SVG and DXF outline, Drawing, Drawing sheet; Save and Load preprocess; FE mesh export |
 
@@ -918,6 +918,12 @@ The **Draft** panel (below Printability; any source with triangles) reports **fa
 - **undercuts**: faces shadowed along the release direction. This is sampled (rays from points just off each wall), so a sliver smaller than the sample spacing can be missed; the sample count is shown.
 
 Faces nearly perpendicular to the pull are parting faces and are not findings. The view is coloured by draft angle (viridis, clamped to ±15°); **Clear** removes it, and so does an edit. The same report is available headless as the `check_draft` MCP tool. The Draft edit operation (a different thing) is currently blocked by the kernel — see its row in the operations table.
+
+### Curvature
+
+The **Curvature** panel (below Draft; B-rep sources only — a mesh has no analytic surfaces to evaluate) reports **facts** about the underlying surfaces; it never grades them. Click **Check** and it lists, per `face-N`, the **minimum radius** — the smallest |1/κ| over the face's defined curvature samples, in mm — with the defined/undefined sample counts; hovering a row highlights the face. Planar faces have no radius (shown as `— (planar)`), and the vertices where curvature is undefined (sphere poles, seams) are counted and shown **uncoloured** rather than interpolated. Signs follow each surface's own orientation, so the same sphere can read negative — the colour map shows the values as sampled, not normalized.
+
+The view is coloured by the chosen **field** — Gaussian, Mean, Max principal or Min principal curvature — over the tessellation; switching field recolours from the cached samples without recomputing. **iso-lines** overlays UV iso-parameter lines sampled on each face. **Clear** removes the colouring, and so does an edit. The same facts are available headless as the `check_curvature` MCP tool.
 
 ### Primitives
 

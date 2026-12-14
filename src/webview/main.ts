@@ -77,6 +77,7 @@ import type { ScadParameter, ScadValue } from "../scadParams";
 import { PassagesPanel } from "./passagesPanel";
 import { PrintabilityPanel } from "./printabilityPanel";
 import { DraftPanel } from "./draftPanel";
+import { CurvaturePanel, type CurvatureFaceFact, type CurvatureField } from "./curvaturePanel";
 import { emitPrimitiveOps } from "../primitiveEmit";
 import { fitConstructionPlane, fitOpForKind, fitStoreWarning } from "../fitMapping";
 import { validateEditOp, GUIDE_KINDS, COINCIDENT_CURVE_KINDS, curveEndpointSlots, getVec3Slot } from "../editOps";
@@ -2883,6 +2884,83 @@ const draftPanel = new DraftPanel(document.getElementById("draft-panel")!, {
     else renderHighlight();
   },
 });
+
+// Curvature panel (roadmap "Curvature, minimum radius and isocurve
+// overlays"): facts + colour overlay from a host curvatureRequest. The
+// payload is cached so field switches and the iso toggle recolour locally
+// without a recompute; the overlay takes the shared colour-field slot.
+let curvatureRequestId: string | null = null;
+let curvatureOverlayShown = false;
+let curvaturePanelEligible = false;
+let curvatureCache: {
+  positions: Float32Array;
+  fields: Record<CurvatureField, Float32Array>;
+  isoLines: Float32Array | null;
+} | null = null;
+let curvatureField: CurvatureField = "gaussian";
+let curvatureIsoOn = false;
+
+function applyCurvatureOverlay(): void {
+  if (!curvatureCache) return;
+  const values = curvatureCache.fields[curvatureField];
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const v of values) {
+    if (Number.isFinite(v)) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+  }
+  if (!Number.isFinite(lo)) { lo = 0; hi = 1; }
+  const group = buildColorFieldOverlay(curvatureCache.positions, values, lo, hi);
+  if (curvatureIsoOn && curvatureCache.isoLines && curvatureCache.isoLines.length >= 6) {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(curvatureCache.isoLines.slice(), 3));
+    const lines = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55 }));
+    lines.name = "curvatureIsoLines";
+    lines.userData.entityType = "mesh";
+    group.add(lines);
+  }
+  viewer.setColorFieldOverlay(group);
+  curvatureOverlayShown = true;
+  deviationOverlayShown = false;
+  printabilityOverlayShown = false;
+  draftOverlayShown = false;
+}
+
+const curvaturePanel = new CurvaturePanel(document.getElementById("curvature-panel")!, {
+  onCheck: () => {
+    const requestId = `${Date.now()}-${Math.random()}`;
+    curvatureRequestId = requestId;
+    curvaturePanel.setBusy(true);
+    curvaturePanel.renderMessage("Measuring…");
+    post({ type: "curvatureRequest", requestId });
+  },
+  onClear: () => {
+    if (curvatureOverlayShown) viewer.setColorFieldOverlay(null);
+    curvatureOverlayShown = false;
+    curvatureCache = null;
+  },
+  onFieldChange: (field) => {
+    curvatureField = field;
+    applyCurvatureOverlay();
+  },
+  onIsoToggle: (on) => {
+    curvatureIsoOn = on;
+    applyCurvatureOverlay();
+  },
+  onHighlight: (faceId) => {
+    if (faceId) viewer.renderSelection([{ entityType: "surface" as const, entityId: faceId }]);
+    else renderHighlight();
+  },
+});
+
+function setCurvatureEligible(eligible: boolean): void {
+  curvaturePanel.setEligible(eligible);
+  if (!eligible) curvatureRequestId = null;
+  if (!eligible && curvatureOverlayShown) {
+    viewer.setColorFieldOverlay(null);
+    curvatureOverlayShown = false;
+    curvatureCache = null;
+  }
+}
 
 function setDraftEligible(eligible: boolean): void {
   draftPanel.setEligible(eligible);
@@ -7423,6 +7501,15 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
           draftPanelEligible = true;
           setDraftEligible(true);
         }
+        if (curvatureOverlayShown) {
+          viewer.setColorFieldOverlay(null); // the curvature colours describe the geometry before this edit
+          curvatureOverlayShown = false;
+          curvatureCache = null;
+        }
+        if (!curvaturePanelEligible) {
+          curvaturePanelEligible = true;
+          setCurvatureEligible(true);
+        }
         meshingPanel.setMeshioOpsAvailable(false); // B-rep has exact geometry — no meshio mesh model
         clashPanel.setEligible(true); // exact booleans exist only for B-rep
         clearClashResults(); // re-tessellation may renumber the ids results name
@@ -7563,6 +7650,8 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
       setPrintabilityEligible(printabilityPanelEligible);
       draftPanelEligible = printabilityPanelEligible;
       setDraftEligible(draftPanelEligible);
+      curvaturePanelEligible = false;
+      setCurvatureEligible(false); // a mesh has no analytic surfaces to evaluate
       setMeshHealthEligibility(COMPARABLE_MESH_FORMATS.has(msg.format) ? (msg.format as MeshParseFormat) : null);
       meshingPanel.setMeshioOpsAvailable(false); // native mesh has no meshio++ mesh model
       clashPanel.setEligible(false); // no exact boolean geometry for a mesh
@@ -7589,6 +7678,8 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
       setPrintabilityEligible(true);
       draftPanelEligible = true;
       setDraftEligible(true);
+      curvaturePanelEligible = false;
+      setCurvatureEligible(false); // a meshio boundary has no analytic surfaces
       // Mesh-ops needs a meshio++ mesh model — every loadMeshBytes source has
       // one except OpenFOAM (geometry-only case staging, no readMesh path).
       meshingPanel.setMeshioOpsAvailable(msg.sourceFormat !== "openfoam");
@@ -8259,6 +8350,7 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
       printabilityOverlayShown = true;
       deviationOverlayShown = false; // the colour-field slot now belongs to this overlay
       draftOverlayShown = false;
+      curvatureOverlayShown = false;
       break;
     }
     case "draftResult": {
@@ -8271,6 +8363,7 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
       draftOverlayShown = true;
       deviationOverlayShown = false;
       printabilityOverlayShown = false; // the colour-field slot now belongs to this overlay
+      curvatureOverlayShown = false;
       break;
     }
     case "draftError":
@@ -8278,6 +8371,34 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
       draftRequestId = null;
       draftPanel.setBusy(false);
       draftPanel.renderMessage(msg.message, true);
+      break;
+    case "curvatureResult": {
+      if (msg.requestId !== curvatureRequestId) break; // stale — a newer check/load superseded it
+      curvatureRequestId = null;
+      curvaturePanel.setBusy(false);
+      curvaturePanel.render(msg.faces as CurvatureFaceFact[]);
+      if (msg.positions && msg.gaussian && msg.mean && msg.max && msg.min) {
+        curvatureCache = {
+          positions: decodeF32Local(msg.positions),
+          fields: {
+            gaussian: decodeF32Local(msg.gaussian),
+            mean: decodeF32Local(msg.mean),
+            max: decodeF32Local(msg.max),
+            min: decodeF32Local(msg.min),
+          },
+          isoLines: msg.isoLines ? decodeF32Local(msg.isoLines) : null,
+        };
+        curvatureField = curvaturePanel.field;
+        curvatureIsoOn = curvaturePanel.isoOn;
+        applyCurvatureOverlay();
+      }
+      break;
+    }
+    case "curvatureError":
+      if (msg.requestId !== curvatureRequestId) break;
+      curvatureRequestId = null;
+      curvaturePanel.setBusy(false);
+      curvaturePanel.renderMessage(msg.message, true);
       break;
     case "printabilityError":
       if (msg.requestId !== printabilityRequestId) break;
@@ -8357,6 +8478,9 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
       // field picker uses, so it hides the model faces the same way.
       viewer.setColorFieldOverlay(buildColorFieldOverlay(decodeF32Local(msg.positions), msg.distances, 0, msg.max));
       deviationOverlayShown = true;
+      printabilityOverlayShown = false;
+      draftOverlayShown = false;
+      curvatureOverlayShown = false;
       const r = msg.report;
       const f = (n: number) => String(Number(n.toPrecision(3)));
       const worst = r.regionFailures[0];
@@ -8381,6 +8505,7 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
       deviationOverlayShown = false; // the field picker now owns the overlay slot
       printabilityOverlayShown = false;
       draftOverlayShown = false;
+      curvatureOverlayShown = false;
       const positions = pristineMeshPositions();
       if (!positions) break; // model was replaced/cleared while the request was in flight
       viewer.setColorFieldOverlay(buildColorFieldOverlay(positions, msg.values, msg.min, msg.max));

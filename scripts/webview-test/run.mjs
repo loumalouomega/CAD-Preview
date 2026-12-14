@@ -4459,7 +4459,7 @@ test("advanced: the group ships collapsed, hides its eleven children, and opens 
   const shut = await page.evaluate(() => {
     const ids = [
       "mass-panel", "clash-panel", "brep-health-panel", "mesh-health-panel", "surface-tools-panel", "region-fit-panel",
-      "primitives-panel", "passages-panel", "printability-panel", "draft-panel", "macros-panel", "standard-parts-panel",
+      "primitives-panel", "passages-panel", "printability-panel", "draft-panel", "curvature-panel", "macros-panel", "standard-parts-panel",
     ];
     return {
       collapsed: document.getElementById("advanced-group").classList.contains("collapsed"),
@@ -4475,13 +4475,13 @@ test("advanced: the group ships collapsed, hides its eleven children, and opens 
   assert(shut.collapsed, "the group starts collapsed");
   assert(shut.headerShown, "its header is still visible while collapsed");
   assert(!shut.bodyShown, "its body is hidden while collapsed");
-  assert(!shut.anyChildShown, "none of the twelve children render while it is collapsed");
+  assert(!shut.anyChildShown, "none of the thirteen children render while it is collapsed");
   assert(shut.topLevel, "Components/Parts/Edits/FE Mesh stayed OUT of the group");
 
   // The badge must report availability, not the raw child count: on this
   // B-rep fixture Mesh Health and Region fit gate themselves out (Surface Tools shows for STEP).
   const badge = await page.evaluate(() => document.getElementById("advanced-count").textContent.trim());
-  assert(badge === "10 of 12", `the badge counts only the available children (got ${JSON.stringify(badge)})`);
+  assert(badge === "11 of 13", `the badge counts only the available children (got ${JSON.stringify(badge)})`);
 
   await openAdvanced(page);
   const open = await page.evaluate(() => ({
@@ -5330,6 +5330,76 @@ test("draft: Check posts the typed options; the reply renders fact rows and colo
   await page.click("#draft-clear");
   await sleep(150);
   assert(!(await page.evaluate(() => window.__sent.some((m) => m.type === "error"))), "Clear raises no error");
+});
+
+test("curvature: Check posts a request; the reply renders min-radius rows, field/iso changes recolour locally, a stale reply and an error are honoured", async (page) => {
+  await populate(page);
+  await openAdvanced(page);
+  assert(await page.evaluate(() => document.getElementById("curvature-panel")?.offsetParent != null), "the Curvature section is available for a B-rep source");
+  const b64 = (arr) => Buffer.from(new Float32Array(arr).buffer).toString("base64");
+  const faces = [
+    { faceId: "face-0", minRadiusMm: 10, samples: 503, undefinedSamples: 4 },
+    { faceId: "face-1", minRadiusMm: null, samples: 4, undefinedSamples: 0 },
+  ];
+  const payload = {
+    faces,
+    positions: b64(new Array(12 * 9).fill(1)),
+    gaussian: b64(new Array(12 * 3).fill(0.01)),
+    mean: b64(new Array(12 * 3).fill(-0.1)),
+    max: b64(new Array(12 * 3).fill(-0.1)),
+    min: b64(new Array(12 * 3).fill(-0.1)),
+    isoLines: b64(new Array(6).fill(0.5)),
+  };
+  await page.click("#curvature-check");
+  await sleep(200);
+  const req = await page.evaluate(() => (window.__sent ?? []).filter((m) => m.type === "curvatureRequest").at(-1) ?? null);
+  assert(req !== null && typeof req.requestId === "string" && req.requestId.length > 0, `Check posts a curvatureRequest (got ${JSON.stringify(req)})`);
+  await page.evaluate((id) => window.postMessage({ type: "curvatureError", requestId: id, message: "boom" }, "*"), req.requestId);
+  await sleep(200);
+  assert(/boom/.test(await page.evaluate(() => document.getElementById("curvature-body").textContent)) && !(await page.evaluate(() => document.getElementById("curvature-check").disabled)), "an error reply is shown and re-enables Check");
+  await page.evaluate(([p]) => window.postMessage({ type: "curvatureResult", requestId: "stale", ...p }, "*"), [payload]);
+  await sleep(150);
+  assert(!/min radius/.test(await page.evaluate(() => document.getElementById("curvature-body").textContent)), "a stale reply renders nothing");
+  await page.click("#curvature-check");
+  const req2 = await page.evaluate(() => (window.__sent ?? []).filter((m) => m.type === "curvatureRequest").at(-1));
+  await page.evaluate(([id, p]) => window.postMessage({ type: "curvatureResult", requestId: id, ...p }, "*"), [req2.requestId, payload]);
+  await sleep(250);
+  const view = await page.evaluate(() => ({
+    rows: [...document.querySelectorAll("#curvature-body .printability-row")].map((r) => r.textContent),
+    head: document.querySelector("#curvature-body .printability-message")?.textContent ?? "",
+  }));
+  const text = view.rows.join("\n");
+  assert(/face-0.*min radius 10 mm.*503 samples.*4 undefined/.test(text), `the sphere face row carries its radius and undefined count (got ${JSON.stringify(text.slice(0, 200))})`);
+  assert(/face-1.*min radius — \(planar\)/.test(text), `the planar face row reports no radius (got ${JSON.stringify(text.slice(0, 200))})`);
+  assert(/2 faces · 1 with a defined minimum radius · 4 undefined sample/.test(view.head), `the header counts defined faces and undefined samples (got ${JSON.stringify(view.head)})`);
+  assert(view.rows[0]?.startsWith("face-0") && view.rows[1]?.startsWith("face-1"), "rows sort by minimum radius with planar faces last");
+  const sentBefore = await page.evaluate(() => (window.__sent ?? []).filter((m) => m.type === "curvatureRequest").length);
+  await page.selectOption("#curvature-field", "mean");
+  await sleep(150);
+  const sentAfterField = await page.evaluate(() => (window.__sent ?? []).filter((m) => m.type === "curvatureRequest").length);
+  assert(sentAfterField === sentBefore, "switching field recolours from the cache without a new request");
+  await page.check("#curvature-iso");
+  await sleep(150);
+  const sentAfterIso = await page.evaluate(() => (window.__sent ?? []).filter((m) => m.type === "curvatureRequest").length);
+  assert(sentAfterIso === sentBefore, "the iso toggle applies locally without a new request");
+  assert(!(await page.evaluate(() => window.__sent.some((m) => m.type === "error"))), "field/iso changes raise no error");
+  await page.click("#curvature-clear");
+  await sleep(150);
+  assert(!(await page.evaluate(() => window.__sent.some((m) => m.type === "error"))), "Clear raises no error");
+});
+
+test("curvature: the hidden attribute genuinely hides the section", async (page) => {
+  // Same regression shape as the clash/primitives `[hidden]` tests: an
+  // author `display` rule beating the UA's `[hidden]` would leave the
+  // "hidden" panel rendered (and every sidebar screenshot taller).
+  await populate(page);
+  await openAdvanced(page);
+  const height = await page.evaluate(() => {
+    const el = document.getElementById("curvature-panel");
+    el.hidden = true;
+    return el.getBoundingClientRect().height;
+  });
+  assert(height === 0, `#curvature-panel[hidden] renders nothing (got ${height}px)`);
 });
 
 test("primitives: reply renders recognized + unrecognized rows; a stale reply is ignored", async (page) => {

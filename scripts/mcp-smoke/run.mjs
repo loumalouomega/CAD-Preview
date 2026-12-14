@@ -375,8 +375,8 @@ try {
   assert(capsText.length > 100, "resources/read cad-preview://capabilities returns JSON text");
 
   const tools = (await request("tools/list", {})).tools.map((t) => t.name);
-  assert(tools.length === 119, `tools/list exposes 119 tools (got ${tools.length}: ${tools.join(", ")})`);
-  for (const t of ["select_entities", "check_draft", "check_printability", "list_workspace_models", "check_interference_all", "generate_bom", "generate_hole_table", "render_ops_prefix", "check_tolerance", "inspect_meshio_fields", "pin_annotation", "import_svg", "save_mesh_preset", "list_mesh_presets", "apply_mesh_preset", "compare_mesh_refinement", "export_tessellated_stl", "estimate_mesh_budget", "analyze_passages", "measure_mesh_deviation", "save_sheet_template", "list_sheet_templates", "batch_export", "check_handoff_manifest", "generate_prep_report", "job_status", "job_cancel", "check_brep_health", "list_scad_parameters", "convert_scad", "list_layers", "set_layer", "assign_layer", "segment_mesh_surface", "fit_mesh_to_cad", "mesh_cad_surface", "check_mesh_conformity", "find_mesh_intersections", "measure_mesh_thickness", "select_mesh_region", "analyze_surface_geometry", "mesh_adjacency", "register_meshes", "measure_mesh", "analyze_deviation", "register_landmarks", "find_symmetry_plane", "auto_align_scan", "mesh_sections", "mesh_silhouette", "fit_mesh_curves", "clip_mesh", "offset_mesh_surface", "flip_mesh_normals", "remove_mesh_islands", "constrain_primitives", "write_step_elements", "profile_to_solid", "fit_cad_iterate", "project_to_cad", "grow_prism_layers", "iga_sample", "iga_refine", "iga_evaluate", "check_mesh_quality", "set_configuration", "naca_section", "wing_from_sections", "create_wake_region", "inspect_step_pmi", "extract_flow_volume"]) {
+  assert(tools.length === 120, `tools/list exposes 120 tools (got ${tools.length}: ${tools.join(", ")})`);
+  for (const t of ["select_entities", "check_draft", "check_printability", "list_workspace_models", "check_interference_all", "generate_bom", "generate_hole_table", "render_ops_prefix", "check_tolerance", "inspect_meshio_fields", "pin_annotation", "import_svg", "save_mesh_preset", "list_mesh_presets", "apply_mesh_preset", "compare_mesh_refinement", "export_tessellated_stl", "estimate_mesh_budget", "analyze_passages", "measure_mesh_deviation", "save_sheet_template", "list_sheet_templates", "batch_export", "check_handoff_manifest", "generate_prep_report", "job_status", "job_cancel", "check_brep_health", "list_scad_parameters", "convert_scad", "list_layers", "set_layer", "assign_layer", "segment_mesh_surface", "fit_mesh_to_cad", "mesh_cad_surface", "check_mesh_conformity", "find_mesh_intersections", "measure_mesh_thickness", "select_mesh_region", "analyze_surface_geometry", "mesh_adjacency", "register_meshes", "measure_mesh", "analyze_deviation", "register_landmarks", "find_symmetry_plane", "auto_align_scan", "mesh_sections", "mesh_silhouette", "fit_mesh_curves", "clip_mesh", "offset_mesh_surface", "flip_mesh_normals", "remove_mesh_islands", "constrain_primitives", "write_step_elements", "profile_to_solid", "fit_cad_iterate", "project_to_cad", "grow_prism_layers", "iga_sample", "iga_refine", "iga_evaluate", "check_mesh_quality", "set_configuration", "naca_section", "wing_from_sections", "create_wake_region", "inspect_step_pmi", "extract_flow_volume", "check_curvature"]) {
     assert(tools.includes(t), `tools/list exposes ${t}`);
   }
 
@@ -9470,6 +9470,50 @@ try {
     // Mesh source refused without touching the pipeline output.
     const meshFlow = await call("extract_flow_volume", { path: path.join(ROOT, "examples", "STL", "cube.stl"), outputPath: flowOut });
     assert(meshFlow.supported === false, `extract_flow_volume refuses a mesh-format source (got ${JSON.stringify(meshFlow).slice(0, 120)})`);
+  }
+
+  // --- Curvature facts (roadmap "Curvature, minimum radius and isocurve
+  // overlays") -------------------------------------------------------------
+  //
+  // Analytic pins at the standard tessellation preset: block faces planar
+  // (null), an added r10 sphere reads min radius 10 with exactly the pole
+  // vertices undefined (4), an added r5 cylinder side reads 5 with planar
+  // caps null, and bull face-1 reads 14.4272 with 17 of 36 faces defined.
+  {
+    const curvModel = path.join(dir, "curvature-block.stp");
+    const resetCurv = () => {
+      fs.copyFileSync(path.join(ROOT, "examples", "STP", "block.stp"), curvModel);
+      for (const ext of [".edits.json", ".parts.json"]) fs.rmSync(`${curvModel}${ext}`, { force: true });
+    };
+    resetCurv();
+    const plain = await callWithCleanRetry("check_curvature", { path: curvModel }, resetCurv);
+    assert(plain.supported === true && plain.faceCount === 6 && plain.faces.every((f) => f.minRadiusMm === null), `block faces are planar (null radius) (got ${JSON.stringify(plain.faces).slice(0, 160)})`);
+
+    resetCurv();
+    const sph = await callWithCleanRetry("apply_edit_ops", { path: curvModel, ops: [{ op: "addSphere", center: [0, 0, 0], radius: 10 }] }, resetCurv);
+    assert(sph.applied === 1 && sph.rejected === 0, `addSphere applies (got applied=${sph.applied})`);
+    const sphCurv = await callWithCleanRetry("check_curvature", { path: curvModel }, () => {}); // read-only: a retry must keep the applied op
+    const sphFace = sphCurv.faces.find((f) => f.faceId === "face-6");
+    assert(sphFace && Math.abs(sphFace.minRadiusMm - 10) / 10 < 1e-9, `sphere r10 reads min radius 10 (got ${JSON.stringify(sphFace)})`);
+    assert(sphFace.undefinedSamples === 4, `sphere poles are the only undefined samples (got ${sphFace.undefinedSamples})`);
+    assert(sphCurv.faces.slice(0, 6).every((f) => f.minRadiusMm === null), "the box faces stay planar under the sphere");
+
+    resetCurv();
+    const cyl = await callWithCleanRetry("apply_edit_ops", { path: curvModel, ops: [{ op: "addCylinder", center: [0, 0, 0], axis: [0, 0, 1], radius: 5, height: 30 }] }, resetCurv);
+    assert(cyl.applied === 1 && cyl.rejected === 0, `addCylinder applies (got applied=${cyl.applied})`);
+    const cylCurv = await callWithCleanRetry("check_curvature", { path: curvModel }, () => {}); // read-only: a retry must keep the applied op
+    const side = cylCurv.faces.find((f) => f.faceId === "face-6");
+    assert(side && Math.abs(side.minRadiusMm - 5) / 5 < 1e-9, `cylinder r5 side reads min radius 5 (got ${JSON.stringify(side)})`);
+    assert(cylCurv.faces.find((f) => f.faceId === "face-7")?.minRadiusMm === null && cylCurv.faces.find((f) => f.faceId === "face-8")?.minRadiusMm === null, "cylinder caps are planar (null radius)");
+
+    const bullCurv = await call("check_curvature", { path: path.join(ROOT, "examples", "STP", "bull.stp") });
+    assert(bullCurv.supported === true && bullCurv.faceCount === 36, `bull reports 36 faces (got ${bullCurv.faceCount})`);
+    const bullFace1 = bullCurv.faces.find((f) => f.faceId === "face-1");
+    assert(Math.abs(bullFace1.minRadiusMm - 14.4272) < 1e-4, `bull face-1 min radius 14.4272 (got ${bullFace1.minRadiusMm})`);
+    assert(bullCurv.faces.filter((f) => f.minRadiusMm !== null).length === 17, `bull has 17 faces with a defined radius (got ${bullCurv.faces.filter((f) => f.minRadiusMm !== null).length})`);
+
+    const meshCurv = await call("check_curvature", { path: path.join(ROOT, "examples", "STL", "cube.stl") });
+    assert(meshCurv.supported === false, `check_curvature refuses a mesh-format source (got ${JSON.stringify(meshCurv).slice(0, 120)})`);
   }
 
   // --- Loft takeoff (roadmap "Loft takeoff by resampled intermediates") ------

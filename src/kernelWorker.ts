@@ -59,6 +59,7 @@ import { readStepFaceColoursForBytes } from "./xcafColours";
 import { readStepLayerFactsForBytes } from "./xcafLayerRead";
 import { readStepPmiFactsForBytes } from "./xcafPmiRead";
 import { extractFlowVolumeModel } from "./flowVolume";
+import { computeCurvature } from "./curvature";
 import { recognizePrimitives } from "./primitiveReport";
 import { fitMeshRegion } from "./meshRegionFit";
 import { measureScan, deviationScan, alignScan, surfaceSections, surfaceEdit, scanToCad } from "./meshioScan";
@@ -208,6 +209,7 @@ const handlers: Record<keyof DocumentPipeline, Handler> = {
   readStepLayerFacts: readStepLayerFactsForBytes as Handler,
   readStepPmiFacts: readStepPmiFactsForBytes as Handler,
   extractFlowVolumeModel: extractFlowVolumeModel as Handler,
+  computeCurvature: computeCurvature as Handler,
   readMeshioFieldValues: readMeshioFieldValues as Handler,
   checkMeshHealth: checkMeshHealth as Handler,
   checkBrepHealth: checkBrepHealth as Handler,

@@ -4009,6 +4009,38 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
         return;
       }
 
+      if (msg.type === "curvatureRequest") {
+        try {
+          if (!route) throw new Error("Unsupported file type.");
+          if (route.strategy !== "occt") throw new Error("Curvature is B-rep only — mesh sources have no analytic surfaces to evaluate.");
+          const scadWarnings: string[] = [];
+          const src = await this.readOcctSource(document.uri, route.format, scadWarnings);
+          for (const w of scadWarnings) post({ type: "status", text: w });
+          const result = await docPipeline.computeCurvature(
+            this.context.extensionPath,
+            src.bytes,
+            src.format as Extract<CadFormat, "step" | "iges" | "brep" | "csg">,
+            resolvePlaneRefs(replayTail(effectiveEdits(), currentBakedThrough), currentPlanes).ops,
+            { overlay: true, iso: true }
+          );
+          for (const w of result.warnings) post({ type: "status", text: w });
+          post({
+            type: "curvatureResult",
+            requestId: msg.requestId,
+            faces: result.faces,
+            positions: result.overlay ? encodeBuffer(result.overlay.positions) : undefined,
+            gaussian: result.overlay ? encodeBuffer(result.overlay.gaussian) : undefined,
+            mean: result.overlay ? encodeBuffer(result.overlay.mean) : undefined,
+            max: result.overlay ? encodeBuffer(result.overlay.max) : undefined,
+            min: result.overlay ? encodeBuffer(result.overlay.min) : undefined,
+            isoLines: result.isoLines ? encodeBuffer(result.isoLines) : undefined,
+          });
+        } catch (err) {
+          post({ type: "curvatureError", requestId: msg.requestId, message: (err as Error).message });
+        }
+        return;
+      }
+
       if (msg.type === "printabilityRequest") {
         try {
           if (!route) throw new Error("Unsupported file type.");
