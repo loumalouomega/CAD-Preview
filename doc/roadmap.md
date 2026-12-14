@@ -127,6 +127,8 @@ Existing implementation references were checked against the repository where not
 
 **Probed 2026-12-14 (section properties pass; admitted as Ready product work).** Extension, not a planning review: nothing was re-ranked and no other open ID changed. 3.25 (section properties for profiles and frame members) **passed**: surface-inertia principal values match closed forms to ≤4e-16 relative on rectangle/circle/I-profile fixtures and the rotated rectangle recovers its principal angle (−60° ≡ 30° mod 90°); `MatrixOfInertia` is centroidal in this build (no parallel-axis shift). It moved to Ready product work as 2.13 with its anchor unchanged (probe `occt-section-properties.ts`).
 
+**Probed 2026-12-14 (symmetry detection pass; admitted as Ready product work).** Extension, not a planning review: nothing was re-ranked and no other open ID changed. 3.26 (symmetry detection and cut) **passed**: reflection about principal planes through the centre of mass reproduces volume exactly on the symmetric fixtures (L-bracket width plane, block ×3) and rejects every plane on bull (max |ratio| 0.054), at 57 ms–8 s per plane depending on surface kind. It moved to Ready product work as 2.14 with its anchor unchanged (probe `occt-symmetry.ts`).
+
 Everything previously shipped is tracked in `CHANGELOG.md`, and `AGENTS.md` holds the invariants, traps and verified kernel facts that a future change could break (not per-feature history, which lives in git) — this page is for what's **not** built yet, plus the Non-goals that record why a direction was rejected so it isn't re-proposed.
 
 ## How this file works
@@ -548,6 +550,14 @@ These are outcome groupings, not release numbers. Independent small items can sh
 - **What ships:** a **Section properties** row in Mass Properties for a selected planar face or profile, the same facts in `get_mass_properties`, and, with frame members, a 1-D export of member centrelines with a section table in the handoff manifest.
 - **Out of scope:** warping constants and shear-centre calculation beyond thin-walled estimates, which are labelled as estimates.
 
+#### 2.14 Symmetry detection and cut {#symmetry-detection-and-cut}
+
+*Area: Geometry. Effort: S. Admitted 2026-12-14 on probe `scripts/probe/examples/occt-symmetry.ts` (was 3.26; opencascade.js 1.1.1).*
+
+- **Probe result: PASS (2026-12-14), clean separation.** Principal planes through the centre of mass (inertia eigenvectors) tested by reflection + common volume: L-bracket width-mid plane ratios exactly 1 (others 0.14/0.05), block all three exactly 1, bull none (max |ratio| 0.054, signed negative from the mirrored operand — take abs). Timing: 57 ms block, 310 ms L-bracket, ~8 s/plane on bull's spline solid. Full call shapes in `AGENTS.md`.
+- **What ships:** **Find symmetry** in Analysis (per-plane ratio facts, verdict by the caller per house conventions), **Cut to symmetric half** creating a Part named for the plane with the symmetry role via the shipped `splitByPlane`, and the fraction in the handoff manifest so integrated results can be scaled back. Cut rules as probed: a plane that only grazes the model is moved in by the smallest amount that removes the sliver (never for a mid plane), and the result says by how much; at most three mutually perpendicular planes; parallel/oblique pairs refused.
+- **Out of scope:** cyclic symmetry, which needs periodic meshing of the sector faces (the periodic pairs already ship and are the route for a later item).
+
 ### Probe-gated — establish feasibility before estimating
 
 *Admission: a specific hypothesis with a discriminating experiment. Each probe below is a small, self-contained piece of work with a firm **S** estimate of its own; the phases under "If admitted" are what ships if the probe passes, tagged provisionally. A method that accepts arguments but changes nothing is a failed probe.*
@@ -582,7 +592,6 @@ Probes are grouped by area. Each group has its own order table. The order is the
 | 3.17 | OpenSCAD library staging | — | Re-opens part generators as sourced libraries, not kernel primitives |
 | 3.22 | Small-feature detection feeding `defeature` | — | The op exists; finding its input is the missing half |
 | 3.24 | Contact and interface pair detection | — | Reuses the clash machinery; cross-repo, the sibling consumes the pairs |
-| 3.26 | Symmetry detection and cut | — | Detection is the unknown; the cut is a shipped op |
 | 3.27 | Queued kernel follow-ups | — | Five limits recorded in code comments, each a separate binding question |
 | 3.28 | Kernel-blocked facts through meshio++'s OpenCASCADE | a meshio++ release | Re-opens Kernel-blocked entries without waiting for the self-built OCCT |
 | 3.29 | Split a solid by an extended face or extruded edges | — | Two splitter tools beyond the plane; the untrimmed-face build is the unknown |
@@ -683,18 +692,6 @@ None of these depends on another's result.
 - **Probe result (2026-12-14, `scripts/probe/examples/occt-interfaces.ts`): PARTIAL, stays here narrowed to classified facts.** On `as1_pe.stp` (12 solids, 112 faces): 20 body pairs within tolerance, 274 candidate face pairs, 274 exact distances in 1.7 s — and every sub-tolerance pair sits at distance exactly 0 (the near class is empty at 0.5 mm; this assembly is exactly coincident). Anti-parallel-normal filtering keeps 74 pairs, of which 32 are vertex grazes (closest point a vertex of both faces) — a 43 % spurious rate against the gate's tenth on the raw filtered list, while the remaining 42 are edge/line contacts (gear-flank line contacts and two plane-plane edge touches) a person would accept. So detection works and is fast, but the deliverable is the classification (coincident-area / line / point-graze / near with counts), not a bare pair list; the ≤1/10-spurious gate is met only after graze filtering, which is exactly the narrowed scope.
 - **If admitted (S–M):** an **Interfaces** table in the Clash panel (pair, gap, area, suggested kind), "create Parts" for a pair with the contact roles set, a `find_interfaces` tool, and a per-pair choice between a shared conformal face and separate matching faces at mesh time.
 - **Out of scope:** contact formulation, friction and search settings (the case builder's).
-
-##### 3.26 Symmetry detection and cut {#symmetry-detection-and-cut}
-
-*Area: Geometry.*
-
-- **Hypothesis:** mirror planes of a part can be proposed by testing the principal planes through its centre of mass (reflect, then compare volume of the common solid), and a confirmed plane cuts the model to a half or quarter with the cut faces named.
-- **Evidence today:** `splitByPlane`, mass properties with principal axes, and boolean intersect all ship; halving a model today is manual, and the cut faces must be found and named by hand.
-- **Probe (S):** on a symmetric bracket and on `bull.stp` (not symmetric), reflect about each principal plane, intersect with the original and compare volumes; record false positives and the time.
-- **Decision gate:** *pass* — the symmetric part is detected and the asymmetric one is not, within a stated volume tolerance; ships. *Fail* — recorded; the manual cut remains.
-- **If admitted (S):** **Find symmetry** in Analysis, **Cut to symmetric half** creating a Part named for the plane with the symmetry role, and the fraction of the full model recorded in the handoff manifest so integrated results can be scaled back.
-- **Cut rules (added 2026-12-12, [SimWB examples review](#simwb-examples-review)):** a plane that only grazes the model, leaving faces below a threshold, is moved into the model by the smallest amount that removes them (never for a plane through the middle), and the result says by how much. At most three mutually perpendicular planes are accepted; parallel or oblique pairs are refused with the reason that their mirror images would not tile the model.
-- **Out of scope:** cyclic symmetry, which needs periodic meshing of the sector faces (the periodic pairs already ship and are the route for a later item).
 
 ##### 3.27 Queued kernel follow-ups {#queued-kernel-follow-ups}
 
