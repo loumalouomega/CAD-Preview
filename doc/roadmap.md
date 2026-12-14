@@ -129,6 +129,8 @@ Existing implementation references were checked against the repository where not
 
 **Probed 2026-12-14 (symmetry detection pass; admitted as Ready product work).** Extension, not a planning review: nothing was re-ranked and no other open ID changed. 3.26 (symmetry detection and cut) **passed**: reflection about principal planes through the centre of mass reproduces volume exactly on the symmetric fixtures (L-bracket width plane, block ×3) and rejects every plane on bull (max |ratio| 0.054), at 57 ms–8 s per plane depending on surface kind. It moved to Ready product work as 2.14 with its anchor unchanged (probe `occt-symmetry.ts`).
 
+**Closed 2026-12-14 (section properties).** Extension, not a planning review: nothing was re-ranked and no other open ID changed. 2.13 shipped: `section` facts on single-planar-face `get_mass_properties` (pure decomposition in `src/sectionProperties.ts` from the centroidal tensor) and Mass Properties panel rows; `mcp:smoke` pins the plate sheet (90000/160000 mm⁴, angle 90°) and the block 4×5 face (26.667/41.667 mm⁴) live. Deferred from the admission text: the frame-member centreline export / handoff section table (the facts exist per face; the 1-D export does not yet).
+
 Everything previously shipped is tracked in `CHANGELOG.md`, and `AGENTS.md` holds the invariants, traps and verified kernel facts that a future change could break (not per-feature history, which lives in git) — this page is for what's **not** built yet, plus the Non-goals that record why a direction was rejected so it isn't re-proposed.
 
 ## How this file works
@@ -541,22 +543,6 @@ These are outcome groupings, not release numbers. Independent small items can sh
 - **Done so far:** [A cantilever beam](/tutorials/cantilever) — a 100 × 10 × 10 box, `FixedEnd` and `LoadFace` Parts, an optional steel density, and an MDPA export with a handoff manifest. `mcp:smoke` pins it on the live kernel: the beam's volume is exactly 10 000 mm³, and every node of each `SubModelPart` sits exactly on its end plane (x = −50 / +50).
 - **What is left (S):** the cross-repository check — open the exported `.mdpa` in VSCode-MDPA-Preview and confirm both SubModelParts populate. It needs that extension and is not exercised from this repository.
 - **Done when:** that check passes, and KKSS's tutorial links to the page.
-
-#### 2.13 Section properties for profiles and frame members {#section-properties}
-
-*Area: Geometry. Effort: S. Admitted 2026-12-14 on probe `scripts/probe/examples/occt-section-properties.ts` (was 3.25; opencascade.js 1.1.1).*
-
-- **Probe result: PASS (2026-12-14), all legs exact.** Rectangle 40×20, circle r10 and I-profile (40×30, flanges 5, web 4) match closed forms to ≤4e-16 relative on every principal value; the 30°-rotated rectangle recovers its eigenvalues exactly with principal angle −60° (≡30° mod 90°). Key trap: `MatrixOfInertia()` is **centroidal** in this build — no parallel-axis shift may be applied on top. Torsion is the thin-walled estimate Σbt³/3 only (I-profile ≈3760 mm⁴), labelled as such. Full call shapes in `AGENTS.md`.
-- **What ships:** a **Section properties** row in Mass Properties for a selected planar face or profile, the same facts in `get_mass_properties`, and, with frame members, a 1-D export of member centrelines with a section table in the handoff manifest.
-- **Out of scope:** warping constants and shear-centre calculation beyond thin-walled estimates, which are labelled as estimates.
-
-#### 2.14 Symmetry detection and cut {#symmetry-detection-and-cut}
-
-*Area: Geometry. Effort: S. Admitted 2026-12-14 on probe `scripts/probe/examples/occt-symmetry.ts` (was 3.26; opencascade.js 1.1.1).*
-
-- **Probe result: PASS (2026-12-14), clean separation.** Principal planes through the centre of mass (inertia eigenvectors) tested by reflection + common volume: L-bracket width-mid plane ratios exactly 1 (others 0.14/0.05), block all three exactly 1, bull none (max |ratio| 0.054, signed negative from the mirrored operand — take abs). Timing: 57 ms block, 310 ms L-bracket, ~8 s/plane on bull's spline solid. Full call shapes in `AGENTS.md`.
-- **What ships:** **Find symmetry** in Analysis (per-plane ratio facts, verdict by the caller per house conventions), **Cut to symmetric half** creating a Part named for the plane with the symmetry role via the shipped `splitByPlane`, and the fraction in the handoff manifest so integrated results can be scaled back. Cut rules as probed: a plane that only grazes the model is moved in by the smallest amount that removes the sliver (never for a mid plane), and the result says by how much; at most three mutually perpendicular planes; parallel/oblique pairs refused.
-- **Out of scope:** cyclic symmetry, which needs periodic meshing of the sector faces (the periodic pairs already ship and are the route for a later item).
 
 ### Probe-gated — establish feasibility before estimating
 

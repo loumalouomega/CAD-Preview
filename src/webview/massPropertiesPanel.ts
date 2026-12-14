@@ -8,6 +8,10 @@ export interface MassPropertiesDisplay {
    * inertia are near-zero for most axis-aligned bodies and not worth the
    * panel real estate. `null` for mesh sources (not computed client-side). */
   momentsOfInertia: { ixx: number; iyy: number; izz: number } | null;
+  /** Planar-face section properties (roadmap "Section properties") —
+   * principal second moments + axis angle; absent for non-planar faces
+   * and mesh sources. Values stay in mm/mm⁴ like momentsOfInertia. */
+  section?: import("../sectionProperties").SectionProperties | null;
   /** `false` when the mesh-source triangle set has free/boundary edges — volume
    * is a signed-tetrahedra sum over an open surface and may not be physically
    * meaningful. `null`/omitted for B-rep sources (always closed) and for a
@@ -93,6 +97,11 @@ export class MassPropertiesPanel {
     if (props.momentsOfInertia) {
       const m = props.momentsOfInertia;
       rows.push(["Ixx, Iyy, Izz", `${formatNum(m.ixx)}, ${formatNum(m.iyy)}, ${formatNum(m.izz)}`]);
+    }
+    if (props.section) {
+      const s = props.section;
+      rows.push(["Section Imin/Imax (mm⁴)", `${formatNum(s.principalMinMm4)}, ${formatNum(s.principalMaxMm4)}`]);
+      rows.push(["Section principal angle°", formatNum(s.principalAngleDeg)]);
     }
     if (rows.length === 0) {
       this.renderMessage("Nothing to show.");

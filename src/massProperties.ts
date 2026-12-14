@@ -1,6 +1,7 @@
 import { getOcct, readShape, wrapOcctFault } from "./occtService";
 import { applyEditsBRep, bboxExtent, collectSolids, collectFaces, collectEdges, faceSurfaceInfo } from "./occtOperations";
 import { volumePropertiesAdaptive, surfacePropertiesAdaptive } from "./brepGProp";
+import { sectionPropertiesFromInertia } from "./sectionProperties";
 import type { CadFormat } from "./fileRouter";
 import type { EditOp } from "./editOps";
 import type { Part } from "./protocol";
@@ -38,6 +39,10 @@ export interface MassProperties {
   /** Whole-model call only: the axis-aligned bounding box (mm). Absent for an
    * entity call or an empty shape. Used by the mesh-budget estimate. */
   bbox?: { min: [number, number, number]; max: [number, number, number] };
+  /** Single planar face only (roadmap "Section properties"): principal
+   * second moments + axis angle from the same centroidal tensor. Absent
+   * otherwise (non-planar faces have no section). */
+  section?: import("./sectionProperties").SectionProperties | null;
 }
 
 /**
@@ -194,7 +199,17 @@ function surfaceProperties(oc: any, face: any, cleanup: Array<{ delete(): void }
   surfacePropertiesAdaptive(oc, face, props);
   const area = props.Mass();
   const { centerOfMass, momentsOfInertia } = readCenterAndInertia(props, cleanup);
-  return { volume: null, area, length: null, centerOfMass, momentsOfInertia };
+  // Section properties (roadmap "Section properties", probe 3.25): planar
+  // faces only, decomposed from the same centroidal tensor (no shift —
+  // MatrixOfInertia is centroidal in this build).
+  let section: MassProperties["section"] = null;
+  if (momentsOfInertia && centerOfMass) {
+    const info = faceSurfaceInfo(oc, face, cleanup);
+    if (info.type === "plane" && info.params?.kind === "plane") {
+      section = sectionPropertiesFromInertia(area, centerOfMass, momentsOfInertia, info.params.normal);
+    }
+  }
+  return { volume: null, area, length: null, centerOfMass, momentsOfInertia, section };
 }
 
 /** Length + line-based CoG/inertia for a single edge. */

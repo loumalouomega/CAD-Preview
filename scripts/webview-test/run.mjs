@@ -8561,6 +8561,29 @@ test("mass properties: Compute posts for the whole model; the reply renders; Uni
   let text = await massText(page);
   assert(text.includes("Volume") && text.includes("mm"), `the reply renders with the default unit label (got ${JSON.stringify(text.slice(0, 80))})`);
 
+  // A planar-face reply carries section properties (2.13): principals + angle rows render.
+  await page.click("#mass-refresh");
+  const reqS = await lastSent(page, "massPropertiesRequest");
+  await post(page, {
+    type: "massPropertiesResult", requestId: reqS.requestId,
+    properties: massReply({
+      volume: null, area: 1200,
+      section: {
+        areaMm2: 1200, centroid: [20, 15, 1], basisE1: [1, 0, 0], basisE2: [0, 1, 0], normal: [0, 0, 1],
+        principalMinMm4: 90000, principalMaxMm4: 160000, principalAngleDeg: 90, torsionEstimateMm4: null,
+      },
+    }),
+  });
+  await sleep(150);
+  text = await massText(page);
+  assert(/Section Imin\/Imax \(mm⁴\)/.test(text) && text.includes("90000") && text.includes("160000"), `section principals render (got ${JSON.stringify(text.slice(0, 200))})`);
+  assert(/Section principal angle°/.test(text) && text.includes("90"), `section angle renders (got ${JSON.stringify(text.slice(0, 200))})`);
+  // Restore the volume reply as the cached result for the Units leg below.
+  await page.click("#mass-refresh");
+  const reqBack = await lastSent(page, "massPropertiesRequest");
+  await post(page, { type: "massPropertiesResult", requestId: reqBack.requestId, properties: massReply() });
+  await sleep(150);
+
   const requests0 = await sentCount(page, "massPropertiesRequest");
   await page.selectOption("#vc-unit", "in");
   await sleep(150);

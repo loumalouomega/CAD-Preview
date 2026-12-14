@@ -9649,9 +9649,27 @@ try {
     const plateFace = await call("inspect", { path: plateModel, entityId: "face-6" });
     assert(Math.abs(plateFace.area - 1200) < 1e-6, `plate mid-sheet area exact (got ${plateFace.area})`);
 
+    // Section properties (2.13): the plate sheet is a 40x30 rectangle —
+    // principals 40*30^3/12 and 30*40^3/12, max axis along y (90 deg from e1=x).
+    const plateSection = await call("get_mass_properties", { path: plateModel, entityId: "face-6" });
+    assert(plateSection.section && Math.abs(plateSection.section.principalMinMm4 - 90000) < 1e-3 && Math.abs(plateSection.section.principalMaxMm4 - 160000) < 1e-3,
+      `plate section principals exact (got ${JSON.stringify(plateSection.section)})`);
+    assert(Math.abs(Math.abs(plateSection.section.principalAngleDeg) - 90) < 1e-6, `plate section angle is 90 (got ${plateSection.section.principalAngleDeg})`);
+
     const blockCopy = path.join(dir, "mid-block.stp");
     fs.copyFileSync(path.join(ROOT, "examples", "STP", "block.stp"), blockCopy);
     for (const ext of [".edits.json", ".parts.json"]) fs.rmSync(`${blockCopy}${ext}`, { force: true });
+    // Block's 4x5 face (area 20): principals 5*4^3/12=26.667 and 4*5^3/12=41.667.
+    let blockFaceId = null;
+    for (let i = 0; i < 6; i++) {
+      const f = await call("inspect", { path: blockCopy, entityId: `face-${i}` });
+      if (Math.abs(f.area - 20) < 1e-9) { blockFaceId = `face-${i}`; break; }
+    }
+    assert(blockFaceId !== null, "inspect finds the block's 4x5 face");
+    const blockSection = await call("get_mass_properties", { path: blockCopy, entityId: blockFaceId });
+    assert(blockSection.section && Math.abs(blockSection.section.principalMinMm4 - (5 * 64) / 12) < 1e-6 && Math.abs(blockSection.section.principalMaxMm4 - (4 * 125) / 12) < 1e-6,
+      `block face section principals exact (got ${JSON.stringify(blockSection.section)})`);
+
     const blockMid = await call("apply_edit_ops", { path: blockCopy, ops: [{ op: "midSurface" }] });
     assert(blockMid.applied === 0 && /no thin-walled/.test(blockMid.report?.[0]?.diagnostic ?? ""), `thick block refuses by name (got ${JSON.stringify(blockMid).slice(0, 200)})`);
   }
