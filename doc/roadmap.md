@@ -101,6 +101,8 @@ Existing implementation references were checked against the repository where not
 
 **Probed 2026-12-14 (small-detail edge suppression partial).** Extension, not a planning review: nothing was re-ranked and no other open ID changed. 3.8 came back PARTIAL and stays narrowed to uncurved edges: the area-only criterion fails the gate (hides hole rims and large-extent edges), while the extent-guarded straight-only variant is safe by construction and clears 60–76 % of straight cylinder seams on 4pinplug/as1_pe but nothing on spline-bodied bull.stp (probe `occt-detail-edges.ts`; tables on the item).
 
+**Probed 2026-12-14 (loft takeoff pass; admitted as Ready product work).** Extension, not a planning review: nothing was re-ranked and no other open ID changed. 3.10 (loft takeoff by resampled intermediates) **passed**: a displaced near-end station steers the rim tangent monotonically on all three fixtures (spans 8.75° / 8.35° / 5.12° over δ ∈ {0, 2}), while station count alone (1/6/12, no offset) changes nothing — `ThruSections` preserves the near-end slope it is given. It moved to Ready product work as 2.8 with its anchor unchanged (probe `occt-loft-takeoff.ts`).
+
 Everything previously shipped is tracked in `CHANGELOG.md`, and `AGENTS.md` holds the invariants, traps and verified kernel facts that a future change could break (not per-feature history, which lives in git) — this page is for what's **not** built yet, plus the Non-goals that record why a direction was rejected so it isn't re-proposed.
 
 ## How this file works
@@ -512,6 +514,14 @@ These are outcome groupings, not release numbers. Independent small items can sh
 - **What is left (S):** the cross-repository check — open the exported `.mdpa` in VSCode-MDPA-Preview and confirm both SubModelParts populate. It needs that extension and is not exercised from this repository.
 - **Done when:** that check passes, and KKSS's tutorial links to the page.
 
+#### 2.8 Loft takeoff by resampled intermediates {#loft-takeoff-by-resampled-intermediates}
+
+*Area: Geometry. Effort: M. Admitted 2026-12-14 on probe `scripts/probe/examples/occt-loft-takeoff.ts` (was 3.10; opencascade.js 1.1.1).*
+
+- **Probe result: PASS (2026-12-14), all three fixtures.** One extra station at t=0.05 displaced along the start section's normal by δ ∈ {0, 0.5, 1, 2} steers the takeoff angle (SLProps rim tangent vs section plane, perimeter-averaged) monotonically: symmetric circles 78.69° → 87.44° (span 8.75°), offset circles 79.01° → 87.37° (8.35°), circle→rectangle 83.34° → 88.45° (5.12°) — every loft one solid with zero free edges, start wires unchanged. Saturation: with no offset, takeoff is identical (78.690°) for 1, 6 and 12 evenly spaced intermediates — station count alone steers nothing; only the displaced near-end station does. Volume is not the measurement (...the guides signal sits in SetSmoothing's band).
+- **What ships:** `takeoff?: { startDeg?, endDeg? }` on the `loft` op, implemented as one extra near-end station per requested end (the guides fallback's resampling machinery, displaced along the section normal to hit the requested rim angle), labelled "approximate takeoff" in the panel, `OP_PARAM_DOCS` and the docs, with the probe's sensitivity limits published. Never labelled as an exact tangent or curvature constraint. The kernel `ThruSections` conditions API stays dead (see Kernel-blocked) — this is the approximation route, explicitly not a revival.
+- **Out of scope:** any `MakePipeShell` revival.
+
 ### Probe-gated — establish feasibility before estimating
 
 *Admission: a specific hypothesis with a discriminating experiment. Each probe below is a small, self-contained piece of work with a firm **S** estimate of its own; the phases under "If admitted" are what ships if the probe passes, tagged provisionally. A method that accepts arguments but changes nothing is a failed probe.*
@@ -540,7 +550,6 @@ Probes are grouped by area. Each group has its own order table. The order is the
 | ID | Item | Needs | Why here |
 | --- | --- | --- | --- |
 | 3.8 | Small-detail edge suppression | screenshot pipeline | Webview-side and independent; the risk is judgement, not bindings |
-| 3.10 | Loft takeoff by resampled intermediates | — | The measurement design is the hard part |
 | 3.11 | VRML export | — | Cheap but low value |
 | 3.15 | B-rep repair by refit | full meshio++ artifact | Re-opens the ShapeFix entry; the decision gate is a real fixture |
 | 3.16 | 3D text through OpenSCAD | — | Re-opens the font entry; first find out whether the WASM has a font |
@@ -573,21 +582,6 @@ None of these depends on another's result.
 - **Probe result (2026-12-14, `scripts/probe/examples/occt-detail-edges.ts`): PARTIAL, stays here narrowed to uncurved edges.** The area-only criterion **fails** the gate: at τ=1e-3 it hides circular hole rims on 4pinplug (13) and as1_pe (4–8 by matching method), and extent-guarding does not fix that (rim faces are small) — at τ=1e-2 it also hides large-extent faces' edges on bull (53/53 of its marked set), gear (72) and as1_pe (68). The extent-guarded + straight-edge-only variant is safe by construction (0 circular, 0 large-extent on all four fixtures) and removes real seam classes where they exist: 4pinplug cylinder|plane straight seams 12/20 (60 %) and as1_pe cylinder|cylinder straight seams 44/58 (76 %) at τ=1e-2, plus 24 plane|plane seams there. But it removes nothing on bull.stp (every face and curve is a spline; guarded hides 0 at every τ) or gear.stp (no small straight seams), so the surviving scope is clutter cleanup for analytic bodies only. The visual leg is discharged by construction: the safe variant cannot hide a circular edge, and on the harness-renderable fixture (bull) it hides nothing at all. The area-only criterion is recorded under Rejected scope.
 - **If admitted:** Phase 1 (**S**) — `detail: boolean` beside `smooth` on the wire format (never a filter: `edge-N` enumeration untouched), a `#hide-detail-edges` View item through `applyEdgeVisibility`, opt-in, the threshold a `cadPreview.*` setting defaulting to the probe's τ; and fix the documented "edge visibility does not survive a model rebuild" limitation for *both* flags in the same change, since a second toggle would double that bug's surface.
 - **Out of scope:** any default-on suppression; area alone as the criterion — surface type and extent are part of the test.
-
-##### 3.10 Loft takeoff by resampled intermediates {#loft-takeoff-by-resampled-intermediates}
-
-*Area: Geometry.*
-
-- **Hypothesis:** inserting one extra near-end station, displaced along the section plane's normal by a signed magnitude, measurably changes the loft surface's takeoff angle at that section, and `ThruSections` keeps the change rather than smoothing it away.
-- **Evidence today:** the shipped `guides` fallback (`resampledGuideWires`) places `GUIDE_STATIONS = 6` intermediates at t = k/7 — never at t = 0 or 1 — each an M-gon (128 ≤ M ≤ 512) built by pointwise lerp plus a rigid chord-deviation offset, lofted through `ThruSections(true, false, 1e-6)` with `IsDone` as the only gate. Its steering signal on the smoke fixture is +0.83 % of volume (4139.06 against 4105.01), the same order as `SetSmoothing`'s own −0.711 % — so **volume cannot be this probe's measurement**. The fixed station spacing also misses an interior rail corner by ≈1.09 units on that fixture, recorded in the smoke script. The kernel route stays a Non-goal; this is an untested idea, not a probed finding.
-- **Probe (S):**
-  1. Reuse the smoke fixture (`block.stp` plus two circle profiles at z = 0 and z = 20). Build the wire list directly, not through the op: the two originals plus one extra station at t = 0.05 whose loop is the lerp offset along the start section's normal by δ ∈ {0, 0.5, 1, 2}; loft with the shipped `ThruSections` arguments.
-  2. Measure the takeoff: on the lateral face nearest the start section, evaluate the surface normal through `BRepAdaptor_Surface_2` + `GeomLProp_SLProps_1` at several u along v ≈ 0 and compute the angle between the v-tangent and the section plane; compare δ = 0 against each δ > 0. Record that the start wire is byte-identical (it must be — the originals are returned at both ends).
-  3. Integrity: zero free edges after sewing and a finite, positive volume for every δ; a self-intersecting result fails the row.
-  4. Repeat with an offset-circle pair, an asymmetric pair (circle to rectangle), and 6 versus 12 stations, to find where the effect saturates or `ThruSections` averages it away.
-- **Decision gate:** *pass* — a monotonic, repeatable tangent change of at least 5° across δ with no self-intersection, on all three fixtures. *Fail* — the change sits inside measurement noise or is non-monotonic → Kernel-blocked beside the takeoff-conditions entry, with the numbers. *Partial* — works on straight pairs only → keep here, narrowed.
-- **If admitted:** Phase 1 (**M**) — `takeoff?: { startDeg?, endDeg? }` on `loft`, implemented as one extra station per end, labelled "approximate takeoff" in the panel, `OP_PARAM_DOCS` and the docs, with the probe's published sensitivity limits. Never labelled as an exact tangent or curvature constraint.
-- **Out of scope:** any `MakePipeShell` revival — `SetMode_4` returns `false` even for the spine, recorded under Non-goals.
 
 ##### 3.11 VRML export {#vrml-export}
 
