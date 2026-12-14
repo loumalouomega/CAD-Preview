@@ -118,7 +118,7 @@ import { buildWakeRegion } from "../wakeRegion";
 import { MAX_REFINEMENT_REGIONS } from "../meshOptions";
 import { modelSpaceBounds, unionSelectionBounds } from "./selectionBounds";
 import { captureExplodeBase, applyExplodePreview, resetExplodePreview, type ExplodeBase } from "./explodePreview";
-import { applyTranslateDelta, applyRotateDelta, applyScaleDelta, quaternionToAxisAngle, snapTranslateDelta, nearestSnapPoint, type TransformBase } from "./gizmoTransform";
+import { applyTranslateDelta, applyRotateDelta, applyScaleDelta, quaternionToAxisAngle, snapTranslateDelta, nearestSnapPoint, gizmoDeltaToModelSpace, type TransformBase } from "./gizmoTransform";
 import {
   planeForClip,
   planesForClipBox,
@@ -1503,7 +1503,10 @@ viewer.setGizmoHandlers(
     // guaranteed non-null here (set on drag-start, just below) — Three.js
     // never fires this event outside an active drag.
     if (!gizmoTargets || !gizmoMode) return;
-    const d = viewer.getGizmoDelta();
+    // Convert world→model ONCE, before grid snap and before any form-field
+    // write: bases, snap candidates and op fields are all model-space,
+    // while the proxy delta is world-space (identity under y-up).
+    const d = gizmoDeltaToModelSpace(viewer.getGizmoDelta(), viewer.getUpAxis());
     // Grid snap rounds the SHARED delta once (before the per-target loop) so
     // a multi-target drag still moves as one rigid group — see
     // `snapTranslateDelta`'s doc comment for why this must NOT be computed

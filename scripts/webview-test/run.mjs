@@ -7531,6 +7531,21 @@ test("gizmo: dragging the X arrow previews a Move along X only; Apply commits it
   assert(op?.op === "translate" && Math.abs(op.vec[0] - vec[0]) < 1e-3, `the committed op carries the dragged delta (got ${JSON.stringify(op)})`);
 });
 
+test("gizmo under z-up: dragging the blue (world Z) arrow writes a model -Y vec", async (page) => {
+  // z-up posted BEFORE populate so setModel rotates the root as in a real
+  // z-up document; axes off so the pure-colour handle search stays clean.
+  await post(page, { type: "viewerDefaults", background: "#1e1e1e", meshSizePreset: "medium", showGridAndAxes: false, upAxis: "z", singleKeyCommands: false });
+  await populate(page);
+  await openGizmoForm(page, "Move");
+  const h = await gizmoHandle(page, "z");
+  assert(h !== null, "the translate gizmo's blue (world Z) handle is visible under z-up");
+  if (!h) return;
+  await dragFromTo(page, h.grab, [h.grab[0] + h.dir[0] * 70, h.grab[1] + h.dir[1] * 70]);
+  const vec = await formVec(page, "vec");
+  assert(vec[1] < -0.5, `the world-Z drag writes a negative model-Y delta into the form (got ${JSON.stringify(vec)})`);
+  assert(Math.abs(vec[0]) < 1e-3 && Math.abs(vec[2]) < 1e-3, "the drag is constrained: model X and Z stay 0");
+});
+
 test("gizmo: rotate ring and scale handle drive their forms; nothing commits until Apply", async (page) => {
   await populate(page);
   await openGizmoForm(page, "Rotate");

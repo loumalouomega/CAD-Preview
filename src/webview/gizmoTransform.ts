@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import type { UpAxis } from "../viewerDefaults";
 
 /**
  * Pure delta-application math for the Transform Gizmo (roadmap "Transform
@@ -134,4 +135,28 @@ export function quaternionToAxisAngle(q: THREE.Quaternion): { axis: THREE.Vector
   const s = Math.sqrt(1 - w * w);
   const axis = s < 1e-6 ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(q.x, q.y, q.z).divideScalar(s);
   return { axis, angleRad };
+}
+
+/**
+ * Converts a world-space gizmo delta (as read from the scene-level proxy by
+ * `Viewer.getGizmoDelta`) into the model space the per-target bases and form
+ * fields live in. Under `upAxis: "z"` the model root is rotated −90° about
+ * X for display, so world↔model is that rotation's inverse (+90° about X):
+ * position/pivot/rotation-axis vectors rotate by it, scale factors permute
+ * with the axes (world Y ↔ model Z, world Z ↔ model ±Y). Identity under
+ * y-up. Convert ONCE at the handler, before grid snap and form-field
+ * writes, so every downstream consumer sees model space.
+ */
+export function gizmoDeltaToModelSpace(d: GizmoDelta, upAxis: UpAxis): GizmoDelta {
+  if (upAxis !== "z") return d;
+  const toModel = (v: THREE.Vector3): THREE.Vector3 => new THREE.Vector3(v.x, 0 - v.z, v.y);
+  const { axis, angleRad } = quaternionToAxisAngle(d.quaternionDelta);
+  const modelAxis = toModel(axis);
+  const quaternionDelta = new THREE.Quaternion().setFromAxisAngle(modelAxis, angleRad);
+  return {
+    positionDelta: toModel(d.positionDelta),
+    quaternionDelta,
+    scaleDelta: new THREE.Vector3(d.scaleDelta.x, d.scaleDelta.z, d.scaleDelta.y),
+    pivot: toModel(d.pivot),
+  };
 }

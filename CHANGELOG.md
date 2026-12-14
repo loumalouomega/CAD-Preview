@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 
 ### Added
 
+- **Edit-op transform gizmo under z-up.** The Move/Rotate/Scale form gizmo now converts its world-space drag delta to model space once at the handler (`upAxis: "z"` only; identity under y-up), before grid snap, per-target preview, and form-field writes — so a world-Z drag previews and commits along model −Y instead of permuted axes. The refinement-region gizmo got the same conversion in the previous change.
 - **Refinement-region gizmo under z-up.** The meshing panel's Move/Resize gizmo on a refinement region now converts its pivot and drag deltas between world and model space when `cadPreview.upAxis: "z"` (pure helpers in `refinementRegionGizmos.ts`, identity under y-up), so dragging the blue world-Z handle moves the region along model −Y like the handles indicate. Closes the recorded wake-gizmo verification gap.
 - **Loft takeoff steering (roadmap "Loft takeoff by resampled intermediates").** The `loft` op gains `takeoff?: { startDeg?, endDeg? }` — approximate rim angles to the section plane (open interval (0°, 90°)) reached by one displaced near-end resampled station per requested end, with **Takeoff start°/end°** fields on the Loft panel form. Labelled approximate everywhere: it steers the surface's departure angle (measured spans 5–9° over the probe's δ range) but is never an exact tangent constraint — the kernel conditions API stays dead. Closed sections only; refuses combination with a guide rail or thinning.
 

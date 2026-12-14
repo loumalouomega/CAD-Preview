@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import * as THREE from "three";
 import {
   applyTranslateDelta, applyRotateDelta, applyScaleDelta, quaternionToAxisAngle,
-  snapTranslateDelta, nearestSnapPoint,
+  snapTranslateDelta, nearestSnapPoint, gizmoDeltaToModelSpace,
   type TransformBase, type GizmoDelta,
 } from "./gizmoTransform";
 
@@ -154,5 +154,52 @@ describe("quaternionToAxisAngle", () => {
     const { axis, angleRad } = quaternionToAxisAngle(new THREE.Quaternion());
     expect(angleRad).toBe(0);
     expect(Number.isFinite(axis.x) && Number.isFinite(axis.y) && Number.isFinite(axis.z)).toBe(true);
+  });
+});
+
+describe("gizmoDeltaToModelSpace", () => {
+  it("is the identity under y-up", () => {
+    const d = delta({
+      positionDelta: new THREE.Vector3(1, 2, 3),
+      pivot: new THREE.Vector3(4, 5, 6),
+      scaleDelta: new THREE.Vector3(2, 1, 3),
+      quaternionDelta: new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), 0.5),
+    });
+    const out = gizmoDeltaToModelSpace(d, "y");
+    expect(out).toBe(d);
+  });
+
+  it("permutes axes under z-up: world Z -> model -Y, world Y -> model +Z", () => {
+    const d = delta({
+      positionDelta: new THREE.Vector3(0, 0, 5),
+      pivot: new THREE.Vector3(10, 20, 30),
+      scaleDelta: new THREE.Vector3(1, 2, 3),
+    });
+    const out = gizmoDeltaToModelSpace(d, "z");
+    expect(v3(out.positionDelta)).toEqual([0, -5, 0]);
+    expect(v3(out.pivot)).toEqual([10, -30, 20]);
+    expect(v3(out.scaleDelta)).toEqual([1, 3, 2]);
+    const d2 = gizmoDeltaToModelSpace(delta({ positionDelta: new THREE.Vector3(0, 7, 0) }), "z");
+    expect(v3(d2.positionDelta)).toEqual([0, 0, 7]);
+  });
+
+  it("converts a rotation axis as a vector, preserving the angle", () => {
+    // World rotation about +Z by 90° is a model rotation about -Y by 90°.
+    const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI / 2);
+    const out = gizmoDeltaToModelSpace(delta({ quaternionDelta: q }), "z");
+    const { axis, angleRad } = quaternionToAxisAngle(out.quaternionDelta);
+    expect(round(angleRad)).toBe(round(Math.PI / 2));
+    expect(v3(axis)).toEqual([0, -1, 0]);
+    // Identity rotation stays identity.
+    const id = gizmoDeltaToModelSpace(delta({}), "z");
+    expect(quaternionToAxisAngle(id.quaternionDelta).angleRad).toBe(0);
+  });
+
+  it("round-trips through applyTranslateDelta to the model-space position", () => {
+    // Base at model (10, 20, 30); a world +Z drag of 5 must land at model Y-5.
+    const base = identityBase([10, 20, 30]);
+    const world = delta({ positionDelta: new THREE.Vector3(0, 0, 5), pivot: new THREE.Vector3(10, 30, -20) });
+    const model = gizmoDeltaToModelSpace(world, "z");
+    expect(v3(applyTranslateDelta(base, model).position)).toEqual([10, 15, 30]);
   });
 });
