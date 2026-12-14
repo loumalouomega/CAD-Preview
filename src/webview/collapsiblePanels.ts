@@ -50,6 +50,7 @@ export const COLLAPSIBLE_PANELS: readonly { readonly panel: string; readonly hea
   { panel: "draft-panel", header: "draft-header" },
   { panel: "curvature-panel", header: "curvature-header" },
   { panel: "sheet-panel", header: "sheet-header" },
+  { panel: "symmetry-panel", header: "symmetry-header" },
   { panel: "macros-panel", header: "macros-header" },
   { panel: "standard-parts-panel", header: "standard-parts-header" },
 ];
@@ -138,6 +139,7 @@ export const ADVANCED_CHILDREN: readonly string[] = [
   "draft-panel",
   "curvature-panel",
   "sheet-panel",
+  "symmetry-panel",
   "macros-panel",
   "standard-parts-panel",
 ];

@@ -375,8 +375,8 @@ try {
   assert(capsText.length > 100, "resources/read cad-preview://capabilities returns JSON text");
 
   const tools = (await request("tools/list", {})).tools.map((t) => t.name);
-  assert(tools.length === 121, `tools/list exposes 121 tools (got ${tools.length}: ${tools.join(", ")})`);
-  for (const t of ["select_entities", "check_draft", "check_printability", "list_workspace_models", "check_interference_all", "generate_bom", "generate_hole_table", "render_ops_prefix", "check_tolerance", "inspect_meshio_fields", "pin_annotation", "import_svg", "save_mesh_preset", "list_mesh_presets", "apply_mesh_preset", "compare_mesh_refinement", "export_tessellated_stl", "estimate_mesh_budget", "analyze_passages", "measure_mesh_deviation", "save_sheet_template", "list_sheet_templates", "batch_export", "check_handoff_manifest", "generate_prep_report", "job_status", "job_cancel", "check_brep_health", "list_scad_parameters", "convert_scad", "list_layers", "set_layer", "assign_layer", "segment_mesh_surface", "fit_mesh_to_cad", "mesh_cad_surface", "check_mesh_conformity", "find_mesh_intersections", "measure_mesh_thickness", "select_mesh_region", "analyze_surface_geometry", "mesh_adjacency", "register_meshes", "measure_mesh", "analyze_deviation", "register_landmarks", "find_symmetry_plane", "auto_align_scan", "mesh_sections", "mesh_silhouette", "fit_mesh_curves", "clip_mesh", "offset_mesh_surface", "flip_mesh_normals", "remove_mesh_islands", "constrain_primitives", "write_step_elements", "profile_to_solid", "fit_cad_iterate", "project_to_cad", "grow_prism_layers", "iga_sample", "iga_refine", "iga_evaluate", "check_mesh_quality", "set_configuration", "naca_section", "wing_from_sections", "create_wake_region", "inspect_step_pmi", "extract_flow_volume", "check_curvature", "unfold_sheet_metal"]) {
+  assert(tools.length === 122, `tools/list exposes 122 tools (got ${tools.length}: ${tools.join(", ")})`);
+  for (const t of ["select_entities", "check_draft", "check_printability", "list_workspace_models", "check_interference_all", "generate_bom", "generate_hole_table", "render_ops_prefix", "check_tolerance", "inspect_meshio_fields", "pin_annotation", "import_svg", "save_mesh_preset", "list_mesh_presets", "apply_mesh_preset", "compare_mesh_refinement", "export_tessellated_stl", "estimate_mesh_budget", "analyze_passages", "measure_mesh_deviation", "save_sheet_template", "list_sheet_templates", "batch_export", "check_handoff_manifest", "generate_prep_report", "job_status", "job_cancel", "check_brep_health", "list_scad_parameters", "convert_scad", "list_layers", "set_layer", "assign_layer", "segment_mesh_surface", "fit_mesh_to_cad", "mesh_cad_surface", "check_mesh_conformity", "find_mesh_intersections", "measure_mesh_thickness", "select_mesh_region", "analyze_surface_geometry", "mesh_adjacency", "register_meshes", "measure_mesh", "analyze_deviation", "register_landmarks", "find_symmetry_plane", "auto_align_scan", "mesh_sections", "mesh_silhouette", "fit_mesh_curves", "clip_mesh", "offset_mesh_surface", "flip_mesh_normals", "remove_mesh_islands", "constrain_primitives", "write_step_elements", "profile_to_solid", "fit_cad_iterate", "project_to_cad", "grow_prism_layers", "iga_sample", "iga_refine", "iga_evaluate", "check_mesh_quality", "set_configuration", "naca_section", "wing_from_sections", "create_wake_region", "inspect_step_pmi", "extract_flow_volume", "check_curvature", "unfold_sheet_metal", "find_symmetry"]) {
     assert(tools.includes(t), `tools/list exposes ${t}`);
   }
 
@@ -9672,6 +9672,30 @@ try {
 
     const blockMid = await call("apply_edit_ops", { path: blockCopy, ops: [{ op: "midSurface" }] });
     assert(blockMid.applied === 0 && /no thin-walled/.test(blockMid.report?.[0]?.diagnostic ?? ""), `thick block refuses by name (got ${JSON.stringify(blockMid).slice(0, 200)})`);
+  }
+
+  // --- Symmetry detection (roadmap "Symmetry detection and cut") -----------
+  //
+  // L-bracket: exactly one principal plane (the width mid-plane, normal ~Y)
+  // at ratio 1. Block: all three planes exact. Bull: none within 0.1.
+  {
+    const symL = await call("find_symmetry", { path: path.join(ROOT, "examples", "STP", "sheet-l-bracket.stp") });
+    assert(symL.supported === true && symL.planes.length === 3, `L-bracket reports three principal planes (got ${JSON.stringify(symL).slice(0, 160)})`);
+    const exact = symL.planes.filter((p) => Math.abs(p.commonRatio - 1) < 1e-9);
+    assert(exact.length === 1, `exactly one exact plane on the L-bracket (got ${symL.planes.map((p) => p.commonRatio)})`);
+    const ny = Math.abs(exact[0].normal[1]);
+    assert(ny > 0.999999, `the exact plane is the width mid-plane (got ${JSON.stringify(exact[0].normal)})`);
+
+    const symBlockPath = path.join(dir, "sym-block.stp");
+    fs.copyFileSync(path.join(ROOT, "examples", "STP", "block.stp"), symBlockPath);
+    const symBlock = await call("find_symmetry", { path: symBlockPath });
+    assert(symBlock.supported === true && symBlock.planes.every((p) => Math.abs(p.commonRatio - 1) < 1e-9), `block is symmetric about all principal planes (got ${symBlock.planes?.map((p) => p.commonRatio)})`);
+
+    const symBull = await call("find_symmetry", { path: path.join(ROOT, "examples", "STP", "bull.stp") });
+    assert(symBull.supported === true && Math.max(...symBull.planes.map((p) => p.commonRatio)) < 0.1, `bull has no symmetric principal plane (got ${symBull.planes?.map((p) => p.commonRatio)})`);
+
+    const symMesh = await call("find_symmetry", { path: path.join(ROOT, "examples", "STL", "cube.stl") });
+    assert(symMesh.supported === false, `find_symmetry refuses a mesh-format source (got ${JSON.stringify(symMesh).slice(0, 120)})`);
   }
 
   // --- Loft takeoff (roadmap "Loft takeoff by resampled intermediates") ------

@@ -150,6 +150,7 @@ import {
   extractFlowVolumeTool,
   checkCurvatureTool,
   unfoldSheetMetalTool,
+  findSymmetryTool,
   generateMeshTool,
   exportMeshTool,
   cadJobStatusTool,
@@ -2707,6 +2708,16 @@ server.registerTool(
     },
   },
   wrap((args: { path: string; outputPath?: string; kFactor?: number }) => unfoldSheetMetalTool(ctx, args))
+);
+
+server.registerTool(
+  "find_symmetry",
+  {
+    description:
+      "Exact B-rep symmetry facts: for each principal plane through the centre of mass (inertia eigenvectors), reflect the shape and report |common volume| / volume (1 = exactly symmetric about that plane). Facts only — the symmetry verdict is yours. B-rep sources only; for meshes use find_symmetry_plane.",
+    inputSchema: { path: modelPath },
+  },
+  wrap((args: { path: string }) => findSymmetryTool(ctx, args))
 );
 
 const presetLibraryPath = z.string().describe("Absolute path to the mesh-preset library JSON file (you name it; it is created on first save)");

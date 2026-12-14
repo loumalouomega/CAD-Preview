@@ -4695,7 +4695,7 @@ test("advanced: the group ships collapsed, hides its eleven children, and opens 
   const shut = await page.evaluate(() => {
     const ids = [
       "mass-panel", "clash-panel", "brep-health-panel", "mesh-health-panel", "surface-tools-panel", "region-fit-panel",
-      "primitives-panel", "passages-panel", "printability-panel", "draft-panel", "curvature-panel", "sheet-panel", "macros-panel", "standard-parts-panel",
+      "primitives-panel", "passages-panel", "printability-panel", "draft-panel", "curvature-panel", "sheet-panel", "symmetry-panel", "macros-panel", "standard-parts-panel",
     ];
     return {
       collapsed: document.getElementById("advanced-group").classList.contains("collapsed"),
@@ -4711,13 +4711,13 @@ test("advanced: the group ships collapsed, hides its eleven children, and opens 
   assert(shut.collapsed, "the group starts collapsed");
   assert(shut.headerShown, "its header is still visible while collapsed");
   assert(!shut.bodyShown, "its body is hidden while collapsed");
-  assert(!shut.anyChildShown, "none of the fourteen children render while it is collapsed");
+  assert(!shut.anyChildShown, "none of the fifteen children render while it is collapsed");
   assert(shut.topLevel, "Components/Parts/Edits/FE Mesh stayed OUT of the group");
 
   // The badge must report availability, not the raw child count: on this
   // B-rep fixture Mesh Health and Region fit gate themselves out (Surface Tools shows for STEP).
   const badge = await page.evaluate(() => document.getElementById("advanced-count").textContent.trim());
-  assert(badge === "12 of 14", `the badge counts only the available children (got ${JSON.stringify(badge)})`);
+  assert(badge === "13 of 15", `the badge counts only the available children (got ${JSON.stringify(badge)})`);
 
   await openAdvanced(page);
   const open = await page.evaluate(() => ({
@@ -5710,6 +5710,64 @@ test("sheet metal: the hidden attribute genuinely hides the section", async (pag
     return el.getBoundingClientRect().height;
   });
   assert(height === 0, `#sheet-panel[hidden] renders nothing (got ${height}px)`);
+});
+
+test("symmetry: Check posts; exact planes render with a Cut button that posts splitByPlane; stale/error honoured", async (page) => {
+  await populate(page);
+  await openAdvanced(page);
+  assert(await page.evaluate(() => document.getElementById("symmetry-panel")?.offsetParent != null), "the Symmetry section is available for a B-rep source");
+  const payload = {
+    supported: true,
+    volumeMm3: 3451.33,
+    centreOfMass: [14.923, 10, 9.823],
+    planes: [
+      { normal: [0.8386, 0, -0.5447], point: [14.923, 10, 9.823], commonRatio: 0.1394 },
+      { normal: [0, 1, 0], point: [14.923, 10, 9.823], commonRatio: 1 },
+    ],
+  };
+  await page.click("#symmetry-check");
+  await sleep(200);
+  const req = await page.evaluate(() => (window.__sent ?? []).filter((m) => m.type === "symmetryRequest").at(-1) ?? null);
+  assert(req !== null, `Check posts a symmetryRequest (got ${JSON.stringify(req)})`);
+  await page.evaluate((id) => window.postMessage({ type: "symmetryError", requestId: id, message: "boom" }, "*"), req.requestId);
+  await sleep(200);
+  assert(/boom/.test(await page.evaluate(() => document.getElementById("symmetry-body").textContent)) && !(await page.evaluate(() => document.getElementById("symmetry-check").disabled)), "an error reply is shown and re-enables Check");
+
+  await page.evaluate(([p]) => window.postMessage({ type: "symmetryResult", requestId: "stale", ...p }, "*"), [payload]);
+  await sleep(150);
+  assert(!/principal planes/.test(await page.evaluate(() => document.getElementById("symmetry-body").textContent)), "a stale reply renders nothing");
+
+  await page.click("#symmetry-check");
+  const req2 = await page.evaluate(() => (window.__sent ?? []).filter((m) => m.type === "symmetryRequest").at(-1));
+  await page.evaluate(([id, p]) => window.postMessage({ type: "symmetryResult", requestId: id, ...p }, "*"), [req2.requestId, payload]);
+  await sleep(250);
+  const view = await page.evaluate(() => ({
+    head: document.querySelector("#symmetry-body .printability-message")?.textContent ?? "",
+    rows: [...document.querySelectorAll("#symmetry-body .printability-row")].map((r) => r.textContent),
+    cutButtons: document.querySelectorAll("#symmetry-body .symmetry-cut").length,
+  }));
+  assert(/2 principal planes/.test(view.head), `the header counts the planes (got ${JSON.stringify(view.head)})`);
+  assert(view.rows.some((t) => /ratio 1 — exact symmetry/.test(t ?? "")), `the exact plane is marked (got ${JSON.stringify(view.rows)})`);
+  assert(view.cutButtons === 1, `only the exact plane offers Cut (got ${view.cutButtons})`);
+
+  await page.evaluate(() => (window.__sent.length = 0));
+  await page.click("#symmetry-body .symmetry-cut");
+  await sleep(300);
+  const op = await page.evaluate(() => (window.__sent ?? []).findLast((x) => x.type === "editsChanged")?.ops.at(-1));
+  assert(op?.op === "splitByPlane" && op.keep === "positive" && JSON.stringify(op.planeNormal) === JSON.stringify([0, 1, 0]),
+    `Cut posts splitByPlane on the exact plane keeping the positive side (got ${JSON.stringify(op)})`);
+  assert(Array.isArray(op?.targets) && op.targets.length >= 1, `Cut targets the model's volumes (got ${JSON.stringify(op?.targets)})`);
+});
+
+test("symmetry: the hidden attribute genuinely hides the section", async (page) => {
+  await populate(page);
+  await openAdvanced(page);
+  const height = await page.evaluate(() => {
+    const el = document.getElementById("symmetry-panel");
+    el.hidden = true;
+    return el.getBoundingClientRect().height;
+  });
+  assert(height === 0, `#symmetry-panel[hidden] renders nothing (got ${height}px)`);
 });
 
 test("frame form: picked edges post a frameMembers op with the chosen profile snapshot", async (page) => {

@@ -2027,7 +2027,8 @@ body:not(:has(#side.visible)) #status {
 #printability-actions,
 #draft-actions,
 #curvature-actions,
-#sheet-actions {
+#sheet-actions,
+#symmetry-actions {
   display: flex;
   gap: 2px;
   flex-wrap: wrap;
@@ -2057,6 +2058,7 @@ body:not(:has(#side.visible)) #status {
 #draft-actions button,
 #curvature-actions button,
 #sheet-actions button,
+#symmetry-actions button,
 #mass-refresh {
   font: inherit;
   font-size: var(--ui-fs-sm);
@@ -2079,6 +2081,7 @@ body:not(:has(#side.visible)) #status {
 #draft-actions button:hover:not(:disabled),
 #curvature-actions button:hover:not(:disabled),
 #sheet-actions button:hover:not(:disabled),
+#symmetry-actions button:hover:not(:disabled),
 #mass-refresh:hover:not(:disabled) {
   opacity: 1;
   background: var(--vscode-toolbar-hoverBackground, rgba(255,255,255,0.1));
@@ -2092,7 +2095,8 @@ body:not(:has(#side.visible)) #status {
 #printability-actions button:disabled,
 #draft-actions button:disabled,
 #curvature-actions button:disabled,
-#sheet-actions button:disabled { opacity: 0.35; cursor: default; }
+#sheet-actions button:disabled,
+#symmetry-actions button:disabled { opacity: 0.35; cursor: default; }
 
 #meshing-worst-toggle.active {
   opacity: 1;
@@ -2689,7 +2693,8 @@ input[type="range"].meshing-slider:focus {
 #printability-panel[hidden],
 #draft-panel[hidden],
 #curvature-panel[hidden],
-#sheet-panel[hidden] {
+#sheet-panel[hidden],
+#symmetry-panel[hidden] {
   display: none;
 }
 

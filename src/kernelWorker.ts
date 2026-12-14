@@ -60,6 +60,7 @@ import { readStepLayerFactsForBytes } from "./xcafLayerRead";
 import { readStepPmiFactsForBytes } from "./xcafPmiRead";
 import { extractFlowVolumeModel } from "./flowVolume";
 import { computeCurvature } from "./curvature";
+import { computeSymmetry } from "./massProperties";
 import { unfoldSheetMetal } from "./sheetMetal";
 import { recognizePrimitives } from "./primitiveReport";
 import { fitMeshRegion } from "./meshRegionFit";
@@ -211,6 +212,7 @@ const handlers: Record<keyof DocumentPipeline, Handler> = {
   readStepPmiFacts: readStepPmiFactsForBytes as Handler,
   extractFlowVolumeModel: extractFlowVolumeModel as Handler,
   computeCurvature: computeCurvature as Handler,
+  computeSymmetry: computeSymmetry as Handler,
   unfoldSheetMetal: unfoldSheetMetal as Handler,
   readMeshioFieldValues: readMeshioFieldValues as Handler,
   checkMeshHealth: checkMeshHealth as Handler,

@@ -4081,6 +4081,38 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
         return;
       }
 
+      if (msg.type === "symmetryRequest") {
+        try {
+          if (!route) throw new Error("Unsupported file type.");
+          if (route.strategy !== "occt") throw new Error("Symmetry detection is B-rep only — for meshes use find_symmetry_plane.");
+          const scadWarnings: string[] = [];
+          const src = await this.readOcctSource(document.uri, route.format, scadWarnings);
+          for (const w of scadWarnings) post({ type: "status", text: w });
+          const result = await docPipeline.computeSymmetry(
+            this.context.extensionPath,
+            src.bytes,
+            src.format as Extract<CadFormat, "step" | "iges" | "brep" | "csg">,
+            resolvePlaneRefs(replayTail(effectiveEdits(), currentBakedThrough), currentPlanes).ops
+          );
+          for (const w of result.warnings) post({ type: "status", text: w });
+          if (!result.supported) {
+            post({ type: "symmetryResult", requestId: msg.requestId, supported: false, reason: result.reason });
+          } else {
+            post({
+              type: "symmetryResult",
+              requestId: msg.requestId,
+              supported: true,
+              volumeMm3: result.volumeMm3,
+              centreOfMass: result.centreOfMass,
+              planes: result.planes.map((p) => ({ normal: p.normal, point: p.point, commonRatio: p.commonRatio })),
+            });
+          }
+        } catch (err) {
+          post({ type: "symmetryError", requestId: msg.requestId, message: (err as Error).message });
+        }
+        return;
+      }
+
       if (msg.type === "printabilityRequest") {
         try {
           if (!route) throw new Error("Unsupported file type.");

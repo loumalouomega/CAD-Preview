@@ -949,6 +949,18 @@ export type HostToWebview =
       bendLines?: Array<[[number, number], [number, number]]>;
     }
   | { type: "sheetError"; requestId: string; message: string }
+  /** Symmetry detection (roadmap "Symmetry detection and cut"): per-principal-plane
+   * common-volume ratios, or a named refusal reason. */
+  | {
+      type: "symmetryResult";
+      requestId: string;
+      supported: boolean;
+      reason?: string;
+      volumeMm3?: number;
+      centreOfMass?: [number, number, number];
+      planes?: Array<{ normal: [number, number, number]; point: [number, number, number]; commonRatio: number }>;
+    }
+  | { type: "symmetryError"; requestId: string; message: string }
   /** FE Mesh quality gate (roadmap "meshio++ check_quality as a caller-supplied quality gate"):
    * meshio++'s `checkQuality` over the LAST generated mesh, against the
    * caller's threshold text. Facts only (see `QualityGateResult`); same
@@ -1298,6 +1310,8 @@ export type WebviewToHost =
   | { type: "curvatureRequest"; requestId: string }
   /** Sheet-metal panel check: develop the flat pattern at the caller's K-factor (B-rep only). */
   | { type: "sheetRequest"; requestId: string; kFactor: number }
+  /** Symmetry panel check: principal-plane reflection ratios host-side (B-rep only). */
+  | { type: "symmetryRequest"; requestId: string }
   | { type: "printabilityRequest"; requestId: string; process?: string; plate?: string; up: Axis; overhangLimitDeg?: number; stl?: string }
   /** FE Mesh ▸ Quality gate: gate the last generated mesh (the host keeps its
    * MSH text per document) against `require`. The host answers with

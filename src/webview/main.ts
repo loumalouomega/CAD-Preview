@@ -79,6 +79,7 @@ import { PrintabilityPanel } from "./printabilityPanel";
 import { DraftPanel } from "./draftPanel";
 import { CurvaturePanel, type CurvatureFaceFact, type CurvatureField } from "./curvaturePanel";
 import { SheetMetalPanel } from "./sheetMetalPanel";
+import { SymmetryPanel } from "./symmetryPanel";
 import { emitPrimitiveOps } from "../primitiveEmit";
 import { fitConstructionPlane, fitOpForKind, fitStoreWarning } from "../fitMapping";
 import { validateEditOp, GUIDE_KINDS, COINCIDENT_CURVE_KINDS, curveEndpointSlots, getVec3Slot } from "../editOps";
@@ -2984,6 +2985,41 @@ const sheetPanel = new SheetMetalPanel(document.getElementById("sheet-panel")!, 
 function setSheetEligible(eligible: boolean): void {
   sheetPanel.setEligible(eligible);
   if (!eligible) sheetRequestId = null;
+}
+
+// Symmetry panel (roadmap "Symmetry detection and cut"): principal-plane
+// ratios from a host symmetryRequest; exact planes offer Cut-to-half via
+// the shipped splitByPlane op over all volumes.
+let symmetryRequestId: string | null = null;
+let symmetryPanelEligible = false;
+const symmetryPanel = new SymmetryPanel(document.getElementById("symmetry-panel")!, {
+  onCheck: () => {
+    const requestId = `${Date.now()}-${Math.random()}`;
+    symmetryRequestId = requestId;
+    symmetryPanel.setBusy(true);
+    symmetryPanel.renderMessage("Reflecting…");
+    post({ type: "symmetryRequest", requestId });
+  },
+  onClear: () => {
+    symmetryPanel.renderMessage("Click Check to test the three principal planes through the centre of mass.");
+  },
+  onCutHalf: (point, normal) => {
+    pushResolvedOp("splitByPlane", {
+      op: {
+        op: "splitByPlane",
+        targets: allVolumeIdsForModel(),
+        planePoint: point,
+        planeNormal: normal,
+        keep: "positive",
+      },
+    });
+    symmetryPanel.renderMessage("Cut applied — re-run Check on the cut model for its own planes.");
+  },
+});
+
+function setSymmetryEligible(eligible: boolean): void {
+  symmetryPanel.setEligible(eligible);
+  if (!eligible) symmetryRequestId = null;
 }
 
 function setDraftEligible(eligible: boolean): void {
@@ -7554,6 +7590,10 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
           sheetPanelEligible = true;
           setSheetEligible(true);
         }
+        if (!symmetryPanelEligible) {
+          symmetryPanelEligible = true;
+          setSymmetryEligible(true);
+        }
         meshingPanel.setMeshioOpsAvailable(false); // B-rep has exact geometry — no meshio mesh model
         clashPanel.setEligible(true); // exact booleans exist only for B-rep
         clearClashResults(); // re-tessellation may renumber the ids results name
@@ -7698,6 +7738,8 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
       setCurvatureEligible(false); // a mesh has no analytic surfaces to evaluate
       sheetPanelEligible = false;
       setSheetEligible(false); // a mesh has no analytic bends to develop
+      symmetryPanelEligible = false;
+      setSymmetryEligible(false); // a mesh uses find_symmetry_plane instead
       setMeshHealthEligibility(COMPARABLE_MESH_FORMATS.has(msg.format) ? (msg.format as MeshParseFormat) : null);
       meshingPanel.setMeshioOpsAvailable(false); // native mesh has no meshio++ mesh model
       clashPanel.setEligible(false); // no exact boolean geometry for a mesh
@@ -7728,6 +7770,8 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
       setCurvatureEligible(false); // a meshio boundary has no analytic surfaces
       sheetPanelEligible = false;
       setSheetEligible(false); // a meshio boundary has no analytic bends
+      symmetryPanelEligible = false;
+      setSymmetryEligible(false); // a meshio boundary uses find_symmetry_plane instead
       // Mesh-ops needs a meshio++ mesh model — every loadMeshBytes source has
       // one except OpenFOAM (geometry-only case staging, no readMesh path).
       meshingPanel.setMeshioOpsAvailable(msg.sourceFormat !== "openfoam");
@@ -8464,6 +8508,23 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
       sheetRequestId = null;
       sheetPanel.setBusy(false);
       sheetPanel.renderMessage(msg.message, true);
+      break;
+    case "symmetryResult": {
+      if (msg.requestId !== symmetryRequestId) break; // stale — a newer check/load superseded it
+      symmetryRequestId = null;
+      symmetryPanel.setBusy(false);
+      if (!msg.supported) {
+        symmetryPanel.renderMessage(msg.reason ?? "Symmetry detection refused.", true);
+      } else if (msg.planes && msg.volumeMm3 !== undefined) {
+        symmetryPanel.render(msg.planes, msg.volumeMm3);
+      }
+      break;
+    }
+    case "symmetryError":
+      if (msg.requestId !== symmetryRequestId) break;
+      symmetryRequestId = null;
+      symmetryPanel.setBusy(false);
+      symmetryPanel.renderMessage(msg.message, true);
       break;
     case "printabilityError":
       if (msg.requestId !== printabilityRequestId) break;

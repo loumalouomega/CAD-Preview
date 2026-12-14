@@ -427,6 +427,18 @@ export function viewerBodyHtml(): string {
         </div>
         <div id="sheet-body"></div>
       </div>
+      <div id="symmetry-panel" class="side-section" hidden>
+        <div id="symmetry-header" class="panel-header">
+          <button class="panel-chevron" type="button" aria-expanded="true" title="Collapse section">${glyph("chevronDown")}</button>
+          <span class="panel-icon" aria-hidden="true">${glyph("scale")}</span>
+          <span id="symmetry-title" class="panel-title">Symmetry</span>
+          <div id="symmetry-actions">
+            <button id="symmetry-check" title="Test the three principal planes through the centre of mass by reflection">Check</button>
+            <button id="symmetry-clear" title="Clear the symmetry results">Clear</button>
+          </div>
+        </div>
+        <div id="symmetry-body"></div>
+      </div>
       <div class="advanced-subhead">Library</div>
       <div id="macros-panel" class="side-section">
         <div id="macros-header" class="panel-header">

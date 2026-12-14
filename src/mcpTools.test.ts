@@ -94,6 +94,7 @@ import {
   extractFlowVolumeTool,
   checkCurvatureTool,
   unfoldSheetMetalTool,
+  findSymmetryTool,
   pinAnnotation,
   saveMeshPreset,
   listMeshPresets,
@@ -292,6 +293,17 @@ const FAKE_SHEET_RESULT: import("./sheetMetal").SheetUnfoldResult = {
   outline: [[0, 0], [86.2831853071796, 0], [86.2831853071796, 20], [0, 20]],
   bendLines: [[[45, 0], [45, 20]], [[51.2831853071796, 0], [51.2831853071796, 20]]],
   dxf: "0\nSECTION\n",
+  warnings: [],
+};
+
+const FAKE_SYMMETRY_RESULT: import("./massProperties").SymmetryResult = {
+  supported: true,
+  volumeMm3: 3451.3274074225933,
+  centreOfMass: [14.923, 10, 9.823],
+  planes: [
+    { normal: [0.8386, 0, -0.5447], point: [14.923, 10, 9.823], eigenvalueMm5: 362686.3876282463, commonRatio: 0.13938095221922883 },
+    { normal: [0, 1, 0], point: [14.923, 10, 9.823], eigenvalueMm5: 1423093.372513562, commonRatio: 1 },
+  ],
   warnings: [],
 };
 
@@ -786,6 +798,7 @@ function fakePipeline(overrides: Partial<Pipeline> = {}): Pipeline {
     extractFlowVolumeModel: vi.fn(async () => FAKE_FLOW_VOLUME_RESULT),
     computeCurvature: vi.fn(async () => FAKE_CURVATURE_RESULT),
     unfoldSheetMetal: vi.fn(async () => FAKE_SHEET_RESULT),
+    computeSymmetry: vi.fn(async () => FAKE_SYMMETRY_RESULT),
     ...overrides,
   } as Pipeline;
 }
@@ -4862,6 +4875,25 @@ describe("unfold_sheet_metal", () => {
     await fs.writeFile(existing, "x");
     await expect(unfoldSheetMetalTool(c, { path: stpModel, outputPath: existing })).rejects.toThrow(/already exists/);
     expect(pipeline.unfoldSheetMetal).not.toHaveBeenCalled();
+  });
+});
+
+describe("find_symmetry", () => {
+  it("returns per-plane common-volume ratios", async () => {
+    const pipeline = fakePipeline({ computeSymmetry: vi.fn(async () => FAKE_SYMMETRY_RESULT) });
+    const result = await findSymmetryTool(ctx(pipeline), { path: stpModel });
+    expect(result.supported).toBe(true);
+    if (!result.supported) return;
+    expect(result.planes).toHaveLength(2);
+    expect(result.planes[1].commonRatio).toBe(1);
+    expect(pipeline.computeSymmetry).toHaveBeenCalledWith(dir, expect.any(Uint8Array), "step", []);
+  });
+
+  it("refuses a mesh source without touching the pipeline", async () => {
+    const pipeline = fakePipeline({ computeSymmetry: vi.fn(async () => FAKE_SYMMETRY_RESULT) });
+    const result = await findSymmetryTool(ctx(pipeline), { path: stlModel });
+    expect(result.supported).toBe(false);
+    expect(pipeline.computeSymmetry).not.toHaveBeenCalled();
   });
 });
 

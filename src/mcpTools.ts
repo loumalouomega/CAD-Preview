@@ -435,6 +435,7 @@ export interface Pipeline {
   readStepPmiFacts: typeof import("./xcafPmiRead").readStepPmiFactsForBytes;
   extractFlowVolumeModel: typeof import("./flowVolume").extractFlowVolumeModel;
   computeCurvature: typeof import("./curvature").computeCurvature;
+  computeSymmetry: typeof import("./massProperties").computeSymmetry;
   unfoldSheetMetal: typeof import("./sheetMetal").unfoldSheetMetal;
 }
 
@@ -6965,6 +6966,44 @@ export async function checkCurvatureTool(ctx: ToolContext, params: { path: strin
     supported: true as const,
     faces: result.faces,
     faceCount: result.faces.length,
+    warnings: [...warnings, ...result.warnings],
+  };
+}
+
+// ---------------------------------------------------------------------------
+// find_symmetry (roadmap "Symmetry detection and cut", probe 3.26)
+//
+// Exact B-rep symmetry facts: ratio |common(shape, reflected)| / volume for
+// each principal plane through the centre of mass (1 = exact symmetry
+// about that plane). The verdict is the caller's — report the ratios.
+
+export async function findSymmetryTool(ctx: ToolContext, params: { path: string }) {
+  const modelPath = path.resolve(params.path);
+  const route = requireRoute(modelPath);
+  if (route.strategy !== "occt") {
+    return {
+      format: route.format,
+      supported: false as const,
+      warnings: [`${route.format} has no analytic solid — exact symmetry detection is B-rep only (for meshes, find_symmetry_plane estimates it from points).`],
+    };
+  }
+  const warnings: string[] = [];
+  const src = await readOcctSource(ctx, modelPath, route, warnings);
+  if (!src.ok) {
+    return { format: route.format, supported: false as const, warnings: [...warnings, src.reason] };
+  }
+  const { ops } = await readEditsResolved(modelPath);
+  const result = await ctx.pipeline.computeSymmetry?.(ctx.extensionPath, src.bytes, src.format as BRepFormat, ops);
+  if (!result) throw new Error("Symmetry detection is unavailable in this pipeline.");
+  if (!result.supported) {
+    return { format: route.format, supported: false as const, warnings: [...warnings, ...result.warnings, result.reason] };
+  }
+  return {
+    format: route.format,
+    supported: true as const,
+    volumeMm3: result.volumeMm3,
+    centreOfMass: result.centreOfMass,
+    planes: result.planes,
     warnings: [...warnings, ...result.warnings],
   };
 }

@@ -2,8 +2,9 @@ import { getOcct, readShape, wrapOcctFault } from "./occtService";
 import { applyEditsBRep, bboxExtent, collectSolids, collectFaces, collectEdges, faceSurfaceInfo } from "./occtOperations";
 import { volumePropertiesAdaptive, surfacePropertiesAdaptive } from "./brepGProp";
 import { sectionPropertiesFromInertia } from "./sectionProperties";
+import { symmetryPlaneCandidates, type SymmetryPlaneCandidate } from "./symmetry";
 import type { CadFormat } from "./fileRouter";
-import type { EditOp } from "./editOps";
+import type { EditOp, OpOutcome } from "./editOps";
 import type { Part } from "./protocol";
 import type { BomRow } from "./bomExport";
 import { massGrams } from "./materialDensity";
@@ -189,6 +190,100 @@ function solidProperties(oc: any, shape: any, cleanup: Array<{ delete(): void }>
   const area = sprops.Mass();
 
   return { volume, area, length: null, centerOfMass, momentsOfInertia };
+}
+
+export interface SymmetryPlaneFact {
+  normal: [number, number, number];
+  point: [number, number, number];
+  eigenvalueMm5: number;
+  /** |volume(common(shape, mirrored))| / volume(shape) ∈ [0, 1]; 1 = exact symmetry about this plane. */
+  commonRatio: number;
+}
+
+export type SymmetryResult =
+  | {
+      supported: true;
+      volumeMm3: number;
+      centreOfMass: [number, number, number];
+      planes: SymmetryPlaneFact[];
+      warnings: string[];
+    }
+  | { supported: false; reason: string; warnings: string[] };
+
+/**
+ * Symmetry detection (roadmap "Symmetry detection and cut", probe 3.26):
+ * candidate planes are the principal planes through the centre of mass;
+ * each is tested by reflecting the whole shape and measuring the common
+ * volume ratio. Facts only — whether a ratio counts as "symmetric" is
+ * the caller's call. B-rep sources only (the mesh sibling is
+ * `find_symmetry_plane`).
+ */
+export async function computeSymmetry(
+  extensionPath: string,
+  bytes: Uint8Array,
+  format: BRepFormat,
+  ops: EditOp[]
+): Promise<SymmetryResult> {
+  const oc = await getOcct(extensionPath);
+  const tmpName = `/sy.${format}`;
+  oc.FS.writeFile(tmpName, bytes);
+  const cleanup: Array<{ delete(): void }> = [];
+  const keep = <T extends { delete(): void }>(h: T): T => { cleanup.push(h); return h; };
+  try {
+    const baseShape = readShape(oc, tmpName, format, cleanup);
+    const outcomes: OpOutcome[] = [];
+    const shape = applyEditsBRep(oc, baseShape, ops, cleanup, outcomes);
+    const warnings: string[] = [];
+    for (const o of outcomes) {
+      if (!o.applied && !o.suppressed) warnings.push(`op ${o.index} (${(ops[o.index] as { op?: string })?.op}) did not apply: ${o.diagnostic ?? "no reason"}`);
+    }
+    const solids = collectSolids(oc, shape, cleanup);
+    if (solids.length === 0) {
+      return { supported: false, reason: "the model has no solids — symmetry detection needs a volumetric body (wireframe/surface-only shapes have no volume to compare).", warnings };
+    }
+    const props = keep(new oc.GProp_GProps_1());
+    volumePropertiesAdaptive(oc, shape, props);
+    const volume = props.Mass() as number;
+    if (!(volume > 0)) {
+      return { supported: false, reason: "the model has no volume to test for symmetry.", warnings };
+    }
+    const { centerOfMass, momentsOfInertia } = readCenterAndInertia(props, cleanup);
+    if (!centerOfMass || !momentsOfInertia) {
+      return { supported: false, reason: "could not read centre of mass / inertia for the symmetry test.", warnings };
+    }
+    const tensor: [[number, number, number], [number, number, number], [number, number, number]] = [
+      [momentsOfInertia.ixx, momentsOfInertia.ixy, momentsOfInertia.ixz],
+      [momentsOfInertia.ixy, momentsOfInertia.iyy, momentsOfInertia.iyz],
+      [momentsOfInertia.ixz, momentsOfInertia.iyz, momentsOfInertia.izz],
+    ];
+    const candidates: SymmetryPlaneCandidate[] = symmetryPlaneCandidates(centerOfMass, tensor);
+    const planes: SymmetryPlaneFact[] = [];
+    for (const cand of candidates) {
+      const ax2 = keep(new oc.gp_Ax2_3(
+        keep(new oc.gp_Pnt_3(cand.point[0], cand.point[1], cand.point[2])),
+        keep(new oc.gp_Dir_4(cand.normal[0], cand.normal[1], cand.normal[2]))
+      ));
+      const t = keep(new oc.gp_Trsf_1());
+      t.SetMirror_3(ax2);
+      const mirrored = keep(keep(new oc.BRepBuilderAPI_Transform_2(shape, t, true)).Shape());
+      const common = keep(new oc.BRepAlgoAPI_Common_3(shape, mirrored));
+      let ratio = 0;
+      if (common.IsDone()) {
+        const cprops = keep(new oc.GProp_GProps_1());
+        volumePropertiesAdaptive(oc, keep(common.Shape()), cprops);
+        ratio = Math.min(1, Math.abs(cprops.Mass() as number) / volume);
+      }
+      planes.push({ normal: cand.normal, point: cand.point, eigenvalueMm5: cand.eigenvalue, commonRatio: ratio });
+    }
+    return { supported: true, volumeMm3: volume, centreOfMass: centerOfMass, planes, warnings };
+  } catch (err) {
+    throw wrapOcctFault(err);
+  } finally {
+    for (let i = cleanup.length - 1; i >= 0; i--) {
+      try { cleanup[i].delete(); } catch { /* ignore */ }
+    }
+    try { oc.FS.unlink(tmpName); } catch { /* not written */ }
+  }
 }
 
 /** Area + area-based CoG/inertia for a single face. */
