@@ -117,7 +117,7 @@
       "id": "free-points-and-lines-are-meshed-on",
       "section": "Free points and lines are meshed on (roadmap \"Embedded points and curves\", closed)",
       "gap": "A free point and a free line assigned to a Part reach the generated volume mesh: Generate over the real kernel puts nodes exactly on the point and on both line endpoints, and the Part survives as a physical group. The source stays byte-identical.",
-      "status": "test-written",
+      "status": "closed",
       "closedBy": [
         "a free point and a free line assigned to a Part become mesh nodes at their own coordinates"
       ],
@@ -133,7 +133,7 @@
       "id": "ftetwild-robust-volume-meshing",
       "section": "fTetWild robust volume meshing (roadmap \"Robust volumetric meshing from a skin mesh\", closed — via a route the item's own text never considered)",
       "gap": "The FE Mesh Engine select posts `engine: \"ftetwild\"`, enables its own fields and greys the Gmsh-only ones; Generate through the real host tetrahedralizes the one-facet-holed cube that Gmsh's own path renders as zero elements, with non-inverted elements and real indices.",
-      "status": "test-written",
+      "status": "closed",
       "closedBy": [
         "FE Mesh: the fTetWild engine enables its own fields, greys the Gmsh-only ones, and posts the engine",
         "the FE Mesh fTetWild engine generates a tetrahedral mesh from a holed skin"
@@ -408,7 +408,7 @@
       "id": "primitive-recognition-panel",
       "section": "Primitive-recognition panel (roadmap Tier 2 item, closed — Tier 2 now empty)",
       "gap": "The host half of the panel's click-through: Recognize over the real kernel reports the block fixture as one box; Export's format and unit quick-picks plus the save dialog write a real STEP file from the emitted ops; Save macro's name prompt writes the op list into cad-preview-macros.json; a dismissed prompt writes nothing. The source stays byte-identical throughout.",
-      "status": "test-written",
+      "status": "closed",
       "closedBy": [
         "primitives: Apply pushes the emitted ops via editsChanged",
         "the primitives panel recognizes a box, exports it as STEP, and saves it as a macro"
@@ -578,7 +578,7 @@
       "id": "openscad-backend-and-libraries",
       "section": "OpenSCAD backend, library paths and Customizer overrides",
       "gap": "The three `cadPreview.openscad*` settings reach the BINARY conversion path in a real host: the recording stub is spawned with `--backend=manifold`, the `-o`/depfile shape is unchanged, the configured library folder is first on `OPENSCADPATH`, and opening the model leaves the `.scad` source byte-identical.",
-      "status": "test-written",
+      "status": "closed",
       "closedBy": [
         "the OpenSCAD backend and library-path settings reach the fallback binary and never write the source"
       ],
@@ -633,8 +633,13 @@
     {
       "id": "post-geometry-before-the-xcaf-assembly-tree",
       "section": "Post geometry before the XCAF assembly tree (roadmap Tier 1, closed)",
-      "gap": "The live feel of the flat → nested Components upgrade in a real webview, and the host `void` follow-up in `provider.ts` against a real Extension Development Host. The webview's handling of the second `tree` message is covered over the real bundle (tree: a second `tree` message upgrades flat to nested without losing state) and the kernel half against the live WASM, so this entry stays open only for the host/feel half.",
-      "status": "open"
+      "gap": "The host's deferred follow-up post in provider.ts (flat tree with the geometry, then the nested tree with upgrade:true) against a real Extension Development Host, and the webview's handling of the second tree message over the real bundle.",
+      "status": "closed",
+      "closedBy": [
+        "an assembly STEP posts geometry first, then the upgraded nested tree",
+        "tree: a second `tree` message upgrades flat to nested without losing state"
+      ],
+      "note": "Residual is live-feel only — how the upgrade reads in a real session — which no harness asserts. Kernel half was already covered against live WASM."
     },
     {
       "id": "mesh-display-fidelity",

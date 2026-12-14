@@ -4774,6 +4774,48 @@ test("the ribbon starts hidden by default: viewerDefaults carries ribbon false",
   await closeAll();
 });
 
+/**
+ * Roadmap "Post geometry before the XCAF assembly tree" — the host half the
+ * webview case cannot reach: on an assembly STEP the geometry and the FLAT
+ * tree post first, and the deferred second XCAF parse then posts the nested
+ * tree with `upgrade: true` (the `void` follow-up in `handleBRep`). The
+ * webview's handling of that second message is covered over the real bundle
+ * ("tree: a second tree message upgrades flat to nested without losing
+ * state"); this case decides the host post itself, in order.
+ */
+test("an assembly STEP posts geometry first, then the upgraded nested tree", async () => {
+  const api = await saveTestApi();
+  if (!api?.onDidPostMessage) return;
+  const staged = stage(path.join(ROOT, "examples", "STP", "as1_pe.stp"));
+  const sourceBefore = fs.readFileSync(staged);
+  type TreeNodeLike = { label?: string; children?: TreeNodeLike[] };
+  type PostMsg = { type: string; upgrade?: boolean; root?: TreeNodeLike };
+  const seen: PostMsg[] = [];
+  const sub = api.onDidPostMessage((m) => {
+    if (m.type === "geometry" || m.type === "tree") seen.push(m as PostMsg);
+  });
+  const depthOf = (n: TreeNodeLike | undefined): number =>
+    !n?.children?.length ? 0 : 1 + Math.max(...n.children.map((c) => depthOf(c)));
+  try {
+    assert(await openDocument(staged), "the assembly STEP fixture opens");
+    assert(await waitFor(() => seen.some((m) => m.type === "geometry"), 60000), "geometry posts");
+    assert(
+      await waitFor(() => seen.some((m) => m.type === "tree" && m.upgrade === true), 60000),
+      "the deferred XCAF read posts the upgraded tree"
+    );
+    const geoIdx = seen.findIndex((m) => m.type === "geometry");
+    const upIdx = seen.findIndex((m) => m.type === "tree" && m.upgrade === true);
+    assert(geoIdx >= 0 && upIdx > geoIdx, "geometry arrives before the tree upgrade");
+    const flat = seen.find((m) => m.type === "tree" && m.upgrade !== true);
+    assert(!!flat, "a flat tree posted with the geometry first");
+    assert(depthOf(seen[upIdx]?.root) >= 2, `the upgraded tree is nested (got depth ${depthOf(seen[upIdx]?.root)})`);
+    assert(Buffer.compare(sourceBefore, fs.readFileSync(staged)) === 0, "the CAD source is untouched");
+  } finally {
+    sub.dispose();
+  }
+  await closeAll();
+});
+
   // `/tmp/cad-preview-test-only` (a substring) runs only matching cases —
   // iterating on one kernel-slow case without paying for the whole suite
   // each time. The launcher does not forward env into the test VS Code, so a
