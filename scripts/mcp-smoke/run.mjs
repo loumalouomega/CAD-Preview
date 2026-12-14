@@ -375,8 +375,8 @@ try {
   assert(capsText.length > 100, "resources/read cad-preview://capabilities returns JSON text");
 
   const tools = (await request("tools/list", {})).tools.map((t) => t.name);
-  assert(tools.length === 117, `tools/list exposes 117 tools (got ${tools.length}: ${tools.join(", ")})`);
-  for (const t of ["select_entities", "check_draft", "check_printability", "list_workspace_models", "check_interference_all", "generate_bom", "generate_hole_table", "render_ops_prefix", "check_tolerance", "inspect_meshio_fields", "pin_annotation", "import_svg", "save_mesh_preset", "list_mesh_presets", "apply_mesh_preset", "compare_mesh_refinement", "export_tessellated_stl", "estimate_mesh_budget", "analyze_passages", "measure_mesh_deviation", "save_sheet_template", "list_sheet_templates", "batch_export", "check_handoff_manifest", "generate_prep_report", "job_status", "job_cancel", "check_brep_health", "list_scad_parameters", "convert_scad", "list_layers", "set_layer", "assign_layer", "segment_mesh_surface", "fit_mesh_to_cad", "mesh_cad_surface", "check_mesh_conformity", "find_mesh_intersections", "measure_mesh_thickness", "select_mesh_region", "analyze_surface_geometry", "mesh_adjacency", "register_meshes", "measure_mesh", "analyze_deviation", "register_landmarks", "find_symmetry_plane", "auto_align_scan", "mesh_sections", "mesh_silhouette", "fit_mesh_curves", "clip_mesh", "offset_mesh_surface", "flip_mesh_normals", "remove_mesh_islands", "constrain_primitives", "write_step_elements", "profile_to_solid", "fit_cad_iterate", "project_to_cad", "grow_prism_layers", "iga_sample", "iga_refine", "iga_evaluate", "check_mesh_quality", "set_configuration", "naca_section", "wing_from_sections", "create_wake_region"]) {
+  assert(tools.length === 118, `tools/list exposes 118 tools (got ${tools.length}: ${tools.join(", ")})`);
+  for (const t of ["select_entities", "check_draft", "check_printability", "list_workspace_models", "check_interference_all", "generate_bom", "generate_hole_table", "render_ops_prefix", "check_tolerance", "inspect_meshio_fields", "pin_annotation", "import_svg", "save_mesh_preset", "list_mesh_presets", "apply_mesh_preset", "compare_mesh_refinement", "export_tessellated_stl", "estimate_mesh_budget", "analyze_passages", "measure_mesh_deviation", "save_sheet_template", "list_sheet_templates", "batch_export", "check_handoff_manifest", "generate_prep_report", "job_status", "job_cancel", "check_brep_health", "list_scad_parameters", "convert_scad", "list_layers", "set_layer", "assign_layer", "segment_mesh_surface", "fit_mesh_to_cad", "mesh_cad_surface", "check_mesh_conformity", "find_mesh_intersections", "measure_mesh_thickness", "select_mesh_region", "analyze_surface_geometry", "mesh_adjacency", "register_meshes", "measure_mesh", "analyze_deviation", "register_landmarks", "find_symmetry_plane", "auto_align_scan", "mesh_sections", "mesh_silhouette", "fit_mesh_curves", "clip_mesh", "offset_mesh_surface", "flip_mesh_normals", "remove_mesh_islands", "constrain_primitives", "write_step_elements", "profile_to_solid", "fit_cad_iterate", "project_to_cad", "grow_prism_layers", "iga_sample", "iga_refine", "iga_evaluate", "check_mesh_quality", "set_configuration", "naca_section", "wing_from_sections", "create_wake_region", "inspect_step_pmi"]) {
     assert(tools.includes(t), `tools/list exposes ${t}`);
   }
 
@@ -9385,6 +9385,28 @@ try {
     await callWithCleanRetry("apply_edit_ops", { path: layeredModel, ops: [{ op: "addBox", center: [100, 0, 0], size: [1, 1, 1] }] }, resetLayered);
     await call("load_model", { path: layeredModel });
     assert(((await call("get_state", { path: layeredModel })).parts ?? []).length === 0, "an edited document creates no layer Parts");
+  }
+
+  // --- STEP PMI facts (roadmap "Read PMI, layers, materials and colours
+  // from STEP", PMI increment) -------------------------------------------------
+  //
+  // No AP242 fixture can be authored in this build (AP242 writing is dead:
+  // the write.step.schema parameter is absent), so the live pins here are
+  // plumbing-level: a PMI-less STEP reports supported with empty facts
+  // through the real kernel, and a mesh source is refused. The dimension/
+  // datum values themselves are pinned by unit tests and the NIST probe
+  // shapes recorded in AGENTS.md; see the verification-gap entry.
+  {
+    const pmiModel = path.join(dir, "pmi-plain.stp");
+    fs.copyFileSync(path.join(ROOT, "examples", "STP", "block.stp"), pmiModel);
+    const pmiBytes = fs.readFileSync(pmiModel);
+    const pmi = await callWithCleanRetry("inspect_step_pmi", { path: pmiModel }, () => fs.copyFileSync(path.join(ROOT, "examples", "STP", "block.stp"), pmiModel));
+    assert(pmi.supported === true && pmi.dimensions.length === 0 && pmi.datums.length === 0 && pmi.geometricToleranceCount === 0 && pmi.labelsWalked >= 1, `a PMI-less STEP reports empty facts (got ${JSON.stringify(pmi).slice(0, 200)})`);
+    assert(fs.readFileSync(pmiModel).equals(pmiBytes), "the source bytes are unchanged by inspect_step_pmi");
+    const meshPmi = await call("inspect_step_pmi", { path: path.join(ROOT, "examples", "STL", "cube.stl") });
+    assert(meshPmi.supported === false, `inspect_step_pmi refuses a mesh-format source (got ${JSON.stringify(meshPmi).slice(0, 120)})`);
+    const brepPmi = await call("inspect_step_pmi", { path: path.join(ROOT, "examples", "BREP", "blank.brep") });
+    assert(brepPmi.supported === false, `inspect_step_pmi refuses a non-STEP B-rep source (got ${JSON.stringify(brepPmi).slice(0, 120)})`);
   }
 
   // --- loft guide rail (resampled-intermediate fallback) ------------------

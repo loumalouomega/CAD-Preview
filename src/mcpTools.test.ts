@@ -90,6 +90,7 @@ import {
   assignLayer,
   setMeshOptions,
   createWakeRegion,
+  inspectStepPmiTool,
   pinAnnotation,
   saveMeshPreset,
   listMeshPresets,
@@ -244,6 +245,18 @@ const FAKE_XCAF_LAYER_FACTS = {
   layerNames: ["Structure"],
   materials: [{ name: "Steel", densityGcm3: 7.85 }],
   unmatchedShapes: 0,
+};
+
+const FAKE_XCAF_PMI_FACTS = {
+  dimensions: [
+    { value: 60, typeValue: 3, typeName: "Size_LinearDistance", upperTol: 0.5, lowerTol: -0.5, plusMinus: true },
+    { value: 35, typeValue: 1, typeName: "Location_LinearDistance", upperTol: 0, lowerTol: -0.2, plusMinus: false },
+    { value: 0, typeValue: 0, plusMinus: false },
+  ],
+  datums: ["A", "B"],
+  datumCount: 2,
+  geometricToleranceCount: 3,
+  labelsWalked: 42,
 };
 
 const FAKE_PARTITIONED_MDPA = {
@@ -733,6 +746,7 @@ function fakePipeline(overrides: Partial<Pipeline> = {}): Pipeline {
       throw err;
     }),
     readStepLayerFacts: vi.fn(async () => null),
+    readStepPmiFacts: vi.fn(async () => null),
     ...overrides,
   } as Pipeline;
 }
@@ -4671,6 +4685,36 @@ describe("create_wake_region", () => {
     await expect(createWakeRegion(ctx(), { path: stpModel, part: "Missing", flow: [1, 0, 0] })).rejects.toThrow(/No part named/);
     const stl = await createWakeRegion(ctx(), { path: stlModel, part: "Body", flow: [1, 0, 0] });
     expect(stl.supported).toBe(false);
+  });
+});
+
+describe("inspect_step_pmi", () => {
+  it("returns formatted dimension/datum/geom-tolerance facts", async () => {
+    const c = ctx(fakePipeline({ readStepPmiFacts: vi.fn(async () => FAKE_XCAF_PMI_FACTS) }));
+    const result = await inspectStepPmiTool(c, { path: stpModel });
+    expect(result.supported).toBe(true);
+    if (!result.supported) return;
+    expect(result.dimensions.map((d) => d.text)).toEqual(["60 ±0.5 mm", "35 +0/-0.2 mm", "unclassified dimension"]);
+    expect(result.dimensionCount).toBe(3);
+    expect(result.datums).toEqual(["A", "B"]);
+    expect(result.datumCount).toBe(2);
+    expect(result.geometricToleranceCount).toBe(3);
+    expect(result.labelsWalked).toBe(42);
+  });
+
+  it("refuses a non-STEP source without touching the pipeline", async () => {
+    const pipeline = fakePipeline({ readStepPmiFacts: vi.fn(async () => FAKE_XCAF_PMI_FACTS) });
+    const result = await inspectStepPmiTool(ctx(pipeline), { path: stlModel });
+    expect(result.supported).toBe(false);
+    expect(pipeline.readStepPmiFacts).not.toHaveBeenCalled();
+  });
+
+  it("warns that facts describe the source file when ops are replayed", async () => {
+    const c = ctx(fakePipeline({ readStepPmiFacts: vi.fn(async () => FAKE_XCAF_PMI_FACTS) }));
+    await applyEditOps(c, { path: stpModel, ops: [{ op: "addBox", center: [0, 0, 0], size: [1, 1, 1] }] });
+    const result = await inspectStepPmiTool(c, { path: stpModel });
+    expect(result.supported).toBe(true);
+    expect(result.warnings.join(" ")).toMatch(/replayed/);
   });
 });
 

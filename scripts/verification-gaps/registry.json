@@ -849,6 +849,12 @@
       "section": "Wake refinement region behind a Part (roadmap 2.5)",
       "gap": "the refinement-region Move/Resize gizmo under cadPreview.upAxis z applies world-space translate/scale deltas to model-space region coordinates; creation and the overlay are model-space-correct but a gizmo drag on a z-up document has not been verified and is expected to move the wrong way.",
       "status": "open"
+    },
+    {
+      "id": "step-pmi-fixture",
+      "section": "Read PMI, layers, materials and colours from STEP (PMI increment)",
+      "gap": "PMI dimension/datum parsing is not exercised end to end on a committed fixture: this build cannot author AP242 (write.step.schema parameter absent; writer emits no DIMENSIONAL_* in AP214, probed 2026-12-14), so the read shapes rest on the 2026-12-12 NIST CTC-01 probe (PMI_FILE env, not committed) plus unit tests on the formatter and plumbing-level smoke pins on a PMI-less STEP. A committed AP242 fixture (or a build whose writer can emit PMI) closes this.",
+      "status": "open"
     }
   ]
 }

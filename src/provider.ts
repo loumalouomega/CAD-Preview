@@ -49,6 +49,7 @@ import { bundledProcessLimitsPath, parseProcessLimits, resolvePlate, resolveProc
 import { onScadDependencies, resolveEffectiveSource } from "./scadService";
 import { buildPartsFromCsgColors, csgColorPartsNote, type CsgColorGroup } from "./csgColorParts";
 import { buildPartsFromXcafFacts, xcafLayerPartsNote, type XcafLayerFactsReport } from "./xcafLayerParts";
+import { formatPmiDimension } from "./xcafPmi";
 import { PALETTE } from "./webview/partsModel";
 import { readScadSettings } from "./scadSettings";
 import { parseScadParameters, validateScadOverrides } from "./scadParams";
@@ -4246,6 +4247,30 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
               if (generation === genHolder.current) post({ type: "faceColours", colours: report?.colours ?? [] });
             })
             .catch(() => { /* default colours stay */ });
+        }
+      }
+      // Roadmap "Read PMI, layers, materials and colours from STEP" (PMI
+      // increment): the file's PMI facts as a read-only list, display-only
+      // like the colours above. Only for an unedited STEP document (an empty
+      // report clears the list once ops replay), after geometry, non-fatal,
+      // never persisted.
+      if (effectiveFormat === "step") {
+        if (ops.length > 0) {
+          post({ type: "stepPmi", dimensions: [], datums: [], datumCount: 0, geometricToleranceCount: 0 });
+        } else {
+          void this.docPipeline(uri)
+            .readStepPmiFacts(this.context.extensionPath, bytes)
+            .then((report) => {
+              if (generation !== genHolder.current) return;
+              post({
+                type: "stepPmi",
+                dimensions: (report?.dimensions ?? []).map((d) => ({ text: formatPmiDimension(d) })),
+                datums: report?.datums ?? [],
+                datumCount: report?.datumCount ?? 0,
+                geometricToleranceCount: report?.geometricToleranceCount ?? 0,
+              });
+            })
+            .catch(() => { /* no PMI list this load */ });
         }
       }
       // Roadmap "Read PMI, layers, materials and colours from STEP"

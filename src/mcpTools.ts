@@ -200,6 +200,7 @@ import { nacaSectionOps } from "./nacaSection";
 import { averageFaceNormal, classifyWingFaces, validateWingStations, wingFromSectionsBatch, type WingStation } from "./wingFromSections";
 import { buildPartsFromCsgColors, csgColorPartsNote, type CsgColorGroup } from "./csgColorParts";
 import { buildPartsFromXcafFacts, xcafLayerPartsNote } from "./xcafLayerParts";
+import { formatPmiDimension } from "./xcafPmi";
 import { validateMmgOptions, type MmgOptions } from "./mmgOptions";
 import type { coarsenStlBoundary, CoarsenStlResult } from "./mmgCoarsen";
 import { remeshedParts } from "./mmgParts";
@@ -431,6 +432,7 @@ export interface Pipeline {
   decodeGltfGeometry: typeof decodeGltfGeometry;
   convertScadViaWasm: typeof convertScadViaWasm;
   readStepLayerFacts: typeof import("./xcafLayerRead").readStepLayerFactsForBytes;
+  readStepPmiFacts: typeof import("./xcafPmiRead").readStepPmiFactsForBytes;
 }
 
 export interface ToolContext {
@@ -6812,6 +6814,57 @@ export async function createWakeRegion(
     marginMm: built.marginMm,
     sizeIn,
     geoScriptRegenerated: true,
+    warnings,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// inspect_step_pmi (roadmap "Read PMI, layers, materials and colours from
+// STEP", PMI increment)
+//
+// Read-only facts about the PMI a STEP file carries: dimension values with
+// their tolerance bands, datum names, and the geometric-tolerance count
+// (whose values this binding cannot read — counted, never valued). Facts
+// describe the source file as written; replayed edit ops do not change them
+// and are reported as a warning, never silently baked in. Nothing is written.
+
+export async function inspectStepPmiTool(ctx: ToolContext, params: { path: string }) {
+  const modelPath = path.resolve(params.path);
+  const route = requireRoute(modelPath);
+  if (route.format !== "step") {
+    return {
+      format: route.format,
+      supported: false as const,
+      warnings: [
+        `${route.format} carries no readable STEP PMI — PMI facts come from the XCAF DGT tree of a STEP (AP242) file.`,
+      ],
+    };
+  }
+  const warnings: string[] = [];
+  const { ops } = await readEditsResolved(modelPath);
+  if (ops.length > 0) {
+    warnings.push(
+      `${ops.length} edit op(s) are replayed over this file — these PMI facts describe the source file as written, not the edited shape.`
+    );
+  }
+  const bytes = await readModelBytes(modelPath);
+  const facts = await ctx.pipeline.readStepPmiFacts?.(ctx.extensionPath, bytes).catch(() => null);
+  if (!facts) {
+    return {
+      format: route.format,
+      supported: false as const,
+      warnings: [...warnings, "No usable XCAF document could be read from this STEP file."],
+    };
+  }
+  return {
+    format: route.format,
+    supported: true as const,
+    dimensions: facts.dimensions.map((d) => ({ ...d, text: formatPmiDimension(d) })),
+    dimensionCount: facts.dimensions.length,
+    datums: facts.datums,
+    datumCount: facts.datumCount,
+    geometricToleranceCount: facts.geometricToleranceCount,
+    labelsWalked: facts.labelsWalked,
     warnings,
   };
 }

@@ -93,6 +93,8 @@ Existing implementation references were checked against the repository where not
 
 **Extended 2026-12-14 (STEP layers/materials increment shipped).** Extension, not a planning review: nothing was re-ranked and no other open ID changed. The layers/materials increment of "Read PMI, layers, materials and colours from STEP" shipped: `LayerTool.IsSet_2` association and `GetDensityForShape` (g/mm³) read shapes verified on the authored `examples/STP/layered-material.stp` (probes `occt-step-layers*.ts`); one Part per layer (plus per material for layer-less shapes) auto-created only into an empty parts sidecar on an unedited STEP document, in both `provider.ts` and `load_model` through the one pure `xcafLayerParts.ts` builder; density disagreements warn and set nothing. The item stays open for its PMI-annotations increment.
 
+**Closed 2026-12-14 (STEP PMI read-only facts).** Extension, not a planning review: nothing was re-ranked and no other open ID changed. The PMI increment of "Read PMI, layers, materials and colours from STEP" shipped and the item left the list: dimensions (value, type, ±band, unclassified reported never dropped) and datum names read from the XCAF DGT tree (`xcafPmiRead.ts` kernel reader + pure `xcafPmi.ts` formatter), geometric tolerances counted only (values unreadable — `XCAFDoc_GeomTolerance` unbound); headless `inspect_step_pmi` (118 tools) and a read-only STEP PMI list in the Measure panel (`stepPmi` protocol message, unedited documents only). No AP242 fixture is committed: this build's writer cannot author PMI (the `write.step.schema` parameter is absent, probed 2026-12-14), so the read shapes rest on the 2026-12-12 NIST probe and the gap is recorded in the verification registry; `mcp:smoke` pins the tool plumbing live on a PMI-less STEP.
+
 Everything previously shipped is tracked in `CHANGELOG.md`, and `AGENTS.md` holds the invariants, traps and verified kernel facts that a future change could break (not per-feature history, which lives in git) — this page is for what's **not** built yet, plus the Non-goals that record why a direction was rejected so it isn't re-proposed.
 
 ## How this file works
@@ -209,7 +211,7 @@ This review lists every capability that is **bound in a shipped kernel but never
 | `BRepOffsetAPI_MakeFilling` | An N-sided, non-planar surface from boundary edges | N-sided surface filling (shipped as `addSurfaceFilling`) |
 | `ChFi2d_FilletAPI`, `ChFi2d_ChamferAPI` | Rounding and chamfering sketch-profile corners before extrusion | Fillets and chamfers on 2D profiles (shipped) |
 | `BRepProj_Projection` | Projecting a curve onto a face | Shipped as `splitFace.projectDir` |
-| `STEPCAFControl_GDTProperty`, `XCAFDoc_DimTolTool`, `XCAFDoc_LayerTool`, `XCAFDoc_MaterialTool`, `XCAFPrs_DocumentExplorer` | Reading STEP AP242 PMI, layers and materials, plus colours | Probed 2026-12-12: passes through label walks, `ColorTool.GetColor_4` and numeric `DimensionObject`s — admitted as [2.6](#read-pmi-layers-and-materials-from-step) |
+| `STEPCAFControl_GDTProperty`, `XCAFDoc_DimTolTool`, `XCAFDoc_LayerTool`, `XCAFDoc_MaterialTool`, `XCAFPrs_DocumentExplorer` | Reading STEP AP242 PMI, layers and materials, plus colours | Probed 2026-12-12: passes through label walks, `ColorTool.GetColor_4` and numeric `DimensionObject`s — shipped (colours 2026-12-12, layers/materials and PMI 2026-12-14; see the Closed entries at the top and `AGENTS.md`) |
 | `VrmlAPI_Writer` | B-rep → VRML export, the one extra B-rep writer in the binding | [VRML export](#vrml-export) |
 
 **Gmsh: declared, never called, and worth a probe.** The table below is for `model.occ` and `model.mesh`. `model.mesh.embed` was in this table and has been **removed** — it was probed and shipped, but deliberately not used: Gmsh meshes a free 0D/1D model entity in its own right, so the node lands exactly without it, while calling `embed` measurably degrades the surrounding mesh (2-D minSICN 0.840 → 0.751) and produces an ill-shaped tetrahedron outright when a point on a face is embedded in a volume. A sixth "green but the wrong tool" finding alongside OCCT's; the numbers and the shipped alternative (create the entities in Gmsh's model via `model.occ.addPoint` / `addLine`) are in `AGENTS.md` and `doc/gmsh-integration.md`. Two more parts of the binding are unused:
@@ -502,23 +504,6 @@ These are outcome groupings, not release numbers. Independent small items can sh
 - **Done so far:** [A cantilever beam](/tutorials/cantilever) — a 100 × 10 × 10 box, `FixedEnd` and `LoadFace` Parts, an optional steel density, and an MDPA export with a handoff manifest. `mcp:smoke` pins it on the live kernel: the beam's volume is exactly 10 000 mm³, and every node of each `SubModelPart` sits exactly on its end plane (x = −50 / +50).
 - **What is left (S):** the cross-repository check — open the exported `.mdpa` in VSCode-MDPA-Preview and confirm both SubModelParts populate. It needs that extension and is not exercised from this repository.
 - **Done when:** that check passes, and KKSS's tutorial links to the page.
-
-#### 2.6 Read PMI, layers, materials and colours from STEP {#read-pmi-layers-and-materials-from-step}
-
-*Area: Formats. Effort: M, as three independently shippable increments. Admitted 2026-12-12 on probe `scripts/probe/examples/occt-step-pmi.ts` (was 3.6; opencascade.js 1.1.1).*
-
-- **Probe result: PASS, with a different route than hypothesised.** Run against the NIST AP242 `nist_ctc_01_asme1_ap242-e1.stp` (9 `DIMENSIONAL_SIZE`, 2 `DIMENSIONAL_LOCATION`, 8 geometric tolerances, 3 datum features, 554 styled items; NIST publishes it for open use, but it is **not committed** — the probe reads it from the `PMI_FILE` environment variable, and an authored layer/material fixture covers the rest). The whole document walk takes 6–21 ms. What reached JS:
-  - **Dimensions:** 12 `XCAFDoc_Dimension` attributes with their numeric `DimensionObject` (value, type code, upper/lower tolerance, plus/minus flag) — e.g. 60 ±0.5, 35 +0/−0.2, 20 +0.05/−0.1. Four read as value 0 / type 0 (unclassified; reported, never dropped).
-  - **Datums:** 11 `XCAFDoc_Datum` attributes; the names `A`, `B`, `C` come from the datum **object** (the attribute's own name handles are null in this file).
-  - **Geometric tolerances:** only counted (6 labels through `DimTolTool.IsGeomTolerance`); their values are **not** readable — `XCAFDoc_GeomTolerance` is unbound. Counted and listed by label, never valued.
-  - **Colours:** `XCAFDoc_ColorTool.GetColor_4(label, XCAFDoc_ColorSurf, Quantity_Color)` works — 236 hits across 125 shape labels, two distinct colours (`0.753, 0.663, 0.976` surfaces, white curves); an authored red box reads back `[1, 0, 0]`. **The recorded "colour read is dead" finding was a multi-file-writer artefact, not a binding wall** (the same cause `xcafWrite.ts` already documents for the write side).
-  - **Materials and layers:** read from an authored fixture (the NIST file has neither): density 7.85 and the name through `HAsciiString.Value(i)`, the layer name through `TCollection_AsciiString_13(extString, 63)`.
-- **What is dead, and the routes around it:** `TDF_LabelSequence` is unbound, so every `Get*Labels(seq)` enumerator is unconstructible — labels are walked with `TDF_ChildIterator` over `DGTsLabel` / `LayersLabel` / `MaterialsLabel` / `ShapesLabel` instead. `XCAFPrs_DocumentExplorer` constructs but `Current_1` needs the unbound `XCAFPrs_DocumentNode`, so the explorer is out and the colour read goes through the tool. `ExtendedString.Value` and `ToCString` are unbound, so strings go through the ascii conversions above. `Interface_Static.IsPresent("write.step.schema")` is false in this build, so OCCT.js cannot **author** AP242 PMI — the writer stays AP214, and PMI is read-only here. An attribute handle auto-downcasts through embind on `.get()`; no `DownCast` statics exist.
-- **Increments (each ships with its own verification and docs):**
-  1. **Colours (S) — shipped 2026-12-12** as `faceColours` / `src/xcafColours.ts` / `cadPreview.showStepColors` (see `AGENTS.md`); geometric correlation was chosen over sub-shape order, and components with an ancestor placement are the known remaining gap.
-  2. **Layers and materials as Parts (S–M) — shipped 2026-12-14:** one Part per layer, density from the material through the existing `Part.density` validation, names through the string routes above; auto-created only into an empty parts sidecar on an unedited document, the rule the `.csg` colour Parts already follow (`src/xcafLayerParts.ts` builder + `src/xcafLayerRead.ts` kernel reader; shape→layer association is `LayerTool.IsSet_2`, per-shape density is `GetDensityForShape` in g/mm³ ×1000 — see `AGENTS.md`'s XCAF facts and the authored `examples/STP/layered-material.stp` fixture, pinned end to end in `mcp:smoke`).
-  3. **PMI as read-only annotations (M):** dimensions and datums as `note`-style annotations that are never "pinned" measurements (no frozen anchors), listed with their ± band; geometric tolerances listed as counts. Headless: an `inspect_step_pmi` facts tool; webview: a read-only list.
-- **Out of scope:** authoring PMI (the schema is not selectable here), geometric-tolerance values, PMI presentation geometry (the 23 `ANNOTATION_OCCURRENCE` records), and writing any of it back into the source.
 
 ### Probe-gated — establish feasibility before estimating
 
@@ -1383,7 +1368,7 @@ Three groups, three different revival rules. Each says what would change our min
   - `Geom2dAPI_*`: 2D interpolation, intersection and projection.
   - `IGESCAFControl_*`: so IGES names and colours cannot be read.
   - `BinXCAFDrivers`.
-  - `XCAFDoc_GeomTolerance`: so GD&T tolerance values are unreadable (dimensions and datums are readable, tolerances only counted); see [2.6](#read-pmi-layers-and-materials-from-step).
+  - `XCAFDoc_GeomTolerance`: so GD&T tolerance values are unreadable (dimensions and datums are readable and shipped as read-only PMI facts, tolerances only counted); see `AGENTS.md`'s XCAF read facts.
 
   Recorded by the [kernel capability review](#kernel-capability-review).
 

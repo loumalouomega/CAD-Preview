@@ -430,6 +430,38 @@ function renderAnnotationsList(): void {
   }
 }
 
+/**
+ * STEP PMI facts (roadmap "Read PMI, layers, materials and colours from
+ * STEP", PMI increment) — a READ-ONLY list under the pinned annotations:
+ * dimension texts, datum names, and the geometric-tolerance count from the
+ * source file. Deliberately not `Annotation`s (no anchors, no Show/Delete,
+ * nothing persisted, nothing that can detach) — facts about the file as
+ * written, cleared when ops replay (the host posts an empty report).
+ */
+function renderStepPmiList(msg: { dimensions: Array<{ text: string }>; datums: string[]; datumCount: number; geometricToleranceCount: number }): void {
+  const section = document.getElementById("step-pmi-section");
+  const container = document.getElementById("step-pmi-list");
+  if (!section || !container) return;
+  const rows: string[] = [
+    ...msg.dimensions.map((d) => d.text),
+    ...msg.datums.map((name) => `Datum ${name}`),
+  ];
+  if (msg.datumCount > msg.datums.length) rows.push(`+ ${msg.datumCount - msg.datums.length} unnamed datum(s)`);
+  if (msg.geometricToleranceCount > 0) rows.push(`Geometric tolerances: ${msg.geometricToleranceCount} (values not readable)`);
+  section.hidden = rows.length === 0;
+  container.innerHTML = "";
+  for (const text of rows) {
+    const row = document.createElement("div");
+    row.className = "annotation-row";
+    const span = document.createElement("span");
+    span.className = "annotation-row-text";
+    span.textContent = text;
+    span.title = text;
+    row.appendChild(span);
+    container.appendChild(row);
+  }
+}
+
 const annotationsModel = new AnnotationsModel(() => {
   post({ type: "annotationsChanged", annotations: annotationsModel.list() });
   renderAnnotationsList();
@@ -7334,6 +7366,7 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
         gizmoTargets = null; // ditto — a fresh drag re-resolves targets from the new model
         lastRawMassProperties = null; // stale — refers to the just-replaced model
         lastMeasurement = null; // stale entity ids — refer to the just-replaced model
+        renderStepPmiList({ dimensions: [], datums: [], datumCount: 0, geometricToleranceCount: 0 }); // ditto — the new file's PMI post follows its geometry
         hideInspectorCard(); // ditto — its facts describe the just-replaced shape
         hideHoverTip();
         lastOpOutcomes = msg.opOutcomes ?? null; // fresh replay outcomes for the Edits history markers
@@ -7411,6 +7444,10 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
       // Roadmap 2.4: colours the STEP itself carries — display-only, below Part colours.
       viewer.setFileFaceColors(new Map(msg.colours.map((c) => [c.faceId, c.rgb] as [string, number])));
       refreshColors();
+      break;
+
+    case "stepPmi":
+      renderStepPmiList(msg);
       break;
 
     case "tree":

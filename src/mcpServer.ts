@@ -146,6 +146,7 @@ import {
   assignLayer,
   setMeshOptions,
   createWakeRegion,
+  inspectStepPmiTool,
   generateMeshTool,
   exportMeshTool,
   cadJobStatusTool,
@@ -2648,6 +2649,16 @@ server.registerTool(
   wrap((args: { path: string; part: string; flow: [number, number, number]; bodyLengths?: number; marginMm?: number; thickness?: number; sizeIn?: number; dryRun?: boolean }) =>
     createWakeRegion(ctx, args)
   )
+);
+
+server.registerTool(
+  "inspect_step_pmi",
+  {
+    description:
+      "Read the PMI a STEP (AP242) file carries, as facts: dimension values with their tolerance bands (formatted text included), datum names, and the geometric-tolerance count (their values cannot be read in this build — counted, never valued). Read-only: nothing is written, and the facts describe the source file as written even when edit ops are replayed (reported in warnings).",
+    inputSchema: { path: modelPath },
+  },
+  wrap((args: { path: string }) => inspectStepPmiTool(ctx, args))
 );
 
 const presetLibraryPath = z.string().describe("Absolute path to the mesh-preset library JSON file (you name it; it is created on first save)");

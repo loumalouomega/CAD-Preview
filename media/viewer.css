@@ -3930,6 +3930,17 @@ button.edit-report:hover { text-decoration: underline; }
   flex: 0 0 auto;
   padding: 2px 6px !important;
 }
+.step-pmi-title {
+  padding: 6px 8px 2px;
+  font-size: var(--ui-fs-sm);
+  opacity: 0.7;
+}
+#step-pmi-section[hidden] {
+  display: none;
+}
+#step-pmi-list .annotation-row-text {
+  white-space: normal;
+}
 
 /* ── Named construction planes (view-controls "Planes" group) ─────────────
  * Same row shape as .annotation-row; the two are deliberately separate

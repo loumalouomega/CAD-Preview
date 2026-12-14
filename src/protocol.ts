@@ -502,6 +502,18 @@ export type HostToWebview =
    * clears them (sent as soon as ops are replayed, since `face-N` renumbers).
    * `rgb` is `0xRRGGBB`. */
   | { type: "faceColours"; colours: Array<{ faceId: string; rgb: number }> }
+  /** Roadmap "Read PMI, layers, materials and colours from STEP" (PMI
+   * increment): the PMI facts a STEP file carries, read-only (dimensions with
+   * formatted tolerance bands, datum names, geometric-tolerance count).
+   * Posted after geometry for an UNEDITED STEP document; an empty report
+   * clears the list. Never persisted — facts about the source file only. */
+  | {
+      type: "stepPmi";
+      dimensions: Array<{ text: string }>;
+      datums: string[];
+      datumCount: number;
+      geometricToleranceCount: number;
+    }
   | {
       type: "tree";
       root: TreeNode;

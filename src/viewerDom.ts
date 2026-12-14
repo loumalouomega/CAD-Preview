@@ -581,6 +581,10 @@ export function viewerBodyHtml(): string {
         <button id="measure-clear" role="menuitem" title="Clear current measurement">${icon("clear")} Clear measurement</button>
         <div class="tb-sep"></div>
         <div id="annotations-list" title="Pinned measurements — persisted, and re-anchored across edits"></div>
+        <div id="step-pmi-section" hidden>
+          <div class="step-pmi-title">STEP PMI (from file)</div>
+          <div id="step-pmi-list"></div>
+        </div>
       </div>
     </div>
     <div class="tb-menu-wrap">

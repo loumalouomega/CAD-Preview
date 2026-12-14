@@ -10994,6 +10994,38 @@ test("STEP face colours: a faceColours message paints the faces, a Part colour w
   assert(cleared.magenta < MAX_STRAY && cleared.green < MAX_STRAY, `an empty list clears the file colours (got ${JSON.stringify(cleared)})`);
 });
 
+test("STEP PMI: a stepPmi message renders the read-only list, an empty report clears it", async (page) => {
+  await populate(page);
+  const rows = () =>
+    page.evaluate(() =>
+      Array.from(document.querySelectorAll("#step-pmi-list .annotation-row-text")).map((el) => el.textContent)
+    );
+  const sectionVisible = () => page.evaluate(() => {
+    const s = document.getElementById("step-pmi-section");
+    return !!s && !s.hidden && s.getClientRects().length > 0;
+  });
+  assert(!(await sectionVisible()), "the PMI section starts hidden (no PMI posted)");
+  await post(page, {
+    type: "stepPmi",
+    dimensions: [{ text: "60 ±0.5 mm" }, { text: "35 +0/-0.2 mm" }],
+    datums: ["A"],
+    datumCount: 2,
+    geometricToleranceCount: 3,
+  });
+  await sleep(200);
+  await page.click("#measure-menu"); // the list lives inside the Measure dropdown
+  await sleep(200);
+  assert(await sectionVisible(), "the PMI section shows when facts arrive");
+  const got = await rows();
+  assert(
+    JSON.stringify(got) === JSON.stringify(["60 ±0.5 mm", "35 +0/-0.2 mm", "Datum A", "+ 1 unnamed datum(s)", "Geometric tolerances: 3 (values not readable)"]),
+    `the list renders dimensions, datums and the geom-tolerance count (got ${JSON.stringify(got)})`
+  );
+  await post(page, { type: "stepPmi", dimensions: [], datums: [], datumCount: 0, geometricToleranceCount: 0 });
+  await sleep(200);
+  assert(!(await sectionVisible()), "an empty report clears and hides the list");
+});
+
 test("mesh colours: a Part colour replaces the file colours and removing it brings them back", async (page) => {
   await openColoured(page, "/examples/PLY/colored-cube.ply", "ply");
   await lookFrom(page, ISO_FRONT);
