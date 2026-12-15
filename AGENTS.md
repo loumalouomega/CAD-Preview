@@ -33,6 +33,7 @@ npm run build             # esbuild: extension + MCP server + kernel worker (nod
 npm test                  # vitest (pure modules + doc/verification gates)
 npm run mcp:smoke         # real-WASM end-to-end MCP test over stdio
 npm run test:webview      # Playwright over the real viewer bundle (needs display or Chromium)
+npm run test:render       # visual-regression scenes vs committed references (doc/public/render-references; --update to regenerate)
 npm run test:integration  # real VS Code via @vscode/test-electron (xvfb-run -a on CI)
 npm run compat            # format/dependency corpus;  compat:vsix → packaged-VSIX asset check
 npm run perf              # opt-in perf benchmark vs scripts/perf/baseline.json (3× tolerance)

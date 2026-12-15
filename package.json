@@ -597,6 +597,7 @@
     "bench:wasm": "node scripts/bench/run.mjs",
     "test:webview": "npm run build && node scripts/screenshots/make-fixtures.mjs && node scripts/webview-test/run.mjs",
     "test:integration": "npm run build && node test/integration/run.mjs",
+    "test:render": "npm run build && node scripts/screenshots/make-fixtures.mjs && node scripts/render-regression/run.mjs",
     "compat": "npm run build && node scripts/compat/run.mjs",
     "compat:vsix": "node scripts/compat/vsix-check.mjs",
     "docs:dev": "vitepress dev doc",

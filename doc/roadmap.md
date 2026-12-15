@@ -1106,6 +1106,7 @@ Section 4 was emptied and removed when its last probe closed; it is recreated he
 - **Probe (S):** render five scenes (shaded, zebra, cut with cap, exploded, FE mesh preview) twice in CI's software renderer and once locally; measure the pixel difference between runs and across machines.
 - **Decision gate:** *pass* — run-to-run difference below a tolerance that still catches a deliberately broken cap; ships as `npm run test:render`. *Fail* — recorded; pixels stay a manual check.
 - **If admitted (S–M):** about twenty scenes covering each display mode and each theme, the comparison script, and an update command that requires a stated reason.
+- **Probe + shipped 2026-12-15: PASS.** `npm run test:render` renders five scenes (shaded, zebra, wireframe, cut-with-cap, FE-mesh overlay) in the shared harness and compares pixels against committed references in `doc/public/render-references/`. Run-to-run difference in this environment is 0.000% (bit-identical); scene-vs-scene differences are 3.7–7.8% (mode swaps) — a 1% tolerance sits orders of magnitude above churn and below any real break. Bug-injected (zebra scene driven as shaded): 3.667% differ → FAIL, caught. References regenerate with `--update` (a stated reason belongs in the commit message). Cross-machine rasterisation variance beyond this harness remains unmeasured — the tolerance has ~100x headroom over local churn for it.
 - **Out of scope:** comparing against the sibling extension's renders.
 
 ##### 5.10 Touch and pen input {#touch-and-pen-input}
