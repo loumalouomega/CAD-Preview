@@ -1,0 +1,157 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>5.8 instancing probe</title>
+<style>html,body{margin:0;height:100%}canvas{display:block}</style>
+<script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+import * as THREE from "three";
+
+const N = 5000;
+const renderer = new THREE.WebGLRenderer({ antialias: false });
+renderer.setSize(1280, 800);
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x202020);
+const camera = new THREE.PerspectiveCamera(45, 1280 / 800, 1, 30000);
+scene.add(new THREE.DirectionalLight(0xffffff, 2));
+scene.add(new THREE.AmbientLight(0xffffff, 0.6));
+
+// One local box geometry (10mm cube, 12 tris, indexed), shared prototype.
+const h = 5;
+const corners = [
+  [-h,-h,-h],[h,-h,-h],[h,h,-h],[-h,h,-h],
+  [-h,-h,h],[h,-h,h],[h,h,h],[-h,h,h],
+];
+const tris = [0,1,2, 0,2,3, 4,6,5, 4,7,6, 0,4,5, 0,5,1, 1,5,6, 1,6,2, 2,6,7, 2,7,3, 3,7,4, 3,4,0];
+const geom = new THREE.BufferGeometry();
+geom.setAttribute("position", new THREE.BufferAttribute(new Float32Array(corners.flat()), 3));
+geom.setIndex(tris);
+geom.computeVertexNormals();
+
+const offsets = [];
+for (let i = 0; i < N; i++) {
+  const gx = i % 71, gz = Math.floor(i / 71);
+  offsets.push([gx * 100 - 3500, 0, gz * 100 - 3500]);
+}
+let fillMat = new THREE.MeshStandardMaterial({ color: 0x8ab4f8, metalness: 0.1, roughness: 0.7 });
+const wireMat = new THREE.MeshBasicMaterial({ color: 0x222222, wireframe: true });
+function setFillMaterial(kind) {
+  fillMat = kind === "basic"
+    ? new THREE.MeshBasicMaterial({ color: 0x8ab4f8 })
+    : new THREE.MeshStandardMaterial({ color: 0x8ab4f8, metalness: 0.1, roughness: 0.7 });
+}
+
+let perMeshGroup = null;
+let instancedFill = null;
+let instancedWire = null;
+
+function buildPerMesh() {
+  perMeshGroup = new THREE.Group();
+  const m = new THREE.Matrix4();
+  for (const [x, y, z] of offsets) {
+    const mesh = new THREE.Mesh(geom, fillMat);
+    mesh.position.set(x, y, z);
+    perMeshGroup.add(mesh);
+    const wire = new THREE.Mesh(geom, wireMat);
+    wire.position.set(x, y, z);
+    perMeshGroup.add(wire);
+  }
+  scene.add(perMeshGroup);
+}
+
+function buildInstanced() {
+  instancedFill = new THREE.InstancedMesh(geom, fillMat, N);
+  instancedWire = new THREE.InstancedMesh(geom, wireMat, N);
+  const m = new THREE.Matrix4();
+  offsets.forEach(([x, y, z], i) => {
+    m.makeTranslation(x, y, z);
+    instancedFill.setMatrixAt(i, m);
+    instancedWire.setMatrixAt(i, m);
+  });
+  instancedFill.instanceMatrix.needsUpdate = true;
+  instancedWire.instanceMatrix.needsUpdate = true;
+  scene.add(instancedFill, instancedWire);
+}
+
+function frame() {
+  renderer.render(scene, camera);
+  return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles };
+}
+
+async function orbitFps(seconds) {
+  const t0 = performance.now();
+  let frames = 0;
+  await new Promise((resolve) => {
+    const loop = () => {
+      const t = (performance.now() - t0) / 1000;
+      const a = t * 0.9;
+      camera.position.set(Math.cos(a) * 9000, 6000, Math.sin(a) * 9000);
+      camera.lookAt(0, 0, 0);
+      renderer.render(scene, camera);
+      frames++;
+      if (performance.now() - t0 < seconds * 1000) requestAnimationFrame(loop);
+      else resolve();
+    };
+    requestAnimationFrame(loop);
+  });
+  const elapsed = (performance.now() - t0) / 1000;
+  return { fps: Math.round((frames / elapsed) * 10) / 10, frames: Math.round(frames) };
+}
+
+window.__probe = {
+  async run(material = "standard") {
+    setFillMaterial(material);
+    const out = { material };
+    // Mode A: per-mesh (shared geometry — isolates submission cost).
+    buildPerMesh();
+    camera.position.set(9000, 6000, 9000); camera.lookAt(0, 0, 0);
+    const aInfo = frame();
+    out.perMesh = { draws: aInfo.calls, tris: aInfo.tris, ...(await orbitFps(3)) };
+    scene.remove(perMeshGroup);
+    perMeshGroup = null;
+    // Mode B: instanced.
+    buildInstanced();
+    camera.position.set(9000, 6000, 9000); camera.lookAt(0, 0, 0);
+    const bInfo = frame();
+    out.instanced = { draws: bInfo.calls, tris: bInfo.tris, ...(await orbitFps(3)) };
+    // Picking exactness: rays at known instance centres, compare instanceId
+    // and intersection point against analytic expectation.
+    const ray = new THREE.Raycaster();
+    const picks = [];
+    for (const idx of [0, 1234, 2500, 4999]) {
+      const [x, y, z] = offsets[idx];
+      const origin = new THREE.Vector3(x + 3000, 2200, z + 2600);
+      const target = new THREE.Vector3(x, y, z);
+      ray.set(origin, target.sub(origin).normalize());
+      const hits = ray.intersectObject(instancedFill);
+      const hit = hits[0];
+      picks.push({
+        expected: idx,
+        got: hit ? hit.instanceId : null,
+        point: hit ? hit.point.toArray().map((v) => Math.round(v * 1000) / 1000) : null,
+        distance: hit ? Math.round(hit.distance * 10) / 10 : null,
+      });
+    }
+    out.picks = picks;
+    // Cross-check one ray against a lone Mesh at the same transform.
+    const lone = new THREE.Mesh(geom, fillMat);
+    const idx = 2500;
+    lone.position.set(...offsets[idx]);
+    lone.updateMatrixWorld(true);
+    const [x, y, z] = offsets[idx];
+    ray.set(new THREE.Vector3(x + 3000, 2200, z + 2600), new THREE.Vector3(x, y, z).sub(new THREE.Vector3(x + 3000, 2200, z + 2600)).normalize());
+    const meshHit = ray.intersectObject(lone)[0];
+    const instHit = ray.intersectObject(instancedFill)[0];
+    out.crossCheck = {
+      meshPoint: meshHit ? meshHit.point.toArray().map((v) => Math.round(v * 1000) / 1000) : null,
+      instPoint: instHit ? instHit.point.toArray().map((v) => Math.round(v * 1000) / 1000) : null,
+      sameInstance: instHit ? instHit.instanceId === idx : false,
+    };
+    return out;
+  },
+};
+</script>
+</body>
+</html>
