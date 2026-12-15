@@ -2378,6 +2378,12 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
 
     let handleWebviewMessage: (msg: WebviewToHost) => Promise<void> = async () => {};
     webviewPanel.webview.onDidReceiveMessage(handleWebviewMessage = async (msg: WebviewToHost) => {
+      if (msg.type === "contextLost") {
+        // WebGL context loss (roadmap 5.7): the viewer recovers in place;
+        // log it so an embedder/operator can correlate driver resets.
+        console.error("[cad-preview] WebGL context lost in a viewer; awaiting browser restore");
+        return;
+      }
       if (msg.type === "ready") {
         post({ type: "kernelStatus", state: this.pipeline.kernelState() });
         if (!route) {

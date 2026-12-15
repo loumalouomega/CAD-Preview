@@ -594,6 +594,57 @@ test("overlays: crinkle cut checkbox enables only with tet data, and crossed cel
   assert(afterPlain && afterPlain.disabled === true, "a result without tets disables Crinkle cut again");
 });
 
+test("overlays: WebGL context loss and restore brings the scene back (roadmap 5.7)", async (page) => {
+  await populate(page);
+  await setPanelHidden(page, true);
+  const shot = async () => shotWithoutToast(page, () => page.locator("#app").screenshot());
+  const diffPixels = async (a, b) =>
+    page.evaluate(async ([b64a, b64b]) => {
+      const load = async (b64) => {
+        const bmp = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob());
+        const c = document.createElement("canvas");
+        c.width = bmp.width; c.height = bmp.height;
+        c.getContext("2d").drawImage(bmp, 0, 0);
+        return c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
+      };
+      const [da, db] = [await load(b64a), await load(b64b)];
+      let n = 0;
+      for (let i = 0; i < da.length; i += 4) {
+        if (Math.abs(da[i] - db[i]) > 12 || Math.abs(da[i + 1] - db[i + 1]) > 12 || Math.abs(da[i + 2] - db[i + 2]) > 12) n++;
+      }
+      return n;
+    }, [a, b]);
+  const before = (await shot()).toString("base64");
+  const lost = await page.evaluate(() => {
+    const canvases = [...document.querySelectorAll("canvas")];
+    if (canvases.length === 0) return "no-canvas";
+    let gl = null;
+    for (const cnv of canvases) {
+      gl = cnv.getContext("webgl2");
+      if (gl) break;
+    }
+    if (!gl) return "no-gl:" + canvases.length + " canvases";
+    if (!gl) return "no-gl";
+    const ext = gl.getExtension("WEBGL_lose_context");
+    if (!ext) {
+      const probe = document.createElement("canvas");
+      const gl1 = probe.getContext("webgl");
+      return "no-extension(webgl=" + (gl1 ? gl1.getExtension("WEBGL_lose_context") !== null : "none") + ",webgl2ext=" + (gl.getExtensionNames?.().includes("WEBGL_lose_context") ?? "?") + ")";
+    }
+    window.__loseCtxExt = ext;
+    ext.loseContext();
+    return "lost";
+  });
+  assert(lost === "lost", `forced a WebGL context loss (got ${lost})`);
+  await sleep(600);
+  await page.evaluate(() => window.__loseCtxExt?.restoreContext());
+  await sleep(900);
+  const after = (await shot()).toString("base64");
+  const diff = await diffPixels(before, after);
+  assert(diff < 2000, `the scene is back after context restore (changed pixels ${diff} of frame)`);
+  await setPanelHidden(page, false);
+});
+
 test("meshio mdpa: a file's constraint links render a button, off by default, and the summary reaches the status line", async (page) => {
   await populate(page);
   const stl = Buffer.from(

@@ -1149,6 +1149,7 @@ export type WebviewToHost =
   /** Whether undo / redo are possible and the label of the op each would affect; sent whenever any of the four changes (never on every render). `undoLabel`/`redoLabel` are absent when the matching flag is false. */
   | { type: "historyState"; canUndo: boolean; canRedo: boolean; undoLabel?: string; redoLabel?: string }
   | { type: "log"; message: string }
+  | { type: "contextLost" }
   | { type: "partsChanged"; parts: Part[] }
   | { type: "layersChanged"; layers: Layer[]; nextId: number }
   | { type: "annotationsChanged"; annotations: Annotation[] }

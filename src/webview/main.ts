@@ -7539,6 +7539,7 @@ try {
 
   worstToggle = document.getElementById("meshing-worst-toggle");
   viewer.onClipPlaneChanged = () => refreshCrinkle();
+  viewer.onContextLost = () => post({ type: "contextLost" });
   worstToggle?.addEventListener("click", () => {
     worstElementsShown = !worstElementsShown;
     worstToggle?.classList.toggle("active", worstElementsShown);

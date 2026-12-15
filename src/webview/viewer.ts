@@ -179,6 +179,9 @@ export class Viewer {
    * plane (world space) or `null`. `main.ts` uses it to recompute the
    * crinkle cut while the plane drags. */
   onClipPlaneChanged: ((plane: THREE.Plane | null) => void) | null = null;
+  /** Fired when the WebGL context is lost (roadmap 5.7) — `main.ts` posts a
+   * `contextLost` message so the host/embedder can log it. */
+  onContextLost: (() => void) | null = null;
 
   /**
    * Live operation preview (roadmap item, closed): a detached stand-in for
@@ -340,6 +343,20 @@ export class Viewer {
     this.renderer.setPixelRatio(window.devicePixelRatio);
     this.renderer.setSize(width, height);
     container.appendChild(this.renderer.domElement);
+    // WebGL context loss (roadmap 5.7): `preventDefault()` on the lost event
+    // is what allows the browser to restore the context at all. On restore,
+    // three.js re-uploads its GPU resources on the next render; we rebuild
+    // the stencil clip cap (its marking meshes reference the old context's
+    // state) and request a frame, since the render-on-demand loop would
+    // otherwise sit blank until the next interaction.
+    this.renderer.domElement.addEventListener("webglcontextlost", (e) => {
+      e.preventDefault();
+      this.onContextLost?.();
+    });
+    this.renderer.domElement.addEventListener("webglcontextrestored", () => {
+      this.rebuildClipCap();
+      this.requestRender();
+    });
 
     this.paneRects = computePaneRects(this.layout, width, height);
     this.panes = [this.makePane(this.paneRects[0])];
