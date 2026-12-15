@@ -3026,7 +3026,7 @@ describe("apply_edit_ops", () => {
       expect(call[2]).toBe("step");
       expect(call[3]).toEqual([]); // previousOps — nothing applied yet
       expect(call[4]).toEqual([{ op: "addBox", center: [0, 0, 0], size: [1, 1, 1] }]); // newly-accepted ops only
-      expect(call[5]).toEqual([{ name: "P", color: expect.any(String), volumes: [], surfaces: ["face-1"], lines: [], points: [] }]);
+      expect(call[5]).toEqual([{ id: expect.any(String), name: "P", color: expect.any(String), volumes: [], surfaces: ["face-1"], lines: [], points: [] }]);
 
       const parts = await readParts(stpModel);
       expect(parts[0].surfaces).toEqual(["face-2"]);

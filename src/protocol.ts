@@ -76,6 +76,13 @@ export type EntityType = "volume" | "surface" | "line" | "point";
  * entities assigned to it, split by kind. Persisted in the JSON sidecar.
  */
 export interface Part {
+  /**
+   * Stable identity (roadmap "Part rename and delete events"): minted once
+   * at creation, never reused or changed by a rename — so embedders can tell
+   * a rename from a delete+add. Absent on pre-id sidecars until the part is
+   * next written by a tool that mints it; name remains the fallback key.
+   */
+  id?: string;
   name: string;
   color: string;       // CSS hex, e.g. "#ff8800"
   volumes: string[];   // solid ids

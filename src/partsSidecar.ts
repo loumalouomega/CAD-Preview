@@ -61,7 +61,9 @@ export function parsePartsJson(text: string): Part[] {
     const material = validatePartMaterial((p as { material?: unknown }).material);
     const role = validatePartRole((p as { role?: unknown }).role);
     const axes = typeof p.axes === "string" && p.axes.trim().length > 0 ? p.axes.trim() : undefined;
+    const id = typeof (p as { id?: unknown }).id === "string" && (p as { id?: string }).id ? (p as { id: string }).id : undefined;
     parts.push({
+      ...(id ? { id } : {}),
       name: p.name,
       color: p.color,
       volumes: asStringArray(p.volumes),

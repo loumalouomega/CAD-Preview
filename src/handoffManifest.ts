@@ -24,6 +24,9 @@ export const HANDOFF_MANIFEST_VERSION = 1;
 export const HANDOFF_MANIFEST_SUFFIX = ".handoff.json";
 
 export interface ManifestPart {
+  /** Stable Part id (roadmap 5.4) when the part carries one — successive
+   * manifests diff renames by id, not by name. */
+  id?: string;
   name: string;
   requested: { volumes: number; surfaces: number; lines: number; points: number };
   /** "empty": no ids at all; "unresolved": ids that landed in no physical group; "resolved": at least one group. */
@@ -132,6 +135,7 @@ export function buildHandoffManifest(input: ManifestInput): HandoffManifest {
       .map((g) => ({ dim: g.dim, physicalTag: g.physicalTag, entityCount: g.entityTags.length, elementCount: g.elementCount }));
     const smp = facts.subModelParts?.find((s) => s.name === p.name);
     return {
+      ...(p.id ? { id: p.id } : {}),
       name: p.name,
       requested,
       status: total === 0 ? "empty" : groups.length === 0 ? "unresolved" : "resolved",

@@ -340,6 +340,7 @@ import { sha256Hex } from "./hash";
 import { renderPrepReportHtml, serializePrepReport, type PrepReport, type ReportImage, type ReportSection } from "./prepReport";
 import { holeTableTsv, type HoleTableRow } from "./holeTable";
 import { parsePartsJson, serializePartsJson } from "./partsSidecar";
+import { diffParts } from "./partsDiff";
 import { parseAnnotationsJson, ANNOTATION_TOOLS, MAX_NOTE_LENGTH } from "./annotationsSidecar";
 import { parsePlanesJson, nextPlaneId } from "./planesSidecar";
 import { parseEditsJson, replayTail } from "./editsSidecar";
@@ -6003,6 +6004,8 @@ const PART_COLORS = ["#e6194b", "#3cb44b", "#4363d8", "#f58231", "#911eb4", "#42
 export async function setPart(params: {
   path: string;
   name: string;
+  /** Rename the named Part (id and membership preserved; roadmap 5.4). Only valid for an existing part. */
+  newName?: string;
   remove?: boolean;
   color?: string;
   volumes?: string[];
@@ -6035,6 +6038,7 @@ export async function setPart(params: {
   const modelPath = params.path;
   const route = requireRoute(modelPath);
   const parts = await readParts(modelPath);
+  const beforeParts = parts.map((p) => ({ ...p }));
   const index = parts.findIndex((p) => p.name === params.name);
   const warnings: string[] = [];
 
@@ -6042,7 +6046,15 @@ export async function setPart(params: {
     if (index === -1) throw new Error(`No part named "${params.name}".`);
     parts.splice(index, 1);
     await writeParts(modelPath, parts);
-    return { parts: parts.map((p) => p.name), warnings };
+    return { parts: parts.map((p) => p.name), warnings, partEvents: diffParts(beforeParts, parts) };
+  }
+
+  const effectiveName = params.newName?.trim() ? params.newName.trim() : params.name;
+  if (effectiveName !== params.name) {
+    if (index === -1) throw new Error(`Cannot rename: no part named "${params.name}".`);
+    if (parts.some((p, i) => i !== index && p.name === effectiveName)) {
+      throw new Error(`Cannot rename "${params.name}" to "${effectiveName}": a part with that name already exists.`);
+    }
   }
 
   const existing: Part | undefined = parts[index];
@@ -6113,7 +6125,8 @@ export async function setPart(params: {
     resolvedAxes = trimmed.length > 0 ? trimmed : undefined;
   }
   const part: Part = {
-    name: params.name,
+    id: existing?.id ?? randomUUID(),
+    name: effectiveName,
     color: params.color ?? existing?.color ?? PART_COLORS[parts.length % PART_COLORS.length],
     volumes: params.volumes ?? existing?.volumes ?? [],
     surfaces: params.surfaces ?? existing?.surfaces ?? [],
@@ -6185,7 +6198,9 @@ export async function setPart(params: {
     );
   }
   return {
+    partEvents: diffParts(beforeParts, parts),
     parts: parts.map((p) => ({
+      ...(p.id ? { id: p.id } : {}),
       name: p.name,
       color: p.color,
       density: p.density ?? null,

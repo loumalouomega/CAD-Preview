@@ -39,6 +39,7 @@ export class PartsModel {
   create(name?: string): void {
     const color = PALETTE[this.parts.length % PALETTE.length];
     this.parts.push({
+      id: crypto.randomUUID(),
       name: name?.trim() || `Part ${this.parts.length + 1}`,
       color,
       volumes: [],
@@ -61,6 +62,7 @@ export class PartsModel {
       const trimmed = e.name.trim();
       if (!trimmed) continue;
       this.parts.push({
+        id: crypto.randomUUID(),
         name: trimmed,
         color: e.color ?? PALETTE[this.parts.length % PALETTE.length],
         volumes: [...(e.volumes ?? [])],
@@ -265,6 +267,7 @@ function clone(p: Part): Part {
     meshStructured: p.meshStructured,
     meshBoundaryLayer: p.meshBoundaryLayer,
     meshSwept: p.meshSwept,
+    ...(p.id ? { id: p.id } : {}),
     // A stored selector is data, not derived state — dropping it here would
     // silently unpersist the query on the next autosave (the exact
     // `AnnotationsModel.clone`-omitted-`tolerance` defect class). The query

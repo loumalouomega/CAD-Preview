@@ -1032,6 +1032,7 @@ Section 4 was emptied and removed when its last probe closed; it is recreated he
   3. Check with KKSS's carry-over report that a rename keeps every assignment and a delete reports each orphan by name.
 - **Decision gate:** *pass* — rename and delete are distinguishable end to end. *Fail* — recorded; the embedder falls back to name diffing.
 - **If admitted (S):** the event, the manifest field, and `get_state` reporting Part ids.
+- **Shipped 2026-12-15 (steps 1–2; step 3 is KKSS's to check):** Parts carry a stable `id` (`Part.id`, minted at creation by `set_part`/the panel, preserved by parse/rebind/clone, absent on legacy sidecars until next written). `set_part` gains `newName` (rename preserving id + membership) and every mutation returns `partEvents` — `{renamed, deleted, added, membershipChanged}` from the pure `diffParts` (id-matched, name fallback for legacy parts, where a rename still reads as delete+add). `get_state` parts and handoff-manifest parts carry the id, so successive manifests diff renames by id. Verified in `mcp:smoke` (create → rename → membership → delete all report by id, id stable across rename) and unit tests (bug-injected id matching → rename reads as delete+add, caught). KKSS's carry-over report (step 3) is its own check to run against these ids.
 - **Out of scope:** any knowledge of the embedder's case format here.
 
 ##### 5.5 On-canvas parameter handles {#on-canvas-parameter-handles}

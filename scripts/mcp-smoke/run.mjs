@@ -4973,6 +4973,38 @@ try {
     assert(mPlain1.text !== mPlain2.text, "CONTROL: two ordinary handoff manifests differ (createdAt + random exportId)");
   }
 
+  // Part rename/delete events (roadmap 5.4): stable ids distinguish a rename
+  // from delete+add; set_part reports partEvents for every mutation.
+  {
+    const evModel = path.join(dir, "part-events.stp");
+    fs.copyFileSync(path.join(ROOT, "examples", "STP", "block.stp"), evModel);
+    const created = await call("set_part", { path: evModel, name: "Inlet", surfaces: ["face-0"] });
+    const createdId = created.parts?.[0]?.id;
+    assert(typeof createdId === "string" && createdId.length > 0, `a created part carries a stable id (got ${JSON.stringify(created.parts)})`);
+    assert(
+      created.partEvents?.added?.length === 1 && created.partEvents.added[0].name === "Inlet" && created.partEvents.added[0].id === createdId,
+      `create reports an added event with the id (got ${JSON.stringify(created.partEvents)})`
+    );
+    const renamed = await call("set_part", { path: evModel, name: "Inlet", newName: "Inlet-2" });
+    assert(
+      renamed.partEvents?.renamed?.length === 1 && renamed.partEvents.renamed[0].from === "Inlet" && renamed.partEvents.renamed[0].to === "Inlet-2" && renamed.partEvents.renamed[0].id === createdId,
+      `rename reports one renamed event with the same id (got ${JSON.stringify(renamed.partEvents)})`
+    );
+    assert(renamed.parts?.[0]?.id === createdId && renamed.parts?.[0]?.name === "Inlet-2", "the id survives the rename in the parts list");
+    const stateAfterRename = await call("get_state", { path: evModel });
+    assert(stateAfterRename.parts?.[0]?.id === createdId, `get_state reports the stable part id (got ${JSON.stringify(stateAfterRename.parts)})`);
+    const memberChanged = await call("set_part", { path: evModel, name: "Inlet-2", surfaces: ["face-0", "face-1"] });
+    assert(
+      memberChanged.partEvents?.membershipChanged?.length === 1 && memberChanged.partEvents.membershipChanged[0].id === createdId,
+      `membership change reports by id (got ${JSON.stringify(memberChanged.partEvents)})`
+    );
+    const removed = await call("set_part", { path: evModel, name: "Inlet-2", remove: true });
+    assert(
+      removed.partEvents?.deleted?.length === 1 && removed.partEvents.deleted[0].name === "Inlet-2" && removed.partEvents.deleted[0].id === createdId,
+      `delete reports the removed id + name (got ${JSON.stringify(removed.partEvents)})`
+    );
+  }
+
   // Growth-rate volume sizing (roadmap 4.12 probe step 2): the Distance+
   // MathEval growth field measurably refines near the walls vs the uniform
   // control at the same sizeMax (probed 12x elements; assert a safe 3x).

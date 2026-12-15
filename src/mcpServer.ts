@@ -2402,6 +2402,7 @@ server.registerTool(
       path: modelPath,
       name: z.string().describe("Part name (the upsert key)"),
       remove: z.boolean().optional().describe("Remove the part instead of upserting"),
+      newName: z.string().optional().describe("Rename the named part (stable id and membership preserved); the response's partEvents reports it as a rename, distinguishable from delete+add"),
       color: z.string().optional().describe("CSS hex colour, e.g. #ff8800"),
       volumes: z.array(z.string()).optional().describe("solid-N ids"),
       surfaces: z.array(z.string()).optional().describe("face-N ids (last-good cache when selector is set)"),
