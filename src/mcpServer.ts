@@ -2395,7 +2395,7 @@ server.registerTool(
   "set_part",
   {
     description:
-      "Create, update, or remove a named part (FEM sub-model-part) grouping entity ids from load_model's inventory. Parts drive per-part colours, Gmsh physical groups in mesh exports (B-rep sources), optional per-part meshSize refinement (a flat size confined to the part's own entities), and optional meshGrading (a distance-graded size AROUND the part — sizeAtWall within distNear, growing to sizeFar at distFar; B-rep sources only, same as physical groups and meshSize), and optional meshStructured (transfinite node count per meshed edge for an exact mapped grid on regular regions; B-rep sources only), and optional meshBoundaryLayer (an anisotropic boundary layer along the part's edge-N walls: wallSize, growthRatio, thickness, quads; 2-D meshes only). Optional density (g/cm3) or material name gives the part a mass: generate_bom adds Density/Mass columns and a total, get_mass_properties on a solid-N inside the part reports massGrams; a part with no density is reported as missing, never zero. Omitted fields keep their current values; meshSize/meshGrading/meshStructured/meshBoundaryLayer/density: null clears them. Optional selector stores a re-executable SelectorQuery beside the raw surfaces cache (same shape resolve_selector takes) — the host re-resolves it against the current op list and overwrites surfaces on an oracle-clean result; null clears a stored one. A scene selector with a box/plane/radius filter is a rule-defined Part: its surfaces are re-evaluated after every edit (not rebound), and a change is reported as \"Part X: rule re-evaluated — N faces added, M lost\".",
+      "Create, update, or remove a named part (FEM sub-model-part) grouping entity ids from load_model's inventory. Parts drive per-part colours, Gmsh physical groups in mesh exports (B-rep sources), optional per-part meshSize refinement (a flat size confined to the part's own entities), and optional meshGrading (a distance-graded size AROUND the part — sizeAtWall within distNear, growing to sizeFar at distFar; B-rep sources only, same as physical groups and meshSize), and optional meshStructured (transfinite node count per meshed edge for an exact mapped grid on regular regions; B-rep sources only), and optional meshSwept (hexahedral layers swept from the part's source face along its prism direction; 3-D meshes, B-rep only), and optional meshBoundaryLayer (an anisotropic boundary layer along the part's edge-N walls: wallSize, growthRatio, thickness, quads; 2-D meshes only). Optional density (g/cm3) or material name gives the part a mass: generate_bom adds Density/Mass columns and a total, get_mass_properties on a solid-N inside the part reports massGrams; a part with no density is reported as missing, never zero. Omitted fields keep their current values; meshSize/meshGrading/meshStructured/meshBoundaryLayer/density: null clears them. Optional selector stores a re-executable SelectorQuery beside the raw surfaces cache (same shape resolve_selector takes) — the host re-resolves it against the current op list and overwrites surfaces on an oracle-clean result; null clears a stored one. A scene selector with a box/plane/radius filter is a rule-defined Part: its surfaces are re-evaluated after every edit (not rebound), and a change is reported as \"Part X: rule re-evaluated — N faces added, M lost\".",
     inputSchema: {
       path: modelPath,
       name: z.string().describe("Part name (the upsert key)"),
@@ -2431,6 +2431,13 @@ server.registerTool(
         .nullable()
         .optional()
         .describe("Structured (transfinite) meshing for this part — exact mapped grid on regular regions; B-rep sources only; null clears"),
+      meshSwept: z
+        .object({
+          layers: z.number().describe("Hexahedral layers along the sweep direction (integer >= 1)"),
+        })
+        .nullable()
+        .optional()
+        .describe("Swept hexahedral meshing of this part's single prismatic solid (source face meshed with quads, swept in layers along its prism direction); generate_mesh dimension 3, gmsh engine, B-rep only; a non-prismatic solid is refused by name; null clears"),
       meshBoundaryLayer: z
         .object({
           wallSize: z.number().describe("Height of the first row at the wall (> 0, model units)"),

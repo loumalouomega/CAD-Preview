@@ -188,6 +188,20 @@ describe("serializePartsJson", () => {
     expect(parsePartsJson(text)).toEqual(parts);
   });
 
+  it("round-trips a part's meshSwept and drops an invalid one on parse", () => {
+    const parts: Part[] = [{
+      name: "P", color: "#123456", volumes: ["solid-0"], surfaces: [], lines: [], points: [],
+      meshSwept: { layers: 4 },
+    }];
+    expect(parsePartsJson(serializePartsJson("model.step", parts))).toEqual(parts);
+    const base = { name: "P", color: "#123456", volumes: ["solid-0"], surfaces: [], lines: [], points: [] };
+    for (const bad of [{ layers: 0 }, { layers: 1.5 }, { layers: "4" }, "x", 7]) {
+      const parsed = parsePartsJson(JSON.stringify({ parts: [{ ...base, meshSwept: bad }] }))[0];
+      expect(parsed.meshSwept).toBeUndefined();
+      expect(parsed.name).toBe("P"); // the part survives
+    }
+  });
+
   it("round-trips a part's meshBoundaryLayer and drops an invalid one on parse", () => {
     const layer = { wallSize: 0.05, growthRatio: 1.2, thickness: 0.5, quads: true };
     const parts: Part[] = [{

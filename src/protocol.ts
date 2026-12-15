@@ -3,7 +3,7 @@ import type { QualityGateResult } from "./meshQualityGate";
 import type { EditOp } from "./editOps";
 import type { ParamVariable } from "./editVariables";
 import type { Configuration } from "./configurations";
-import type { MeshOptions, MeshGrading, MeshStructured, MeshBoundaryLayer, MeshEngine, OctreeStats, OctreeMeshStats, MeshCadStats, MeshioppStats } from "./meshOptions";
+import type { MeshOptions, MeshGrading, MeshStructured, MeshBoundaryLayer, MeshSwept, MeshEngine, OctreeStats, OctreeMeshStats, MeshCadStats, MeshioppStats } from "./meshOptions";
 import type { MeshExportFormatId } from "./meshExportFormats";
 import type { ViewerDefaults } from "./viewerDefaults";
 import type { MassProperties } from "./massProperties";
@@ -110,6 +110,13 @@ export interface Part {
    * ignored (with a warning) on a 3-D generate. Lengths follow the model unit.
    */
   meshBoundaryLayer?: MeshBoundaryLayer;
+  /**
+   * Optional swept hexahedral meshing (roadmap "Swept hexahedral meshes"):
+   * the Part's single solid is meshed as `layers` hexahedral layers swept
+   * from its source face along its prism direction (B-rep, dimension 3,
+   * gmsh engine only; a non-prismatic solid is refused by name).
+   */
+  meshSwept?: MeshSwept;
   /**
    * Optional re-executable selector (roadmap "Selector synthesis") naming
    * this part's surfaces without baking in positional ids. The `surfaces`

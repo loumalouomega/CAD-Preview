@@ -134,6 +134,7 @@ import {
   validateMeshOptions,
   validateMeshGrading,
   validateMeshStructured,
+  validateMeshSwept,
   validateMeshBoundaryLayer,
   applyStlPartSizeOverride,
   scaleMeshOptionsForUnit,
@@ -141,6 +142,7 @@ import {
   type MeshOptions,
   type MeshGrading,
   type MeshStructured,
+  type MeshSwept,
   type MeshBoundaryLayer,
 } from "./meshOptions";
 import { defaultRegionSizeIn } from "./refinementRegionFit";
@@ -568,7 +570,7 @@ export function describeCapabilities() {
         'elementShape "simplex" = triangles/tetrahedra, "subdivided" = all-quad/all-hex, "hexDominant" = mixed tet/hex (3D only, RTree recombiner) — NOT exportable to Kratos MDPA (export_mesh throws a clear error; other formats like msh/vtk are unaffected). elementOrder 2 adds mid-side nodes (quadratic).',
         "algorithm3D defaults to 1 (Delaunay, Gmsh's own default) — a wasm32 stack-overflow that used to make it hang/produce an empty mesh on re-imported CAD was fixed upstream in gmsh-wasm 0.3.0. Frontal (4) and HXT (10) remain valid alternatives.",
         'optimize is "none" (no generate-time optimization either), "default" (generate-time Mesh.Optimize only), "netgen" (plus model.mesh.optimize("Netgen") — repeatable min/mean gain, but it refines the mesh and linearizes quadratic meshes to tet4, both warned, never silent), or "highOrder" (plus optimize("HighOrderElastic"), order-2 only — it halves invalid curved elements on the probe fixture rather than clearing them, and a linear mesh warns and runs the default instead). Pre-enum booleans still parse (true → "default", false → "none").',
-        "A part's meshSize gives local refinement (B-rep sources only). A part's meshGrading grades the mesh AROUND the part with distance — sizeAtWall within distNear, growing linearly to sizeFar at distFar (set_part; B-rep sources only, same as physical groups and meshSize; ignored on a mesh-format source). A part's meshStructured sets transfinite divisions (nodes per meshed edge) for an exact mapped grid on regular regions (set_part; B-rep sources only; a non-regular region fails loudly at generate, never silently unstructured). A part's meshBoundaryLayer {wallSize, growthRatio, thickness, quads} grows an anisotropic boundary layer along the part's edge-N walls on a 2-D mesh (set_part; generate_mesh dimension 2; B-rep sources only; the mesh algorithm must be Automatic/Delaunay/Frontal-Delaunay/Frontal-Delaunay for Quads — others are refused up front; a 3-D generate ignores it with a warning).",
+        "A part's meshSize gives local refinement (B-rep sources only). A part's meshGrading grades the mesh AROUND the part with distance — sizeAtWall within distNear, growing linearly to sizeFar at distFar (set_part; B-rep sources only, same as physical groups and meshSize; ignored on a mesh-format source). A part's meshStructured sets transfinite divisions (nodes per meshed edge) for an exact mapped grid on regular regions (set_part; B-rep sources only; a non-regular region fails loudly at generate, never silently unstructured). A part's meshSwept {layers} meshes its single prismatic solid as hexahedral layers swept from the source face (set_part; generate_mesh dimension 3, gmsh engine, B-rep only; a non-prismatic solid is refused by name). A part's meshBoundaryLayer {wallSize, growthRatio, thickness, quads} grows an anisotropic boundary layer along the part's edge-N walls on a 2-D mesh (set_part; generate_mesh dimension 2; B-rep sources only; the mesh algorithm must be Automatic/Delaunay/Frontal-Delaunay/Frontal-Delaunay for Quads — others are refused up front; a 3-D generate ignores it with a warning).",
         'periodic (optional, B-rep sources, gmsh engine) is a list of {slave, master, translation:[x,y,z]} between two Parts that each resolve to exactly one surface: the slave face\'s mesh becomes a node-for-node copy of the master face\'s, with translation = master position − slave position in mm (representative-volume-element studies). Gmsh refuses faces that are not translates of each other (the generate fails); a pair whose Parts do not each resolve to one surface is skipped with a warning.',
         "conformal (default true) fragments every imported solid (gmsh.model.occ.fragment over all volumes) before meshing, so touching solids share interface nodes — Parts resolve after the renumbering, so physical groups and Kratos SubModelParts survive per body. Single-solid output is identical with and without it; mesh sources ignore it. generate_mesh reports conformalApplied; the handoff manifest records meshOptions.conformal plus the applied fact.",
         "sizeField (optional, B-rep sources, gmsh engine) is view-driven sizing: a list of {point:[x,y,z], size} samples steering the background mesh through a list-based SP view + PostView field joined into the shared Min background (the view is removed after generate, so no view is left behind). Refine where measure_mesh_deviation reports the worst error: sample that report's high-deviation region into sizes and regenerate in one pass — Parts, physical groups and the face-N correlation survive because the mesh is regenerated from CAD (unlike MMG field adaptation, which renumbers). Mesh sources and engine ftetwild ignore it with a warning; capped at 20000 samples (first N win).",
@@ -6017,6 +6019,7 @@ export async function setPart(params: {
   axes?: string | null;
   meshGrading?: MeshGrading | null;
   meshStructured?: MeshStructured | null;
+  meshSwept?: MeshSwept | null;
   meshBoundaryLayer?: (Omit<MeshBoundaryLayer, "quads"> & { quads?: boolean }) | null;
   /**
    * Optional re-executable selector (roadmap "Selector synthesis") stored
@@ -6140,6 +6143,12 @@ export async function setPart(params: {
         : params.meshBoundaryLayer !== undefined
           ? validateMeshBoundaryLayer(params.meshBoundaryLayer) ?? existing?.meshBoundaryLayer
           : existing?.meshBoundaryLayer,
+    meshSwept:
+      params.meshSwept === null
+        ? undefined
+        : params.meshSwept !== undefined
+          ? validateMeshSwept(params.meshSwept) ?? existing?.meshSwept
+          : existing?.meshSwept,
     ...(selector && selectorOpKind ? { selector, selectorOpKind } : {}),
     ...(resolvedMaterial ? { material: resolvedMaterial } : {}),
     ...(resolvedRole ? { role: resolvedRole } : {}),
@@ -6155,6 +6164,9 @@ export async function setPart(params: {
   }
   if (params.meshStructured !== undefined && params.meshStructured !== null && !validateMeshStructured(params.meshStructured)) {
     warnings.push("meshStructured must have an integer divisions >= 2 — ignored.");
+  }
+  if (params.meshSwept !== undefined && params.meshSwept !== null && !validateMeshSwept(params.meshSwept)) {
+    warnings.push("meshSwept must have an integer layers >= 1 — ignored.");
   }
   if (params.meshBoundaryLayer !== undefined && params.meshBoundaryLayer !== null && !validateMeshBoundaryLayer(params.meshBoundaryLayer)) {
     warnings.push("meshBoundaryLayer must have wallSize > 0, growthRatio >= 1 and thickness >= wallSize — ignored.");

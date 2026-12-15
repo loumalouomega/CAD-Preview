@@ -4328,6 +4328,35 @@ try {
     `export_mesh mdpaElements rejects a hex-dominant mesh with a specific, actionable error (got: ${hexMdpaText.slice(0, 120)})`
   );
 
+  // Swept hexahedral Part (roadmap 4.13): block solid-0 swept in 3 layers —
+  // the mesh is all hexahedra (no tets), and the generate reports the sweep.
+  {
+    const sweptStep = path.join(dir, "swept-block.stp");
+    fs.copyFileSync(path.join(ROOT, "examples", "STP", "block.stp"), sweptStep);
+    await call("set_part", { path: sweptStep, name: "Block", volumes: ["solid-0"], meshSwept: { layers: 3 } });
+    const sweptOut = path.join(dir, "swept.msh");
+    const sweptGen = await call("generate_mesh", { path: sweptStep, options: { dimension: 3, sizeMax: 2 } });
+    assert(
+      (sweptGen.warnings ?? []).some((w) => /swept 3 hexahedral layer/.test(w)),
+      `swept generate reports the sweep (got nodes ${sweptGen.nodeCount}, warnings: ${JSON.stringify(sweptGen.warnings)})`
+    );
+    await call("export_mesh", { path: sweptStep, format: "msh", outputPath: sweptOut, options: { dimension: 3, sizeMax: 2 } });
+    const sweptText = fs.readFileSync(sweptOut, "utf8");
+    const elSection = sweptText.split("$Elements")[1]?.split("$EndElements")[0] ?? "";
+    let hexCount = 0;
+    let tetCount = 0;
+    const elLines = elSection.split("\n").filter((l) => l.trim() !== "");
+    for (let i = 1; i < elLines.length; i++) {
+      const parts = elLines[i].trim().split(/\s+/).map(Number);
+      // entity header: entityDim entityTag elementType numElements
+      if (parts.length === 4 && (parts[0] === 2 || parts[0] === 3)) {
+        if (parts[2] === 5) hexCount += parts[3];
+        if (parts[2] === 4) tetCount += parts[3];
+      }
+    }
+    assert(hexCount > 0 && tetCount === 0, `swept mesh is hexahedra only (got ${hexCount} hexes, ${tetCount} tets)`);
+  }
+
   const mshOut = path.join(dir, "out.msh");
   await call("export_mesh", { path: model, format: "msh", outputPath: mshOut, options: { sizeMax: bbox.diagonal / 15 } });
   const msh = fs.readFileSync(mshOut, "utf8");

@@ -744,6 +744,25 @@ export function validateMeshStructured(raw: unknown): MeshStructured | undefined
 }
 
 /**
+ * Swept hexahedral meshing of one prismatic solid (roadmap "Swept
+ * hexahedral meshes", probe 4.13): the solid's source face is meshed with
+ * quadrilaterals and swept in `layers` hexahedral layers along the solid's
+ * prism direction (detected host-side; a non-prismatic solid is refused by
+ * name at generate). B-rep sources, dimension 3, gmsh engine only.
+ */
+export interface MeshSwept {
+  layers: number; // hexahedral layers along the sweep (>= 1)
+}
+
+/** Validates one raw value into a clean {@link MeshSwept}, or `undefined` (all-or-nothing, like {@link validateMeshStructured}). */
+export function validateMeshSwept(raw: unknown): MeshSwept | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const layers = (raw as Record<string, unknown>).layers;
+  if (typeof layers !== "number" || !Number.isInteger(layers) || layers < 1) return undefined;
+  return { layers };
+}
+
+/**
  * Anisotropic boundary layer hugging a `Part`'s wall curves on a **2-D** mesh
  * (roadmap "Anisotropic boundary layers"): a Gmsh `BoundaryLayer` field — rows
  * of thin elements whose height grows geometrically from `wallSize` by

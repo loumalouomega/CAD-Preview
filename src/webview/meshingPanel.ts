@@ -1,4 +1,4 @@
-import { SIZE_MAX_SENTINEL, DEFAULT_PRISM_LAYERS, PRISM_LAYERS_LIMIT, validateMeshPrismLayers, DEFAULT_MESH_OPTIONS, boundaryLayerPlan, validateMeshBoundaryLayer, validateMeshGrading, validateMeshStructured, octreeSummary, octreeMeshSummary, meshcadSummary, meshioppSummary, validateMpcVariables, OCTREE_MAX_LEVEL_LIMIT, OCTREE_MESH_LEVELS_LIMIT, MAX_MDPA_RANKS, regionOutsideBounds, type MdpaPartitionMethod, MESHCAD_SMOOTH_LIMIT, type OctreeStats, type OctreeMeshStats, type MeshCadStats, type MeshioppStats, type MeshOptions, type MeshGrading, type MeshStructured, type MeshBoundaryLayer } from "../meshOptions";
+import { SIZE_MAX_SENTINEL, DEFAULT_PRISM_LAYERS, PRISM_LAYERS_LIMIT, validateMeshPrismLayers, DEFAULT_MESH_OPTIONS, boundaryLayerPlan, validateMeshBoundaryLayer, validateMeshGrading, validateMeshStructured, validateMeshSwept, octreeSummary, octreeMeshSummary, meshcadSummary, meshioppSummary, validateMpcVariables, OCTREE_MAX_LEVEL_LIMIT, OCTREE_MESH_LEVELS_LIMIT, MAX_MDPA_RANKS, regionOutsideBounds, type MdpaPartitionMethod, MESHCAD_SMOOTH_LIMIT, type OctreeStats, type OctreeMeshStats, type MeshCadStats, type MeshioppStats, type MeshOptions, type MeshGrading, type MeshStructured, type MeshBoundaryLayer, type MeshSwept } from "../meshOptions";
 import type { QualitySummary } from "../meshQuality";
 import type { BoundaryLayerAchieved } from "../boundaryLayerMeasurement";
 import { describeGateCheck, type QualityGateResult } from "../meshQualityGate";
@@ -104,6 +104,7 @@ export interface MeshingPanelCallbacks {
    * `{divisions}` or `undefined` — anything else shows inline, never
    * forwarded (same contract as `onPartMeshGrading`). */
   onPartMeshStructured: (index: number, structured: MeshStructured | undefined) => void;
+  onPartMeshSwept: (index: number, swept: MeshSwept | undefined) => void;
   /** A Part's anisotropic boundary layer was committed (`undefined` = cleared); forwarded only when valid. */
   onPartMeshBoundaryLayer: (index: number, layer: MeshBoundaryLayer | undefined) => void;
   onGenerate: () => void;
@@ -2392,7 +2393,7 @@ export class MeshingPanel {
    * meshing controls. Hidden while no parts exist.
    */
   renderParts(parts: Part[]): void {
-    const local = parts.some((p) => p.meshSize != null || p.meshGrading != null || p.meshStructured != null || p.meshBoundaryLayer != null);
+    const local = parts.some((p) => p.meshSize != null || p.meshGrading != null || p.meshStructured != null || p.meshBoundaryLayer != null || p.meshSwept != null);
     if (local !== this.partsHaveLocalSizing) {
       this.partsHaveLocalSizing = local;
       this.syncSlider();
@@ -2493,6 +2494,15 @@ export class MeshingPanel {
       structToggle.classList.toggle("active", part.meshStructured != null);
       row.appendChild(structToggle);
 
+      const sweptToggle = document.createElement("button");
+      sweptToggle.type = "button";
+      sweptToggle.className = "meshing-part-swept-toggle";
+      sweptToggle.textContent = "Swept";
+      sweptToggle.title = "Swept hexahedral layers for this part's single prismatic solid: source face meshed with quads, swept along its prism direction (B-rep sources, 3-D meshes only; a non-prismatic solid is refused by name)";
+      sweptToggle.setAttribute("aria-expanded", "false");
+      sweptToggle.classList.toggle("active", part.meshSwept != null);
+      row.appendChild(sweptToggle);
+
       // A boundary layer grows along a part's wall EDGES, so its toggle only exists for a part that lists some
       // (or already carries a layer, so it can still be cleared) — everyone else keeps the two-button row.
       const hasLayerTarget = part.lines.length > 0 || part.meshBoundaryLayer != null;
@@ -2525,6 +2535,16 @@ export class MeshingPanel {
         const nowHidden = !structRow.hidden;
         structRow.hidden = nowHidden;
         structToggle.setAttribute("aria-expanded", String(!nowHidden));
+      });
+
+      const sweptRow = this.buildPartSweptRow(index, part.meshSwept);
+      sweptRow.hidden = true;
+      this.partsBody.appendChild(sweptRow);
+
+      sweptToggle.addEventListener("click", () => {
+        const nowHidden = !sweptRow.hidden;
+        sweptRow.hidden = nowHidden;
+        sweptToggle.setAttribute("aria-expanded", String(!nowHidden));
       });
 
       if (hasLayerTarget) {
@@ -2653,6 +2673,48 @@ export class MeshingPanel {
       }
       error.textContent = "";
       this.cb.onPartMeshStructured(index, valid);
+    });
+
+    return row;
+  }
+
+  private buildPartSweptRow(index: number, initial: MeshSwept | undefined): HTMLDivElement {
+    const row = document.createElement("div");
+    row.className = "meshing-part-grading meshing-part-swept";
+
+    const wrap = document.createElement("label");
+    wrap.className = "meshing-part-grading-field";
+    const span = document.createElement("span");
+    span.textContent = "Hex layers";
+    wrap.appendChild(span);
+    const inp = document.createElement("input");
+    inp.type = "number";
+    inp.className = "meshing-num";
+    inp.title = "Hexahedral layers along the sweep direction (integer ≥ 1)";
+    inp.min = "1";
+    inp.step = "1";
+    inp.value = initial != null ? String(initial.layers) : "";
+    wrap.appendChild(inp);
+    row.appendChild(wrap);
+
+    const error = document.createElement("span");
+    error.className = "meshing-part-grading-error";
+    row.appendChild(error);
+
+    inp.addEventListener("change", () => {
+      const raw = inp.value.trim();
+      if (raw === "") {
+        error.textContent = "";
+        this.cb.onPartMeshSwept(index, undefined);
+        return;
+      }
+      const valid = validateMeshSwept({ layers: Number(raw) });
+      if (!valid) {
+        error.textContent = "Needs an integer ≥ 1.";
+        return;
+      }
+      error.textContent = "";
+      this.cb.onPartMeshSwept(index, valid);
     });
 
     return row;

@@ -1,5 +1,5 @@
 import type { Part } from "../protocol";
-import type { MeshBoundaryLayer, MeshGrading, MeshStructured } from "../meshOptions";
+import type { MeshBoundaryLayer, MeshGrading, MeshStructured, MeshSwept } from "../meshOptions";
 import type { SelectedEntity } from "./selection";
 import type { EntityColorMap } from "./viewer";
 
@@ -171,6 +171,13 @@ export class PartsModel {
     this.onChange();
   }
 
+  setMeshSwept(index: number, swept: MeshSwept | undefined): void {
+    const p = this.parts[index];
+    if (!p) return;
+    p.meshSwept = swept;
+    this.onChange();
+  }
+
   setMeshBoundaryLayer(index: number, layer: MeshBoundaryLayer | undefined): void {
     const p = this.parts[index];
     if (!p) return;
@@ -257,6 +264,7 @@ function clone(p: Part): Part {
     meshGrading: p.meshGrading,
     meshStructured: p.meshStructured,
     meshBoundaryLayer: p.meshBoundaryLayer,
+    meshSwept: p.meshSwept,
     // A stored selector is data, not derived state — dropping it here would
     // silently unpersist the query on the next autosave (the exact
     // `AnnotationsModel.clone`-omitted-`tolerance` defect class). The query

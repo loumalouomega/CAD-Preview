@@ -4328,6 +4328,18 @@ describe("set_part", () => {
     expect((await readParts(stpModel))[0].meshGrading).toBeUndefined();
   });
 
+  it("sets, updates, clears, and rejects invalid meshSwept layers", async () => {
+    await setPart({ path: stpModel, name: "P", volumes: ["solid-0"], meshSwept: { layers: 3 } });
+    expect((await readParts(stpModel))[0].meshSwept).toEqual({ layers: 3 });
+    await setPart({ path: stpModel, name: "P", meshSwept: { layers: 5 } });
+    expect((await readParts(stpModel))[0].meshSwept).toEqual({ layers: 5 });
+    const bad = await setPart({ path: stpModel, name: "P", meshSwept: { layers: 0 } });
+    expect(bad.warnings.join(" ")).toMatch(/meshSwept must have an integer layers >= 1/);
+    expect((await readParts(stpModel))[0].meshSwept).toEqual({ layers: 5 });
+    await setPart({ path: stpModel, name: "P", meshSwept: null });
+    expect((await readParts(stpModel))[0].meshSwept).toBeUndefined();
+  });
+
   it("sets, updates, clears, and rejects invalid meshStructured divisions", async () => {
     await setPart({ path: stpModel, name: "P", surfaces: ["face-0"], meshStructured: { divisions: 6 } });
     expect((await readParts(stpModel))[0].meshStructured).toEqual({ divisions: 6 });

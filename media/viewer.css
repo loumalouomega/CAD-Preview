@@ -2421,6 +2421,7 @@ input[type="range"].meshing-slider:focus {
 
 .meshing-part-grade-toggle,
 .meshing-part-struct-toggle,
+.meshing-part-swept-toggle,
 .meshing-part-layer-toggle {
   flex-shrink: 0;
   font: inherit;
@@ -2434,11 +2435,13 @@ input[type="range"].meshing-slider:focus {
 }
 .meshing-part-grade-toggle:hover,
 .meshing-part-struct-toggle:hover,
+.meshing-part-swept-toggle:hover,
 .meshing-part-layer-toggle:hover {
   background: var(--vscode-button-secondaryHoverBackground, #45494e);
 }
 .meshing-part-grade-toggle.active,
 .meshing-part-struct-toggle.active,
+.meshing-part-swept-toggle.active,
 .meshing-part-layer-toggle.active {
   color: var(--vscode-button-foreground, #fff);
   background: var(--vscode-button-background, #0e70c0);

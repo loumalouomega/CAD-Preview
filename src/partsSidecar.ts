@@ -1,7 +1,7 @@
 import { PART_ROLES, type Part, type PartMaterial, type PartRole } from "./protocol";
 import { validateSelectorQuery } from "./selectorQuery";
 import { validateDensity } from "./materialDensity";
-import { validateMeshBoundaryLayer, validateMeshGrading, validateMeshStructured } from "./meshOptions";
+import { validateMeshBoundaryLayer, validateMeshGrading, validateMeshStructured, validateMeshSwept } from "./meshOptions";
 
 /** Pure (vscode-free) parse/serialize for the parts sidecar — unit-testable. */
 
@@ -76,6 +76,7 @@ export function parsePartsJson(text: string): Part[] {
       meshGrading: validateMeshGrading((p as { meshGrading?: unknown }).meshGrading),
       meshStructured: validateMeshStructured((p as { meshStructured?: unknown }).meshStructured),
       meshBoundaryLayer: validateMeshBoundaryLayer((p as { meshBoundaryLayer?: unknown }).meshBoundaryLayer),
+      meshSwept: validateMeshSwept((p as { meshSwept?: unknown }).meshSwept),
       ...(selector && selectorOpKind ? { selector, selectorOpKind } : {}),
       ...(material ? { material } : {}),
       ...(role ? { role } : {}),

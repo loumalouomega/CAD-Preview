@@ -10195,7 +10195,7 @@ test("FE Mesh Part sizes: Grade toggle starts collapsed, expands, commits, and c
     const rows = [...document.querySelectorAll("#meshing-part-sizes .meshing-part-row")];
     // Struct rows share the grading row's layout classes (same collapse
     // hazard) but carry their own marker — exclude them here.
-    const gradingRows = [...document.querySelectorAll("#meshing-part-sizes .meshing-part-grading:not(.meshing-part-structured):not(.meshing-part-layer)")];
+    const gradingRows = [...document.querySelectorAll("#meshing-part-sizes .meshing-part-grading:not(.meshing-part-structured):not(.meshing-part-layer):not(.meshing-part-swept)")];
     const structRows = [...document.querySelectorAll("#meshing-part-sizes .meshing-part-structured")];
     return {
       rowCount: rows.length,
@@ -10307,6 +10307,70 @@ test("FE Mesh Part sizes: Grade toggle starts collapsed, expands, commits, and c
     return p ? p.meshGrading : "no-such-part";
   });
   assert(cleared == null, `clearing every field removes the band (got ${JSON.stringify(cleared)})`);
+});
+
+test("FE Mesh Part sizes: Swept toggle expands, commits layers, rejects, and clears", async (page) => {
+  await populate(page);
+  await page.evaluate(() => {
+    document.querySelectorAll("#meshing-part-sizes .meshing-part-row")[0]
+      .querySelector(".meshing-part-swept-toggle").click();
+  });
+  await sleep(150);
+  const expanded = await page.evaluate(() => {
+    const sweptRow = document.querySelector("#meshing-part-sizes .meshing-part-swept");
+    const toggle = document.querySelector("#meshing-part-sizes .meshing-part-swept-toggle");
+    return {
+      exists: sweptRow !== null,
+      hidden: sweptRow?.hidden,
+      visible: sweptRow ? sweptRow.offsetParent !== null : false,
+      ariaExpanded: toggle?.getAttribute("aria-expanded"),
+    };
+  });
+  assert(expanded.exists && expanded.hidden === false && expanded.visible === true, `clicking Swept reveals the row (got ${JSON.stringify(expanded)})`);
+  assert(expanded.ariaExpanded === "true", "aria-expanded reflects the row's real visibility");
+
+  await page.evaluate(() => (window.__sent.length = 0));
+  await page.evaluate(() => {
+    const input = document.querySelector("#meshing-part-sizes .meshing-part-swept input");
+    input.value = "4";
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await sleep(150);
+  const committed = await page.evaluate(() => {
+    const parts = (window.__sent || []).findLast((x) => x.type === "partsChanged")?.parts ?? [];
+    const firstName = document.querySelector("#meshing-part-sizes .meshing-part-row .meshing-part-name")?.textContent;
+    return parts.find((p) => p.name === firstName)?.meshSwept ?? null;
+  });
+  assert(committed?.layers === 4, `valid layers post partsChanged with the count (got ${JSON.stringify(committed)})`);
+
+  for (const bad of ["0", "2.5"]) {
+    await page.evaluate(() => (window.__sent.length = 0));
+    await page.evaluate((value) => {
+      const input = document.querySelector("#meshing-part-sizes .meshing-part-swept input");
+      input.value = value;
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    }, bad);
+    await sleep(150);
+    const rejected = await page.evaluate(() => ({
+      posted: (window.__sent || []).some((x) => x.type === "partsChanged"),
+      errorText: document.querySelector("#meshing-part-sizes .meshing-part-swept .meshing-part-grading-error")?.textContent ?? "",
+    }));
+    assert(rejected.posted === false, `layers ${bad} posts nothing`);
+    assert(rejected.errorText.length > 0, `layers ${bad} shows an inline error instead`);
+  }
+
+  await page.evaluate(() => {
+    const input = document.querySelector("#meshing-part-sizes .meshing-part-swept input");
+    input.value = "";
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await sleep(150);
+  const cleared = await page.evaluate(() => {
+    const parts = (window.__sent || []).findLast((x) => x.type === "partsChanged")?.parts ?? [];
+    const firstName = document.querySelector("#meshing-part-sizes .meshing-part-row .meshing-part-name")?.textContent;
+    return parts.find((p) => p.name === firstName)?.meshSwept ?? null;
+  });
+  assert(cleared === null, `blank layers clears the sweep (got ${JSON.stringify(cleared)})`);
 });
 
 test("FE Mesh Part sizes: Struct toggle expands, commits divisions, rejects, and clears", async (page) => {
@@ -10423,7 +10487,7 @@ test("FE Mesh Part sizes: Layer toggle (edge parts only) expands, commits a boun
 
   const layerRowOf = `(() => {
     const row = document.querySelector(".meshing-part-layer-toggle").closest(".meshing-part-row");
-    return row.nextElementSibling.nextElementSibling.nextElementSibling;
+    return row.nextElementSibling.nextElementSibling.nextElementSibling.nextElementSibling; // row -> grading -> struct -> swept -> layer
   })()`;
   await page.click(".meshing-part-layer-toggle");
   await sleep(150);

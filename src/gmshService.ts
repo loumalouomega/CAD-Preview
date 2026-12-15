@@ -39,6 +39,7 @@ import { measureBoundaryLayerRows, type BoundaryLayerAchieved, type BoundaryLaye
 import { summarizeQuality, type QualitySummary } from "./meshQuality";
 import type { Part, MeshElementGroup } from "./protocol";
 import { applyPartsToGmshModel, type PartGroupInfo, type PartGroupMaps } from "./gmshPartsMap";
+import { applySweptParts } from "./sweptMesh";
 import { meshExportFormat, type MeshExportFormatId } from "./meshExportFormats";
 import {
   buildPartitionInput,
@@ -358,6 +359,7 @@ async function loadGeometryAndApplyOptions(
 
   let groupMaps: PartGroupMaps | null = null;
   let viewTag: number | null = null;
+  let sweptApplied = false;
   if (input.kind === "brep") {
     gmsh.model.occ.importShapes(tmpPath);
     gmsh.model.occ.synchronize();
@@ -406,7 +408,15 @@ async function loadGeometryAndApplyOptions(
         throw new Error(`Conformal fragment failed (${reason}) — no mesh was produced. Retry with conformal: false to mesh the unfragmented solids.`);
       }
     }
-    const applied = await applyPartsToGmshModel(extensionPath, gmsh, input.stepBytes, parts, warnings, options.periodic, options.dimension, options.sizeField ?? [], options.refinementRegions ?? []);
+    // Swept Parts (roadmap 4.13) go first: their volume entity is replaced by
+    // an extruded layer mesh, and Parts correlation below remains geometric.
+    // Their own sizing fields are stripped for the correlation pass (the
+    // sweep already warned they are ignored).
+    sweptApplied = await applySweptParts(extensionPath, gmsh, input.stepBytes, parts, options, warnings);
+    const partsForCorrelation = parts.some((p) => p.meshSwept != null)
+      ? parts.map((p) => (p.meshSwept != null ? { ...p, meshSize: undefined, meshGrading: undefined, meshStructured: undefined } : p))
+      : parts;
+    const applied = await applyPartsToGmshModel(extensionPath, gmsh, input.stepBytes, partsForCorrelation, warnings, options.periodic, options.dimension, options.sizeField ?? [], options.refinementRegions ?? []);
     groupMaps = applied.maps;
     viewTag = applied.viewTag;
   } else {
@@ -470,6 +480,15 @@ async function loadGeometryAndApplyOptions(
   gmsh.option.setNumber("Mesh.MeshSizeFromPoints", viewTag !== null ? 0 : 1);
   gmsh.option.setNumber("Mesh.MeshSizeExtendFromBoundary", viewTag !== null ? 0 : 1);
   gmsh.option.setNumber("Mesh.MeshSizeFromCurvature", 0);
+  // A swept Part's hex mesh survives the final generate(3) only if the
+  // recombine/algorithm options still match the ones its 2-D mesh was made
+  // with — changed options make Gmsh remesh the surfaces and silently
+  // replace the extruded hexes (probe 4.13 bisect F/I). Restore them last;
+  // other volumes mesh their surfaces with them too, which is harmless.
+  if (sweptApplied) {
+    gmsh.option.setNumber("Mesh.RecombineAll", 1);
+    gmsh.option.setNumber("Mesh.Algorithm", 8);
+  }
 
   return { tmpPath, groupMaps, warnings, conformalApplied, viewTag };
 }
