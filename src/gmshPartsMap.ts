@@ -7,6 +7,7 @@ import { collectFaces, collectSolids, collectVertices, bboxCenter, bboxExtent } 
 import { enumerateEdges } from "./edgeEnumeration";
 import { addBoundaryLayerField, addConstantField, addDistanceThresholdField, addPostViewField, addRegionField, setBackgroundMin } from "./gmshSizingFields";
 import { addFreeEntitiesToGmshModel, type FreeEntitySpec } from "./gmshEmbed";
+import { balanceEdgeCounts } from "./structuredBalance";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type GmshApi = any;
@@ -216,6 +217,107 @@ export async function applyPartsToGmshModel(
       else edgeIdToTag.set(id, tag);
     }
 
+    // ---- Structured edge-count balancing (roadmap "Consistent edge counts
+    // across structured Parts"). Requests keyed by edge bounding-box key (the
+    // identity two solids' coincident edges share); equalities from opposite
+    // edges of every quad face of a structured part. The balanced count per
+    // Gmsh curve tag overrides the flat per-part divisions below.
+    const balancedCurveCounts = new Map<number, number>();
+    {
+      const structuredParts = parts.filter((p) => p.meshStructured != null);
+      if (structuredParts.length > 0) {
+        const keyOfEdge = (e: unknown): string => {
+          const bb = bboxExtent(oc, e, cleanup);
+          const r = (v: number): string => { const s = v.toFixed(6); return s === "-0.000000" ? "0.000000" : s; };
+          return `${r(bb.min[0])},${r(bb.min[1])},${r(bb.min[2])}|${r(bb.max[0])},${r(bb.max[1])},${r(bb.max[2])}`;
+        };
+        const keyToEdgeIds = new Map<string, string[]>();
+        enumerated.forEach((en, i) => {
+          const k = keyOfEdge(en.edge);
+          const arr = keyToEdgeIds.get(k);
+          if (arr) arr.push(`edge-${i}`);
+          else keyToEdgeIds.set(k, [`edge-${i}`]);
+        });
+        const requests = new Map<string, number[]>();
+        const equalities: Array<[string, string]> = [];
+        const addRequest = (k: string, divisions: number): void => {
+          const arr = requests.get(k);
+          if (arr) arr.push(divisions);
+          else requests.set(k, [divisions]);
+        };
+        const faceKeys = (face: unknown): string[] => {
+          const wireExp = new oc.TopExp_Explorer_2(face, oc.TopAbs_ShapeEnum.TopAbs_WIRE, oc.TopAbs_ShapeEnum.TopAbs_WIRE);
+          cleanup.push(wireExp);
+          if (!wireExp.More()) return [];
+          const wire = wireExp.Current();
+          cleanup.push(wire);
+          const edgeExp = new oc.TopExp_Explorer_2(wire, oc.TopAbs_ShapeEnum.TopAbs_EDGE, oc.TopAbs_ShapeEnum.TopAbs_EDGE);
+          cleanup.push(edgeExp);
+          const keys: string[] = [];
+          while (edgeExp.More()) {
+            const e = edgeExp.Current();
+            cleanup.push(e);
+            keys.push(keyOfEdge(e));
+            edgeExp.Next();
+          }
+          return keys;
+        };
+        for (const part of structuredParts) {
+          const divisions = part.meshStructured!.divisions;
+          const partFaces: unknown[] = [];
+          for (const id of part.surfaces) {
+            const idx = Number(/^face-(\d+)$/.exec(id)?.[1]);
+            if (faces[idx]) partFaces.push(faces[idx]);
+          }
+          for (const id of part.volumes) {
+            const idx = Number(/^solid-(\d+)$/.exec(id)?.[1]);
+            const solid = solids[idx];
+            if (solid) partFaces.push(...collectFaces(oc, solid, cleanup));
+          }
+          for (const f of partFaces) {
+            const keys = faceKeys(f);
+            for (const k of keys) addRequest(k, divisions);
+            if (keys.length === 4) {
+              equalities.push([keys[0], keys[2]]);
+              equalities.push([keys[1], keys[3]]);
+            }
+          }
+          for (const id of part.lines) {
+            const idx = Number(/^edge-(\d+)$/.exec(id)?.[1]);
+            const en = enumerated[idx];
+            if (en) addRequest(keyOfEdge(en.edge), divisions);
+          }
+        }
+        const outcome = balanceEdgeCounts({ requests, equalities });
+        if (!outcome.ok) {
+          const named = outcome.edges.flatMap((k) => keyToEdgeIds.get(k) ?? [k]).join(", ");
+          throw new Error(`Structured edge counts cannot be balanced: ${outcome.reason} — edges: ${named}.`);
+        }
+        // Map each balanced key to Gmsh curve tags by centre tolerance (all
+        // coincident candidates, not just nearest — `matchNearest` would
+        // refuse the shared edges of two touching solids as ambiguous, and
+        // `edgeIdToTag` only covers edges a Part lists explicitly).
+        {
+          const curveCands = gmshCandidates.get(1) ?? [];
+          for (const en of enumerated) {
+            const k = keyOfEdge(en.edge);
+            const count = outcome.counts.get(k);
+            if (count === undefined) continue;
+            const centre = bboxCenter(oc, en.edge, cleanup);
+            for (const cand of curveCands) {
+              if (distance(centre, cand.center) < tol) balancedCurveCounts.set(cand.tag, count);
+            }
+          }
+        }
+        for (const ch of outcome.changed) {
+          const named = (keyToEdgeIds.get(ch.edge) ?? [ch.edge]).join(", ");
+          warnings?.push(
+            `Structured edge count balanced: ${named} requested ${[...new Set(ch.from)].join("/")} → ${ch.to} (mapped-face/shared-edge consistency).`
+          );
+        }
+      }
+    }
+
     const maps: PartGroupMaps = {
       volumeTagToPart: new Map(),
       surfaceTagToPart: new Map(),
@@ -265,7 +367,7 @@ export async function applyPartsToGmshModel(
         if (fieldTag !== null) sizeFieldTags.push(fieldTag);
       }
       if (part.meshStructured != null) {
-        applyTransfiniteForPart(gmsh, part.name, resolvedTags, part.meshStructured.divisions);
+        applyTransfiniteForPart(gmsh, part.name, resolvedTags, part.meshStructured.divisions, balancedCurveCounts);
       }
       if (part.meshBoundaryLayer != null) {
         // Boundary layers are a 2-D Gmsh field and are NOT composed into the `Min`
@@ -423,7 +525,10 @@ function applyTransfiniteForPart(
   gmsh: GmshApi,
   partName: string,
   tags: { volTags: number[]; surfTags: number[]; curveTags: number[] },
-  divisions: number
+  divisions: number,
+  /** Balanced per-curve-tag counts (roadmap "Consistent edge counts") —
+   * overrides `divisions` curve by curve when present. */
+  edgeCounts?: ReadonlyMap<number, number>
 ): void {
   const surfaces = new Set<number>(tags.surfTags);
   for (const s of boundaryTags(gmsh, 3, tags.volTags, 2)) surfaces.add(s);
@@ -432,7 +537,7 @@ function applyTransfiniteForPart(
     for (const c of boundaryTags(gmsh, 2, [s], 1)) curves.add(c);
   }
   try {
-    for (const c of curves) gmsh.model.mesh.setTransfiniteCurve(c, divisions);
+    for (const c of curves) gmsh.model.mesh.setTransfiniteCurve(c, edgeCounts?.get(c) ?? divisions);
     for (const s of surfaces) {
       gmsh.model.mesh.setTransfiniteSurface(s);
       gmsh.model.mesh.setRecombine(2, s);

@@ -4357,6 +4357,22 @@ try {
     assert(hexCount > 0 && tetCount === 0, `swept mesh is hexahedra only (got ${hexCount} hexes, ${tetCount} tets)`);
   }
 
+  // Consistent structured edge counts (roadmap 4.19): two touching boxes,
+  // divisions 4 vs 6 — the shared face loop cannot carry both counts, so the
+  // balancer changes some edges (named in warnings) and the generate stays
+  // conforming. Without balancing, Gmsh's transfinite constraints conflict.
+  {
+    const balModel = path.join(dir, "twobox-balanced.stp");
+    fs.copyFileSync(path.join(ROOT, "examples", "STP", "twobox.step"), balModel);
+    await call("set_part", { path: balModel, name: "Left", volumes: ["solid-0"], meshStructured: { divisions: 4 } });
+    await call("set_part", { path: balModel, name: "Right", volumes: ["solid-1"], meshStructured: { divisions: 6 } });
+    const bal = await call("generate_mesh", { path: balModel, options: { dimension: 3, sizeMax: 2 } });
+    assert(bal.nodeCount > 0 && bal.elementCount > 0, `balanced structured generate produces a mesh (got ${bal.nodeCount} nodes, ${bal.elementCount} elements)`);
+    const balWarnings = (bal.warnings ?? []).filter((w) => /Structured edge count balanced/.test(w));
+    assert(balWarnings.length > 0, `balancing reports the changed edges by name (got: ${JSON.stringify(bal.warnings)})`);
+    assert(balWarnings.some((w) => /edge-\d+/.test(w)), `balanced-change warnings name edge-N ids (got: ${JSON.stringify(balWarnings)})`);
+  }
+
   // Size field from a previous solution (roadmap 4.15): a VTK size map steers
   // the regenerate — far region lands within 25% of the requested 2.0, and
   // the near-corner region is measurably finer (Gmsh's PostView field is a
