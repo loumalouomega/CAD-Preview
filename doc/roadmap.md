@@ -955,6 +955,8 @@ Section 4 was emptied and removed when its last probe closed; it is recreated he
 - **Decision gate:**
   - **Pass:** within the ceiling. A pool capped at N workers, with the shared worker as overflow, becomes the design.
   - **Fail:** recorded. The shared worker stays, and the trade-off is re-stated with numbers.
+- **Probe result (2026-12-15, `scripts/probe/examples/kernel-memory51.ts`): FAIL.** One worker's resident set: 720 MB after OCCT alone (spawn + first `loadBRep` 1.6 s), 1126 MB after Gmsh is used, 1270 MB after meshio++ — the three WASM heaps dominate before any document state. Four workers each holding one cached document (bull/piston/turbine/daratech, OCCT only): 759 + 703 + 826 + 734 MB = **3023 MB**, double the 1.5 GB ceiling proposal; with Gmsh/meshio in every worker it would approach 5 GB. Per-document isolation is not affordable at current kernel footprints.
+- **Decision recorded:** the shared worker stays; the accepted trade-offs (a kill/cancel discards every document's cache; a kill is process-wide) stand, now with numbers. Revisit only if the kernels' idle footprints shrink materially (e.g. OCCT arena behaviour changes upstream).
 - **If admitted (M):** `kernelClient.ts` maps each owner to a worker, and the watchdog and cancel paths kill only the owning worker.
 
 ##### 5.2 Multilingual user interface {#multilingual-user-interface}
