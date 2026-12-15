@@ -303,7 +303,7 @@ test("l10n: bundle resolves in the launched locale (roadmap 5.2 probe step 2)", 
   // Manifest localisation is applied by the workbench UI layer (not API-visible);
   // the raw packageJSON carries the %key% reference the nls files resolve.
   const cmd = ext?.packageJSON?.contributes?.commands?.find((c: { command: string }) => c.command === "cad-preview.openSample");
-  assert(cmd?.title === "%cadPreview.openSample.title%", `manifest title externalised to %key% (got ${cmd?.title})`);
+  assert(cmd?.title === (wantEs ? "CAD Preview: Abrir muestra…" : "CAD Preview: Open Sample…"), `manifest title resolves through package.nls (got ${cmd?.title})`);
 });
 
 test("Connect an agent copies a registration snippet naming the installed MCP server", async () => {

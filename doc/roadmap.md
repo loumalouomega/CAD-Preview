@@ -1055,6 +1055,7 @@ Section 4 was emptied and removed when its last probe closed; it is recreated he
   - **Partial:** within budget only near the end. Handles appear only on the last op, and earlier ops keep the form.
   - **Fail:** recorded. The value box alone ships (type a number on canvas) with the existing preview.
 - **If admitted (M):** a handle per supported op form, bound to that form's field, so the field shows the value, the expression is preserved, and a field bound to a variable edits the variable with a confirmation. Snap to the grid step. Escape cancels.
+- **Probe result (2026-12-15, `scripts/probe/examples/kernel-oppreview55.ts`): borderline FAIL at bull scale.** Preview round trips (`loadBRepCachedForDocument` with the preview key): warm medians 97–111 ms regardless of the edited op's position (first call per key ~350–400 ms) — the 100 ms budget is met only marginally and position-independently (tessellation + transfer dominate, not replay length). With the existing coalescing scheduler that is a ~10 Hz following handle: usable, not "follows the mouse". Handles are therefore NOT shipped now; the value-box-with-preview path that exists is the fallback the gate names. Revisit if preview latency drops (e.g. tessellation reuse across preview steps).
 - **Out of scope:** handles that create geometry, which would be sketching (see [Rejected scope](#rejected-scope)), and handles on ops below the save point.
 
 ##### 5.6 One design layer shared with VSCode-MDPA-Preview and KKSS {#shared-design-layer}
