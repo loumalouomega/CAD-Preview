@@ -59,3 +59,4 @@ test/integration/.build/
 scripts/compat/last-run.json
 scripts/probe/scratch/
 scripts/probe/.build/
+__pycache__/
