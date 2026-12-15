@@ -4306,6 +4306,15 @@ function buildOpForPanelCore(id: PanelOpId, rawDraft: Record<string, unknown>): 
       return { op: { op: "midSurface" } };
     case "splitByPlane": {
       if (selVolumes.length === 0) return { error: "Select one or more volumes (Vol mode) to split." };
+      if (d.extendFace) {
+        return { op: withExprs({ op: "splitByPlane", targets: selVolumes, extendFace: d.extendFace, keep: d.keep }) };
+      }
+      if (d.extrudeEdges) {
+        if (selEdges.length === 0) return { error: "Select one or more straight edges (Line mode) to extrude into the curtain." };
+        const guideEdge = selEdges.find((e) => guideEntityIds.has(e));
+        if (guideEdge) return { error: `${guideEdge} is guide (construction) geometry — guides are excluded from curtain edges.` };
+        return { op: withExprs({ op: "splitByPlane", targets: selVolumes, extrudeEdges: { edgeIds: selEdges, dir: d.extrudeEdges.dir }, keep: d.keep }) };
+      }
       if (!d.planeId && !d.planeNormal.some((v: number) => v !== 0)) return { error: "Plane normal must be non-zero." };
       const op: any = { op: "splitByPlane", targets: selVolumes, planePoint: d.planePoint, planeNormal: d.planeNormal, keep: d.keep };
       if (d.planeId) op.planeId = d.planeId;

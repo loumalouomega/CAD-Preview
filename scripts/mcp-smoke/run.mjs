@@ -9623,9 +9623,9 @@ try {
       fs.copyFileSync(path.join(ROOT, "examples", "BREP", "blank.brep"), fuModel);
       for (const ext of [".edits.json", ".parts.json"]) fs.rmSync(`${fuModel}${ext}`, { force: true });
     };
-    const findFaceBy = async (pred) => {
+    const findFaceBy = async (pred, modelPath = fuModel) => {
       for (let i = 0; i < 24; i++) {
-        const f = await call("inspect", { path: fuModel, entityId: `face-${i}` }).catch(() => null);
+        const f = await call("inspect", { path: modelPath, entityId: `face-${i}` }).catch(() => null);
         if (f && pred(f)) return `face-${i}`;
       }
       return null;
@@ -9709,6 +9709,54 @@ try {
     assert(curved.applied === 1, `curved up-to-face extrude applies (got ${JSON.stringify(curved.report?.[0]?.diagnostic ?? "").slice(0, 160)})`);
     const sheetVol = (await call("get_mass_properties", { path: fuModel, entityId: "solid-1" })).volume;
     assert(Math.abs(sheetVol - 1214.6018366025517) < 1e-3, `curved up-to-face sheet volume exact (got ${sheetVol})`);
+
+    // 3.29 sources: extended planar face + edge curtain splitByPlane.
+    const splitModel = path.join(dir, "split-extended.stp");
+    const resetSplit = () => {
+      fs.copyFileSync(path.join(ROOT, "examples", "STP", "sheet-l-bracket.stp"), splitModel);
+      for (const ext of [".edits.json", ".parts.json"]) fs.rmSync(`${splitModel}${ext}`, { force: true });
+    };
+    resetSplit();
+    const innerBottom = await findFaceBy((f) => Math.abs(f.area - 900) < 1e-6 && Math.abs(f.center[2] - 2) < 1e-6, splitModel);
+    assert(innerBottom !== null, "inspect finds the L inner-bottom face to extend");
+    const extSplit = await callWithCleanRetry("apply_edit_ops", {
+      path: splitModel,
+      ops: [{ op: "splitByPlane", targets: ["solid-0"], extendFace: innerBottom, keep: "both" }],
+    }, resetSplit);
+    assert(extSplit.applied === 1, `extendFace split applies (got ${JSON.stringify(extSplit.report?.[0]?.diagnostic ?? "").slice(0, 160)})`);
+    const v0 = (await call("get_mass_properties", { path: splitModel, entityId: "solid-0" })).volume;
+    const v1 = (await call("get_mass_properties", { path: splitModel, entityId: "solid-1" })).volume;
+    assert(Math.abs(v0 + v1 - 3451.3274074225933) < 1e-3 && v0 > 1 && v1 > 1, `extended-face volumes conserved (got ${v0} + ${v1})`);
+
+    const curtainModel = path.join(dir, "split-curtain.brep");
+    const resetCurtain = () => {
+      fs.copyFileSync(path.join(ROOT, "examples", "BREP", "blank.brep"), curtainModel);
+      for (const ext of [".edits.json", ".parts.json"]) fs.rmSync(`${curtainModel}${ext}`, { force: true });
+    };
+    resetCurtain();
+    await callWithCleanRetry("apply_edit_ops", {
+      path: curtainModel,
+      ops: [
+        { op: "addBox", center: [50, 25, 10], size: [100, 50, 20] },
+        { op: "addLine", start: [0, 10, 20], end: [100, 10, 20] },
+      ],
+    }, resetCurtain);
+    let curtainEdge = null;
+    for (let i = 0; i < 20; i++) {
+      const f = await call("inspect", { path: curtainModel, entityId: `edge-${i}` }).catch(() => null);
+      if (f && Math.abs(f.center[0] - 50) < 1e-6 && Math.abs(f.center[1] - 10) < 1e-6 && Math.abs(f.center[2] - 20) < 1e-6) { curtainEdge = `edge-${i}`; break; }
+    }
+    assert(curtainEdge !== null, "inspect finds the curtain edge on the box top");
+    const curtainSplit = await callWithCleanRetry("apply_edit_ops", {
+      path: curtainModel,
+      ops: [{ op: "splitByPlane", targets: ["solid-0"], extrudeEdges: { edgeIds: [curtainEdge], dir: [0, 0, -1] }, keep: "both" }],
+    }, resetCurtain);
+    assert(curtainSplit.applied === 1, `edge-curtain split applies (got ${JSON.stringify(curtainSplit.report?.[0]?.diagnostic ?? "").slice(0, 160)})`);
+    const cv = [
+      (await call("get_mass_properties", { path: curtainModel, entityId: "solid-0" })).volume,
+      (await call("get_mass_properties", { path: curtainModel, entityId: "solid-1" })).volume,
+    ].sort((a, b) => a - b);
+    assert(Math.abs(cv[0] - 20000) < 1e-3 && Math.abs(cv[1] - 80000) < 1e-3, `curtain volumes exact (got ${cv})`);
   }
 
   // --- Mid-surface (roadmap "Mid-surface extraction") -----------------------

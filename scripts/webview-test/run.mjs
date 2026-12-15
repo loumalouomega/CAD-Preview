@@ -5770,6 +5770,46 @@ test("symmetry: the hidden attribute genuinely hides the section", async (page) 
   assert(height === 0, `#symmetry-panel[hidden] renders nothing (got ${height}px)`);
 });
 
+test("splitByPlane sources: Extended face captures the terminator face and posts extendFace", async (page) => {
+  await populate(page);
+  let st = await runModeFilter(page, "volume", "smallestN", "1");
+  assert(/matched 1 of \d+/.test(st), `precondition: one volume selected (got ${JSON.stringify(st)})`);
+  await page.click("#select-menu");
+  await sleep(150);
+  await page.click("#select-menu");
+  await page.click('.sel-mode[data-mode="surface"]');
+  await page.selectOption("#filter-pred", "largestN");
+  await page.fill("#filter-arg", "1");
+  await page.click("#filter-add");
+  await sleep(250);
+  await page.click("#select-menu"); // dismiss
+  await sleep(150);
+  await page.evaluate(() => {
+    [...document.querySelectorAll(".op-btn")].find((b) => b.querySelector(".op-name")?.textContent === "Split")?.click();
+  });
+  await sleep(250);
+  const fields = await page.evaluate(() =>
+    [...document.querySelectorAll("#edits-params [data-name]")].map((el) => el.dataset.name));
+  assert(fields.includes("splitSource") && fields.includes("curtainDir"), `the Split form carries source and curtain fields (got ${JSON.stringify(fields)})`);
+  await page.evaluate(() => {
+    [...document.querySelectorAll("#edits-params button")].find((b) => b.textContent === "Set terminator")?.click();
+  });
+  await sleep(200);
+  const termText = await page.evaluate(() =>
+    [...document.querySelectorAll("#edits-params span")].map((s) => s.textContent ?? "").find((x) => x.startsWith("to: ")) ?? "");
+  const faceId = /^to: (face-\d+)$/.exec(termText)?.[1];
+  assert(!!faceId, `Set terminator captures the selected face (got ${JSON.stringify(termText)})`);
+  await page.selectOption('#edits-params select[data-name="splitSource"]', "extendFace");
+  await page.evaluate(() => (window.__sent.length = 0));
+  await page.evaluate(() => {
+    [...document.querySelectorAll("#edits-params .compose-apply")].find((b) => b.textContent === "Apply")?.click();
+  });
+  await sleep(300);
+  const op = await page.evaluate(() => (window.__sent ?? []).findLast((x) => x.type === "editsChanged")?.ops.at(-1));
+  assert(op?.op === "splitByPlane" && op.extendFace === faceId && !("planePoint" in op),
+    `Apply posts extendFace with the captured face (got ${JSON.stringify(op)})`);
+});
+
 test("frame form: picked edges post a frameMembers op with the chosen profile snapshot", async (page) => {
   await populate(page);
   const st = await runModeFilter(page, "line", "longestN", "4");

@@ -5670,7 +5670,9 @@ function splitSolidsByPlane(oc: any, shape: any, op: Extract<EditOp, { op: "spli
       if (!mid) return shape;
       planePoint = mid.point; planeNormal = mid.normal;
     }
-    if (!planePoint || !planeNormal) { fail?.(`splitByPlane plane not specified`); return shape; }
+    if (!planePoint || !planeNormal) {
+      if (op.extendFace === undefined && op.extrudeEdges === undefined) { fail?.(`splitByPlane plane not specified`); return shape; }
+    }
     const solids = collectSolids(oc, shape, cleanup);
     const byId = new Map(solids.map((s) => [s.id, s.solid]));
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -5684,13 +5686,121 @@ function splitSolidsByPlane(oc: any, shape: any, op: Extract<EditOp, { op: "spli
     }
 
     const d = Math.max(bboxDiagonal(oc, shape, cleanup), 1) * 10;
+    // Extended-face / edge-curtain sources (probe 3.29): split with
+    // BRepAlgoAPI_Splitter over a built tool face instead of the
+    // half-space boolean below. Planar sources only — the splitter
+    // aborts the module on a periodic cylinder face tool.
+    if (op.extendFace !== undefined || op.extrudeEdges !== undefined) {
+      const sub3 = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+      const add3 = (a: Vec3, b: Vec3): Vec3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+      const mul3 = (a: Vec3, s: number): Vec3 => [a[0] * s, a[1] * s, a[2] * s];
+      const dot3 = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+      const cross3 = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+      const norm3 = (a: Vec3): Vec3 => { const l = Math.hypot(a[0], a[1], a[2]); return l > 0 ? [a[0] / l, a[1] / l, a[2] / l] : a; };
+      const pnt2 = (v: Vec3) => keep(new oc.gp_Pnt_3(v[0], v[1], v[2]));
+      const rectFaceOnPlane = (origin: Vec3, e1: Vec3, e2: Vec3, half: number) => {
+        const c: Vec3[] = [
+          sub3(sub3(origin, mul3(e1, half)), mul3(e2, half)),
+          add3(sub3(origin, mul3(e2, half)), mul3(e1, half)),
+          add3(add3(origin, mul3(e1, half)), mul3(e2, half)),
+          add3(sub3(origin, mul3(e1, half)), mul3(e2, half)),
+        ];
+        const mw = keep(new oc.BRepBuilderAPI_MakeWire_1());
+        for (let i = 0; i < 4; i++) {
+          mw.Add_1(keep(keep(new oc.BRepBuilderAPI_MakeEdge_3(pnt2(c[i]), pnt2(c[(i + 1) % 4]))).Edge()));
+        }
+        return keep(keep(new oc.BRepBuilderAPI_MakeFace_15(keep(mw.Wire()), true)).Face());
+      };
+      const toolFaces: any[] = [];
+      let toolNormal: Vec3 | null = null;
+      let toolPoint: Vec3 | null = null;
+      if (op.extendFace !== undefined) {
+        const face = collectFaces(oc, shape, cleanup)[faceIndex(op.extendFace)];
+        if (!face) {
+          fail?.(`extendFace ${op.extendFace} did not resolve to a face`, "re-check face-N ids after topology-changing ops — load_model re-lists them");
+          return shape;
+        }
+        const info = faceSurfaceInfo(oc, face, cleanup);
+        if (info.type !== "plane" || !info.params || info.params.kind !== "plane") {
+          fail?.(`extendFace ${op.extendFace} is a ${info.type} surface, not a plane`, "only planar faces can be extended into a splitter tool (a cylindrical extension aborts the splitter in this build)");
+          return shape;
+        }
+        const n = info.params.normal;
+        const seed: Vec3 = Math.abs(n[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
+        const e1v = norm3(sub3(seed, mul3(n, dot3(seed, n))));
+        const e2v = norm3(cross3(n, e1v));
+        toolPoint = info.params.origin;
+        toolNormal = n;
+        toolFaces.push(rectFaceOnPlane(info.params.origin, e1v, e2v, d / 2));
+      } else {
+        const ee = op.extrudeEdges!;
+        const allEdges = collectEdges(oc, shape, cleanup);
+        const sweepDir = norm3(ee.dir);
+        for (const id of ee.edgeIds) {
+          const e = allEdges[edgeIndex(id)];
+          if (!e) { fail?.(`extrudeEdges edge ${id} did not resolve`); return shape; }
+          const curve = keep(new oc.BRepAdaptor_Curve_2(e));
+          if (curve.GetType().value !== oc.GeomAbs_CurveType.GeomAbs_Line.value) {
+            fail?.(`extrudeEdges edge ${id} is curved — a curtain needs straight edges`);
+            return shape;
+          }
+          const aH = keep(curve.Value(curve.FirstParameter())), bH = keep(curve.Value(curve.LastParameter()));
+          const a: Vec3 = [aH.X(), aH.Y(), aH.Z()], b: Vec3 = [bH.X(), bH.Y(), bH.Z()];
+          const dirE = norm3(sub3(b, a));
+          const a2 = add3(a, mul3(dirE, -d / 2)), b2 = add3(b, mul3(dirE, d / 2));
+          const corners: Vec3[] = [a2, b2, add3(b2, mul3(sweepDir, d)), add3(a2, mul3(sweepDir, d))];
+          const mw = keep(new oc.BRepBuilderAPI_MakeWire_1());
+          for (let i = 0; i < 4; i++) {
+            mw.Add_1(keep(keep(new oc.BRepBuilderAPI_MakeEdge_3(pnt2(corners[i]), pnt2(corners[(i + 1) % 4]))).Edge()));
+          }
+          toolFaces.push(keep(keep(new oc.BRepBuilderAPI_MakeFace_15(keep(mw.Wire()), true)).Face()));
+          if (!toolNormal) {
+            toolNormal = norm3(cross3(dirE, sweepDir));
+            toolPoint = a;
+          }
+        }
+      }
+      const splitter = keep(new oc.BRepAlgoAPI_Splitter_1());
+      const argList = keep(new oc.TopTools_ListOfShape_1());
+      for (const tg of targets) argList.Append_1(tg);
+      const toolList = keep(new oc.TopTools_ListOfShape_1());
+      for (const tf of toolFaces) toolList.Append_1(tf);
+      splitter.SetArguments(argList);
+      splitter.SetTools(toolList);
+      splitter.Build();
+      if (!splitter.IsDone()) {
+        fail?.("the extended-face split did not complete (IsDone() false)", "the tool face may miss the targets entirely");
+        return shape;
+      }
+      const pieces = collectSolids(oc, keep(splitter.Shape()), cleanup).map((s) => s.solid);
+      const used = new Set(op.targets);
+      const leftovers = solids.filter((s) => !used.has(s.id)).map((s) => s.solid);
+      if (pieces.length <= targets.length) {
+        fail?.("the extended face did not split any target (no new solids)", "the tool face may lie on a boundary plane or miss the targets");
+        return shape;
+      }
+      let keptPieces = pieces;
+      if (op.keep !== "both" && toolNormal && toolPoint) {
+        const n = toolNormal, pt = toolPoint;
+        keptPieces = pieces.filter((s: any) => {
+          const c = bboxCenter(oc, s, cleanup);
+          const side = (c[0] - pt[0]) * n[0] + (c[1] - pt[1]) * n[1] + (c[2] - pt[2]) * n[2];
+          return op.keep === "positive" ? side >= 0 : side < 0;
+        });
+        if (keptPieces.length === 0) {
+          fail?.(`keep "${op.keep}" filtered out every split piece`);
+          return shape;
+        }
+      }
+      return combineSolids(oc, [...keptPieces, ...leftovers], cleanup);
+    }
     const rawBox = keep(keep(new oc.BRepPrimAPI_MakeBox_3(
       keep(pnt(oc, [-d / 2, -d / 2, -d])), keep(pnt(oc, [d / 2, d / 2, 0]))
     )).Shape());
     const t = keep(new oc.gp_Trsf_1());
     t.SetDisplacement(
       keep(new oc.gp_Ax3_4(keep(pnt(oc, [0, 0, 0])), keep(dir(oc, [0, 0, 1])))),
-      keep(new oc.gp_Ax3_4(keep(pnt(oc, planePoint)), keep(dir(oc, planeNormal))))
+      keep(new oc.gp_Ax3_4(keep(pnt(oc, planePoint!)), keep(dir(oc, planeNormal!))))
     );
     const halfSpace = rigid(oc, t, cleanup)(rawBox);
 

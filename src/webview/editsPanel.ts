@@ -112,7 +112,7 @@ export type ModifyDraft = (
   | { kind: "defeature" }
   | { kind: "unifySameDomain" }
   | { kind: "midSurface" }
-  | { kind: "splitByPlane"; planePoint: Vec3; planeNormal: Vec3; planeId?: string; keep: "both" | "positive" | "negative" }
+  | { kind: "splitByPlane"; planePoint: Vec3; planeNormal: Vec3; planeId?: string; extendFace?: string; extrudeEdges?: { dir: Vec3 }; keep: "both" | "positive" | "negative" }
   | { kind: "splitFace"; p1: Vec3; p2: Vec3 }
   | { kind: "section"; planePoint: Vec3; planeNormal: Vec3; planeId?: string }
   | { kind: "drill"; dir: Vec3; length?: number; upToFace?: string }
@@ -1552,19 +1552,31 @@ export class EditsPanel {
         this.applyButtonDraft("Apply", "Extract the mid-surface sheet", (): ModifyDraft => ({ kind: "midSurface" }), (d) => this.cb.onApplyModify(d));
         break;
       case "splitByPlane":
-        f.appendChild(this.hint("Splits the selected volumes (Vol mode) by the plane"));
+        f.appendChild(this.hint("Splits the selected volumes (Vol mode) — by the plane below, by an extended planar face, or by a curtain swept from the selected edges (Line mode)"));
+        f.appendChild(this.enumField("splitSource", "Source", [["plane", "Plane"], ["extendFace", "Extended face"], ["curtain", "Edge curtain"]], "plane"));
         f.appendChild(this.planeSelectField());
         f.appendChild(this.vecField("planePoint", "Point", [0, 0, 0]));
         f.appendChild(this.vecField("planeNormal", "Normal", [0, 0, 1]));
+        f.appendChild(this.terminatorRow());
+        f.appendChild(this.vecField("curtainDir", "Curtain dir", [0, 0, -1]));
+        f.appendChild(this.hint("Extended face: capture a planar face above, then Apply. Edge curtain: select straight edges (Line mode), set Curtain dir, then Apply."));
         f.appendChild(this.enumField("keep", "Keep", [
           ["both", "Both"], ["positive", "Normal side"], ["negative", "Other side"],
         ], "both"));
         this.applyButtonDraft("Apply", "Split the selected volumes by the plane", (): ModifyDraft => {
+            const source = this.readEnum("splitSource", "plane");
+            const keep = this.readEnum("keep", "both") as "both" | "positive" | "negative";
+            if (source === "extendFace") {
+              return { kind: "splitByPlane", planePoint: this.readVec("planePoint"), planeNormal: this.readVec("planeNormal"), extendFace: this.terminator ?? undefined, keep } as ModifyDraft;
+            }
+            if (source === "curtain") {
+              return { kind: "splitByPlane", planePoint: this.readVec("planePoint"), planeNormal: this.readVec("planeNormal"), extrudeEdges: { dir: this.readVec("curtainDir") }, keep } as ModifyDraft;
+            }
             const planeId = this.readPlaneId();
             const draft: ModifyDraft = {
               kind: "splitByPlane", planePoint: this.readVec("planePoint"),
               planeNormal: this.readVec("planeNormal"),
-              keep: this.readEnum("keep", "both") as "both" | "positive" | "negative",
+              keep,
             } as ModifyDraft;
             if (planeId) (draft as any).planeId = planeId;
             return draft;

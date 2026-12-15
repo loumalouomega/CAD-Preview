@@ -329,7 +329,7 @@ export interface MidSurfaceOp { op: "midSurface"; }
 /** Stadium slot around an existing edge: width across, length = edge length + width. */
 export interface AddEdgeSlotOp { op: "addEdgeSlot"; edge: string; width: number; }
 /** Split the target solids by the plane (`planePoint`, `planeNormal`), the saved construction plane `planeId` (`plane-N`), or the midplane of two planar `midplaneFaces`, keeping the half on the normal side ("positive"), the other half ("negative"), or both pieces. `planePoint`/`planeNormal` may ride alongside `planeId` as the resolved cache. */
-export interface SplitByPlaneOp { op: "splitByPlane"; targets: string[]; planePoint?: Vec3; planeNormal?: Vec3; planeId?: string; midplaneFaces?: [string, string]; keep: "both" | "positive" | "negative"; }
+export interface SplitByPlaneOp { op: "splitByPlane"; targets: string[]; planePoint?: Vec3; planeNormal?: Vec3; planeId?: string; midplaneFaces?: [string, string]; extendFace?: string; extrudeEdges?: { edgeIds: string[]; dir: Vec3 }; keep: "both" | "positive" | "negative"; }
 /**
  * Split one face into two regions along a splitting edge that lies on it —
  * the boundary-condition primitive (a Part can then target one half). Either
@@ -1320,6 +1320,23 @@ function validateEditOpCore(raw: unknown): EditOp | null {
       const keep = o.keep;
       const ok = keep === "both" || keep === "positive" || keep === "negative";
       if (!ok) return null;
+      // Extended-face / edge-curtain sources (probe 3.27→3.29): exactly one
+      // source overall; these two are exclusive with every plane source.
+      const hasExtendFace = o.extendFace !== undefined;
+      const hasCurtain = o.extrudeEdges !== undefined;
+      if (hasExtendFace || hasCurtain) {
+        if (hasExtendFace && hasCurtain) return null;
+        if (o.midplaneFaces !== undefined || o.planeId !== undefined || o.planePoint !== undefined || o.planeNormal !== undefined) return null;
+        if (hasExtendFace) {
+          const extendFace = asFaceId(o.extendFace);
+          return extendFace ? { op: "splitByPlane", targets, extendFace, keep } : null;
+        }
+        const ee = o.extrudeEdges as { edgeIds?: unknown; dir?: unknown } | null;
+        if (!ee || typeof ee !== "object") return null;
+        const edgeIds = asEdgeIdArray(ee.edgeIds);
+        const dir = asNonZeroVec3(ee.dir);
+        return edgeIds && dir ? { op: "splitByPlane", targets, extrudeEdges: { edgeIds, dir }, keep } : null;
+      }
       const hasMidplane = o.midplaneFaces !== undefined;
       const hasPlaneId = o.planeId !== undefined;
       if (hasMidplane && hasPlaneId) return null;
