@@ -82,6 +82,9 @@ export interface HandoffManifest {
   /** The sample count + sha256 of the sample list this run steered by (roadmap
    * "Size field from a previous solution") — present only when a sizeField ran. */
   sizeField?: { samples: number; hash: string };
+  /** PLC local-refinement retry facts (roadmap 4.21) — present only when a
+   * retry happened. */
+  retry?: { centres: number };
   parts: ManifestPart[];
   /** Named local coordinate systems (from `<model>.planes.json`), with origins scaled to export units. */
   coordinateSystems?: ManifestCoordinateSystem[];
@@ -209,6 +212,7 @@ export function buildHandoffManifest(input: ManifestInput): HandoffManifest {
     ...(facts.meshcad ? { meshcad: facts.meshcad } : {}),
     ...(facts.meshiopp ? { meshiopp: facts.meshiopp } : {}),
     ...(facts.sizeField ? { sizeField: facts.sizeField } : {}),
+    ...(facts.retry ? { retry: facts.retry } : {}),
     parts,
     ...(coordinateSystems.length > 0 ? { coordinateSystems } : {}),
     coverage: {

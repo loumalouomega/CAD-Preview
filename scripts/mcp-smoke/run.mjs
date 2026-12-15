@@ -4401,6 +4401,19 @@ try {
     assert(quadLines > 0 && frac > 0.95, `shell preset is quad-dominant on the real mid-surface (quads ${quadLines}, tris ${triLines}, frac ${frac.toFixed(3)})`);
   }
 
+  // PLC retry with local refinement (roadmap 4.21): daratech.stp fails 3-D
+  // meshing with "PLC Error: A segment and a facet intersect" at the
+  // unbounded size; the retry refines Balls at the host-detected crossing
+  // clusters and recovers a real tet mesh (probed: 7000 tets).
+  {
+    const retryRes = await call("generate_mesh", { path: path.join(ROOT, "examples", "STP", "daratech.stp"), options: { dimension: 3 } });
+    assert(retryRes.elementCount > 0, `daratech recovers via the PLC retry (got ${retryRes.elementCount} elements)`);
+    assert(
+      (retryRes.warnings ?? []).some((w) => /retrying once with local refinement/.test(w)),
+      `the retry reports what it added (got: ${JSON.stringify(retryRes.warnings)})`
+    );
+  }
+
   // Size field from a previous solution (roadmap 4.15): a VTK size map steers
   // the regenerate — far region lands within 25% of the requested 2.0, and
   // the near-corner region is measurably finer (Gmsh's PostView field is a

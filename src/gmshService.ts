@@ -35,12 +35,18 @@ import { createHash } from "node:crypto";
 // the "cjs" output, which Node resolves at actual runtime (honoring the
 // package's "require" export condition), sidestepping both problems above.
 import initialize from "@loumalouomega/gmsh-wasm";
-import { boundaryLayerAlgorithmProblem, gmshShapeOptions, SIZE_MAX_SENTINEL, DEFAULT_MESH_OPTIONS, type MeshOptions, type MeshEngine, type OctreeStats, type OctreeMeshStats, type MeshCadStats, type MeshioppStats, type PrismFillStats } from "./meshOptions";
+import { boundaryLayerAlgorithmProblem, gmshShapeOptions, SIZE_MAX_SENTINEL, DEFAULT_MESH_OPTIONS, type MeshOptions, type MeshEngine, type OctreeStats, type OctreeMeshStats, type MeshCadStats, type MeshioppStats, type PrismFillStats, type RefinementRegion } from "./meshOptions";
 import { measureBoundaryLayerRows, type BoundaryLayerAchieved, type BoundaryLayerWall } from "./boundaryLayerMeasurement";
 import { summarizeQuality, type QualitySummary } from "./meshQuality";
 import type { Part, MeshElementGroup } from "./protocol";
 import { applyPartsToGmshModel, type PartGroupInfo, type PartGroupMaps } from "./gmshPartsMap";
 import { applySweptParts } from "./sweptMesh";
+import { getOcct, readShape } from "./occtService";
+import { tessellateByGroup } from "./meshExtract";
+import { TESSELLATION_PRESETS } from "./tessellationQuality";
+import { getMeshio } from "./meshioService";
+import { bboxDiagonal } from "./occtOperations";
+import type { Vec3 } from "./editOps";
 import { meshExportFormat, type MeshExportFormatId } from "./meshExportFormats";
 import {
   buildPartitionInput,
@@ -188,6 +194,15 @@ function runMeshGenerate(gmsh: GmshApi, options: MeshOptions): void {
     gmsh.model.mesh.generate(options.dimension);
   } catch (err) {
     const raw = ((err as Error)?.message ?? String(err)).trim();
+    // A PLC (segment/facet intersection) throw also poisons the singleton:
+    // probed 4.21 — after one, later generates in the same process silently
+    // produce EMPTY meshes (0 nodes) instead of meshing. Reset here so the
+    // caller's retry (and every later generate) starts clean; the original
+    // error still propagates for reporting.
+    if (/PLC Error|segment and a facet intersect/i.test(raw)) {
+      resetGmsh();
+      throw err;
+    }
     if (!isWasmAbort(raw)) throw err;
     resetGmsh();
     const hint =
@@ -845,13 +860,95 @@ function fillPrismVolume(gmsh: GmshApi, layered: MeshCadLayeredVolume, targetSiz
  * `gmshPartsMap.ts`'s doc comment), and an externally-tetrahedralized mesh
  * has none for the identical reason.
  */
+const PLC_ERROR_RE = /PLC Error|segment and a facet intersect/i;
+
+/**
+ * Crossing localisation for the PLC retry (roadmap "Retry a failed mesh by
+ * refining around self-intersections"): tessellates the B-rep host-side and
+ * runs meshio++ `findIntersections` over the unwelded soup (the
+ * `brepHealth` sampled-check pattern), clusters pair midpoints on a
+ * `size0` grid (largest clusters first, cap 8). Returns [] when nothing is
+ * found or the tessellation exceeds the 50k-triangle ceiling at both
+ * presets — the caller then rethrows the original PLC error. Never throws.
+ */
+async function detectCrossingCentres(
+  extensionPath: string,
+  stepBytes: Uint8Array,
+  size0: number
+): Promise<Vec3[]> {
+  try {
+    const oc = await getOcct(extensionPath);
+    oc.FS.writeFile("/rt.step", stepBytes);
+    const cleanup: Array<{ delete(): void }> = [];
+    try {
+      const shape = readShape(oc, "/rt.step", "step", cleanup);
+      for (const preset of ["standard", "draft"] as const) {
+        const groups = tessellateByGroup(oc, shape, TESSELLATION_PRESETS[preset]);
+        const positions: number[] = [];
+        const data: number[] = [];
+        const triVerts: number[][] = [];
+        for (const g of groups) {
+          for (const f of g.faces) {
+            const p = f.buffers.positions;
+            const ix = f.buffers.indices;
+            const base = positions.length / 3;
+            for (let i = 0; i < p.length; i++) positions.push(p[i]);
+            for (let t = 0; t < ix.length; t += 3) {
+              const vv = [base + ix[t], base + ix[t + 1], base + ix[t + 2]];
+              data.push(...vv);
+              triVerts.push(vv);
+            }
+          }
+        }
+        if (triVerts.length === 0 || triVerts.length > 50000) continue;
+        const m = await getMeshio();
+        const mesh = {
+          points: Float64Array.from(positions),
+          dim: 3,
+          cells: [{ type: "triangle", nodesPerCell: 3, data: Int32Array.from(data) }],
+        };
+        const res = m.findIntersections(mesh, { segments: false }) as unknown as { pairs?: ArrayLike<number> };
+        const pairs = res.pairs ?? [];
+        const buckets = new Map<string, Vec3[]>();
+        for (let i = 0; i + 1 < pairs.length; i += 2) {
+          const mid: Vec3 = [0, 0, 0];
+          for (const t of [Number(pairs[i]), Number(pairs[i + 1])]) {
+            for (const vi of triVerts[t]) {
+              mid[0] += positions[vi * 3] / 6;
+              mid[1] += positions[vi * 3 + 1] / 6;
+              mid[2] += positions[vi * 3 + 2] / 6;
+            }
+          }
+          const k = `${Math.floor(mid[0] / size0)},${Math.floor(mid[1] / size0)},${Math.floor(mid[2] / size0)}`;
+          const arr = buckets.get(k);
+          if (arr) arr.push(mid);
+          else buckets.set(k, [mid]);
+        }
+        if (buckets.size === 0) return [];
+        return [...buckets.values()]
+          .sort((a, b) => b.length - a.length)
+          .slice(0, 8)
+          .map((arr) => arr.reduce<Vec3>((s, p) => [s[0] + p[0] / arr.length, s[1] + p[1] / arr.length, s[2] + p[2] / arr.length], [0, 0, 0]));
+      }
+      return [];
+    } finally {
+      for (let i = cleanup.length - 1; i >= 0; i--) {
+        try { cleanup[i].delete(); } catch { /* ignore */ }
+      }
+      try { oc.FS.unlink("/rt.step"); } catch { /* ignore */ }
+    }
+  } catch {
+    return [];
+  }
+}
+
 async function populateMeshedModel(
   extensionPath: string,
   gmsh: GmshApi,
   input: MeshGenerationInput,
   options: MeshOptions,
   parts: Part[]
-): Promise<{ tmpPath: string | null; groupMaps: PartGroupMaps | null; engineUsed: MeshEngine; warnings: string[]; conformalApplied: boolean; octree?: OctreeStats; octreeMpc?: OctreeMpc; octreeMesh?: OctreeMeshStats; meshcad?: MeshCadStats; meshiopp?: MeshioppStats }> {
+): Promise<{ tmpPath: string | null; groupMaps: PartGroupMaps | null; engineUsed: MeshEngine; warnings: string[]; conformalApplied: boolean; octree?: OctreeStats; octreeMpc?: OctreeMpc; octreeMesh?: OctreeMeshStats; meshcad?: MeshCadStats; meshiopp?: MeshioppStats; gmsh?: GmshApi; retryCentres?: number }> {
   const { engine, warnings } = effectiveEngine(input, options);
   if (options.prismLayers && engine !== "meshcad") {
     warnings.push(`Ignored: prismLayers only apply under engine "meshcad" with a B-rep source (this run used "${engine}").`);
@@ -992,10 +1089,57 @@ async function populateMeshedModel(
   }
 
   if (engine === "gmsh") {
-    const loaded = await loadGeometryAndApplyOptions(extensionPath, gmsh, input, options, parts);
+    let loaded = await loadGeometryAndApplyOptions(extensionPath, gmsh, input, options, parts);
+    let activeGmsh = gmsh;
+    let retryCentres: number | undefined;
     try {
-      runMeshGenerate(gmsh, options);
-      runMeshOptimizePostPass(gmsh, options, warnings);
+      try {
+        runMeshGenerate(gmsh, options);
+      } catch (err) {
+        // PLC retry (roadmap 4.21): a segment/facet intersection failure is
+        // retried ONCE with Ball refinement at self-intersection clusters
+        // detected host-side. `runMeshGenerate` already reset the poisoned
+        // singleton, so the retry re-fetches a fresh handle (the caller's
+        // handle is dead from here on — returned as `gmsh` below).
+        const raw = (err as Error)?.message ?? String(err);
+        if (!PLC_ERROR_RE.test(raw) || input.kind !== "brep" || options.dimension !== 3) throw err;
+        const size0 = options.sizeMax !== SIZE_MAX_SENTINEL && options.sizeMax > 0 ? options.sizeMax : 0;
+        const oc = await getOcct(extensionPath);
+        const cleanup: Array<{ delete(): void }> = [];
+        let diag = size0;
+        try {
+          oc.FS.writeFile("/rt.step", input.stepBytes);
+          const shape = readShape(oc, "/rt.step", "step", cleanup);
+          diag = diag || bboxDiagonal(oc, shape, cleanup) / 20;
+        } catch {
+          diag = diag || 1;
+        } finally {
+          for (let i = cleanup.length - 1; i >= 0; i--) { try { cleanup[i].delete(); } catch { /* ignore */ } }
+          try { oc.FS.unlink("/rt.step"); } catch { /* ignore */ }
+        }
+        const centres = await detectCrossingCentres(extensionPath, input.stepBytes, diag);
+        if (centres.length === 0) throw err;
+        warnings.push(
+          `Mesh generate failed with a PLC segment/facet intersection; retrying once with local refinement (Ball regions at ${centres.length} crossing cluster(s), size ${diag.toPrecision(3)}).`
+        );
+        const fresh = await getGmsh(extensionPath);
+        const retryOptions: MeshOptions = {
+          ...options,
+          refinementRegions: [
+            ...(options.refinementRegions ?? []),
+            ...centres.map((c, i) => ({ kind: "sphere" as const, name: `retry-${i + 1}`, center: c, radius: diag * 3, sizeIn: diag / 2, thickness: diag })),
+          ],
+        };
+        loaded = await loadGeometryAndApplyOptions(extensionPath, fresh, input, retryOptions, parts);
+        activeGmsh = fresh;
+        retryCentres = centres.length;
+        try {
+          runMeshGenerate(fresh, retryOptions);
+        } catch (retryErr) {
+          throw new Error(`${raw} (the local-refinement retry also failed: ${(retryErr as Error)?.message ?? String(retryErr)})`);
+        }
+      }
+      runMeshOptimizePostPass(activeGmsh, options, warnings);
     } finally {
       // The view steered the background mesh; it must not survive the generate
       // (roadmap "no view is left behind"). Removal after generate keeps the
@@ -1003,7 +1147,7 @@ async function populateMeshedModel(
       // singleton — so a failing remove is swallowed, never rethrown.
       if (loaded.viewTag !== null) {
         try {
-          gmsh.view.remove(loaded.viewTag);
+          activeGmsh.view.remove(loaded.viewTag);
         } catch {
           /* already reset or already removed */
         }
@@ -1015,6 +1159,8 @@ async function populateMeshedModel(
       engineUsed: "gmsh",
       warnings: [...warnings, ...loaded.warnings],
       conformalApplied: loaded.conformalApplied,
+      gmsh: activeGmsh,
+      ...(retryCentres !== undefined ? { retryCentres } : {}),
     };
   }
 
@@ -1205,30 +1351,32 @@ export async function generateMesh(
 
   const outPath = "/out.msh";
   let tmpPath: string | null = null;
+  let liveGmsh = gmsh;
   try {
     const loaded = await populateMeshedModel(extensionPath, gmsh, input, options, parts);
+    liveGmsh = loaded.gmsh ?? gmsh;
     tmpPath = loaded.tmpPath;
 
-    const nodes = gmsh.model.mesh.getNodes() as { nodeTags: number[]; coord: number[] };
+    const nodes = liveGmsh.model.mesh.getNodes() as { nodeTags: number[]; coord: number[] };
     const { positions, tagToIndex } = buildPositions(nodes);
 
     // Hanging-node interfaces are no boundary: a coarse face and its fine
     // neighbours never share a corner key, so the dedup would draw all of them.
     const skipRing = loaded.octreeMpc ? hangingInterfaceFilter(loaded.octreeMpc.result) : undefined;
-    const { indices, elementGroups } = buildIndices(gmsh, options.dimension, tagToIndex, loaded.groupMaps, skipRing);
-    const edges = buildEdges(gmsh, options.dimension, tagToIndex, skipRing);
+    const { indices, elementGroups } = buildIndices(liveGmsh, options.dimension, tagToIndex, loaded.groupMaps, skipRing);
+    const edges = buildEdges(liveGmsh, options.dimension, tagToIndex, skipRing);
     const links = loaded.octreeMpc ? buildMpcLinks(loaded.octreeMpc.result.constraints, tagToIndex) : undefined;
     const warnings = [...loaded.warnings];
     if (links && links.truncated > 0) warnings.push(`Constraint links truncated: ${links.truncated} slave→master segment(s) are not drawn (the counts in octree.constraints are complete).`);
 
-    gmsh.write(outPath);
-    const mshText = gmsh.FS.readFile(outPath, { encoding: "utf8" }) as string;
+    liveGmsh.write(outPath);
+    const mshText = liveGmsh.FS.readFile(outPath, { encoding: "utf8" }) as string;
 
-    const { quality, worstElements } = computeQualityAndWorstElements(gmsh, options.dimension, tagToIndex, options.elementOrder);
+    const { quality, worstElements } = computeQualityAndWorstElements(liveGmsh, options.dimension, tagToIndex, options.elementOrder);
     const tetData = options.dimension === 3 && options.elementOrder === 1
-      ? extractTetData(gmsh, tagToIndex)
+      ? extractTetData(liveGmsh, tagToIndex)
       : undefined;
-    const measured = measureBoundaryLayersFromModel(gmsh, input, options, parts, loaded.groupMaps, nodes.coord);
+    const measured = measureBoundaryLayersFromModel(liveGmsh, input, options, parts, loaded.groupMaps, nodes.coord);
 
     return {
       positions,
@@ -1236,7 +1384,7 @@ export async function generateMesh(
       edges,
       elementGroups,
       nodeCount: nodes.nodeTags.length,
-      elementCount: countElements(gmsh, options.dimension),
+      elementCount: countElements(liveGmsh, options.dimension),
       mshText,
       quality,
       worstElements,
@@ -1253,9 +1401,9 @@ export async function generateMesh(
     };
   } finally {
     if (tmpPath) {
-      try { gmsh.FS.unlink(tmpPath); } catch { /* ignore */ }
+      try { liveGmsh.FS.unlink(tmpPath); } catch { /* ignore */ }
     }
-    try { gmsh.FS.unlink(outPath); } catch { /* ignore */ }
+    try { liveGmsh.FS.unlink(outPath); } catch { /* ignore */ }
   }
 }
 
@@ -1450,24 +1598,26 @@ export async function exportMeshFormat(
   const gmsh = await getGmsh(extensionPath);
   const outPath = `/out.${format.extension}`;
   let tmpPath: string | null = null;
+  let liveGmsh = gmsh;
   try {
     const loaded = await populateMeshedModel(extensionPath, gmsh, input, options, parts);
+    liveGmsh = loaded.gmsh ?? gmsh;
     tmpPath = loaded.tmpPath;
 
-    gmsh.write(outPath);
-    return gmsh.FS.readFile(outPath, { encoding: "utf8" }) as string;
+    liveGmsh.write(outPath);
+    return liveGmsh.FS.readFile(outPath, { encoding: "utf8" }) as string;
   } finally {
     if (tmpPath) {
-      try { gmsh.FS.unlink(tmpPath); } catch { /* ignore */ }
+      try { liveGmsh.FS.unlink(tmpPath); } catch { /* ignore */ }
     }
-    try { gmsh.FS.unlink(outPath); } catch { /* ignore */ }
+    try { liveGmsh.FS.unlink(outPath); } catch { /* ignore */ }
   }
 }
 
 /**
  * Meshes `input` per `options`/`parts` and hand-serializes the result as
  * Kratos MDPA text via `mdpaWriter.ts`'s pure `writeMdpa()`. Unlike every
- * other export format in this file, MDPA has no `gmsh.write()` support at
+ * other export format in this file, MDPA has no `liveGmsh.write()` support at
  * all — there is no MEMFS write/read-back round trip here; `extractMdpaMesh`
  * reads nodes/elements directly off the live model instead.
  *
@@ -1486,11 +1636,13 @@ export async function exportMdpa(
 ): Promise<string> {
   const gmsh = await getGmsh(extensionPath);
   let tmpPath: string | null = null;
+  let liveGmsh = gmsh;
   try {
     const loaded = await populateMeshedModel(extensionPath, gmsh, input, options, parts);
+    liveGmsh = loaded.gmsh ?? gmsh;
     tmpPath = loaded.tmpPath;
 
-    const mesh = extractMdpaMesh(gmsh, loaded.groupMaps, options.dimension);
+    const mesh = extractMdpaMesh(liveGmsh, loaded.groupMaps, options.dimension);
     if (loaded.octreeMpc) {
       mesh.constraints = loaded.octreeMpc.result.constraints;
       mesh.constraintVariables = loaded.octreeMpc.variables;
@@ -1501,7 +1653,7 @@ export async function exportMdpa(
     return writeMdpa(mesh, mode, (msg) => console.warn(`[CAD-Preview MDPA] ${msg}`));
   } finally {
     if (tmpPath) {
-      try { gmsh.FS.unlink(tmpPath); } catch { /* ignore */ }
+      try { liveGmsh.FS.unlink(tmpPath); } catch { /* ignore */ }
     }
   }
 }
@@ -1550,10 +1702,12 @@ export async function exportMdpaPartitioned(
   if (options.engine === "octree" && options.octreeTransition === "hanging") throw new Error(HANGING_PARTITION_REFUSAL);
   const gmsh = await getGmsh(extensionPath);
   let tmpPath: string | null = null;
+  let liveGmsh = gmsh;
   try {
     const loaded = await populateMeshedModel(extensionPath, gmsh, input, options, parts);
+    liveGmsh = loaded.gmsh ?? gmsh;
     tmpPath = loaded.tmpPath;
-    const mesh = extractMdpaMesh(gmsh, loaded.groupMaps, options.dimension);
+    const mesh = extractMdpaMesh(liveGmsh, loaded.groupMaps, options.dimension);
     if (loaded.octreeMpc) {
       mesh.constraints = loaded.octreeMpc.result.constraints;
       mesh.constraintVariables = loaded.octreeMpc.variables;
@@ -1571,7 +1725,7 @@ export async function exportMdpaPartitioned(
     return { files: texts.map((text, rank) => ({ rank, text })), report };
   } finally {
     if (tmpPath) {
-      try { gmsh.FS.unlink(tmpPath); } catch { /* ignore */ }
+      try { liveGmsh.FS.unlink(tmpPath); } catch { /* ignore */ }
     }
   }
 }
@@ -1627,6 +1781,9 @@ export interface HandoffFacts {
    * list) — recorded so the manifest shows which solution a mesh was adapted
    * to (roadmap "Size field from a previous solution"). */
   sizeField?: { samples: number; hash: string };
+  /** PLC local-refinement retry (roadmap 4.21): crossing clusters refined
+   * after a segment/facet-intersection failure. */
+  retry?: { centres: number };
 }
 
 /**
@@ -1643,30 +1800,32 @@ export async function computeHandoffFacts(
 ): Promise<HandoffFacts> {
   const gmsh = await getGmsh(extensionPath);
   let tmpPath: string | null = null;
+  let liveGmsh = gmsh;
   try {
     const loaded = await populateMeshedModel(extensionPath, gmsh, input, options, parts);
+    liveGmsh = loaded.gmsh ?? gmsh;
     tmpPath = loaded.tmpPath;
     const warnings = [...loaded.warnings];
-    const nodes = gmsh.model.mesh.getNodes() as { nodeTags: number[]; coord: number[] };
-    const measured = measureBoundaryLayersFromModel(gmsh, input, options, parts, loaded.groupMaps, nodes.coord);
+    const nodes = liveGmsh.model.mesh.getNodes() as { nodeTags: number[]; coord: number[] };
+    const measured = measureBoundaryLayersFromModel(liveGmsh, input, options, parts, loaded.groupMaps, nodes.coord);
     warnings.push(...measured.warnings);
 
     const groups: PhysicalGroupFact[] = [];
-    const pg = (gmsh.model.getPhysicalGroups().dimTags as number[]) ?? [];
+    const pg = (liveGmsh.model.getPhysicalGroups().dimTags as number[]) ?? [];
     for (let i = 0; i < pg.length; i += 2) {
       const dim = pg[i];
       const physicalTag = pg[i + 1];
-      const name = (gmsh.model.getPhysicalName(dim, physicalTag) as { name: string }).name ?? "";
-      const entityTags = [...((gmsh.model.getEntitiesForPhysicalGroup(dim, physicalTag) as { tags: number[] }).tags ?? [])];
+      const name = (liveGmsh.model.getPhysicalName(dim, physicalTag) as { name: string }).name ?? "";
+      const entityTags = [...((liveGmsh.model.getEntitiesForPhysicalGroup(dim, physicalTag) as { tags: number[] }).tags ?? [])];
       let elementCount = 0;
       for (const tag of entityTags) {
-        const els = gmsh.model.mesh.getElements(dim, tag) as { elementTags: number[][] };
+        const els = liveGmsh.model.mesh.getElements(dim, tag) as { elementTags: number[][] };
         for (const t of els.elementTags) elementCount += t.length;
       }
       groups.push({ dim, physicalTag, name, entityTags, elementCount });
     }
 
-    const surfaces = (gmsh.model.getEntities(2).dimTags as number[]) ?? [];
+    const surfaces = (liveGmsh.model.getEntities(2).dimTags as number[]) ?? [];
     const inSurfaceGroup = new Set(groups.filter((g) => g.dim === 2).flatMap((g) => g.entityTags));
     const unassignedSurfaceTags: number[] = [];
     for (let i = 0; i < surfaces.length; i += 2) if (!inSurfaceGroup.has(surfaces[i + 1])) unassignedSurfaceTags.push(surfaces[i + 1]);
@@ -1684,7 +1843,7 @@ export async function computeHandoffFacts(
 
     let subModelParts: HandoffFacts["subModelParts"];
     try {
-      const mesh = extractMdpaMesh(gmsh, loaded.groupMaps, options.dimension);
+      const mesh = extractMdpaMesh(liveGmsh, loaded.groupMaps, options.dimension);
       subModelParts = mesh.groups.map((g) => {
         const nodeSet = new Set<number>(g.extraNodeTags);
         for (const i of g.volumeCellIndices) for (const t of mesh.volumeCells[i].nodeTags) nodeSet.add(t);
@@ -1698,7 +1857,7 @@ export async function computeHandoffFacts(
     return {
       engineUsed: loaded.engineUsed,
       nodeCount: nodes.nodeTags.length,
-      elementCount: countElements(gmsh, options.dimension),
+      elementCount: countElements(liveGmsh, options.dimension),
       groups,
       unassignedSurfaceTags,
       overlaps,
@@ -1713,10 +1872,11 @@ export async function computeHandoffFacts(
       ...(options.sizeField && options.sizeField.length > 0
         ? { sizeField: { samples: options.sizeField.length, hash: createHash("sha256").update(JSON.stringify(options.sizeField)).digest("hex") } }
         : {}),
+      ...(loaded.retryCentres !== undefined ? { retry: { centres: loaded.retryCentres } } : {}),
     };
   } finally {
     if (tmpPath) {
-      try { gmsh.FS.unlink(tmpPath); } catch { /* ignore */ }
+      try { liveGmsh.FS.unlink(tmpPath); } catch { /* ignore */ }
     }
   }
 }
