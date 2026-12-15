@@ -1015,6 +1015,7 @@ Section 4 was emptied and removed when its last probe closed; it is recreated he
   - **Pass:** at least one host renders it within the ceiling → admitted.
   - **Fail:** no host renders it, or the SDK cannot declare it → recorded; PNGs remain the answer.
 - **If admitted (M):** a `preview` resource offered beside `render_snapshot` (not replacing it — the PNGs are what an agent can *look at*), with a size cap that falls back to the images.
+- **Probe result (2026-12-15, `scripts/probe/examples/mcp-app53.ts`): steps 1/3 PASS, step 2 (host rendering) NOT RUN.** SDK 1.32.2 declares and serves a `ui://cad-preview/preview/{id}` `text/html` resource in-process (read back via Client; tool-result `_meta.ui/resourceUri` link round-trips). Quantised page sizes are far under the 2 MB ceiling: bull.stp ~11 KB (442 tris), turbine.stp ~135 KB (6989 tris), quantisation step ~0.002–0.004 mm. No MCP-Apps-capable host is available in this environment (no Claude Desktop; the test VS Code's app rendering is itself unverified), so the gate's "at least one host renders it" cannot be confirmed here — admission waits for one host check, after which the shipped slice is small (resource + link from a `show_preview`-style tool, PNGs unchanged). Stdout purity remains covered by `mcp:smoke` for the shipped server.
 - **Out of scope:** reporting the user's camera or selection back to the agent through the page (the shipped Copy reference is the cheap version).
 
 ##### 5.4 Part rename and delete events for embedders {#part-rename-and-delete-events}
