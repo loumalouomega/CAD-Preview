@@ -1181,6 +1181,7 @@ Section 4 was emptied and removed when its last probe closed; it is recreated he
   2. Swap it in behind the existing `getOcct()` singleton, then run `mcp:smoke`, `compat` and `perf` unchanged. Record every failing call.
   3. Measure the `.wasm` size against the current binary.
   4. Add the kernel-blocked classes listed above, one at a time. Re-run each recorded probe, the HLR and `ColorTool` ones first.
+- **Environment check (2026-12-15): not started — no OCCT source checkout is present.** `~/src/GMSH-JS/gmsh` (the sibling build repo) is an uninitialised submodule (empty directory), so there is no local OCCT 7.8 tree to configure against Emscripten, and no published 7.8 WASM binding set for this codebase's call shapes exists to swap in instead (`opencascade.js` 2.0 remains unreleased). Step 1 is a multi-day build-and-bindings project (OCCT CMake/Emscripten shims, then embind generation for the recorded call surface, then suite-green verification); it has not been attempted and should be scheduled as its own effort, not squeezed into a probe session.
 - **Decision gate:**
   - **Pass:** the suites pass with call shapes unchanged, the build is no larger, and at least two kernel-blocked probes flip.
   - **Partial:** the suites pass but nothing flips. Adopt it for currency alone, and keep the Non-goals.
