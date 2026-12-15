@@ -709,6 +709,12 @@ export type HostToWebview =
       /** Achieved boundary-layer rows per wall Part for a 2-D B-rep generate.
        * Absent otherwise. */
       boundaryLayers?: BoundaryLayerAchieved[];
+      /** Crinkle-cut tet data (roadmap "Looking inside a volume mesh"): tet4
+       * node indices (base64 Uint32Array into `positions`, 4 per tet) + per-tet
+       * minSICN qualities (base64 Float32Array, aligned). Present only for a
+       * linear 3-D tetmesh within the host-side cap. */
+      tetIndices?: string;
+      tetQualities?: string;
       /** Octree facts (level, snap counts, element mix) when the octree engine
        * ran; absent for Gmsh and fTetWild. */
       octree?: OctreeStats;

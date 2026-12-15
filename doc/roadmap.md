@@ -831,6 +831,8 @@ Section 4 was emptied and removed when its last probe closed; it is recreated he
 - **Probe (S):** for a one-million-tetrahedron mesh, build the set of cells crossed by a plane and their boundary faces in a worker; measure the time per plane move and the memory.
 - **Decision gate:** *pass* — under 150 ms per move; ships as a toggle on the cut plane. *Partial* — on release only, not while dragging. *Fail* — recorded.
 - **If admitted (M):** the crinkle cut, colour by a quality metric, and "isolate elements below a threshold" as a scatter of whole cells; shares the per-Part breakdown of the quality gate.
+- **Probe result (2026-12-15, `scripts/probe/examples/gmsh-crinkle416.ts`): PASS.** 381k tets on `block.stp`: full crossed-cell recompute per plane move 20 ms median / 38 ms max (gate 150 ms), quality readback one-time 283 ms, tet array ~12 MB as JS numbers (6 MB as Uint32). Live dragging is viable at ~1M tets (~55 ms extrapolated).
+- **Shipped 2026-12-15:** a **Crinkle cut** checkbox in the FE Mesh panel (enabled only when the last generate was a linear 3-D tetmesh within the 2M-tet cap): the whole cells the clip plane crosses are drawn deduplicated, coloured by per-tet minSICN (viridis via the colour-field builder), recomputed on every clip-plane change through `Viewer.onClipPlaneChanged`. Tet data rides `MeshResult.tetIndices/tetQualities` → `meshingResult` (extracted host-side in `generateMesh`, verified against the MSH type-4 count). Hex/other/order-2 meshes have no crinkle data (checkbox disabled). The item is done.
 - **Out of scope:** editing elements.
 
 ##### 4.17 Triangles for display-only formats {#triangles-for-display-only-formats}

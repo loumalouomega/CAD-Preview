@@ -265,6 +265,12 @@ export interface MeshResult {
    * nothing scored below the quality threshold (a good mesh) or quality
    * couldn't be computed at all. */
   worstElements?: WorstElementsOverlay;
+  /** Tet4 connectivity (node indices into `positions`, 4 per tet) + per-tet
+   * minSICN qualities aligned with it — present only for a linear 3-D tetmesh
+   * with at most 2M tets; drives the crinkle cut (roadmap "Looking inside a
+   * volume mesh"). Absent for hex/other engines and order-2 meshes. */
+  tetIndices?: Uint32Array;
+  tetQualities?: Float32Array;
   /** Which volume mesher actually ran — see `MeshOptions.engine`/
    * `effectiveEngine`. May differ from what was REQUESTED: `"ftetwild"` is
    * only honored for a 3D mesh-format source, so a B-rep source or a
@@ -1150,6 +1156,45 @@ function measureBoundaryLayersFromModel(
  * 2` the generated triangles are used directly; for `dimension === 1` there is
  * no triangle to display, so `positions`/`indices` are returned empty.
  */
+/** Crinkle-cut tet data (roadmap "Looking inside a volume mesh"): tet4 node
+ * indices (into the `positions` index space) + per-tet minSICN qualities.
+ * Capped at 2M tets — beyond that the transfer to the webview costs more
+ * than the inspection is worth, and the field is simply absent. Best-effort:
+ * any failure returns `undefined`, never failing the generate. */
+function extractTetData(
+  gmsh: GmshApi,
+  tagToIndex: Map<number, number>
+): { indices: Uint32Array; qualities: Float32Array } | undefined {
+  try {
+    const els = gmsh.model.mesh.getElements(3, -1) as { elementTypes: number[]; elementTags: number[][]; nodeTags: number[][] };
+    const tetTagBlocks: number[][] = [];
+    const tetNodeBlocks: number[][] = [];
+    let tetCount = 0;
+    els.elementTypes.forEach((ty, k) => {
+      if (ty !== 4) return;
+      tetTagBlocks.push(els.elementTags[k]);
+      tetNodeBlocks.push(els.nodeTags[k]);
+      tetCount += els.elementTags[k].length;
+    });
+    if (tetCount === 0 || tetCount > 2_000_000) return undefined;
+    const indices = new Uint32Array(tetCount * 4);
+    const tags: number[] = [];
+    let w = 0;
+    for (let b = 0; b < tetNodeBlocks.length; b++) {
+      const flat = tetNodeBlocks[b];
+      tags.push(...tetTagBlocks[b]);
+      for (let i = 0; i + 4 <= flat.length; i += 4) {
+        for (let j = 0; j < 4; j++) indices[w++] = tagToIndex.get(flat[i + j]) ?? 0;
+      }
+    }
+    const q = gmsh.model.mesh.getElementQualities(tags, "minSICN") as { elementsQuality: number[] };
+    if (!Array.isArray(q.elementsQuality) || q.elementsQuality.length !== tetCount) return undefined;
+    return { indices, qualities: Float32Array.from(q.elementsQuality) };
+  } catch {
+    return undefined;
+  }
+}
+
 export async function generateMesh(
   extensionPath: string,
   input: MeshGenerationInput,
@@ -1180,6 +1225,9 @@ export async function generateMesh(
     const mshText = gmsh.FS.readFile(outPath, { encoding: "utf8" }) as string;
 
     const { quality, worstElements } = computeQualityAndWorstElements(gmsh, options.dimension, tagToIndex, options.elementOrder);
+    const tetData = options.dimension === 3 && options.elementOrder === 1
+      ? extractTetData(gmsh, tagToIndex)
+      : undefined;
     const measured = measureBoundaryLayersFromModel(gmsh, input, options, parts, loaded.groupMaps, nodes.coord);
 
     return {
@@ -1192,6 +1240,7 @@ export async function generateMesh(
       mshText,
       quality,
       worstElements,
+      ...(tetData ? { tetIndices: tetData.indices, tetQualities: tetData.qualities } : {}),
       engineUsed: loaded.engineUsed,
       warnings: [...warnings, ...measured.warnings],
       conformalApplied: loaded.conformalApplied,

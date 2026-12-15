@@ -21,6 +21,7 @@ import { bomTsv } from "../bomExport";
 import { holeTableTsv } from "../holeTable";
 import { exportModel } from "./meshExporters";
 import { buildGroupFromEncoded, buildFEMesh, buildWorstElementsHighlight, buildColorFieldOverlay, buildConstraintLinks, buildFileConstraintLinks } from "./geometryBuilder";
+import { crossedTetFaces } from "../crinkleCut";
 import { viridisCssGradientStops } from "./colorMap";
 import { splitMeshesIntoFacets } from "./meshFacets";
 import { prepareCadCoreWeb, CAD_CORE_MIN_WORK } from "../cadCoreWasm";
@@ -177,6 +178,13 @@ function decodeF32Local(b64: string): Float32Array {
   const bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   return new Float32Array(bytes.buffer);
+}
+
+function decodeU32Local(b64: string): Uint32Array {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Uint32Array(bytes.buffer);
 }
 
 /** In-flight FE Mesh ▸ Deviation request (roadmap "CAD-to-mesh deviation map"). */
@@ -1984,6 +1992,29 @@ async function currentStlIfMeshSource(): Promise<string | undefined> {
 }
 
 let qualityGateRequestId: string | null = null;
+/** Crinkle-cut tet data from the last meshingResult (roadmap "Looking inside
+ * a volume mesh"), tied to the FE overlay object it arrived with so a model
+ * reload (which clears the overlay in the viewer) can't resurrect it. */
+let tetData: { positions: Float32Array; indices: Uint32Array; qualities: Float32Array | undefined; overlay: object } | null = null;
+let crinkleEnabled = false;
+
+/** Rebuilds (or clears) the crinkle overlay for the current clip plane.
+ * No-op apart from clearing when disabled, when no tet data is loaded, when
+ * the FE overlay was replaced since, or when no clip plane is active. */
+function refreshCrinkle(): void {
+  if (!crinkleEnabled || !tetData || !meshingEnabled || viewer.getMeshOverlay() !== tetData.overlay) {
+    viewer.setCrinkleOverlay(null);
+    return;
+  }
+  const plane = viewer.modelSpaceClipPlane();
+  if (!plane) {
+    viewer.setCrinkleOverlay(null);
+    return;
+  }
+  const { soup, values } = crossedTetFaces(tetData.positions, tetData.indices, tetData.qualities, plane.point, plane.normal);
+  viewer.setCrinkleOverlay(soup.length > 0 ? buildColorFieldOverlay(soup, values, 0, 1) : null);
+}
+
 const meshingPanel = new MeshingPanel(document.getElementById("meshing-panel")!, {
   onOptionsChange: (patch) => meshingModel.update(patch),
   // Same store the Parts panel edits — one Part.meshSize, two mirrored inputs.
@@ -2066,7 +2097,14 @@ const meshingPanel = new MeshingPanel(document.getElementById("meshing-panel")!,
   onPresetApply: (name) => post({ type: "meshPresetApply", name }),
   onPresetSaveCurrent: () => post({ type: "meshPresetSaveCurrent" }),
   onPresetDelete: (name) => post({ type: "meshPresetDelete", name }),
+  onCrinkleToggle: (checked) => {
+    crinkleEnabled = checked;
+    refreshCrinkle();
+  },
   onClear: () => {
+    tetData = null;
+    crinkleEnabled = false;
+    viewer.setCrinkleOverlay(null);
     viewer.setMeshOverlay(null);
     if (deviationOverlayShown) viewer.setColorFieldOverlay(null); // it describes the cleared mesh
     deviationOverlayShown = false;
@@ -7500,6 +7538,7 @@ try {
   });
 
   worstToggle = document.getElementById("meshing-worst-toggle");
+  viewer.onClipPlaneChanged = () => refreshCrinkle();
   worstToggle?.addEventListener("click", () => {
     worstElementsShown = !worstElementsShown;
     worstToggle?.classList.toggle("active", worstElementsShown);
@@ -8702,6 +8741,18 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
     case "meshingResult":
       if (msg.requestId !== activeMeshingRequestId) break;
       viewer.setMeshOverlay(buildFEMesh(msg.positions, msg.indices, msg.edges, msg.elementGroups));
+      // Crinkle-cut data (roadmap "Looking inside a volume mesh"): tied to
+      // THIS overlay object; a fresh result without tets clears it.
+      tetData = msg.tetIndices
+        ? {
+            positions: decodeF32Local(msg.positions),
+            indices: decodeU32Local(msg.tetIndices),
+            qualities: msg.tetQualities ? decodeF32Local(msg.tetQualities) : undefined,
+            overlay: viewer.getMeshOverlay() as object,
+          }
+        : null;
+      meshingPanel.setCrinkleAvailable(tetData !== null);
+      refreshCrinkle();
       renderDockMeshStats({ nodes: msg.nodeCount, elements: msg.elementCount, minQuality: msg.quality?.min });
       // A successful generate always results in a visible overlay, so bring the
       // toggle's state in sync here (rather than optimistically in `onGenerate`,

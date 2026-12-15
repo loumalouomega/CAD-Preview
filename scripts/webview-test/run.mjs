@@ -499,6 +499,101 @@ test("overlays: hanging-node constraint links toggle is hidden until a result ha
   assert((await state()).rendered === false, "a result without links hides the button again");
 });
 
+test("overlays: crinkle cut checkbox enables only with tet data, and crossed cells appear at the clip plane", async (page) => {
+  await populate(page);
+  const crinkleState = () =>
+    page.evaluate(() => {
+      const c = document.getElementById("meshing-crinkle");
+      return c ? { disabled: c.disabled, checked: c.checked } : null;
+    });
+  const before = await crinkleState();
+  assert(before && before.disabled === true, "the Crinkle cut checkbox starts disabled (no tet data yet)");
+
+  // Drive Generate and answer with the fixture mesh PLUS tet connectivity
+  // (sequential node quads over the fixture's own positions + alternating
+  // qualities) — the crinkle selection only needs crossed faces to exist.
+  const fixtureResult = fixture("meshingResult");
+  const nodeCount = Buffer.from(fixtureResult.positions, "base64").length / 12;
+  const tetCount = Math.floor(nodeCount / 4);
+  const tetIdx = new Uint32Array(tetCount * 4);
+  const tetQual = new Float32Array(tetCount);
+  for (let i = 0; i < tetCount; i++) {
+    tetIdx.set([i * 4, i * 4 + 1, i * 4 + 2, i * 4 + 3], i * 4);
+    tetQual[i] = i % 2 === 0 ? 0.25 : 0.85;
+  }
+  const tetIndicesB64 = Buffer.from(tetIdx.buffer).toString("base64");
+  const tetQualitiesB64 = Buffer.from(tetQual.buffer).toString("base64");
+  const sentBefore = await page.evaluate(() => window.__sent?.length ?? 0);
+  await page.evaluate(() => document.getElementById("meshing-generate")?.click());
+  await page.waitForFunction((n) => window.__sent?.slice(n).some((m) => m.type === "meshingGenerate"), sentBefore, { timeout: 5000 });
+  const requestId = await page.evaluate((n) => window.__sent.slice(n).findLast((m) => m.type === "meshingGenerate").requestId, sentBefore);
+  await post(page, { ...fixtureResult, requestId, tetIndices: tetIndicesB64, tetQualities: tetQualitiesB64 });
+  await post(page, { type: "meshingJobSettled", requestId });
+  await sleep(500);
+  const enabled = await crinkleState();
+  assert(enabled && enabled.disabled === false && enabled.checked === false, `a tet result enables Crinkle cut, off by default (got ${JSON.stringify(enabled)})`);
+
+  const shot = async () => {
+    await setPanelHidden(page, true);
+    const s = (await shotWithoutToast(page, () => page.locator("#app").screenshot())).toString("base64");
+    await setPanelHidden(page, false);
+    return s;
+  };
+  const diffPixels = async (a, b) =>
+    page.evaluate(async ([b64a, b64b]) => {
+      const load = async (b64) => {
+        const bmp = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob());
+        const c = document.createElement("canvas");
+        c.width = bmp.width; c.height = bmp.height;
+        c.getContext("2d").drawImage(bmp, 0, 0);
+        return c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
+      };
+      const [da, db] = [await load(b64a), await load(b64b)];
+      let n = 0;
+      for (let i = 0; i < da.length; i += 4) {
+        if (Math.abs(da[i] - db[i]) > 12 || Math.abs(da[i + 1] - db[i + 1]) > 12 || Math.abs(da[i + 2] - db[i + 2]) > 12) n++;
+      }
+      return n;
+    }, [a, b]);
+
+  // Clip on (default axis), crinkle off: baseline.
+  await page.evaluate(() => document.getElementById("clip-toggle")?.click());
+  await sleep(400);
+  const clipOnly = await shot();
+  // Crinkle on: crossed-cell faces appear at the plane.
+  await page.evaluate(() => {
+    const c = document.getElementById("meshing-crinkle");
+    c.checked = true;
+    c.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await sleep(400);
+  const withCrinkle = await shot();
+  const gained = await diffPixels(clipOnly, withCrinkle);
+  assert(gained > 100, `enabling Crinkle cut draws crossed cells at the clip plane (${gained} changed pixels)`);
+
+  // Off again: back to the clip-only frame.
+  await page.evaluate(() => {
+    const c = document.getElementById("meshing-crinkle");
+    c.checked = false;
+    c.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await sleep(400);
+  const afterOff = await shot();
+  const reverted = await diffPixels(clipOnly, afterOff);
+  assert(reverted < 30, `unchecking Crinkle cut removes the crossed cells (${reverted} changed pixels vs clip-only)`);
+
+  // A fresh result without tet data disables the checkbox again.
+  const sent2 = await page.evaluate(() => window.__sent?.length ?? 0);
+  await page.evaluate(() => document.getElementById("meshing-generate")?.click());
+  await page.waitForFunction((n) => window.__sent?.slice(n).some((m) => m.type === "meshingGenerate"), sent2, { timeout: 5000 });
+  const requestId2 = await page.evaluate((n) => window.__sent.slice(n).findLast((m) => m.type === "meshingGenerate").requestId, sent2);
+  await post(page, { ...fixtureResult, requestId: requestId2 });
+  await post(page, { type: "meshingJobSettled", requestId: requestId2 });
+  await sleep(400);
+  const afterPlain = await crinkleState();
+  assert(afterPlain && afterPlain.disabled === true, "a result without tets disables Crinkle cut again");
+});
+
 test("meshio mdpa: a file's constraint links render a button, off by default, and the summary reaches the status line", async (page) => {
   await populate(page);
   const stl = Buffer.from(

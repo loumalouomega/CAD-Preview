@@ -105,6 +105,9 @@ export interface MeshingPanelCallbacks {
    * forwarded (same contract as `onPartMeshGrading`). */
   onPartMeshStructured: (index: number, structured: MeshStructured | undefined) => void;
   onPartMeshSwept: (index: number, swept: MeshSwept | undefined) => void;
+  /** Crinkle-cut toggle (roadmap "Looking inside a volume mesh"): show the
+   * cells the clip plane crosses, coloured by quality. Session-only. */
+  onCrinkleToggle?: (checked: boolean) => void;
   /** A Part's anisotropic boundary layer was committed (`undefined` = cleared); forwarded only when valid. */
   onPartMeshBoundaryLayer: (index: number, layer: MeshBoundaryLayer | undefined) => void;
   onGenerate: () => void;
@@ -234,6 +237,7 @@ export class MeshingPanel {
   private readonly elementShapeSelect: HTMLSelectElement;
   private readonly optimizeSelect: HTMLSelectElement;
   private readonly conformalCheckbox: HTMLInputElement;
+  private crinkleCheckbox!: HTMLInputElement;
   private sourceKind: "brep" | "mesh" = "brep";
   private readonly stlAngleInput: HTMLInputElement;
   private readonly budgetInput: HTMLInputElement;
@@ -710,6 +714,24 @@ export class MeshingPanel {
     });
     conformalRow.appendChild(this.conformalCheckbox);
     form.appendChild(conformalRow);
+
+    const crinkleRow = document.createElement("label");
+    crinkleRow.className = "ui-field meshing-checkbox";
+    const crinkleLabel = document.createElement("span");
+    crinkleLabel.className = "meshing-label";
+    crinkleLabel.textContent = "Crinkle cut";
+    crinkleRow.appendChild(crinkleLabel);
+    this.crinkleCheckbox = document.createElement("input");
+    this.crinkleCheckbox.id = "meshing-crinkle";
+    this.crinkleCheckbox.type = "checkbox";
+    this.crinkleCheckbox.disabled = true;
+    this.crinkleCheckbox.title =
+      "Show the whole cells the clip plane crosses, coloured by element quality (roadmap \u201cLooking inside a volume mesh\u201d). Needs a linear 3-D tet mesh and an active clip plane; recomputes as the plane moves.";
+    this.crinkleCheckbox.addEventListener("change", () => {
+      this.cb.onCrinkleToggle?.(this.crinkleCheckbox.checked);
+    });
+    crinkleRow.appendChild(this.crinkleCheckbox);
+    form.appendChild(crinkleRow);
 
     this.stlAngleInput = this.numberField(form, "STL angle (°)", 40);
     this.stlAngleInput.title = "Only used by engine: Gmsh (classifySurfaces' angle threshold) — ignored under fTetWild.";
@@ -2287,6 +2309,17 @@ export class MeshingPanel {
    * `meshioOpsResult`/`meshioOpsError` handlers — the save-dialog completion
    * itself already surfaces through the generic status bar.
    */
+  /** Enables/disables the Crinkle cut checkbox (a linear 3-D tetmesh with
+   * tet data is loaded). Disabling also unchecks it. */
+  setCrinkleAvailable(available: boolean): void {
+    if (!this.crinkleCheckbox) return;
+    this.crinkleCheckbox.disabled = !available;
+    if (!available && this.crinkleCheckbox.checked) {
+      this.crinkleCheckbox.checked = false;
+      this.cb.onCrinkleToggle?.(false);
+    }
+  }
+
   renderMeshOpsResult(steps: Array<{ op: string; applied: boolean; detail: string }>, warnings: string[]): void {
     this.meshOpsRun.disabled = false;
     const lines = steps.map((s) => `${s.op}: ${s.applied ? s.detail : `skipped — ${s.detail}`}`);

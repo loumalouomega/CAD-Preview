@@ -170,6 +170,15 @@ export class Viewer {
   /** The "colour by scalar field" overlay (if any, meshio++ sources only) —
    * a scene sibling of `model`/`meshOverlay`. See `setColorFieldOverlay`. */
   private colorFieldOverlay: THREE.Object3D | null = null;
+  /** Crinkle-cut overlay (roadmap "Looking inside a volume mesh"): crossed
+   * cells at the clip plane, coloured by quality — a scene sibling like the
+   * others, but deliberately NOT clipped by the plane it visualises (its
+   * faces straddle it by construction). See `setCrinkleOverlay`. */
+  private crinkleOverlay: THREE.Object3D | null = null;
+  /** Fired at the end of every `setClippingPlanes` call with the first active
+   * plane (world space) or `null`. `main.ts` uses it to recompute the
+   * crinkle cut while the plane drags. */
+  onClipPlaneChanged: ((plane: THREE.Plane | null) => void) | null = null;
 
   /**
    * Live operation preview (roadmap item, closed): a detached stand-in for
@@ -727,6 +736,7 @@ export class Viewer {
     this.setWorstElementsOverlay(null);
     this.setConstraintLinksOverlay(null);
     this.setColorFieldOverlay(null);
+    this.setCrinkleOverlay(null);
     this.setOpPreview(null); // a preview computed from the OLD geometry must not linger over the new model
     this.clearMeasurementOverlay();
     this.clearCentreOfMassMarker(); // its point refers to the OLD geometry
@@ -877,6 +887,11 @@ export class Viewer {
    * re-run Generate. A no-op if nothing has been generated yet (`meshOverlay`
    * is `null`) — the model's faces are left exactly as they were in that case.
    */
+  /** The current FE-mesh overlay object (identity token for data tied to it). */
+  getMeshOverlay(): THREE.Object3D | null {
+    return this.meshOverlay;
+  }
+
   setMeshOverlayVisible(visible: boolean): void {
     if (!this.meshOverlay) return;
     this.meshOverlay.visible = visible;
@@ -1601,7 +1616,60 @@ export class Viewer {
     } else {
       this.rebuildClipCap();
     }
+    this.onClipPlaneChanged?.(planes[0] ?? null);
     this.requestRender();
+  }
+
+  /**
+   * Replaces the crinkle-cut overlay (crossed cells at the clip plane).
+   * Same dispose/replace pattern as the other overlays, but independent of
+   * `refreshModelFacesVisibility` (the crinkle is meant to be seen together
+   * with the clipped model) and NOT registered in `applyClippingPlane`
+   * (its faces straddle the plane by construction).
+   */
+  setCrinkleOverlay(obj: THREE.Object3D | null): void {
+    if (this.crinkleOverlay) {
+      this.scene.remove(this.crinkleOverlay);
+      this.crinkleOverlay.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        if (mesh.geometry) mesh.geometry.dispose();
+        const mat = mesh.material as THREE.Material | THREE.Material[] | undefined;
+        if (Array.isArray(mat)) mat.forEach((m) => m.dispose());
+        else if (mat) mat.dispose();
+      });
+      this.crinkleOverlay = null;
+    }
+    if (obj) {
+      this.crinkleOverlay = obj;
+      this.scene.add(obj);
+    }
+    this.requestRender();
+  }
+
+  /** True while a crinkle overlay is showing (diagnostics/tests). */
+  hasCrinkleOverlay(): boolean {
+    return this.crinkleOverlay !== null;
+  }
+
+  /**
+   * The first active clip plane expressed in FE-overlay (model) space —
+   * the space tet positions live in — or `null` when no plane is active.
+   * Transforms by the inverse of the overlay's world matrix (identity for
+   * the FE overlay group today, so this is the world plane unchanged; the
+   * transform keeps it correct if the overlay ever follows the model root).
+   */
+  modelSpaceClipPlane(): { point: [number, number, number]; normal: [number, number, number] } | null {
+    const plane = this.activeClippingPlanes[0];
+    if (!plane) return null;
+    const host = this.meshOverlay ?? this.model;
+    if (!host) return null;
+    host.updateMatrixWorld(true);
+    const local = plane.clone().applyMatrix4(new THREE.Matrix4().copy(host.matrixWorld).invert());
+    const n = local.normal;
+    return {
+      point: [n.x * -local.constant, n.y * -local.constant, n.z * -local.constant],
+      normal: [n.x, n.y, n.z],
+    };
   }
 
   /**

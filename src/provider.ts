@@ -2773,6 +2773,8 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
                 belowThresholdCount: result.worstElements.belowThresholdCount,
               },
               boundaryLayers: result.boundaryLayers,
+              tetIndices: result.tetIndices ? encodeBuffer(result.tetIndices) : undefined,
+              tetQualities: result.tetQualities ? encodeBuffer(result.tetQualities) : undefined,
               octree: result.octree,
               octreeMesh: result.octreeMesh,
               meshcad: result.meshcad,
