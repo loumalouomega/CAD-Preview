@@ -507,7 +507,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
     // no ambiguity about running after the `context` parameter property is
     // set (field initializers and parameter-property assignment ordering is
     // a real TS subtlety not worth relying on here).
-    this.pipeline = createKernelClient(this.context.extensionPath);
+    this.pipeline = createKernelClient(this.context.extensionPath, { memoryLimitMb: kernelMemoryLimitMb() });
     // One child serves every open document, so its readiness is one fact for
     // all of them: fan every change out to every session's status bar.
     this.pipeline.onKernelState((state) => {
@@ -6444,6 +6444,12 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
  */
 /** `cadPreview.kernelTimeoutMinutes` as milliseconds (clamped; the kernel
  * client's own default when unset or invalid). */
+function kernelMemoryLimitMb(): number {
+  const pct = vscode.workspace.getConfiguration("cadPreview").get<number>("kernelMemoryLimitPercent");
+  if (typeof pct !== "number" || !Number.isFinite(pct) || pct <= 0) return 0;
+  return Math.round((Math.min(90, pct) / 100) * os.totalmem() / (1024 * 1024));
+}
+
 function kernelTimeoutMs(): number {
   const minutes = vscode.workspace.getConfiguration("cadPreview").get<number>("kernelTimeoutMinutes");
   if (typeof minutes !== "number" || !Number.isFinite(minutes) || minutes <= 0) return DEFAULT_TIMEOUT_MS;

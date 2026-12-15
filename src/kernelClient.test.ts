@@ -42,7 +42,7 @@ vi.mock("child_process", () => ({
 
 // Imported AFTER the mock is registered (vi.mock is hoisted by vitest, so
 // this static import already sees the mocked module).
-const { createKernelClient, JobCancelledError } = await import("./kernelClient");
+const { createKernelClient, JobCancelledError, parseVmRssKb, memoryLimitExceeded } = await import("./kernelClient");
 
 function reply(child: FakeChild, id: number, result: unknown): void {
   child.emit("message", { id, ok: true, result });
@@ -463,6 +463,19 @@ describe("createKernelClient", () => {
       await pb;
       expect(client.jobs()).toEqual([]);
       expect(seen[seen.length - 1]).toBe(0);
+    });
+  });
+
+  describe("memory ceiling helpers (roadmap 5.12)", () => {
+    it("parses VmRSS from /proc status text", () => {
+      expect(parseVmRssKb("Name:\tnode\nVmRSS:\t  131072 kB\nVmSize:\t 999 kB\n")).toBe(131072);
+      expect(parseVmRssKb("Name:\tnode\n")).toBeNull();
+    });
+
+    it("exceeds only above a positive limit", () => {
+      expect(memoryLimitExceeded(600, 500)).toBe(true);
+      expect(memoryLimitExceeded(500, 500)).toBe(false);
+      expect(memoryLimitExceeded(10_000, 0)).toBe(false);
     });
   });
 

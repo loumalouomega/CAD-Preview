@@ -202,7 +202,9 @@ const extensionPath = process.env.CAD_PREVIEW_ROOT ?? path.join(__dirname, "..")
 // scope, so a client's `notifications/cancelled` cancels exactly that
 // request's queued/running kernel work — the same owner-scoped mechanism the
 // extension host uses — without threading a context through 50+ handlers.
-const kernelClient = createKernelClient(extensionPath);
+const kernelClient = createKernelClient(extensionPath, {
+  memoryLimitMb: Number(process.env.CAD_PREVIEW_KERNEL_MEMORY_LIMIT_MB) > 0 ? Number(process.env.CAD_PREVIEW_KERNEL_MEMORY_LIMIT_MB) : 0,
+});
 const jobScope = new AsyncLocalStorage<JobOptions>();
 const scopedByJob = new WeakMap<JobOptions, ScopedPipeline>();
 const ownedJobs = new Map<string, { record: OwnedJobRecord; controller?: AbortController }>();

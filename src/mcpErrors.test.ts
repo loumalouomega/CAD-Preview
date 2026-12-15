@@ -19,6 +19,9 @@ describe("classifyToolError", () => {
   it("codes the retryable kernel conditions", () => {
     const timeout = classifyToolError(new Error('kernel-worker: "generateMesh" did not respond within 300000ms — the kernel likely hung; killing and respawning the worker.'));
     expect(timeout).toMatchObject({ code: "kernel-timeout", retryable: true });
+    const memory = classifyToolError(Object.assign(new Error("kernel-worker: \"generateMesh\" exceeded its memory limit (RSS 900 MB > 500 MB)"), { name: "KernelMemoryLimitError" }));
+    expect(memory).toMatchObject({ code: "kernel-memory", retryable: false });
+    expect(memory.hint).toMatch(/Coarsen the mesh/);
     expect(timeout.hint).toMatch(/repeat the same call/i);
     expect(classifyToolError(named("JobCancelledError", 'kernel-worker: "x" was cancelled'))).toMatchObject({ code: "job-cancelled", retryable: true });
     expect(classifyToolError(new Error("kernel worker exited unexpectedly (code=null, signal=SIGKILL)"))).toMatchObject({ code: "kernel-crashed", retryable: true });

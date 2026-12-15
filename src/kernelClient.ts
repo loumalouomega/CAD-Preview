@@ -21,6 +21,7 @@
  */
 
 import { fork, type ChildProcess } from "child_process";
+import * as fs from "fs";
 import * as path from "path";
 import { marshal, unmarshal, type KernelRequest, type KernelResponse } from "./kernelIpc";
 import {
@@ -147,6 +148,7 @@ interface Job {
   requestId?: number;
   proc?: ChildProcess;
   timer?: ReturnType<typeof setTimeout>;
+  memoryTimer?: ReturnType<typeof setInterval>;
   cleanupSignal?: () => void;
   settled: boolean;
 }
@@ -171,8 +173,27 @@ function ktrace(msg: string): void {
   if (KERNEL_TRACE) console.error(`[kernel-trace ${Date.now() % 1000000}] ${msg}`);
 }
 
-export function createKernelClient(extensionPath: string, options?: { timeoutMs?: number }): KernelClient {
+export class KernelMemoryLimitError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "KernelMemoryLimitError";
+  }
+}
+
+/** Parses `VmRSS` (kB) out of `/proc/<pid>/status` text; null when absent. */
+export function parseVmRssKb(statusText: string): number | null {
+  const m = statusText.match(/^VmRSS:\s+(\d+) kB/m);
+  return m ? Number(m[1]) : null;
+}
+
+/** True when an RSS sample (MB) exceeds a positive limit (MB). */
+export function memoryLimitExceeded(rssMb: number, limitMb: number): boolean {
+  return limitMb > 0 && rssMb > limitMb;
+}
+
+export function createKernelClient(extensionPath: string, options?: { timeoutMs?: number; memoryLimitMb?: number }): KernelClient {
   const defaultTimeoutMs = options?.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const memoryLimitMb = options?.memoryLimitMb && options.memoryLimitMb > 0 ? options.memoryLimitMb : 0;
   let child: ChildProcess | null = null;
   let nextRequestId = 1;
   let nextJobId = 1;
@@ -209,6 +230,7 @@ export function createKernelClient(extensionPath: string, options?: { timeoutMs?
     job.settled = true;
     ktrace(`settle #${job.jobId} ${job.fn} owner=${job.owner ?? "-"} ${outcome.ok ? "ok" : "ERR " + outcome.error.message} (${job.state})`);
     if (job.timer) clearTimeout(job.timer);
+    if (job.memoryTimer) clearInterval(job.memoryTimer);
     job.cleanupSignal?.();
     const wasRunning = job === active;
     if (wasRunning) active = null;
@@ -304,6 +326,36 @@ export function createKernelClient(extensionPath: string, options?: { timeoutMs?
       return;
     }
     job.proc = proc;
+    // Memory ceiling (roadmap "Memory ceiling for the kernel worker"): an
+    // RSS sampler on the running child (Linux `/proc` only — macOS/Windows
+    // have no equivalent without a native module, which the build rules
+    // out). Address-space limits are unusable here: the three WASM heaps
+    // reserve ~48 GB virtual (probed 5.12), so only RSS can trip sensibly.
+    // On exceed the child is killed like a watchdog timeout, with a
+    // distinct error the caller can act on (coarsen the mesh).
+    if (memoryLimitMb > 0 && process.platform === "linux" && proc.pid) {
+      const pid = proc.pid;
+      job.memoryTimer = setInterval(() => {
+        let rssMb: number;
+        try {
+          const kb = parseVmRssKb(fs.readFileSync(`/proc/${pid}/status`, "utf8"));
+          if (kb === null) return;
+          rssMb = kb / 1024;
+        } catch {
+          return; // child already gone — its exit path settles the job
+        }
+        if (!memoryLimitExceeded(rssMb, memoryLimitMb)) return;
+        if (child === proc) child = null; // detach BEFORE settle pumps the next job
+        settle(job, {
+          ok: false,
+          error: new KernelMemoryLimitError(
+            `kernel-worker: "${job.fn}" exceeded its memory limit (RSS ${rssMb.toFixed(0)} MB > ${memoryLimitMb} MB) — killed and respawning the worker. Coarsen the mesh (larger Size max) and retry.`
+          ),
+        });
+        killChild(proc);
+      }, 250);
+      job.memoryTimer.unref?.();
+    }
     const request: KernelRequest = { id: requestId, fn: job.fn, args: job.args.map(marshal) };
     proc.send(request, (err) => {
       if (err) settle(job, { ok: false, error: err instanceof Error ? err : new Error(String(err)) });

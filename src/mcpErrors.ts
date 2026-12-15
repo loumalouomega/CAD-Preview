@@ -22,6 +22,7 @@ import { nearestName } from "./opCommands";
 
 export type McpErrorCode =
   | "kernel-timeout"
+  | "kernel-memory"
   | "job-cancelled"
   | "kernel-reset"
   | "kernel-crashed"
@@ -73,6 +74,9 @@ export function classifyToolError(err: unknown): McpErrorInfo {
       retryable: false,
       ...(typeof currentRevision === "string" ? { currentRevision } : {}),
     };
+  }
+  if (name === "KernelMemoryLimitError" || /exceeded its memory limit/i.test(message)) {
+    return { code: "kernel-memory", message, hint: "The mesh grew past the kernel memory ceiling and the worker was killed. Coarsen the mesh (larger Size max / fewer elements) and retry — repeating unchanged will fail the same way.", retryable: false };
   }
   if (/did not respond within/i.test(message)) {
     return { code: "kernel-timeout", message, hint: `${RETRY_HINT} If it times out again the input is too heavy — use a coarser size or a smaller model.`, retryable: true };

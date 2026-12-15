@@ -509,6 +509,13 @@
           "maximum": 120,
           "markdownDescription": "Watchdog for a single kernel job (load, mesh, export…). A job running longer is killed and the kernel worker respawned. Applies to newly opened documents."
         },
+        "cadPreview.kernelMemoryLimitPercent": {
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 90,
+          "markdownDescription": "Memory ceiling for the kernel worker as a percentage of total system memory (Linux only; 0 = off). A job whose worker RSS exceeds the ceiling is killed with a kernel-memory error — coarsen the mesh and retry. Note the three WASM kernels idle at ~1.3 GB RSS, so values below ~10% on a 16 GB machine will kill ordinary jobs. Applies to newly opened documents."
+        },
         "cadPreview.showStepColors": {
           "type": "boolean",
           "default": true,
