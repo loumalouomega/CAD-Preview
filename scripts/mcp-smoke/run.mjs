@@ -5935,6 +5935,48 @@ try {
       `the node stays exact at a finer size (${fineCoords.length} vs ${embedCoords.length} nodes, distance ${minDist(fineCoords, LOAD_POINT).toExponential(3)})`
     );
     assert(fineRes.warnings.length === embedRes.warnings.length, "a finer size produces no new warnings");
+
+    // ---- Volume-interior embedding (roadmap 4.14): a point and line strictly
+    // INSIDE the solid (not on any face) get nodes/elements exactly on them,
+    // with conformal meshing on (default) and off alike.
+    const VOL_POINT = [0.41, 0.63, 0.83];
+    const VOL_A = [-1.1, -0.9, -0.4];
+    const VOL_B = [1.0, 0.8, 0.6];
+    const volModel = path.join(dir, "embed-volume.stp");
+    fs.copyFileSync(path.join(ROOT, "examples", "STP", "block.stp"), volModel);
+    await call("apply_edit_ops", {
+      path: volModel,
+      ops: [
+        { op: "addPoint", position: VOL_POINT },
+        { op: "addLine", start: VOL_A, end: VOL_B },
+      ],
+    });
+    const volPointId = await findPointIdByPosition(volModel, VOL_POINT);
+    const volEdgeId = await findEdgeIdByCentre(volModel, [(VOL_A[0] + VOL_B[0]) / 2, (VOL_A[1] + VOL_B[1]) / 2, (VOL_A[2] + VOL_B[2]) / 2]);
+    assert(volPointId !== null && volEdgeId !== null, `volume-interior free entities resolve by position (got ${volPointId}, ${volEdgeId})`);
+    await call("set_part", { path: volModel, name: "InnerLoad", points: [volPointId], lines: [volEdgeId] });
+    await call("export_mesh", { path: volModel, format: "msh", outputPath: path.join(dir, "embed-volume.msh"), options: { sizeMin: 0, sizeMax: 1 } });
+    const volCoords = parseMshNodeCoords(fs.readFileSync(path.join(dir, "embed-volume.msh"), "utf8"));
+    assert(minDist(volCoords, VOL_POINT) < 1e-9, `a volume-interior point gets a node exactly on it (closest ${minDist(volCoords, VOL_POINT).toExponential(3)})`);
+    assert(onSeg(volCoords, VOL_A, VOL_B) >= 3, `a volume-interior line is meshed with nodes exactly on it (got ${onSeg(volCoords, VOL_A, VOL_B)})`);
+    await call("export_mesh", { path: volModel, format: "msh", outputPath: path.join(dir, "embed-volume-noconf.msh"), options: { sizeMin: 0, sizeMax: 1, conformal: false } });
+    const volCoordsNc = parseMshNodeCoords(fs.readFileSync(path.join(dir, "embed-volume-noconf.msh"), "utf8"));
+    assert(minDist(volCoordsNc, VOL_POINT) < 1e-9 && onSeg(volCoordsNc, VOL_A, VOL_B) >= 3, `volume embedding also holds with conformal meshing off (point ${minDist(volCoordsNc, VOL_POINT).toExponential(3)}, line ${onSeg(volCoordsNc, VOL_A, VOL_B)})`);
+
+    // ---- Outside-solid validation: a free point in air is warned by name
+    // (it still meshes as an isolated node — reported, never silently dropped).
+    const outModel = path.join(dir, "embed-outside.stp");
+    fs.copyFileSync(path.join(ROOT, "examples", "STP", "block.stp"), outModel);
+    await call("apply_edit_ops", { path: outModel, ops: [{ op: "addPoint", position: [9, 9, 9] }] });
+    const outPointId = await findPointIdByPosition(outModel, [9, 9, 9]);
+    assert(outPointId !== null, `the outside point resolves by position (got ${outPointId})`);
+    await call("set_part", { path: outModel, name: "AirPoint", points: [outPointId] });
+    const outRes = await call("generate_mesh", { path: outModel, options: { sizeMin: 0, sizeMax: 2 } });
+    assert(
+      (outRes.warnings ?? []).some((w) => /lies outside every solid's bounding box/.test(w)),
+      `a free point outside every solid is warned by name (got: ${JSON.stringify(outRes.warnings)})`
+    );
+    assert(outRes.nodeCount > 0, `the outside-point model still meshes (${outRes.nodeCount} nodes)`);
   }
 
   // Nastran bulk data (examples/Nastran/block-tets.bdf — this extension's own

@@ -3,7 +3,7 @@ import type { Part } from "./protocol";
 import { boundaryLayerPlan, regionOutsideBounds, type PeriodicPair, type RefinementRegion, type SizeFieldSample } from "./meshOptions";
 import { getOcct, readShape, wrapOcctFault } from "./occtService";
 import { resetGmsh } from "./gmshService";
-import { collectFaces, collectSolids, collectVertices, bboxCenter } from "./occtOperations";
+import { collectFaces, collectSolids, collectVertices, bboxCenter, bboxExtent } from "./occtOperations";
 import { enumerateEdges } from "./edgeEnumeration";
 import { addBoundaryLayerField, addConstantField, addDistanceThresholdField, addPostViewField, addRegionField, setBackgroundMin } from "./gmshSizingFields";
 import { addFreeEntitiesToGmshModel, type FreeEntitySpec } from "./gmshEmbed";
@@ -188,6 +188,27 @@ export async function applyPartsToGmshModel(
         continue;
       }
       freeSpecs.push({ id, kind: "line", from: ends[0], to: ends[1] });
+    }
+    // Validation (roadmap 4.14 admission): a free point/line endpoint that
+    // lies outside every solid's bounding box embeds in air — Gmsh happily
+    // meshes an isolated node there, which is almost never what a load or
+    // sensor Part meant. Bounding-box containment is the cheap check (a
+    // concave solid can false-negative a point in a notch, never a false
+    // positive outside the box). Skipped when the model has no solids
+    // (planar/sketch models embed onto faces legitimately).
+    if (solids.length > 0 && freeSpecs.length > 0) {
+      const boxes = solids.map((s) => bboxExtent(oc, s, cleanup));
+      const insideAny = (p: Vec3): boolean =>
+        boxes.some((b) => p[0] >= b.min[0] && p[0] <= b.max[0] && p[1] >= b.min[1] && p[1] <= b.max[1] && p[2] >= b.min[2] && p[2] <= b.max[2]);
+      for (const spec of freeSpecs) {
+        if (spec.kind === "point") {
+          if (!insideAny(spec.at)) {
+            warnings?.push(`${spec.id} lies outside every solid's bounding box — it will mesh as an isolated node in air; check the embedded point's location.`);
+          }
+        } else if (!insideAny(spec.from) || !insideAny(spec.to)) {
+          warnings?.push(`${spec.id} has an endpoint outside every solid's bounding box — the embedded line reaches into air; check its location.`);
+        }
+      }
     }
     const { tags: freeTags } = addFreeEntitiesToGmshModel(gmsh, freeSpecs);
     for (const [id, tag] of freeTags) {
