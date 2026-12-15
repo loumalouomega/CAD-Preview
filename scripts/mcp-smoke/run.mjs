@@ -4373,6 +4373,34 @@ try {
     assert(balWarnings.some((w) => /edge-\d+/.test(w)), `balanced-change warnings name edge-N ids (got: ${JSON.stringify(balWarnings)})`);
   }
 
+  // Quad-dominant shell preset (roadmap 4.20): the shipped mid-surface of the
+  // L-bracket sheet-meshes >95% quads with no inverted elements under the
+  // shell-quads preset options (Frontal-Delaunay for Quads + recombination).
+  {
+    const shellModel = path.join(dir, "shell-bracket.stp");
+    fs.copyFileSync(path.join(ROOT, "examples", "STP", "sheet-l-bracket.stp"), shellModel);
+    const mid = await call("apply_edit_ops", { path: shellModel, ops: [{ op: "midSurface" }] });
+    assert(mid.applied === 1, `midSurface applies on the sheet fixture (got ${JSON.stringify(mid.report)})`);
+    const shellGen = await call("generate_mesh", {
+      path: shellModel,
+      options: { dimension: 2, sizeMax: 1, sizeMin: 0, algorithm2D: 8, elementShape: "subdivided" },
+    });
+    assert(shellGen.nodeCount > 0 && (shellGen.quality?.min ?? 0) > 0, `shell preset mesh has positive min quality (got min ${shellGen.quality?.min})`);
+    const shellMdpa = path.join(dir, "shell.mdpa");
+    await call("export_mesh", {
+      path: shellModel, format: "mdpaElements", outputPath: shellMdpa,
+      options: { dimension: 2, sizeMax: 1, sizeMin: 0, algorithm2D: 8, elementShape: "subdivided" },
+    });
+    const shellText = fs.readFileSync(shellMdpa, "utf8");
+    const quadCount = (shellText.match(/Begin Elements Element2D4N/g) ?? []).length;
+    const triCount = (shellText.match(/Begin Elements Element2D3N/g) ?? []).length;
+    const quadLines = (shellText.match(/Begin Elements Element2D4N([\s\S]*?)End Elements/)?.[1] ?? "").split("\n").filter((l) => l.trim() !== "").length;
+    const triLines = (shellText.match(/Begin Elements Element2D3N([\s\S]*?)End Elements/)?.[1] ?? "").split("\n").filter((l) => l.trim() !== "").length;
+    void quadCount; void triCount;
+    const frac = quadLines / (quadLines + triLines || 1);
+    assert(quadLines > 0 && frac > 0.95, `shell preset is quad-dominant on the real mid-surface (quads ${quadLines}, tris ${triLines}, frac ${frac.toFixed(3)})`);
+  }
+
   // Size field from a previous solution (roadmap 4.15): a VTK size map steers
   // the regenerate — far region lands within 25% of the requested 2.0, and
   // the near-corner region is measurably finer (Gmsh's PostView field is a

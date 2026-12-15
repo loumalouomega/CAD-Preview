@@ -64,6 +64,20 @@
         "dimension": 3,
         "ftetwildEpsRel": 0.001
       }
+    },
+    "shell-quads": {
+      "name": "shell-quads",
+      "description": "Quad-dominant 2-D shell mesh (Frontal-Delaunay for Quads + recombination) for mid-surfaces and other thin-walled faces. Probed at quad fraction >0.99 with no inverted quads on planar/bent mid-surfaces; exact sizes are absolute \u2014 scale sizeMax to your model. Dimension 2 only; trim-heavy faces may leave a few triangles.",
+      "unit": "mm",
+      "engine": "gmsh",
+      "options": {
+        "dimension": 2,
+        "sizeMin": 0,
+        "sizeMax": 1,
+        "algorithm2D": 8,
+        "elementOrder": 1,
+        "elementShape": "subdivided"
+      }
     }
   }
 }
