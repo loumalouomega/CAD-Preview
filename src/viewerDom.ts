@@ -570,6 +570,7 @@ export function viewerBodyHtml(): string {
         </div>
         <div class="tb-sep"></div>
         <button id="screenshot" role="menuitem" title="Save the current view as a PNG">${icon("screenshot")} Screenshot…</button>
+        <button id="record-turntable" role="menuitemcheckbox" aria-checked="false" title="Record a 360° turntable of the current view as a WebM movie (120 frames, ~4 s); click again to stop early">${icon("screenshot")} Record turntable…</button>
       </div>
     </div>
     <div class="tb-menu-wrap">

@@ -2981,6 +2981,34 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
         return;
       }
 
+      if (msg.type === "recordTurntable") {
+        // Turntable recording (roadmap 5.11): the webview encoded the orbit;
+        // the host only picks the path and writes the bytes. Source untouched.
+        void (async () => {
+          try {
+            const baseName = document.uri.path.slice(document.uri.path.lastIndexOf("/") + 1).replace(/\.[^.]+$/, "");
+            const ext = msg.mime.includes("mp4") ? "mp4" : "webm";
+            const saveUri = await vscode.window.showSaveDialog({
+              defaultUri: vscode.Uri.joinPath(document.uri, "..", `${baseName}-turntable.${ext}`),
+              filters: { Movies: [ext] },
+            });
+            if (!saveUri) {
+              post({ type: "status", text: "Turntable recording discarded (no save path chosen)." });
+              return;
+            }
+            if (saveUri.fsPath === document.uri.fsPath) {
+              post({ type: "status", text: "Choose a different name — the recording is a new file, never over the source." });
+              return;
+            }
+            await vscode.workspace.fs.writeFile(saveUri, Buffer.from(msg.dataB64, "base64"));
+            post({ type: "status", text: `Turntable saved to ${saveUri.fsPath}` });
+          } catch (err) {
+            post({ type: "status", text: `Turntable save failed: ${(err as Error).message}` });
+          }
+        })();
+        return;
+      }
+
       if (msg.type === "promoteToBrepButtonClicked") {
         if (route) void this.handlePromoteToBrep(document.uri, route, post, msg.mergeFacets === true);
         return;

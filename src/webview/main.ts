@@ -5928,6 +5928,66 @@ document.getElementById("fit")?.addEventListener("click", () => viewer.fitView()
 // #grid lives in the View ▾ menu now — setupViewMenu() owns it, so it can keep
 // the menu item's `aria-checked` tick in sync with the real grid state.
 document.getElementById("screenshot")?.addEventListener("click", () => post({ type: "screenshotButtonClicked" }));
+
+// Turntable recording (roadmap 5.11): capture the WebGL canvas for one full
+// 360° orbit (120 steps) and post the WebM to the host for saving. Clicking
+// the menu item again stops early. The probe measured 120 frames encoding
+// in ~4 s at ~1 MB in this harness.
+let turntableRec: MediaRecorder | null = null;
+let turntableChunks: Blob[] = [];
+let turntableRaf = 0;
+let turntableFrames = 0;
+function stopTurntable(): void {
+  cancelAnimationFrame(turntableRaf);
+  turntableRaf = 0;
+  const rec = turntableRec;
+  turntableRec = null;
+  document.getElementById("record-turntable")?.setAttribute("aria-checked", "false");
+  if (rec && rec.state !== "inactive") rec.stop();
+  else setStatus("Turntable recording stopped.");
+}
+async function toggleTurntable(): Promise<void> {
+  if (turntableRec) { stopTurntable(); return; }
+  let canvas: HTMLCanvasElement | null = null;
+  for (const cnv of document.querySelectorAll<HTMLCanvasElement>("#app canvas")) {
+    if (cnv.getContext("webgl2")) { canvas = cnv; break; }
+  }
+  if (!canvas || typeof MediaRecorder === "undefined") {
+    setStatus("Turntable recording is not available in this webview (no WebGL canvas or MediaRecorder).", true);
+    return;
+  }
+  const mime = ["video/webm;codecs=vp9", "video/webm", "video/mp4"].find((m) => MediaRecorder.isTypeSupported(m));
+  if (!mime) {
+    setStatus("Turntable recording is not available: no supported video mime type.", true);
+    return;
+  }
+  turntableChunks = [];
+  turntableFrames = 0;
+  const rec = new MediaRecorder(canvas.captureStream(30), { mimeType: mime, videoBitsPerSecond: 5_000_000 });
+  turntableRec = rec;
+  rec.ondataavailable = (e) => { if (e.data.size) turntableChunks.push(e.data); };
+  rec.onstop = async () => {
+    const blob = new Blob(turntableChunks, { type: mime });
+    turntableChunks = [];
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    let bin = "";
+    for (let i = 0; i < bytes.length; i += 65536) bin += String.fromCharCode(...bytes.subarray(i, i + 65536));
+    post({ type: "recordTurntable", dataB64: btoa(bin), mime });
+    setStatus(`Turntable recording stopped (${bytes.length} bytes) — choose where to save it…`);
+  };
+  document.getElementById("record-turntable")?.setAttribute("aria-checked", "true");
+  setStatus("Recording turntable… (click Record turntable again to stop)");
+  rec.start(200);
+  const step = (): void => {
+    if (!turntableRec) return;
+    viewer.rotateView(360 / 120, 0);
+    turntableFrames++;
+    if (turntableFrames >= 120) { stopTurntable(); return; }
+    turntableRaf = requestAnimationFrame(step);
+  };
+  turntableRaf = requestAnimationFrame(step);
+}
+document.getElementById("record-turntable")?.addEventListener("click", () => { void toggleTurntable(); });
 document.getElementById("tree-close")?.addEventListener("click", () => {
   treePanel.hide();
   window.dispatchEvent(new Event("resize"));

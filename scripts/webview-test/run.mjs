@@ -697,6 +697,24 @@ test("touch/pen: one-finger orbit, tap pick, pinch zoom (roadmap 5.10)", async (
   await setPanelHidden(page, false);
 });
 
+test("presentation: Record turntable posts a WebM of the full orbit (roadmap 5.11)", async (page) => {
+  await populate(page);
+  await page.evaluate(() => { window.__sent.length = 0; });
+  await page.click("#view-menu");
+  await sleep(200);
+  await page.click("#record-turntable");
+  const t0 = Date.now();
+  await page.waitForFunction(
+    () => (window.__sent || []).some((m) => m.type === "recordTurntable"),
+    null, { timeout: 20000 });
+  const msg = await page.evaluate(() => (window.__sent || []).findLast((m) => m.type === "recordTurntable"));
+  const elapsed = Date.now() - t0;
+  const bytes = Buffer.from(msg.dataB64, "base64").length;
+  assert(msg.mime.includes("webm") || msg.mime.includes("mp4"), `recorded mime is a movie type (got ${msg.mime})`);
+  assert(bytes > 10000, `the recording is a real movie (${bytes} bytes in ${elapsed} ms)`);
+  assert(elapsed < 15000, `the 120-frame turntable finishes within budget (${elapsed} ms)`);
+});
+
 test("overlays: WebGL context loss and restore brings the scene back (roadmap 5.7)", async (page) => {
   await populate(page);
   await setPanelHidden(page, true);

@@ -1150,6 +1150,9 @@ export type WebviewToHost =
   | { type: "historyState"; canUndo: boolean; canRedo: boolean; undoLabel?: string; redoLabel?: string }
   | { type: "log"; message: string }
   | { type: "contextLost" }
+  /** Recorded turntable WebM, base64-encoded (roadmap 5.11) — the host
+   * prompts for the save path; the source file is never touched. */
+  | { type: "recordTurntable"; dataB64: string; mime: string }
   | { type: "partsChanged"; parts: Part[] }
   | { type: "layersChanged"; layers: Layer[]; nextId: number }
   | { type: "annotationsChanged"; annotations: Annotation[] }
