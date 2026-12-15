@@ -23,7 +23,7 @@
     { "id": "load-gltf-two-boxes", "check": "load", "fixture": "GLTF/two-boxes.gltf", "expect": { "format": "gltf", "components": 2 } },
     { "id": "load-glb-draco-cube", "check": "load", "fixture": "GLTF/cube-draco.glb", "expect": { "format": "gltf", "triangles": 12 } },
     { "id": "load-glb-meshopt-cube", "check": "load", "fixture": "GLTF/cube-meshopt.glb", "expect": { "format": "gltf", "triangles": 12 } },
-    { "id": "load-3mf-display-only", "check": "load", "fixture": "3MF/cube.3mf", "expect": { "format": "3mf", "warningIncludes": "display-only" } },
+    { "id": "load-3mf-host-readable", "check": "load", "fixture": "3MF/cube.3mf", "expect": { "format": "3mf", "warningExcludes": "display-only" } },
     { "id": "load-dae-display-only", "check": "load", "fixture": "Collada/cube.dae", "expect": { "format": "dae", "warningIncludes": "display-only" } },
     { "id": "load-usd-display-only", "check": "load", "fixture": "USD/cube.usda", "expect": { "format": "usd", "warningIncludes": "display-only" } },
     { "id": "load-fbx-display-only", "check": "load", "fixture": "FBX/cube.fbx", "expect": { "format": "fbx", "warningIncludes": "display-only" } },

@@ -11,6 +11,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 - **On-canvas parameter handle for extrude length (roadmap 5.5).** The Extrude form now shows a draggable knob on the extrusion axis at the selected profile: dragging it updates the `Length` field live (with a value box at the knob, grid snap honoured) and Apply commits the dragged value through the existing form path. Like the transform gizmo it is a proxy preview — no kernel replay per drag step (the 5.5 probe's ~100 ms round trip was the hosted-replay preview, now bypassed during the drag). Verified live against the bull fixture: 26 field updates tracking a continuous drag (max 21 ms gap at CDP cadence) and Apply posting exactly the dragged length.
 - **Large-assembly instancing prototype measured (roadmap 5.8, partial).** `scripts/assembly-probe/instancing.mjs`: the 5,000-box synthetic assembly as one `InstancedMesh` pair draws in **2 calls instead of 10,000** with picking still exact (instanceIds correct, points identical to a lone mesh), but under software rendering both modes orbit at ~17–19 fps (vertex-bound), so the integrated-GPU gate is unmeasured and viewer instancing is not shipped. The guide ceiling now records both numbers.
 
+### Changed
+
+- **`@meshioplusplus/wasm` upgraded from 21.0.1 to 21.1.0.** The typings are byte-identical and the export/`has*` surface is unchanged; `availableFormats()` grows read 99 → 100 with a new `openscad` reader (writers unchanged at 98). That reader is not routed to: it refuses `.scad` in WebAssembly (evaluation needs an external openscad process) and `.csg` already loads as an analytic B-rep through `csgModel.ts`. The FULL artifact grows from 44,209,927 to 44,319,460 bytes with the same staged filenames, and `THIRD_PARTY_NOTICES.md` is byte-identical.
+
+### Fixed
+
+- **Compat corpus 3MF row.** `load-3mf-display-only` still expected a display-only warning on `load_model`, which host-readable 3MF (4.17) deliberately no longer emits (pinned by unit test); the row is now `load-3mf-host-readable` and excludes that warning. Pre-existing since 4.17 — surfaced while validating the meshio++ 21.1.0 bump, unrelated to it.
+
 ## [4.0.0] - 2026-12-15
 ### Added
 
