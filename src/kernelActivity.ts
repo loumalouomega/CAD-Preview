@@ -92,6 +92,7 @@ export const KERNELS_BY_FUNCTION: Record<keyof DocumentPipeline, readonly Kernel
   surfaceEdit: M,
   scanToCad: M,
   readMeshioDataInfo: M,
+  readSizeFieldSamples: M,
   readMeshioProvenance: M,
   coarsenStlBoundary: ["mmg"],
   runMeshioOps: M,

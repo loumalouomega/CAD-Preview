@@ -196,7 +196,64 @@ describe("addPostViewField", () => {
     expect(calls).toEqual([]);
   });
 
-  it("builds an SP list view plus a PostView field reading it via ViewTag", () => {
+  it("builds an SS list view from a coarse capture when the model can be meshed", () => {
+    const calls: string[] = [];
+    const fields = new Map<number, { type: string; numbers: Record<string, number> }>();
+    let nextTag = 1;
+    // One coarse tet over the unit cube corner region; all four nodes' nearest
+    // samples differ (two inside the small-size ball, two outside).
+    const nodePos = new Map<number, number[]>([
+      [1, [0, 0, 0]], [2, [1, 0, 0]], [3, [0, 1, 0]], [4, [0, 0, 1]],
+    ]);
+    const gmsh = {
+      option: { setNumber: (k: string, v: number) => { calls.push(`option ${k}=${v}`); } },
+      view: {
+        add: (name: string) => { calls.push(`view.add(${name})`); return 7; },
+        addListData: (tag: number, dataType: string, numEle: number, data: number[]) => {
+          calls.push(`view.addListData(${tag}, ${dataType}, ${numEle}, ${JSON.stringify(data)})`);
+        },
+        getIndex: (tag: number) => tag,
+      },
+      model: {
+        getBoundingBox: () => ({ xmin: 0, ymin: 0, zmin: 0, xmax: 4, ymax: 4, zmax: 4 }),
+        mesh: {
+          generate: (dim: number) => { calls.push(`generate(${dim})`); },
+          clear: () => { calls.push("mesh.clear()"); },
+          getElements: () => ({ elementTypes: [4], nodeTags: [[1, 2, 3, 4]] }),
+          getNodes: () => ({
+            nodeTags: [1, 2, 3, 4],
+            coord: [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1],
+          }),
+          field: {
+            add: (type: string) => {
+              const tag = nextTag++;
+              fields.set(tag, { type, numbers: {} });
+              return tag;
+            },
+            setNumber: (tag: number, option: string, value: number) => { fields.get(tag)!.numbers[option] = value; },
+          },
+        },
+      },
+    };
+    void nodePos;
+    const created = addPostViewField(gmsh as never, [
+      { point: [0, 0, 0], size: 0.4 },
+      { point: [1.6, 0, 0], size: 2.0 },
+    ], 3)!;
+    expect(created.viewTag).toBe(7);
+    expect(fields.get(created.fieldTag)!.type).toBe("PostView");
+    expect(fields.get(created.fieldTag)!.numbers.ViewTag).toBe(7);
+    // SS data: x1..x4, y1..y4, z1..z4, then per-node nearest sizes (node 1 is
+    // at the small sample, the other three are nearer the far one).
+    const ssCall = calls.find((c) => c.startsWith("view.addListData(7, SS, 1,"));
+    expect(ssCall).toBeTruthy();
+    const data = JSON.parse(ssCall!.slice(ssCall!.indexOf("["), -1)) as number[];
+    expect(data).toHaveLength(16);
+    expect(data.slice(12)).toEqual([0.4, 2.0, 0.4, 0.4]);
+    expect(calls).toContain("mesh.clear()");
+  });
+
+  it("builds an SP list view plus a PostView field reading it via ViewTag (fallback when no coarse capture is possible)", () => {
     const { gmsh, fields, calls } = fakeGmsh();
     const created = addPostViewField(gmsh, [
       { point: [0, 0, 0], size: 0.35 },

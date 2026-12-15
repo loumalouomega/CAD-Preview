@@ -4357,6 +4357,98 @@ try {
     assert(hexCount > 0 && tetCount === 0, `swept mesh is hexahedra only (got ${hexCount} hexes, ${tetCount} tets)`);
   }
 
+  // Size field from a previous solution (roadmap 4.15): a VTK size map steers
+  // the regenerate — far region lands within 25% of the requested 2.0, and
+  // the near-corner region is measurably finer (Gmsh's PostView field is a
+  // soft guide: absolute near sizes under-refine, probed — direction +
+  // far-region accuracy are the honest assertions). The handoff manifest
+  // records the sample count + hash of the clamped sample list.
+  {
+    const sizeMapPath = path.join(dir, "sizemap.vtk");
+    const pts = [];
+    const sizes = [];
+    for (let x = -1.5; x <= 1.51; x += 0.5)
+      for (let y = -2; y <= 2.01; y += 0.5)
+        for (let z = -2.5; z <= 2.51; z += 0.5) {
+          pts.push([x, y, z]);
+          sizes.push(Math.hypot(x + 1.5, y + 2, z + 2.5) < 2.5 ? 0.35 : 2.0);
+        }
+    const vtk = [
+      "# vtk DataFile Version 3.0",
+      "size map (roadmap 4.15 smoke fixture)",
+      "ASCII",
+      "DATASET UNSTRUCTURED_GRID",
+      `POINTS ${pts.length} float`,
+      ...pts.map((p) => p.join(" ")),
+      "CELLS 0 0",
+      `POINT_DATA ${pts.length}`,
+      "SCALARS targetSize float 1",
+      "LOOKUP_TABLE default",
+      ...sizes.map(String),
+      "",
+    ].join("\n");
+    fs.writeFileSync(sizeMapPath, vtk);
+    const sfModel = path.join(dir, "sizefield-block.stp");
+    fs.copyFileSync(path.join(ROOT, "examples", "STP", "block.stp"), sfModel);
+    const gen = await call("generate_mesh", {
+      path: sfModel,
+      options: { dimension: 3, sizeMax: 10, sizeMin: 0 },
+      sizeFieldFile: { path: sizeMapPath },
+    });
+    assert(
+      gen.sizeFieldFile?.samples === pts.length && gen.sizeFieldFile?.field === "targetSize",
+      `generate_mesh reports the size-map facts (got ${JSON.stringify(gen.sizeFieldFile)})`
+    );
+    const { createHash } = await import("node:crypto");
+    const fileHash = createHash("sha256").update(fs.readFileSync(sizeMapPath)).digest("hex");
+    assert(gen.sizeFieldFile?.sha256 === fileHash, "sizeFieldFile sha256 is over the file bytes");
+
+    const sfOut = path.join(dir, "sizefield.mdpa");
+    await call("export_mesh", {
+      path: sfModel, format: "mdpaElements", outputPath: sfOut,
+      options: { dimension: 3, sizeMax: 10, sizeMin: 0 },
+      sizeFieldFile: { path: sizeMapPath },
+      manifest: true,
+    });
+    const sfText = fs.readFileSync(sfOut, "utf8");
+    const sfNodes = new Map();
+    for (const line of (sfText.match(/Begin Nodes([\s\S]*?)End Nodes/)?.[1] ?? "").split("\n")) {
+      const m = line.trim().match(/^(\d+)\s+(\S+)\s+(\S+)\s+(\S+)/);
+      if (m) sfNodes.set(Number(m[1]), [Number(m[2]), Number(m[3]), Number(m[4])]);
+    }
+    const sfTets = [];
+    for (const line of (sfText.match(/Begin Elements Element3D4N([\s\S]*?)End Elements/)?.[1] ?? "").split("\n")) {
+      const p = line.trim().split(/\s+/).map(Number);
+      if (p.length >= 6) sfTets.push([p[2], p[3], p[4], p[5]]);
+    }
+    const meanEdgeIn = (test) => {
+      let sum = 0, edges = 0, count = 0;
+      for (const tet of sfTets) {
+        const P = tet.map((t) => sfNodes.get(t));
+        if (!P.every(Boolean)) continue;
+        const c = [0, 1, 2].map((a) => (P[0][a] + P[1][a] + P[2][a] + P[3][a]) / 4);
+        if (!test(c)) continue;
+        count++;
+        for (let a = 0; a < 4; a++) for (let b = a + 1; b < 4; b++) { sum += Math.hypot(P[a][0] - P[b][0], P[a][1] - P[b][1], P[a][2] - P[b][2]); edges++; }
+      }
+      return { count, mean: edges ? sum / edges : 0 };
+    };
+    const distC = (c) => Math.hypot(c[0] + 1.5, c[1] + 2, c[2] + 2.5);
+    const near = meanEdgeIn((c) => distC(c) < 2);
+    const far = meanEdgeIn((c) => distC(c) > 4);
+    assert(near.count > 0 && far.count > 0, `size-field mesh has tets in both regions (near ${near.count}, far ${far.count})`);
+    assert(Math.abs(far.mean - 2.0) / 2.0 < 0.25, `far region achieves the requested 2.0 within 25% (got ${far.mean.toFixed(3)})`);
+    assert(near.mean < far.mean * 0.8, `near-corner region is measurably finer than far (near ${near.mean.toFixed(3)} vs far ${far.mean.toFixed(3)})`);
+    const manifest = JSON.parse(fs.readFileSync(`${sfOut}.handoff.json`, "utf8"));
+    // The VTK file stores float32, so the worker's samples carry fround values.
+    const samplesJson = JSON.stringify(pts.map((point, i) => ({ point, size: Math.fround(sizes[i]) })));
+    const samplesHash = createHash("sha256").update(samplesJson).digest("hex");
+    assert(
+      manifest.sizeField?.samples === pts.length && manifest.sizeField?.hash === samplesHash,
+      `handoff manifest records the size-field count + hash (got ${JSON.stringify(manifest.sizeField)})`
+    );
+  }
+
   const mshOut = path.join(dir, "out.msh");
   await call("export_mesh", { path: model, format: "msh", outputPath: mshOut, options: { sizeMax: bbox.diagonal / 15 } });
   const msh = fs.readFileSync(mshOut, "utf8");

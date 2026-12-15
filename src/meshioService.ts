@@ -555,6 +555,78 @@ export async function readMeshioDataInfo(
   }
 }
 
+export interface SizeFieldSamplesResult {
+  /** The point_data array the samples came from. */
+  fieldName: string;
+  /** Points in the source mesh (before downsampling/skips). */
+  totalPoints: number;
+  samples: Array<{ point: [number, number, number]; size: number }>;
+}
+
+/**
+ * Reads a size-map file's samples for `MeshOptions.sizeField` (roadmap
+ * "Size field from a previous solution"): the mesh's points paired with one
+ * scalar `point_data` array (named, or the first scalar one in declaration
+ * order). Downsamples by stride to the same 20 000-sample cap
+ * `validateMeshOptions` enforces, and drops non-finite/non-positive sizes
+ * (counted in the caller's warning via `totalPoints` vs `samples.length`).
+ * Throws a plain message naming the problem; aborts reset the singleton via
+ * `wrapMeshioFault` like every other entry point here.
+ */
+export async function readSizeFieldSamples(
+  sourceBytes: Uint8Array,
+  meshioFormat: string,
+  fieldName?: string,
+  sourceName?: string,
+  companions?: readonly MeshioCompanion[]
+): Promise<SizeFieldSamplesResult> {
+  const m = await getMeshio();
+  const { primaryPath, allPaths } = stageMeshioSource(m, sourceBytes, meshioFormat, sourceName, companions);
+  try {
+    const mesh = m.readMesh(primaryPath, meshioFormat);
+    const dim = Number(mesh.dim ?? 3);
+    const points = mesh.points as ArrayLike<number>;
+    const totalPoints = Math.floor(points.length / dim);
+    const pd = (mesh.point_data ?? {}) as Record<string, unknown>;
+    const comps = (mesh.point_data_components ?? {}) as Record<string, unknown>;
+    const candidates = Object.keys(pd).filter((name) => Number(comps[name] ?? 1) === 1);
+    const chosen = fieldName ?? candidates[0];
+    if (!chosen) {
+      throw new Error(
+        Object.keys(pd).length > 0
+          ? `size-field file declares point data (${Object.keys(pd).join(", ")}) but none of it is scalar — a size map needs one scalar point_data array.`
+          : "size-field file declares no point_data arrays — a size map needs one scalar point_data array (target element size per point)."
+      );
+    }
+    if (!pd[chosen]) {
+      throw new Error(`size-field file has no point_data array named "${chosen}" (declared: ${Object.keys(pd).join(", ") || "none"}).`);
+    }
+    const raw = numericArray(pd[chosen] as ArrayLike<number | bigint>);
+    if (raw.length < totalPoints) {
+      throw new Error(`size-field array "${chosen}" has ${raw.length} values for ${totalPoints} points.`);
+    }
+    const MAX = 20000;
+    const stride = Math.max(1, Math.ceil(totalPoints / MAX));
+    const samples: SizeFieldSamplesResult["samples"] = [];
+    for (let i = 0; i < totalPoints; i += stride) {
+      const size = Number(raw[i]);
+      if (!Number.isFinite(size) || size <= 0) continue;
+      samples.push({
+        point: [Number(points[i * dim]), Number(points[i * dim + 1]), dim > 2 ? Number(points[i * dim + 2]) : 0],
+        size,
+      });
+    }
+    if (samples.length === 0) {
+      throw new Error(`size-field array "${chosen}" carries no finite positive sizes.`);
+    }
+    return { fieldName: chosen, totalPoints, samples };
+  } catch (err) {
+    throw wrapMeshioFault(err);
+  } finally {
+    unstageMeshioSource(m, allPaths);
+  }
+}
+
 /** One declarative step in a {@link runMeshioOps} pipeline (the shared, WASM-free vocabulary in `meshioOps.ts`). */
 export type MeshioOpSpec = import("./meshioOps").MeshioOpSpec;
 

@@ -79,6 +79,9 @@ export interface HandoffManifest {
   meshcad?: MeshCadStats;
   /** meshio++ volume-chain facts — present only for an `engineUsed: "meshiopp"` export (no Parts or physical groups). */
   meshiopp?: MeshioppStats;
+  /** The sample count + sha256 of the sample list this run steered by (roadmap
+   * "Size field from a previous solution") — present only when a sizeField ran. */
+  sizeField?: { samples: number; hash: string };
   parts: ManifestPart[];
   /** Named local coordinate systems (from `<model>.planes.json`), with origins scaled to export units. */
   coordinateSystems?: ManifestCoordinateSystem[];
@@ -205,6 +208,7 @@ export function buildHandoffManifest(input: ManifestInput): HandoffManifest {
     ...(facts.octreeMesh ? { octreeMesh: facts.octreeMesh } : {}),
     ...(facts.meshcad ? { meshcad: facts.meshcad } : {}),
     ...(facts.meshiopp ? { meshiopp: facts.meshiopp } : {}),
+    ...(facts.sizeField ? { sizeField: facts.sizeField } : {}),
     parts,
     ...(coordinateSystems.length > 0 ? { coordinateSystems } : {}),
     coverage: {

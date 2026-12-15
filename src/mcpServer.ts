@@ -2813,10 +2813,17 @@ server.registerTool(
   {
     description:
       "Generate a finite-element mesh of the model with Gmsh (edits baked in for B-rep sources; raw file bytes for .stl) and return statistics only (node/element counts, per-part element groups, timing, a minSICN quality summary, and — for a 3D mesh with elements scoring below 0.2 — a worstElements count), plus the pre-generation `estimate` (see estimate_mesh_budget) beside the actual counts. For a 2-D B-rep generate with a Part.meshBoundaryLayer, `boundaryLayers` reports each wall Part's planned rows and the rows actually read back from the generated nodes (minimum and median over sampled wall stations, plus wall coverage), and warns when any station fell short of the plan. Nothing is written to disk — use export_mesh for that. Emits notifications/progress at start and completion if you set _meta.progressToken — Gmsh itself has no mid-call progress hook, so this is start/done signaling only, not a genuine percentage.",
-    inputSchema: { path: modelPath, options: meshOptionsOverride },
+    inputSchema: {
+      path: modelPath,
+      options: meshOptionsOverride,
+      sizeFieldFile: z
+        .object({ path: z.string().describe("Size-map mesh file (points + one scalar point_data array)"), field: z.string().optional().describe("point_data array name (default: first scalar array)") })
+        .optional()
+        .describe("Steer sizing from a previous solution's size map (roadmap 4.15): samples are clamped to sizeMin/sizeMax and replace inline options.sizeField; the result reports {path, field, samples, sha256}. B-rep sources, gmsh engine only (other engines refuse/warn as for sizeField)."),
+    },
   },
-  wrap((args: { path: string; options?: Record<string, unknown> }, onProgress) =>
-    generateMeshTool(ctx, { path: args.path, options: args.options as Partial<MeshOptions> | undefined }, onProgress)
+  wrap((args: { path: string; options?: Record<string, unknown>; sizeFieldFile?: { path: string; field?: string } }, onProgress) =>
+    generateMeshTool(ctx, { path: args.path, options: args.options as Partial<MeshOptions> | undefined, sizeFieldFile: args.sizeFieldFile }, onProgress)
   )
 );
 
@@ -2945,6 +2952,10 @@ server.registerTool(
       format: z.string().describe("Mesh export format id"),
       outputPath: z.string().describe("Destination file path (must not be the CAD source)"),
       options: meshOptionsOverride,
+      sizeFieldFile: z
+        .object({ path: z.string().describe("Size-map mesh file (points + one scalar point_data array)"), field: z.string().optional().describe("point_data array name (default: first scalar array)") })
+        .optional()
+        .describe("Steer sizing from a previous solution's size map (roadmap 4.15); replaced samples are recorded in the handoff manifest's sizeField facts (count + sha256)."),
       unit: z.string().optional().describe("Export unit: mm | cm | m | in | ft (default mm, no conversion)"),
       manifest: z
         .boolean()
@@ -2962,7 +2973,7 @@ server.registerTool(
   },
   wrap(
     (
-      args: { path: string; format: string; outputPath: string; options?: Record<string, unknown>; unit?: string; manifest?: boolean; handoffPath?: string; deterministic?: boolean; ownerId?: string; requestId?: string; receiptPath?: string },
+      args: { path: string; format: string; outputPath: string; options?: Record<string, unknown>; unit?: string; manifest?: boolean; handoffPath?: string; deterministic?: boolean; sizeFieldFile?: { path: string; field?: string }; ownerId?: string; requestId?: string; receiptPath?: string },
       onProgress
     ) => exportMeshTool(ctx, { ...args, options: args.options as Partial<MeshOptions> | undefined }, onProgress)
   )

@@ -150,28 +150,153 @@ function mergeUnique(a: number[], b: number[]): number[] {
   return Array.from(new Set([...a, ...b]));
 }
 
+/** Nearest-sample size lookup over a uniform-grid bucket index (samples are
+ * capped at 20 000 by validation, coarse nodes can be far more numerous). */
+function nearestSampleSizes(
+  samples: readonly SizeFieldSample[],
+  points: readonly number[][],
+  cell: number
+): number[] {
+  const buckets = new Map<string, number[]>();
+  const keyOf = (p: readonly number[]): string =>
+    `${Math.floor(p[0] / cell)},${Math.floor(p[1] / cell)},${Math.floor(p[2] / cell)}`;
+  samples.forEach((s, i) => {
+    const k = keyOf(s.point);
+    const arr = buckets.get(k);
+    if (arr) arr.push(i);
+    else buckets.set(k, [i]);
+  });
+  const nearestOf = (p: readonly number[], candidates: Iterable<number>): { d2: number; size: number } => {
+    let best = Infinity;
+    let size = samples[0].size;
+    for (const i of candidates) {
+      const s = samples[i];
+      const d2 = (s.point[0] - p[0]) ** 2 + (s.point[1] - p[1]) ** 2 + (s.point[2] - p[2]) ** 2;
+      if (d2 < best) { best = d2; size = s.size; }
+    }
+    return { d2: best, size };
+  };
+  return points.map((p) => {
+    const [cx, cy, cz] = [Math.floor(p[0] / cell), Math.floor(p[1] / cell), Math.floor(p[2] / cell)];
+    for (const r of [1, 2]) {
+      const cand: number[] = [];
+      for (let ix = cx - r; ix <= cx + r; ix++)
+        for (let iy = cy - r; iy <= cy + r; iy++)
+          for (let iz = cz - r; iz <= cz + r; iz++) {
+            const arr = buckets.get(`${ix},${iy},${iz}`);
+            if (arr) cand.push(...arr);
+          }
+      if (cand.length > 0) {
+        const hit = nearestOf(p, cand);
+        // Ring 1 covers everything within one cell; only accept a ring-2
+        // hit when nothing nearer could hide in ring 1's remainder — the
+        // bucket search is approximate by design (sizes are targets), and
+        // a strided full scan is the fallback below.
+        if (r === 1 || hit.d2 <= cell * cell) return hit.size;
+      }
+    }
+    // Sparse region: strided scan (every sample when few, else a stride
+    // keeping ~2000 candidates) — still bounded, still nearest-of-those.
+    const stride = Math.max(1, Math.floor(samples.length / 2000));
+    const cand: number[] = [];
+    for (let i = 0; i < samples.length; i += stride) cand.push(i);
+    return nearestOf(p, cand).size;
+  });
+}
+
 /**
- * View-driven sizing (roadmap "View-driven mesh sizing"): a list-based `SP`
- * (scalar-point) view carrying one target size per sample, plus a `PostView`
- * field reading it. Verified live on gmsh-wasm 0.4.0
- * (`scripts/probe/examples/gmsh-view-sizing.ts` for the `SS` shape,
- * `scripts/probe/scratch/sp-view-test.ts` for this `SP` shape): a 125-point
- * grid over block.stp steers a sizeMax-10 regenerate from the uniform result
- * to a near/far count ratio of 1.6x, `ViewTag` is accepted (with a `ViewIndex`
- * fallback), and `view.remove(tag)` drops it cleanly.
+ * View-driven sizing (roadmap "View-driven mesh sizing", corrected by the
+ * 4.15 probe): the samples are carried into an `SS` (scalar-on-tetrahedron;
+ * `ST` on triangles for a 2-D generate) list view built from a COARSE mesh
+ * of the current model, each coarse node sized by its nearest sample, plus
+ * a `PostView` field reading it. The earlier `SP` (scalar-point) shape was
+ * measured in the 4.15 probe (`gmsh-sizefield415.ts` /
+ * `gmsh-sizefield-bisect.ts`) to not steer at all on a grid of samples —
+ * points cover no volume for the field to interpolate inside, while `SS`
+ * tets do (`gmsh-view-sizing.ts`: near/far density ratio 10x). Note the
+ * field is evaluated at SURFACE meshing points: a purely interior feature
+ * (a small-size sphere floating inside the solid) does not refine the
+ * volume in this Gmsh build — surface-adjacent sizing (the adaptation
+ * case) works.
+ *
+ * The coarse capture generates the current model at ~bboxDiagonal/8, reads
+ * its tets/tris, then `mesh.clear()`s before the real generate — all inside
+ * this call, while physical groups (entity-based) survive the clear. If
+ * the capture yields no elements (or the model refuses), it falls back to
+ * the old `SP` list view.
  *
  * The caller joins the returned `fieldTag` into the shared `Min` background
  * list (never a second `setAsBackgroundMesh`) and removes `viewTag` after
- * `generate()` — a `gmsh.clear()` would also drop it, but an explicit remove
- * keeps "no view is left behind" true even within one model lifetime. Returns
- * `null` when there are no samples (nothing to steer with).
+ * `generate()`. Returns `null` when there are no samples.
  */
-export function addPostViewField(gmsh: GmshApi, samples: readonly SizeFieldSample[]): { viewTag: number; fieldTag: number } | null {
+export function addPostViewField(
+  gmsh: GmshApi,
+  samples: readonly SizeFieldSample[],
+  dimension = 3
+): { viewTag: number; fieldTag: number } | null {
   if (samples.length === 0) return null;
+  const spFallback = (): { viewTag: number; fieldTag: number } => {
+    const data: number[] = [];
+    for (const s of samples) data.push(s.point[0], s.point[1], s.point[2], s.size);
+    const viewTag = gmsh.view.add("size-field") as number;
+    gmsh.view.addListData(viewTag, "SP", samples.length, data);
+    const fieldTag = gmsh.model.mesh.field.add("PostView") as number;
+    try {
+      gmsh.model.mesh.field.setNumber(fieldTag, "ViewTag", viewTag);
+    } catch {
+      gmsh.model.mesh.field.setNumber(fieldTag, "ViewIndex", gmsh.view.getIndex(viewTag));
+    }
+    return { viewTag, fieldTag };
+  };
+
+  // --- Coarse capture -------------------------------------------------------
+  let elements: number[][] = [];
+  let nodePos = new Map<number, number[]>();
+  let coarseSize = 0;
+  try {
+    const num = (v: unknown): number => (typeof v === "number" ? v : (v as { value: number }).value);
+    const bb = gmsh.model.getBoundingBox(-1, -1) as { xmin: unknown; ymin: unknown; zmin: unknown; xmax: unknown; ymax: unknown; zmax: unknown };
+    const diag = Math.hypot(num(bb.xmax) - num(bb.xmin), num(bb.ymax) - num(bb.ymin), num(bb.zmax) - num(bb.zmin));
+    // Coarse enough to be cheap, fine enough that SS interpolation tracks
+    // the requested sizes: 1.5x the smallest request, clamped to
+    // [diag/24, diag/8] so a tiny-request field on a huge model stays bounded.
+    const minSample = Math.min(...samples.map((s) => s.size));
+    coarseSize = diag > 0
+      ? Math.min(Math.max(1.5 * minSample, diag / 24), diag / 8)
+      : Math.max(...samples.map((s) => s.size));
+    gmsh.option.setNumber("Mesh.MeshSizeFromPoints", 1);
+    gmsh.option.setNumber("Mesh.MeshSizeExtendFromBoundary", 1);
+    gmsh.option.setNumber("Mesh.MeshSizeFromCurvature", 0);
+    gmsh.option.setNumber("Mesh.MeshSizeMin", 0);
+    gmsh.option.setNumber("Mesh.MeshSizeMax", coarseSize);
+    gmsh.model.mesh.generate(dimension >= 3 ? 3 : 2);
+    const els = gmsh.model.mesh.getElements(-1, -1) as { elementTypes: number[]; nodeTags: number[][] };
+    const nodes = gmsh.model.mesh.getNodes(-1, -1, false, false) as { nodeTags: number[]; coord: number[] };
+    nodes.nodeTags.forEach((t, i) => nodePos.set(t, [nodes.coord[3 * i], nodes.coord[3 * i + 1], nodes.coord[3 * i + 2]]));
+    const wantType = dimension >= 3 ? 4 : 2;
+    const stride = dimension >= 3 ? 4 : 3;
+    els.elementTypes.forEach((ty, k) => {
+      if (ty !== wantType) return;
+      const flat = els.nodeTags[k];
+      for (let i = 0; i + stride <= flat.length; i += stride) elements.push(flat.slice(i, i + stride));
+    });
+    if (elements.length === 0) return spFallback();
+    gmsh.model.mesh.clear();
+  } catch {
+    return spFallback();
+  }
+
+  const tags = [...new Set(elements.flat())];
+  const sizes = nearestSampleSizes(samples, tags.map((t) => nodePos.get(t)!), Math.max(coarseSize, 1e-9));
+  const sizeByTag = new Map(tags.map((t, i) => [t, sizes[i]]));
   const data: number[] = [];
-  for (const s of samples) data.push(s.point[0], s.point[1], s.point[2], s.size);
+  for (const el of elements) {
+    const P = el.map((t) => nodePos.get(t)!);
+    for (let a = 0; a < 3; a++) for (const p of P) data.push(p[a]);
+    for (const p of el) data.push(sizeByTag.get(p)!);
+  }
   const viewTag = gmsh.view.add("size-field") as number;
-  gmsh.view.addListData(viewTag, "SP", samples.length, data);
+  gmsh.view.addListData(viewTag, dimension >= 3 ? "SS" : "ST", elements.length, data);
   const fieldTag = gmsh.model.mesh.field.add("PostView") as number;
   try {
     gmsh.model.mesh.field.setNumber(fieldTag, "ViewTag", viewTag);

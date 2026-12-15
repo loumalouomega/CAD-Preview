@@ -195,7 +195,7 @@ import type { compareModels, CompareSource } from "./modelDiffHost";
 import type { ModelDiff } from "./modelDiff";
 import type { MeshConformityFacts, TetrahedraCheckFacts, SurfaceAnalysisResult, SurfaceAnalysisSpec, SurfaceGeometryResult, SurfaceGeometrySpec, MeshAdjacencyResult, MeshAdjacencyKind, RegisterMeshesOptions, RegisterMeshesResult } from "./meshioService";
 import { SURFACE_ANALYSIS_MAX_ENTRIES, SURFACE_GEOMETRY_MAX_MODES } from "./meshioService";
-import type { convertToStlBoundary, convertToStlBoundaryWithRegions, convertFoamCaseToStlBoundary, exportViaMeshio, readMeshioMetadata, checkMeshQuality, checkMeshConformity, checkTetrahedra, analyzeSurfaceMesh, analyzeSurfaceGeometry, meshAdjacency, registerMeshes, readMeshioDataInfo, readMeshioProvenance, runMeshioOps, MeshioDataArrayInfo } from "./meshioService";
+import type { convertToStlBoundary, convertToStlBoundaryWithRegions, convertFoamCaseToStlBoundary, exportViaMeshio, readMeshioMetadata, checkMeshQuality, checkMeshConformity, checkTetrahedra, analyzeSurfaceMesh, analyzeSurfaceGeometry, meshAdjacency, registerMeshes, readMeshioDataInfo, readMeshioProvenance, readSizeFieldSamples, runMeshioOps, MeshioDataArrayInfo } from "./meshioService";
 import { buildPartsFromMeshioRegions } from "./meshioRegionParts";
 import { PALETTE } from "./webview/partsModel";
 import { nacaSectionOps } from "./nacaSection";
@@ -403,6 +403,7 @@ export interface Pipeline {
   surfaceEdit: typeof surfaceEdit;
   scanToCad: typeof scanToCad;
   readMeshioDataInfo: typeof readMeshioDataInfo;
+  readSizeFieldSamples: typeof readSizeFieldSamples;
   readMeshioProvenance: typeof readMeshioProvenance;
   coarsenStlBoundary: typeof coarsenStlBoundary;
   runMeshioOps: typeof runMeshioOps;
@@ -573,7 +574,7 @@ export function describeCapabilities() {
         "A part's meshSize gives local refinement (B-rep sources only). A part's meshGrading grades the mesh AROUND the part with distance — sizeAtWall within distNear, growing linearly to sizeFar at distFar (set_part; B-rep sources only, same as physical groups and meshSize; ignored on a mesh-format source). A part's meshStructured sets transfinite divisions (nodes per meshed edge) for an exact mapped grid on regular regions (set_part; B-rep sources only; a non-regular region fails loudly at generate, never silently unstructured). A part's meshSwept {layers} meshes its single prismatic solid as hexahedral layers swept from the source face (set_part; generate_mesh dimension 3, gmsh engine, B-rep only; a non-prismatic solid is refused by name). A part's meshBoundaryLayer {wallSize, growthRatio, thickness, quads} grows an anisotropic boundary layer along the part's edge-N walls on a 2-D mesh (set_part; generate_mesh dimension 2; B-rep sources only; the mesh algorithm must be Automatic/Delaunay/Frontal-Delaunay/Frontal-Delaunay for Quads — others are refused up front; a 3-D generate ignores it with a warning).",
         'periodic (optional, B-rep sources, gmsh engine) is a list of {slave, master, translation:[x,y,z]} between two Parts that each resolve to exactly one surface: the slave face\'s mesh becomes a node-for-node copy of the master face\'s, with translation = master position − slave position in mm (representative-volume-element studies). Gmsh refuses faces that are not translates of each other (the generate fails); a pair whose Parts do not each resolve to one surface is skipped with a warning.',
         "conformal (default true) fragments every imported solid (gmsh.model.occ.fragment over all volumes) before meshing, so touching solids share interface nodes — Parts resolve after the renumbering, so physical groups and Kratos SubModelParts survive per body. Single-solid output is identical with and without it; mesh sources ignore it. generate_mesh reports conformalApplied; the handoff manifest records meshOptions.conformal plus the applied fact.",
-        "sizeField (optional, B-rep sources, gmsh engine) is view-driven sizing: a list of {point:[x,y,z], size} samples steering the background mesh through a list-based SP view + PostView field joined into the shared Min background (the view is removed after generate, so no view is left behind). Refine where measure_mesh_deviation reports the worst error: sample that report's high-deviation region into sizes and regenerate in one pass — Parts, physical groups and the face-N correlation survive because the mesh is regenerated from CAD (unlike MMG field adaptation, which renumbers). Mesh sources and engine ftetwild ignore it with a warning; capped at 20000 samples (first N win).",
+        "sizeField (optional, B-rep sources, gmsh engine) is view-driven sizing: a list of {point:[x,y,z], size} samples steering the background mesh through an SS PostView field built from a coarse capture of the model (nearest-sample sizes) joined into the shared Min background; sizeFieldFile {path, field?} on generate_mesh/export_mesh reads the same samples from a previous solution's mesh file (clamped to sizeMin/sizeMax, reported with its sha256, recorded in the handoff manifest) (the view is removed after generate, so no view is left behind). Refine where measure_mesh_deviation reports the worst error: sample that report's high-deviation region into sizes and regenerate in one pass — Parts, physical groups and the face-N correlation survive because the mesh is regenerated from CAD (unlike MMG field adaptation, which renumbers). Mesh sources and engine ftetwild ignore it with a warning; capped at 20000 samples (first N win).",
         "refinementRegions (optional, B-rep sources, gmsh engine) is a list of geometry-free size regions, each {kind: \"sphere\", center:[x,y,z], radius, sizeIn, thickness} | {kind: \"box\", min:[x,y,z], max:[x,y,z], sizeIn, thickness} | {kind: \"cylinder\", center:[x,y,z], axis:[x,y,z], radius, sizeIn}, plus an optional name: inside the region the mesh is requested at sizeIn, growing back to the global size over thickness (sphere and box; Gmsh's Cylinder field has no transition and axis is the HALF-length vector from the centre). Lengths are in model mm. Each region is a Gmsh Ball/Box/Cylinder field joined into the shared Min background, so Parts, physical groups and face-N correlation survive. The achieved mean tetrahedron edge is about 1.4x sizeIn (Gmsh's size convention, same as a Part meshSize), and a region only a couple of element sizes across barely refines -- use estimate_mesh_budget and measure_mesh_deviation, never trust sizeIn as a bound. A region wholly outside the model is reported in warnings and has no effect. Mesh sources and engine ftetwild ignore regions with a warning; engines octree, octreemesh, meshcad and meshiopp refuse them by name. Capped at 64 regions (first N win).",
         'engine "gmsh" (default) is the classifySurfaces/createGeometry/addSurfaceLoop/addVolume path — fast, but needs a watertight/manifold/well-oriented boundary. engine "ftetwild" is an alternative volume mesher (fTetWild) for a dirty mesh-format 3D source that Gmsh rejects or silently produces no elements for (holes, self-intersections, non-manifold edges) — meaningless for a B-rep source (exact geometry already) or dimension !== 3, both of which silently fall back to "gmsh" with a warning rather than erroring. Only dimension/sizeMax (mapped to fTetWild\'s own target-edge-length fraction), ftetwildEpsRel (its envelope size, also a bbox-diagonal fraction), ftetwildManifoldSurface (force a manifold boundary), ftetwildCoarsen (fewer, larger tets), and ftetwildDisableFiltering (skip interior filtering — returns a hull fill, NOT the part interior; inspection only) apply under "ftetwild" — sizeMin/algorithm2D/algorithm3D/elementOrder/elementShape/stlAngle are all ignored. repair_mesh honors the stored options (still forcing engine/dimension). generate_mesh\'s response reports engineUsed and any fallback warnings.',
         'engine "octree" is meshio++\'s octree: a conforming hex-dominant volume (hexahedra, pyramids and tetrahedra — the "templates" transition, which MDPA export accepts) fitted to the TESSELLATED skin, so it works on a B-rep source (tessellated on host OCCT) and on a mesh-format source alike. It is sized by octreeMaxLevel (1-6, default 4: a 3x4x5 block meshes to 3522 cells enclosing exactly its volume) and octreeSnap (default true; refused snaps are counted, never forced), NOT by sizeMax. It has no face correlation, so Parts, physical groups and SubModelParts are NOT preserved (Parts are ignored with a warning; the handoff manifest records a single unnamed region). A request it can never honor is refused by name rather than ignored: elementOrder 2, elementShape other than simplex, periodic and sizeField throw. optimize and Part settings are ignored with a named warning. dimension !== 3 falls back to "gmsh" with a warning. .geo_unrolled export is refused. generate_mesh reports octree {maxLevel, snap, transition, numSnapped, numRefused, elementMix{hexahedra,pyramids,tetrahedra}}; the node/element quality summary covers all three classes. octreeTransition "hanging" (default "templates") instead gives an ALL-hexahedra graded mesh whose hanging nodes are left in place and tied to their parent corners by multi-point constraints: block.stp at octreeMaxLevel 4 is 1450 hexahedra with 378 hanging nodes (252 on an edge midpoint, 126 on a face centre), recovered from the leaf grid and exact to round-off (a linear field imposed on the masters reproduces at every slave to ~1e-15). It never snaps (a snapped hanging node leaves its parent edge), so octreeSnap is ignored with a warning. generate_mesh then reports octree.constraints {hangingNodes, constraints (= hangingNodes x mpcVariables), chained, variables}; the constraints exist ONLY in Kratos MDPA export (mdpaElements/mdpaGeometries write one `Begin Constraints LinearMasterSlaveConstraint` block per variable and master count, plus a HangingNodes SubModelPart) — every other export format warns that they are lost (a non-conforming mesh), and check_mesh_quality scores the hanging nodes as ordinary nodes. mpcVariables (default DISPLACEMENT_X/Y/Z) names the Kratos variables tied.',
@@ -7371,9 +7372,73 @@ async function effectiveMeshOptions(modelPath: string, override: Partial<MeshOpt
  * function type (not an SDK type) so this file stays MCP-SDK-free. */
 export type ProgressCallback = (p: { progress: number; total?: number; message?: string }) => void;
 
+export interface SizeFieldFileFacts {
+  path: string;
+  field: string;
+  samples: number;
+  totalPoints: number;
+  sha256: string;
+}
+
+/**
+ * Reads a size-map file (roadmap "Size field from a previous solution") into
+ * `options.sizeField`: the file's points paired with one scalar point_data
+ * array, sizes clamped to the run's sizeMin/sizeMax bounds. The file wins
+ * over inline `options.sizeField` samples (with a warning) — two competing
+ * fields in one Min list would silently average the caller's intent away.
+ */
+async function resolveSizeFieldFile(
+  ctx: ToolContext,
+  file: { path: string; field?: string },
+  options: MeshOptions,
+  warnings: string[]
+): Promise<SizeFieldFileFacts> {
+  const filePath = path.resolve(file.path);
+  const route = routeFile(filePath);
+  if (!route || route.strategy !== "meshio") {
+    throw new Error(
+      `sizeFieldFile "${file.path}" does not route as a meshio++ mesh format — a size map is a mesh file carrying one scalar point_data array (e.g. .vtk/.med/.msh).`
+    );
+  }
+  if (route.format === "openfoam") {
+    throw new Error(`sizeFieldFile "${file.path}" is an OpenFOAM case — meshio++ surfaces no point data for it; export the field to a plain mesh file first.`);
+  }
+  const bytes = await readModelBytes(filePath);
+  const companions = await resolveMeshioCompanions(filePath, route.format, bytes);
+  let result: Awaited<ReturnType<typeof ctx.pipeline.readSizeFieldSamples>>;
+  try {
+    result = await ctx.pipeline.readSizeFieldSamples(bytes, route.format, file.field, path.basename(filePath), companions);
+  } catch (err) {
+    throw new Error(`sizeFieldFile "${file.path}": ${(err as Error).message ?? String(err)}`);
+  }
+  if (options.sizeField && options.sizeField.length > 0) {
+    warnings.push("sizeFieldFile replaces the inline options.sizeField samples for this run (the file's field wins).");
+  }
+  const lo = options.sizeMin > 0 ? options.sizeMin : 0;
+  const hi = options.sizeMax !== SIZE_MAX_SENTINEL ? options.sizeMax : Infinity;
+  let clamped = 0;
+  const samples = result.samples.map((s) => {
+    const size = Math.min(Math.max(s.size, lo), hi);
+    if (size !== s.size) clamped++;
+    return { point: s.point, size };
+  });
+  if (clamped > 0) warnings.push(`sizeFieldFile: ${clamped} sample size(s) clamped to [${lo || "0"}, ${hi === Infinity ? "sizeMax" : hi}].`);
+  if (result.samples.length < result.totalPoints) {
+    warnings.push(`sizeFieldFile: ${result.samples.length} of ${result.totalPoints} points carry a usable size (downsampled/skipped non-finite).`);
+  }
+  options.sizeField = samples;
+  return {
+    path: filePath,
+    field: result.fieldName,
+    samples: samples.length,
+    totalPoints: result.totalPoints,
+    sha256: createHash("sha256").update(bytes).digest("hex"),
+  };
+}
+
 export async function generateMeshTool(
   ctx: ToolContext,
-  params: { path: string; options?: Partial<MeshOptions> },
+  params: { path: string; options?: Partial<MeshOptions>; sizeFieldFile?: { path: string; field?: string } },
   onProgress?: ProgressCallback
 ) {
   const modelPath = params.path;
@@ -7388,6 +7453,9 @@ export async function generateMeshTool(
   const input = await resolveMeshInputHeadless(ctx, modelPath, route, warnings);
   const base = await effectiveMeshOptions(modelPath, params.options);
   const { parts, options } = await resolveMeshPartsAndOptionsHeadless(modelPath, input, base, warnings);
+  const sizeFieldFileFacts = params.sizeFieldFile
+    ? await resolveSizeFieldFile(ctx, params.sizeFieldFile, options, warnings)
+    : undefined;
   if (options.sizeMax === SIZE_MAX_SENTINEL) {
     warnings.push(
       "sizeMax is unset (unbounded sentinel) — Gmsh picks element sizes from the geometry alone; set a real sizeMax for predictable refinement."
@@ -7417,6 +7485,9 @@ export async function generateMeshTool(
     // "gmsh" — the reason is in `warnings` above, never a silent surprise).
     engineUsed: result.engineUsed,
     conformalApplied: result.conformalApplied,
+    // The size-map file this run steered by (samples + sha256 of the file),
+    // when `sizeFieldFile` was given — null otherwise.
+    sizeFieldFile: sizeFieldFileFacts ?? null,
     // Octree facts (level, snap counts, hex/pyramid/tet mix) — null for any
     // other engine. An octree mesh has no Parts or physical groups.
     octree: result.octree ?? null,
@@ -7677,7 +7748,7 @@ export function rewriteGeoMerge(text: string, xaoName: string): string {
 
 export async function exportMeshTool(
   ctx: ToolContext,
-  params: { path: string; format: string; outputPath: string; options?: Partial<MeshOptions>; unit?: string; manifest?: boolean; handoffPath?: string; deterministic?: boolean; ownerId?: string; requestId?: string; receiptPath?: string },
+  params: { path: string; format: string; outputPath: string; options?: Partial<MeshOptions>; unit?: string; manifest?: boolean; handoffPath?: string; deterministic?: boolean; sizeFieldFile?: { path: string; field?: string }; ownerId?: string; requestId?: string; receiptPath?: string },
   onProgress?: ProgressCallback
 ) {
   const modelPath = params.path;
@@ -7703,6 +7774,7 @@ export async function exportMeshTool(
   const input = await resolveMeshInputHeadless(ctx, modelPath, route, warnings, unit);
   const base = await effectiveMeshOptions(modelPath, params.options);
   const { parts, options } = await resolveMeshPartsAndOptionsHeadless(modelPath, input, base, warnings, unit);
+  if (params.sizeFieldFile) await resolveSizeFieldFile(ctx, params.sizeFieldFile, options, warnings);
   await persistResolvedOptions?.(options);
 
   // Same start/done-only scoping as generate_mesh — no mid-call hook exists.

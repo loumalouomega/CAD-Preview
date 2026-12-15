@@ -1,5 +1,6 @@
 import * as fs from "fs";
 import * as path from "path";
+import { createHash } from "node:crypto";
 // The gmsh-wasm package's default export is an async emscripten-style factory,
 // mirroring opencascade.js's raw factory shape (see occtService.ts) — pass the
 // wasm binary explicitly rather than letting it try to fetch() a filesystem path.
@@ -1573,6 +1574,10 @@ export interface HandoffFacts {
   meshcad?: MeshCadStats;
   /** meshio++ volume-chain facts — only set when `engineUsed === "meshiopp"`. */
   meshiopp?: MeshioppStats;
+  /** The size field this run steered by (sample count + sha256 of the sample
+   * list) — recorded so the manifest shows which solution a mesh was adapted
+   * to (roadmap "Size field from a previous solution"). */
+  sizeField?: { samples: number; hash: string };
 }
 
 /**
@@ -1656,6 +1661,9 @@ export async function computeHandoffFacts(
       ...(loaded.octreeMesh ? { octreeMesh: loaded.octreeMesh } : {}),
       ...(loaded.meshcad ? { meshcad: loaded.meshcad } : {}),
       ...(loaded.meshiopp ? { meshiopp: loaded.meshiopp } : {}),
+      ...(options.sizeField && options.sizeField.length > 0
+        ? { sizeField: { samples: options.sizeField.length, hash: createHash("sha256").update(JSON.stringify(options.sizeField)).digest("hex") } }
+        : {}),
     };
   } finally {
     if (tmpPath) {

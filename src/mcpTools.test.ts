@@ -756,6 +756,7 @@ function fakePipeline(overrides: Partial<Pipeline> = {}): Pipeline {
     scanToCad: vi.fn(async () => ({ kind: "constrain", facts: {}, warnings: [] })),
     registerMeshes: vi.fn(async () => ({ matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], initialRms: 0, rms: 0, iterations: 1, numPairs: 8, converged: true, warnings: [] })),
     readMeshioDataInfo: vi.fn(async () => []),
+    readSizeFieldSamples: vi.fn(async () => ({ fieldName: "size", totalPoints: 2, samples: [{ point: [0, 0, 0] as [number, number, number], size: 0.5 }, { point: [1, 0, 0] as [number, number, number], size: 2 }] })),
     readMeshioProvenance: vi.fn(async () => null),
     runMeshioOps: vi.fn(async () => ({ bytes: new Uint8Array([1, 2, 3]), steps: [], warnings: [] })),
     coarsenStlBoundary: vi.fn(async (_ext: string, bytes: Uint8Array) => ({ bytes, fromTriangles: 99904, toTriangles: 996, method: "mmgs" as const, hausd: 0.15, hausdFraction: 0.0043, iterations: 3, volumeDeltaPct: -1.5 })),
@@ -5009,6 +5010,46 @@ describe("mesh presets (save/list/apply)", () => {
 });
 
 describe("generate_mesh", () => {
+  it("sizeFieldFile: samples from the file (clamped) reach the pipeline, facts carry sha256", async () => {
+    const sizeMapPath = path.join(dir, "sizemap.vtk");
+    await fs.writeFile(sizeMapPath, "# vtk DataFile Version 3.0\nstub\n", "utf8");
+    const c = ctx(
+      fakePipeline({
+        readSizeFieldSamples: vi.fn(async () => ({
+          fieldName: "targetSize",
+          totalPoints: 3,
+          samples: [
+            { point: [0, 0, 0] as [number, number, number], size: 0.1 },
+            { point: [1, 0, 0] as [number, number, number], size: 0.5 },
+            { point: [2, 0, 0] as [number, number, number], size: 9 },
+          ],
+        })),
+      })
+    );
+    const result = await generateMeshTool(c, {
+      path: stpModel,
+      options: { sizeMax: 2, sizeMin: 0.2 },
+      sizeFieldFile: { path: sizeMapPath, field: "targetSize" },
+    });
+    expect(c.pipeline.readSizeFieldSamples).toHaveBeenCalledWith(
+      expect.any(Uint8Array),
+      "vtk",
+      "targetSize",
+      "sizemap.vtk",
+      []
+    );
+    const genCall = vi.mocked(c.pipeline.generateMesh).mock.lastCall!;
+    // Clamped to [sizeMin 0.2, sizeMax 2].
+    expect(genCall[2].sizeField).toEqual([
+      { point: [0, 0, 0], size: 0.2 },
+      { point: [1, 0, 0], size: 0.5 },
+      { point: [2, 0, 0], size: 2 },
+    ]);
+    expect(result.sizeFieldFile).toMatchObject({ field: "targetSize", samples: 3, totalPoints: 3 });
+    expect((result.sizeFieldFile as { sha256: string }).sha256).toMatch(/^[0-9a-f]{64}$/);
+    expect(result.warnings.join(" ")).toMatch(/2 sample size\(s\) clamped/);
+  });
+
   it("bakes edits to STEP bytes for B-rep sources and returns stats only", async () => {
     const c = ctx();
     await applyEditOps(c, { path: stpModel, ops: [{ op: "addBox", center: [0, 0, 0], size: [1, 1, 1] }] });

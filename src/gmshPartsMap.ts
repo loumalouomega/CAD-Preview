@@ -286,7 +286,7 @@ export async function applyPartsToGmshModel(
 
     let viewTag: number | null = null;
     if (sizeField.length > 0) {
-      const created = addPostViewField(gmsh, sizeField);
+      const created = addPostViewField(gmsh, sizeField, dimension);
       if (created !== null) {
         viewTag = created.viewTag;
         sizeFieldTags.push(created.fieldTag);
