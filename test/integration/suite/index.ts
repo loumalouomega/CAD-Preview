@@ -285,6 +285,27 @@ test("the extension is installed, activates, and registers its commands", async 
   }
 });
 
+test("l10n: bundle resolves in the launched locale (roadmap 5.2 probe step 2)", async () => {
+  const ext = vscode.extensions.getExtension(EXTENSION_ID);
+  assert(!!ext, "the extension is installed");
+  if (ext && !ext.isActive) await ext.activate();
+  // The es assertion only runs when the launcher was asked for es
+  // (CAD_PREVIEW_TEST_LOCALE=es); elsewhere the English source string is the
+  // expected resolution. NOTE (2026-12-15 probe): in this sandbox the test
+  // VS Code launches in "en" regardless (no es language pack available to
+  // download), so the es branch is currently unverifiable here — see 5.2.
+  const wantEs = process.env.CAD_PREVIEW_TEST_LOCALE === "es";
+  if (wantEs) {
+    assert(vscode.l10n.locale === "es", `vscode.l10n.locale is "es" (got "${vscode.l10n.locale}"; env.language=${vscode.env.language})`);
+  }
+  const text = vscode.l10n.t("SpaceMouse disconnected.");
+  assert(text === (wantEs ? "SpaceMouse desconectado." : "SpaceMouse disconnected."), `l10n.t resolves in locale (got "${text}")`);
+  // Manifest localisation is applied by the workbench UI layer (not API-visible);
+  // the raw packageJSON carries the %key% reference the nls files resolve.
+  const cmd = ext?.packageJSON?.contributes?.commands?.find((c: { command: string }) => c.command === "cad-preview.openSample");
+  assert(cmd?.title === "%cadPreview.openSample.title%", `manifest title externalised to %key% (got ${cmd?.title})`);
+});
+
 test("Connect an agent copies a registration snippet naming the installed MCP server", async () => {
   const ext = vscode.extensions.getExtension(EXTENSION_ID);
   assert(!!ext, "the extension is installed");

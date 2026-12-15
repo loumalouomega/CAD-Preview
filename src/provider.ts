@@ -604,7 +604,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
       ),
       vscode.commands.registerCommand("cad-preview.spaceMouseDisconnect", () => {
         disconnectSpaceMouse();
-        void vscode.window.showInformationMessage("SpaceMouse disconnected.");
+        void vscode.window.showInformationMessage(vscode.l10n.t("SpaceMouse disconnected."));
       }),
     ];
   }

@@ -25,6 +25,17 @@ async function main(): Promise<void> {
   // would inherit whatever folders a previous run left behind instead of the
   // workspace it assumes.
   const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "cad-preview-vscode-user-data-"));
+  // Roadmap 5.2 probe step 2: `--locale` alone does not reach the extension
+  // host in this harness (argv carries no locale); `argv.json` in the
+  // user-data dir is the documented locale source VS Code actually reads.
+  if (process.env.CAD_PREVIEW_TEST_LOCALE) {
+    fs.writeFileSync(path.join(userDataDir, "argv.json"), JSON.stringify({ locale: process.env.CAD_PREVIEW_TEST_LOCALE }));
+    fs.mkdirSync(path.join(userDataDir, "User"), { recursive: true });
+    fs.writeFileSync(
+      path.join(userDataDir, "User", "settings.json"),
+      JSON.stringify({ "workbench.displayLanguage": process.env.CAD_PREVIEW_TEST_LOCALE })
+    );
+  }
   // The window opens WITH a workspace folder (an empty staging root, deleted
   // with everything else afterwards). A window that starts with NO workspace
   // at all never delivers `updateWorkspaceFolders` to the extension host —
@@ -59,7 +70,14 @@ async function main(): Promise<void> {
       // If a launch ever fails here with `bad option: --extensionTestsPath=…`,
       // the cause is `ELECTRON_RUN_AS_NODE` leaking in from a VS Code integrated
       // terminal, NOT the arguments — see `run.mjs`, which strips it.
-      launchArgs: [launchRoot, `--user-data-dir=${userDataDir}`, "--enable-unsafe-swiftshader"],
+      launchArgs: [
+        launchRoot,
+        `--user-data-dir=${userDataDir}`,
+        "--enable-unsafe-swiftshader",
+        // Roadmap 5.2 probe step 2: CAD_PREVIEW_TEST_LOCALE=es launches the
+        // test VS Code in Spanish so the l10n case can assert resolution.
+        ...(process.env.CAD_PREVIEW_TEST_LOCALE ? [`--locale=${process.env.CAD_PREVIEW_TEST_LOCALE}`] : []),
+      ],
     });
   } finally {
     for (const dir of [userDataDir, launchRoot]) {

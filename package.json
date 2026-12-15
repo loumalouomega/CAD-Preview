@@ -241,7 +241,7 @@
       },
       {
         "command": "cad-preview.openSample",
-        "title": "CAD Preview: Open Sample…",
+        "title": "%cadPreview.openSample.title%",
         "icon": "$(library)"
       },
       {
