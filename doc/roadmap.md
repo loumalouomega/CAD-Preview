@@ -862,6 +862,7 @@ Section 4 was emptied and removed when its last probe closed; it is recreated he
   3. Re-run `gmsh-section4.ts`, `gmsh-boundary-layer.ts` and `gmsh-relocate3d.ts` on the new build.
 - **Decision gate:** per row, *pass* moves it out of Non-goals into Ready product work with its gate's numbers; *fail on native too* turns the row into an upstream Gmsh issue link and it stays.
 - **If admitted:** 3-D boundary layers on OCC solids (superseding the shipped prism-layer fill if it passes), a `Relocate3D` optimise mode, hex-dominant export if type 140 becomes describable.
+- **Triage result (2026-12-15, `scripts/probe/examples/gmsh-native-triage415.py` on native Gmsh 4.15.2): FAIL on all five — every gate reproduces upstream, so a newer gmsh-wasm build buys nothing here and steps 2–3 are not admitted.** Boundary layer: `geo.extrudeBoundaryLayer` accepts the OCC face and returns entities, but `generate(3)` yields tets only, no wedges. Type 140: `getElementProperties(140)` throws natively too ("Size of basis incompatible with element type"). `healShapes`: daratech goes 1 volume → 0 natively (block keeps 6 faces / 1 volume). `Relocate3D`: minSICN bit-identical before/after natively (0.026867 both runs, mean +0.0015). `setCompound`: the whole-model approximation errors natively ("Invalid exterior boundary mesh for parametrization"); the smooth-group harness was never committed, so row 5 remains untriaged in its precise form, with no evidence of a build-specific defect. Native-old (29726e7) was not built: native-new failing identically is the decision-relevant column. Filing upstream Gmsh issues for rows 1–4 is the maintainer's call.
 - **Out of scope:** forking Gmsh.
 
 ##### 4.19 Consistent edge counts across structured Parts {#structured-edge-counts}
@@ -1337,6 +1338,14 @@ Three groups, three different revival rules. Each says what would change our min
 - **`Relocate3D`** — unchanged: on `bull.stp` (diagonal / 15, Algorithm3D 1) the worst-element minSICN is bit-identical before and after (0.010410970049001995, two runs, mean +0.0019) while the `Netgen` control moves it (min 0.0398, mean 0.7553).
 - **`setCompound`** — not re-run: it needs the smooth-linked face-group harness, which was never committed, and the Gmsh commit is unchanged.
 - **Periodic pairs and the size callback** — still work (`gmsh-section4.ts`: 75 of 75 nodes matched; 16 658 callback calls).
+
+**Triage on native Gmsh 4.15.2, 2026-12-15** (`scripts/probe/examples/gmsh-native-triage415.py`, Python API; see [4.18](#newer-gmsh-wasm-build)):
+
+- **Boundary layers (row 1)** — `geo.extrudeBoundaryLayer` on the OCC bottom face of `block.stp` returns entities (incl. a volume), but `generate(3)` produces 1284 tets and no wedges. Upstream behaviour, not the build.
+- **Type 140 (row 2)** — `getElementProperties(140)` throws natively too. Upstream.
+- **`healShapes` (row 3)** — `daratech.stp` 1 volume → 0 natively (175 faces unchanged); `block.stp` intact. Upstream.
+- **`Relocate3D` (row 4)** — minSICN bit-identical before/after on `bull.stp` natively (mean +0.0015). Upstream no-op (or an unhooked pass upstream), not a stubbed WASM pass.
+- **`setCompound` (row 5)** — whole-model compound errors natively; the precise smooth-group harness was never committed, so this row is untriaged in its exact form. No build-specific evidence either way.
 
 ### Rejected scope
 
