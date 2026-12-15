@@ -594,6 +594,109 @@ test("overlays: crinkle cut checkbox enables only with tet data, and crossed cel
   assert(afterPlain && afterPlain.disabled === true, "a result without tets disables Crinkle cut again");
 });
 
+test("touch/pen: one-finger orbit, tap pick, pinch zoom (roadmap 5.10)", async (page) => {
+  await populate(page);
+  const shot = async () => (await shotWithoutToast(page, () => page.locator("#app").screenshot())).toString("base64");
+  const diffPixels = async (a, b) =>
+    page.evaluate(async ([b64a, b64b]) => {
+      const load = async (b64) => {
+        const bmp = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob());
+        const c = document.createElement("canvas");
+        c.width = bmp.width; c.height = bmp.height;
+        c.getContext("2d").drawImage(bmp, 0, 0);
+        return c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
+      };
+      const [da, db] = [await load(b64a), await load(b64b)];
+      let n = 0;
+      for (let i = 0; i < da.length; i += 4) {
+        if (Math.abs(da[i] - db[i]) > 12 || Math.abs(da[i + 1] - db[i + 1]) > 12 || Math.abs(da[i + 2] - db[i + 2]) > 12) n++;
+      }
+      return n;
+    }, [a, b]);
+  // Real touch pointers via CDP (synthetic PointerEvents die at
+  // OrbitControls' setPointerCapture — the id is not an active pointer).
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type, points) =>
+    cdp.send("Input.dispatchTouchEvent", { type, touchPoints: points.map(([x, y, id]) => ({ x, y, id })) });
+  const firePointer = async (type, x, y, _pointerType, pointerId = 1) => {
+    if (type === "pointerdown") await touch("touchStart", [[x, y, pointerId]]);
+    else if (type === "pointermove") await touch("touchMove", [[x, y, pointerId]]);
+    else await touch("touchEnd", []);
+  };
+  const centre = await page.evaluate(() => {
+    for (const cnv of document.querySelectorAll("#app canvas")) {
+      if (cnv.getContext("webgl2")) {
+        const r = cnv.getBoundingClientRect();
+        return [r.x + r.width / 2, r.y + r.height / 2];
+      }
+    }
+    const r = document.querySelector("#app canvas")?.getBoundingClientRect();
+    return r ? [r.x + r.width / 2, r.y + r.height / 2] : [0, 0];
+  });
+
+  await page.click("#select-menu");
+  await page.click("#sel-toggle");
+  await page.click('.sel-mode[data-mode="surface"]');
+  await page.click("#select-menu");
+  await sleep(150);
+  // Tap picks: a touch down/up at one point selects (inspector card appears).
+  // Centre of the default frame — the same point the mouse pick tests use.
+  // (Selection mode must be on first, same as for a mouse click.)
+  await page.evaluate(() => { window.__sent.length = 0; });
+  await touch("touchStart", [[centre[0], centre[1], 1]]);
+  await sleep(80);
+  await touch("touchEnd", []);
+  await sleep(600);
+  const picked = await page.evaluate(() =>
+    (window.__sent || []).some((m) => m.type === "entityFactsRequest" || m.type === "selectionChanged"));
+  assert(picked === true, "a touch tap picks the entity under it");
+
+  // Long-press opens the context menu (the touch equivalent of right-click).
+  await touch("touchStart", [[centre[0], centre[1], 1]]);
+  await sleep(900);
+  const ctxOpen = await page.evaluate(() => {
+    const m = document.getElementById("context-menu");
+    return m ? m.offsetParent !== null : false;
+  });
+  await touch("touchEnd", []);
+  assert(ctxOpen === true, "a touch long-press opens the context menu");
+  await page.keyboard.press("Escape");
+  await sleep(150);
+  await setPanelHidden(page, true);
+
+  // One-finger drag orbits.
+  const beforeDrag = await shot();
+  await firePointer("pointerdown", centre[0], centre[1], "touch");
+  await firePointer("pointermove", centre[0] + 90, centre[1] + 30, "touch");
+  await firePointer("pointerup", centre[0] + 90, centre[1] + 30, "touch");
+  await sleep(500);
+  const afterDrag = await shot();
+  const dragDiff = await diffPixels(beforeDrag, afterDrag);
+  assert(dragDiff > 1000, `a one-finger touch drag orbits (${dragDiff} changed pixels)`);
+
+  // Pen shares the mouse path in OrbitControls (pointerType !== 'touch' ->
+  // _onMouseDown); a CDP mouse drag stands in for it (synthetic pen pointers
+  // die at setPointerCapture like synthetic touch).
+  const beforePen = await shot();
+  await cdp.send("Input.dispatchMouseEvent", { type: "mousePressed", x: centre[0], y: centre[1], button: "left", buttons: 1, clickCount: 1 });
+  await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: centre[0] - 80, y: centre[1], button: "left", buttons: 1 });
+  await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: centre[0] - 80, y: centre[1], button: "left", buttons: 0, clickCount: 1 });
+  await sleep(500);
+  const penDiff = await diffPixels(beforePen, await shot());
+  assert(penDiff > 1000, `a pen-equivalent drag orbits (${penDiff} changed pixels)`);
+
+  // Pinch: two touches moving apart zoom (frame changes materially).
+  const beforePinch = await shot();
+  await touch("touchStart", [[centre[0] - 40, centre[1], 1]]);
+  await touch("touchStart", [[centre[0] - 40, centre[1], 1], [centre[0] + 40, centre[1], 2]]);
+  await touch("touchMove", [[centre[0] - 110, centre[1], 1], [centre[0] + 110, centre[1], 2]]);
+  await touch("touchEnd", []);
+  await sleep(600);
+  const pinchDiff = await diffPixels(beforePinch, await shot());
+  assert(pinchDiff > 1000, `a two-finger pinch changes the frame (${pinchDiff} changed pixels)`);
+  await setPanelHidden(page, false);
+});
+
 test("overlays: WebGL context loss and restore brings the scene back (roadmap 5.7)", async (page) => {
   await populate(page);
   await setPanelHidden(page, true);

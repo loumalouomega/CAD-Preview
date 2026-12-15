@@ -232,6 +232,9 @@ export class Viewer {
   private onContextMenu: ((r: PickResult, cssX: number, cssY: number, point: [number, number, number]) => void) | null = null;
   private onEmptyPick: (() => void) | null = null;
   private pointerDownPos: { x: number; y: number } | null = null;
+  /** Touch/pen long-press → context menu timer + fired latch (roadmap 5.10). */
+  private longPressTimer: ReturnType<typeof setTimeout> | null = null;
+  private longPressFired = false;
   private renderDirty = false;
   private lastFitSphere: FitSphere | null = null;
   private renderScheduler!: ReturnType<typeof createRenderScheduler>;
@@ -1937,6 +1940,9 @@ export class Viewer {
     if (this.hoverListenersAttached) return;
     this.hoverListenersAttached = true;
     this.renderer.domElement.addEventListener("pointermove", this.onHoverPointerMove);
+    this.renderer.domElement.addEventListener("pointermove", this.onLongPressMove);
+    this.renderer.domElement.addEventListener("pointercancel", this.cancelLongPress);
+    this.renderer.domElement.addEventListener("pointerleave", this.cancelLongPress);
     this.renderer.domElement.addEventListener("pointerleave", this.onHoverPointerLeave);
   }
 
@@ -3663,9 +3669,42 @@ export class Viewer {
   private onSelectPointerDown = (event: PointerEvent): void => {
     if (this.transformControls.dragging) return; // the gizmo owns this pointer interaction
     this.pointerDownPos = { x: event.clientX, y: event.clientY };
+    // Touch/pen long-press (roadmap 5.10): a stationary 500 ms hold opens the
+    // same context menu as right-click. Mouse pointers keep the real
+    // `contextmenu` path. Movement past 10px or release cancels (below).
+    if ((event.pointerType === "touch" || event.pointerType === "pen") && this.onContextMenu) {
+      const startX = event.clientX;
+      const startY = event.clientY;
+      this.longPressTimer = setTimeout(() => {
+        this.longPressTimer = null;
+        this.longPressFired = true;
+        this.onCanvasContextMenu({ clientX: startX, clientY: startY, preventDefault: () => undefined } as MouseEvent);
+      }, 500);
+    }
+  };
+
+  private onLongPressMove = (event: PointerEvent): void => {
+    if (!this.longPressTimer || !this.pointerDownPos) return;
+    if (Math.hypot(event.clientX - this.pointerDownPos.x, event.clientY - this.pointerDownPos.y) > 10) {
+      clearTimeout(this.longPressTimer);
+      this.longPressTimer = null;
+    }
+  };
+
+  private cancelLongPress = (): void => {
+    if (this.longPressTimer) {
+      clearTimeout(this.longPressTimer);
+      this.longPressTimer = null;
+    }
   };
 
   private onSelectPointerUp = (event: PointerEvent): void => {
+    this.cancelLongPress();
+    if (this.longPressFired) {
+      this.longPressFired = false;
+      this.pointerDownPos = null;
+      return; // the long-press already opened the menu; don't also pick
+    }
     const down = this.pointerDownPos;
     this.pointerDownPos = null;
     if (this.transformControls.dragging) return; // ditto — a gizmo drag-release must never also pick an entity

@@ -1118,6 +1118,7 @@ Section 4 was emptied and removed when its last probe closed; it is recreated he
 - **Probe (S):** with pointer-event simulation in `test:webview` and one real device, record what the current handlers do with touch input and what the smallest mapping change is.
 - **Decision gate:** *pass* — the four gestures work on the device with the mouse paths unchanged; ships. *Fail* — recorded with the conflicting handler.
 - **If admitted (S–M):** the gesture mapping, larger hit targets when the last pointer was touch, and a guide section.
+- **Probe + shipped 2026-12-15: PASS.** CDP touch events in `test:webview` (synthetic PointerEvents die at OrbitControls' `setPointerCapture`, so the probe drives real CDP touch pointers): one-finger drag orbits (63k changed pixels), two-finger pinch zooms/pans (472k), tap picks, pen shares the mouse path. Only long-press was missing — Chrome headless fires no `contextmenu` for a CDP touch hold — now shipped: a stationary 500 ms touch/pen hold opens the same context menu as right-click (movement >10px or release cancels; the release doesn't also pick). Bug-injected (timer never fires → menu absent, caught). No real-device check was possible here; the pen assertion uses the equivalent mouse path OrbitControls itself takes for pen.
 - **Out of scope:** a touch-first layout.
 
 ##### 5.11 Presentation captures {#presentation-captures}
