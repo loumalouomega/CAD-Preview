@@ -7148,9 +7148,10 @@ describe("FBX is display-only on the host", () => {
   });
 });
 
-describe("3MF is display-only on the host", () => {
-  // Every case also asserts the pipeline was never touched: a 3MF must be
-  // refused BY NAME before any host-side parser (built for another format) sees it.
+describe("3MF on the host (roadmap 4.17): meshio++ boundary for meshing/compare/mass, display-only refusals elsewhere", () => {
+  // meshio++ 21.0 reads 3MF, so meshing/compare/mass convert it through the
+  // meshio STL boundary (surfaceDerived); health/promote/repair/drawings/
+  // printability/save still refuse it BY NAME before any parser sees it.
   it("check_mesh_health returns supported:false", async () => {
     const c = ctx();
     const r = await checkMeshHealthTool(c, { path: threeMfModel });
@@ -7167,34 +7168,42 @@ describe("3MF is display-only on the host", () => {
     expect(c.pipeline.repairMesh).not.toHaveBeenCalled();
   });
 
-  it("compare_models returns supported:false and names display-only formats", async () => {
-    const c = ctx();
+  it("compare_models reads it via the meshio boundary side", async () => {
+    const pipeline = fakePipeline({
+      convertToStlBoundaryWithRegions: vi.fn(async () => ({ stlBytes: TWO_TET_BOUNDARY_STL })),
+    });
+    const c = ctx(pipeline);
     const r = await compareModelsTool(c, { pathA: threeMfModel, pathB: stlModel });
-    expect(r.supported).toBe(false);
-    expect(r.warnings.join(" ")).toMatch(/display-only/i);
-    expect(r.warnings.join(" ")).toMatch(/3mf/);
-    expect(c.pipeline.compareModels).not.toHaveBeenCalled();
+    expect(r.supported).toBe(true);
+    expect(r.sides?.A.kind).toBe("meshio");
+    expect(r.sides?.A.surfaceDerived).toBe(true);
+    expect(c.pipeline.compareModels).toHaveBeenCalled();
   });
 
-  it("get_mass_properties is unsupported without touching WASM", async () => {
-    const c = ctx();
+  it("get_mass_properties reads the boundary side (surfaceDerived), never the B-rep path", async () => {
+    const pipeline = fakePipeline({
+      convertToStlBoundaryWithRegions: vi.fn(async () => ({ stlBytes: TWO_TET_BOUNDARY_STL })),
+    });
+    const c = ctx(pipeline);
     const r = await getMassProperties(c, { path: threeMfModel });
-    expect(r.supported).toBe(false);
+    expect(r.supported).toBe(true);
+    expect(r.surfaceDerived).toBe(true);
+    expect(c.pipeline.convertToStlBoundaryWithRegions).toHaveBeenCalled();
     expect(c.pipeline.computeMassProperties).not.toHaveBeenCalled();
   });
 
-  it("load_model opens it with a display-only warning and no inventory", async () => {
+  it("load_model opens it with no display-only warning and no inventory", async () => {
     const r = await loadModel(ctx(), { path: threeMfModel });
     expect(r.format).toBe("3mf");
-    expect(r.warnings.join(" ")).toMatch(/3MF is display-only/);
+    expect(r.warnings.join(" ")).not.toMatch(/3MF is display-only/);
   });
 
-  it("save_model, the drawing tools and headless meshing refuse it by name", async () => {
+  it("save_model and the drawing tools refuse it by name; headless meshing accepts it", async () => {
     const c = ctx();
     await expect(saveModelTool(c, { path: threeMfModel })).rejects.toThrow(/3MF is display-only/);
     await expect(exportSvgSilhouetteTool(c, { path: threeMfModel, outputPath: path.join(dir, "o.svg") })).rejects.toThrow(/display-only formats/);
-    await expect(generateMeshTool(c, { path: threeMfModel })).rejects.toThrow(/display-only mesh format/);
-    expect(c.pipeline.generateMesh).not.toHaveBeenCalled();
+    await generateMeshTool(c, { path: threeMfModel });
+    expect(c.pipeline.generateMesh).toHaveBeenCalled();
   });
 });
 

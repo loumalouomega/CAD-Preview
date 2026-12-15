@@ -255,6 +255,47 @@ function unstageMeshioSource(m: MeshioApi, paths: readonly string[], extra: read
 }
 
 /**
+ * Declared length unit of a staged meshio++ read, in mm per source unit
+ * (probe 4.17: 3MF inch fixture reads field_data
+ * `meshio:length_unit` = 0.0254 m). Only applied where the caller needs
+ * mm (the 3MF host route); absent/garbled metadata means 1 (source units
+ * are taken as mm, matching every other meshio format's de-facto rule).
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function meshioLengthUnitScaleMm(mesh: any): number {
+  try {
+    const v = mesh?.field_data?.["meshio:length_unit"]?.["0"];
+    const metres = typeof v === "number" ? v : Number(v);
+    return Number.isFinite(metres) && metres > 0 ? metres * 1000 : 1;
+  } catch {
+    return 1;
+  }
+}
+
+/** Scales an STL soup (binary or ASCII, via parseStl) by `factor` and re-serializes as binary STL. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function scaleStlSoup(stlBytes: Uint8Array, factor: number): Uint8Array {
+  const soup = parseStl(stlBytes);
+  for (let i = 0; i < soup.length; i++) soup[i] *= factor;
+  const tris = Math.floor(soup.length / 9);
+  const out = new Uint8Array(84 + tris * 50);
+  const dv = new DataView(out.buffer);
+  dv.setUint32(80, tris, true);
+  for (let t = 0; t < tris; t++) {
+    const o = 84 + t * 50;
+    const a = t * 9;
+    const ux = soup[a + 3] - soup[a], uy = soup[a + 4] - soup[a + 1], uz = soup[a + 5] - soup[a + 2];
+    const vx = soup[a + 6] - soup[a], vy = soup[a + 7] - soup[a + 1], vz = soup[a + 8] - soup[a + 2];
+    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const nl = Math.hypot(nx, ny, nz);
+    if (nl > 0) { nx /= nl; ny /= nl; nz /= nl; }
+    dv.setFloat32(o, nx, true); dv.setFloat32(o + 4, ny, true); dv.setFloat32(o + 8, nz, true);
+    for (let k = 0; k < 9; k++) dv.setFloat32(o + 12 + k * 4, soup[a + k], true);
+  }
+  return out;
+}
+
+/**
  * Converts `sourceBytes` (a `meshioFormat`-format file) to an ASCII STL
  * boundary surface — the "funnel every meshio-only import through STL"
  * design that lets a meshio-imported document inherit the entire existing
@@ -293,6 +334,14 @@ export async function convertToStlBoundary(
     // SEPARATE parse, so this is one extra read on the native path — the price
     // of catching a boundary that silently lost part of the geometry.
     const sourceMesh = m.readMesh(primaryPath, meshioFormat);
+    // 3MF declares its unit (meshio:length_unit, metres): scale the read
+    // mesh to mm so every downstream path (extent guard, fallback
+    // extraction) works in mm; the native convertSurface path re-reads
+    // the file raw, so its STL soup is scaled at the return below.
+    const unitFactor = meshioFormat === "3mf" ? meshioLengthUnitScaleMm(sourceMesh) : 1;
+    if (unitFactor !== 1 && sourceMesh.points) {
+      for (let i = 0; i < sourceMesh.points.length; i++) sourceMesh.points[i] *= unitFactor;
+    }
     const sourceExtent = extentOf(sourceMesh.points, sourceMesh.dim);
     // A boundary surface is built from the mesh's OWN points — extraction
     // selects cells and linearizes them, it never moves a vertex — so its
@@ -335,13 +384,14 @@ export async function convertToStlBoundary(
     // fallback, which would reintroduce the same wrong geometry.
     if (converted) {
       const soup = parseStl(converted);
+      if (unitFactor !== 1) for (let i = 0; i < soup.length; i++) soup[i] *= unitFactor;
       // On a shell-only mesh the native converter can "succeed" with a fragment of the surface
       // (a Nastran CQUAD4/CTRIA3 deck came back as one facet, extent 2 of 6). Its cells already
       // are the surface, so discard the fragment and linearize them in place below.
       if (surfaceOnly && extentMismatches(soup, 3).length > 0) converted = undefined;
       else {
         assertCoversSource(soup, 3);
-        return converted;
+        return unitFactor !== 1 ? scaleStlSoup(converted, unitFactor) : converted;
       }
     }
     // `convertSurface` linearizes higher-order cells but does NOT split
@@ -1149,6 +1199,10 @@ export async function convertToStlBoundaryWithRegions(
       mesh = m.readMesh(primaryPath, meshioFormat);
     } finally {
       unstageMeshioSource(m, allPaths);
+    }
+    if (meshioFormat === "3mf") {
+      const f = meshioLengthUnitScaleMm(mesh);
+      if (f !== 1 && mesh.points) for (let i = 0; i < mesh.points.length; i++) mesh.points[i] *= f;
     }
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const cellRegions = ((mesh.regions ?? []) as any[]).filter((r) => r.kind === "cell");

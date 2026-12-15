@@ -963,7 +963,7 @@ export async function loadModel(ctx: ToolContext, params: { path: string }) {
           ? `, and the ${route.format === "stl" ? "raw STL" : "file's boundary surface (via meshio++)"} is meshable via generate_mesh.`
           : "."),
     ];
-    if (DISPLAY_ONLY_MESH_FORMATS.has(route.format)) {
+    if (DISPLAY_ONLY_MESH_FORMATS.has(route.format) && route.format !== "3mf") {
       warnings.push(
         `${route.format.toUpperCase()} is display-only: it opens and exports in the viewer, but the host has no triangle parser for it, so mass properties, inspect/measure, health, comparison, drawings, headless meshing and edit baking all refuse it. Export it to STL/OBJ/PLY/glTF first.`
       );
@@ -1183,7 +1183,7 @@ async function readMeshioBoundarySide(
     (b, f, name, comps) => ctx.pipeline.convertToStlBoundaryWithRegions(b, f, name, comps)
   );
   warnings.push(
-    `${route.format} is a meshio-only source: these facts come from the ${side.triangleCount}-triangle boundary surface meshio++ extracted (surface-derived; ` +
+    `${route.format} source read host-side via meshio++: these facts come from the ${side.triangleCount}-triangle boundary surface meshio++ extracted (surface-derived; ` +
       `${side.regionCount} cell region(s) correlated; boundary ${side.watertight ? "watertight" : "open"}), not from the source's volume cells.` +
       (side.watertight ? "" : " Volume is withheld because the boundary is open.")
   );
@@ -1205,7 +1205,7 @@ export async function getMassProperties(
     return {format: route.format, entityId: entityId ?? "whole-model", supported: true, ...properties, warnings};
   }
 
-  if (route.strategy === "meshio") {
+  if (route.strategy === "meshio" || route.format === "3mf") {
     const warnings: string[] = [];
     let side: MeshioBoundarySide;
     try {
@@ -1543,7 +1543,7 @@ export async function measureTool(
     return attachCoordSystem({format: route.format, supported: true, ...inspection.measure(params.from, params.to, params.axis), warnings});
   }
 
-  if (route.strategy === "meshio") {
+  if (route.strategy === "meshio" || route.format === "3mf") {
     const warnings: string[] = [];
     let side: MeshioBoundarySide;
     try {
@@ -2569,14 +2569,14 @@ export async function compareModelsTool(
   const routeA = requireRoute(params.pathA);
   const routeB = requireRoute(params.pathB);
 
-  const compareable = (route: typeof routeA) => route.strategy === "occt" || route.strategy === "meshio" || COMPARABLE_MESH_FORMATS.has(route.format);
+  const compareable = (route: typeof routeA) => route.strategy === "occt" || route.strategy === "meshio" || route.format === "3mf" || COMPARABLE_MESH_FORMATS.has(route.format);
   if (!compareable(routeA) || !compareable(routeB)) {
     return {
       formatA: routeA.format,
       formatB: routeB.format,
       supported: false,
       warnings: [
-        `compare_models supports STEP/IGES/BREP/CSG/SCAD, STL/OBJ/PLY/glTF, and meshio-only formats (compared as their meshio++ boundary surface). Display-only mesh formats (${[...DISPLAY_ONLY_MESH_FORMATS].join("/")}) open in the viewer but have no host-side parser — export them to STL/OBJ/PLY/glTF first.`,
+        `compare_models supports STEP/IGES/BREP/CSG/SCAD, STL/OBJ/PLY/glTF, meshio-only formats and 3MF (compared as their meshio++ boundary surface). Display-only mesh formats (dae/amf/usd/wrl/fbx) open in the viewer but have no host-side parser — export them to STL/OBJ/PLY/glTF first.`,
       ],
     };
   }
@@ -2589,7 +2589,7 @@ export async function compareModelsTool(
       if (!src.ok) throw new ScadUnavailableError(src.reason);
       return { source: { kind: "brep", bytes: src.bytes, format: src.format as BRepFormat, ops }, side: { kind: "brep", surfaceDerived: false } };
     }
-    if (route.strategy === "meshio") {
+    if (route.strategy === "meshio" || route.format === "3mf") {
       const side = await readMeshioBoundarySide(ctx, modelPath, route, warnings);
       return {
         // The boundary STL is the same triangle side the native STL path

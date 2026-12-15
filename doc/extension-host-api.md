@@ -766,7 +766,7 @@ const MESHIO_FORMATS: readonly CadFormat[]  // the 15 meshio-routed CadFormat me
 const AMBIGUOUS_MESHIO_EXTENSIONS: ReadonlyMap<string, string>  // extension -> caveat message; "msh" (also ANSYS/FreeFem), "inp" (also ANSYS APDL) and "bdf" (also X11 bitmap fonts) default to this codebase's own Gmsh/Abaqus/Nastran output, surfaced as a status/warning on open
 type MeshParseFormat = 'stl' | 'obj' | 'ply' | 'gltf'
 const COMPARABLE_MESH_FORMATS: ReadonlySet<CadFormat>  // = {stl, obj, ply, gltf}
-const DISPLAY_ONLY_MESH_FORMATS: ReadonlySet<CadFormat> // = {3mf, dae}: loaded by the webview only; every other `three` format is in the set above (pinned by a drift-guard test)
+const DISPLAY_ONLY_MESH_FORMATS: ReadonlySet<CadFormat> // = {3mf, dae, amf, usd, wrl, fbx}: loaded by the webview only; 3mf is additionally host-readable via meshio++ for meshing/compare/mass (pinned by a drift-guard test)
 function displayOnlyMeshMessage(format: CadFormat, what: string): string  // the one refusal wording every host-side gate uses
 ```
 

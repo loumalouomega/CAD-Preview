@@ -114,7 +114,7 @@ features:
 | OBJ    | `.obj`          | Three.js `OBJLoader`                   |
 | PLY    | `.ply`          | Three.js `PLYLoader`                   |
 | glTF   | `.gltf`, `.glb` | Three.js `GLTFLoader`                  |
-| 3MF    | `.3mf`          | Three.js `3MFLoader` (display-only on the host) |
+| 3MF    | `.3mf`          | Three.js `3MFLoader`; meshio++ on the host (meshing/compare/mass) |
 | Collada | `.dae`         | Three.js `ColladaLoader` (import-only; display-only on the host) |
 | AMF | `.amf`         | Three.js `AMFLoader` (import-only; display-only on the host) |
 | USD | `.usd` `.usda` `.usdc` `.usdz` | Three.js `USDLoader` (import-only; display-only on the host) |

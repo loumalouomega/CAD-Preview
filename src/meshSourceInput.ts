@@ -100,7 +100,7 @@ export function bakeWarnings(outcomes: OpOutcome[], messages: string[], total: n
 
 /** True for a route this module can resolve (everything but a B-rep source). */
 export function isMeshSourceRoute(route: FileRoute): boolean {
-  return route.strategy === "meshio" || route.format === "stl" || route.format === "obj" || route.format === "ply" || route.format === "gltf";
+  return route.strategy === "meshio" || route.format === "stl" || route.format === "obj" || route.format === "ply" || route.format === "gltf" || route.format === "3mf";
 }
 
 /**
@@ -129,7 +129,7 @@ export async function resolveMeshSourceInput(
     );
   }
   const notBaked =
-    route.strategy === "meshio"
+    route.strategy === "meshio" || route.format === "3mf"
       ? "the raw file's boundary surface is meshed"
       : `the raw ${route.format.toUpperCase()} file bytes are meshed`;
   let stlBytes: Uint8Array;
@@ -145,6 +145,12 @@ export async function resolveMeshSourceInput(
       stlBytes = await deps.convertToStlBoundary(bytes, route.format, baseName(sourcePath), companions);
     }
     stlBytes = (await bakeMeshSourceEdits(stlBytes, "stl", ops, deps, warnings, notBaked)) ?? stlBytes;
+  } else if (route.format === "3mf") {
+    // Host-readable display format (probe 4.17): meshio++ reads 3MF and
+    // convertToStlBoundary scales by its declared length unit to mm.
+    const bytes = await deps.readBytes();
+    const converted = await deps.convertToStlBoundary(bytes, "3mf", baseName(sourcePath), []);
+    stlBytes = (await bakeMeshSourceEdits(converted, "stl", ops, deps, warnings, notBaked)) ?? converted;
   } else if (route.format === "stl") {
     const raw = await deps.readBytes();
     stlBytes = (await bakeMeshSourceEdits(raw, "stl", ops, deps, warnings, notBaked)) ?? raw;

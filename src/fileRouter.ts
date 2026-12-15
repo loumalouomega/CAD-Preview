@@ -153,8 +153,11 @@ const EXTENSION_MAP: Record<string, FileRoute> = {
   ply: { strategy: "three", format: "ply" },
   gltf: { strategy: "three", format: "gltf" },
   glb: { strategy: "three", format: "gltf" },
-  // 3MF: loaded by three's `3MFLoader` in the webview only; display-only on
-  // the host (see DISPLAY_ONLY_MESH_FORMATS).
+  // 3MF: loaded by three's `3MFLoader` in the webview (colours preserved);
+  // ALSO host-readable via meshio++ since 21.0 (probe 4.17) — meshing,
+  // compare and mass/measure convert it through the meshio boundary with
+  // declared-unit scaling, while display-only refusals (health, drawings,
+  // printability) still refuse it by name via DISPLAY_ONLY_MESH_FORMATS.
   "3mf": { strategy: "three", format: "3mf" },
   // Collada: loaded by three's `ColladaLoader` in the webview only (DOM-
   // dependent); display-only on the host, import-only (no writer).

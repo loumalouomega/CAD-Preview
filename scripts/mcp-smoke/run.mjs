@@ -3394,9 +3394,9 @@ try {
     `check_mesh_health rejects a meshio-only source with a clear message, not a crash (got: ${JSON.stringify(vtkHealthRejected)})`
   );
 
-  // 3MF is DISPLAY-ONLY on the host: it opens in the viewer but has no host
-  // triangle parser, so every host-side consumer refuses it by name instead of
-  // falling into a parser built for another format.
+  // 3MF: display route in the viewer, but host-readable via meshio++ since
+  // 21.0 (probe 4.17) — meshing/compare/mass convert through the meshio
+  // boundary with declared-unit scaling; health/promote still refuse by name.
   {
     const threeMf = path.join(ROOT, "examples", "3MF", "cube.3mf");
     const health3mf = await call("check_mesh_health", { path: threeMf });
@@ -3407,11 +3407,16 @@ try {
     const promote3mf = await callTolerant("promote_mesh_to_brep", { path: threeMf, outputPath: path.join(dir, "from-3mf.step") });
     assert(/3mf has no host-side triangle-soup parser/i.test(promote3mf.error ?? ""), `promote_mesh_to_brep refuses a 3MF by name (got: ${JSON.stringify(promote3mf)})`);
     const compare3mf = await call("compare_models", { pathA: threeMf, pathB: path.join(ROOT, "examples", "STL", "cube.stl") });
-    assert(compare3mf.supported === false && /display-only/i.test((compare3mf.warnings ?? []).join(" ")), `compare_models refuses a 3MF and says display-only (got: ${JSON.stringify(compare3mf).slice(0, 240)})`);
+    assert(compare3mf.supported === true && compare3mf.sides?.A?.kind === "meshio", `compare_models reads a 3MF via its meshio++ boundary (got: ${JSON.stringify(compare3mf).slice(0, 240)})`);
+    const compare3mfSelf = await call("compare_models", { pathA: threeMf, pathB: threeMf });
+    assert(compare3mfSelf.diff?.matched?.length === 1 && Math.abs(compare3mfSelf.diff.matched[0].volumeDeltaPct) < 1e-6, `3MF cube matches itself through the boundary side (got: ${JSON.stringify(compare3mfSelf.diff?.matched)})`);
     const load3mf = await call("load_model", { path: threeMf });
-    assert(load3mf.format === "3mf" && /3MF is display-only/.test((load3mf.warnings ?? []).join(" ")), `load_model opens a 3MF with a display-only warning (got: ${JSON.stringify(load3mf).slice(0, 240)})`);
-    const mesh3mf = await callTolerant("generate_mesh", { path: threeMf });
-    assert(/display-only mesh format/i.test(mesh3mf.error ?? ""), `generate_mesh refuses a 3MF by name (got: ${JSON.stringify(mesh3mf).slice(0, 240)})`);
+    assert(load3mf.format === "3mf" && !/3MF is display-only/.test((load3mf.warnings ?? []).join(" ")), `load_model opens a 3MF without the display-only warning (got: ${JSON.stringify(load3mf).slice(0, 240)})`);
+    const mesh3mf = await call("generate_mesh", { path: threeMf, options: { sizeMax: 5 } });
+    assert(mesh3mf.nodeCount > 0 && mesh3mf.elementCount > 0, `generate_mesh meshes a 3MF host-side (got ${mesh3mf.nodeCount} nodes, ${mesh3mf.elementCount} elements)`);
+    // Declared-unit scaling: the inch fixture reads back at 25.4 mm.
+    const inchMass = await call("get_mass_properties", { path: path.join(ROOT, "examples", "3MF", "cube-inch.3mf") });
+    assert(inchMass.supported === true && inchMass.surfaceDerived === true && Math.abs(inchMass.volume - 25.4 ** 3) / 25.4 ** 3 < 1e-6, `inch 3MF mass is unit-scaled to mm (got volume ${inchMass.volume})`);
   }
 
   // Collada is DISPLAY-ONLY on the host exactly like 3MF: same refusals, by name.
