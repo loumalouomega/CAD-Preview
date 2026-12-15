@@ -6,6 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 
 ## [Unreleased]
 
+## [4.0.0] - 2026-12-15
 ### Added
 
 - **Constrained sketches, Phase 1 (roadmap 6.4).** Sketch constraints (coincident, horizontal/vertical, horizontal/vertical points, Δx/Δy/distance, equal length, fixed) are stored additively in the edits sidecar, referencing sketched ops (`addLine`/`addPoint`) by index + point slot. `solve_sketch` (123 tools) runs FreeCAD's PlaneGCS (`@salusoft89/planegcs`, LGPL-2.0-or-later, staged like the other WASM kernels) in the kernel worker over the FULL op list and reports status, degrees of freedom, fully-constrained flag and the conflicting/redundant constraints named by description; a clean solve writes the solved numbers back into the ops' own fields (expression-bound components count as fixed and are never overwritten) and persists the sidecar, while a conflicting sketch is reported and left untouched. `apply_edit_ops` carries the constraint list. The Sketch constraints panel (Advanced ▸ Analysis, shown only when constraints exist) lists them with their last state and a Solve button. Phase 1 is XY-planar (one shared Z); plane-local solving, arcs/circles and click-to-place dragging are later phases. Verified live: a slightly-off 10×6 rectangle solves fully constrained (DOF 0) anchored at its fixed corner, and a 10-vs-12 Δx pair reports conflicts [8, 9] with ops unchanged (`mcp:smoke` pins both).
@@ -1315,7 +1316,8 @@ This release republishes v1.9.0's full changelog (below) unchanged; v1.9.0 itsel
 
 - Initial release: read-only 3D preview for CAD and mesh files (STEP, IGES, BREP, STL, OBJ, PLY, glTF) inside a VS Code custom editor, using OpenCascade.js (OCCT WASM) in the extension host for B-rep formats and Three.js in the webview for rendering.
 
-[Unreleased]: https://github.com/loumalouomega/CAD-Preview/compare/v3.47.0...HEAD
+[Unreleased]: https://github.com/loumalouomega/CAD-Preview/compare/v4.0.0...HEAD
+[4.0.0]: https://github.com/loumalouomega/CAD-Preview/compare/v3.47.0...v4.0.0
 [3.47.0]: https://github.com/loumalouomega/CAD-Preview/compare/v3.46.0...v3.47.0
 [3.46.0]: https://github.com/loumalouomega/CAD-Preview/compare/v3.45.0...v3.46.0
 [3.45.0]: https://github.com/loumalouomega/CAD-Preview/compare/v3.44.0...v3.45.0
