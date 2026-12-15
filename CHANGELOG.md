@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 
 ## [Unreleased]
 
+## [4.1.0] - 2026-12-15
+
 ### Added
 
 - **On-canvas parameter handle for extrude length (roadmap 5.5).** The Extrude form now shows a draggable knob on the extrusion axis at the selected profile: dragging it updates the `Length` field live (with a value box at the knob, grid snap honoured) and Apply commits the dragged value through the existing form path. Like the transform gizmo it is a proxy preview — no kernel replay per drag step (the 5.5 probe's ~100 ms round trip was the hosted-replay preview, now bypassed during the drag). Verified live against the bull fixture: 26 field updates tracking a continuous drag (max 21 ms gap at CDP cadence) and Apply posting exactly the dragged length.
@@ -1329,7 +1331,8 @@ This release republishes v1.9.0's full changelog (below) unchanged; v1.9.0 itsel
 
 - Initial release: read-only 3D preview for CAD and mesh files (STEP, IGES, BREP, STL, OBJ, PLY, glTF) inside a VS Code custom editor, using OpenCascade.js (OCCT WASM) in the extension host for B-rep formats and Three.js in the webview for rendering.
 
-[Unreleased]: https://github.com/loumalouomega/CAD-Preview/compare/v4.0.0...HEAD
+[Unreleased]: https://github.com/loumalouomega/CAD-Preview/compare/v4.1.0...HEAD
+[4.1.0]: https://github.com/loumalouomega/CAD-Preview/compare/v4.0.0...v4.1.0
 [4.0.0]: https://github.com/loumalouomega/CAD-Preview/compare/v3.47.0...v4.0.0
 [3.47.0]: https://github.com/loumalouomega/CAD-Preview/compare/v3.46.0...v3.47.0
 [3.46.0]: https://github.com/loumalouomega/CAD-Preview/compare/v3.45.0...v3.46.0
