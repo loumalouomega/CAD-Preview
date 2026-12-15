@@ -15,6 +15,10 @@ export const runtimePackages = [
     files: ["package.json", "src/index.mjs", "THIRD_PARTY_NOTICES.md", "dist/meshioplusplus_wasm_full.mjs", "dist/meshioplusplus_wasm_full.wasm"],
   },
   {
+    name: "@salusoft89/planegcs", directory: "planegcs",
+    files: ["package.json", "dist/index.js", "dist/planegcs_dist/constraint_param_index.js", "dist/planegcs_dist/constraints.js", "dist/planegcs_dist/enums.js", "dist/planegcs_dist/gcs_system.js", "dist/planegcs_dist/gcs_system_mock.js", "dist/planegcs_dist/id.js", "dist/planegcs_dist/planegcs.js", "dist/planegcs_dist/planegcs.wasm", "dist/sketch/emsc_vectors.js", "dist/sketch/gcs_wrapper.js", "dist/sketch/geom_params.js", "dist/sketch/sketch_index.js", "dist/sketch/sketch_primitive.js"],
+  },
+  {
     name: "float-tetwild-wasm", directory: "ftetwild",
     files: ["package.json", "index.js", "dist/floattetwild.serial.mjs", "dist/floattetwild.serial.wasm",
       "dist/floattetwild.threaded.mjs", "dist/floattetwild.threaded.wasm",

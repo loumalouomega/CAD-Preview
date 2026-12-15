@@ -151,6 +151,7 @@ import {
   checkCurvatureTool,
   unfoldSheetMetalTool,
   findSymmetryTool,
+  solveSketchTool,
   generateMeshTool,
   exportMeshTool,
   cadJobStatusTool,
@@ -2035,7 +2036,7 @@ server.registerTool(
   "get_state",
   {
     description:
-      "Read the model's sidecar state without loading geometry: the edit-op stack (indexed, with descriptions), parametric variables (with evaluated values), parts, and mesh options. `revisions` holds a content fingerprint per sidecar (edits, parts, layers, planes, annotations, mesh): pass one as `expectedRevision` to a write tool (apply_edit_ops, naca_section, wing_from_sections, run_parametric_script, remove_edit_op, set_variables, set_part, set_plane, set_layer, assign_layer, pin_annotation, set_mesh_options, apply_mesh_preset, create_wake_region) and the write is refused with code stale-revision if that sidecar changed in the meantime. Every such write returns its new `revision`.",
+      "Read the model's sidecar state without loading geometry: the edit-op stack (indexed, with descriptions), parametric variables (with evaluated values), parts, and mesh options. `revisions` holds a content fingerprint per sidecar (edits, parts, layers, planes, annotations, mesh): pass one as `expectedRevision` to a write tool (apply_edit_ops, naca_section, wing_from_sections, run_parametric_script, remove_edit_op, set_variables, set_part, set_plane, set_layer, assign_layer, pin_annotation, set_mesh_options, apply_mesh_preset, create_wake_region, solve_sketch) and the write is refused with code stale-revision if that sidecar changed in the meantime. Every such write returns its new `revision`.",
     inputSchema: { path: modelPath },
   },
   wrap((args: { path: string }) => getState(args))
@@ -2045,10 +2046,10 @@ server.registerTool(
   "apply_edit_ops",
   {
     description:
-      "Validate and append edit operations to the model's op stack (persisted to <model>.edits.json — this call never writes the CAD file itself; the VS Code extension replays the same sidecar. Use save_model separately to bake the tail into the source). Returns a per-op accept/reject report and, for B-rep sources, the post-replay entity inventory (topology-changing ops renumber face/edge ids). Use dryRun to validate without persisting.",
-    inputSchema: { path: modelPath, ops: rawOps, dryRun: z.boolean().optional() },
+      "Validate and append edit operations to the model's op stack (persisted to <model>.edits.json — this call never writes the CAD file itself; the VS Code extension replays the same sidecar. Use save_model separately to bake the tail into the source). Returns a per-op accept/reject report and, for B-rep sources, the post-replay entity inventory (topology-changing ops renumber face/edge ids). Use dryRun to validate without persisting. Optional `sketchConstraints` replaces the sidecar's sketch constraint list (roadmap 6.4 Phase 1; indices are into the FULL op list — kinds: coincident/horizontal/vertical/horizontalPoints/verticalPoints/distanceX/distanceY/distance ({kind,a:{op,at},b:{op,at},value}), equalLength ({kind,a:{op},b:{op}}), fixed ({kind,at:{op,at}}); `at` is start/end for addLine, position for addPoint) — solve them with solve_sketch. Omit to keep the stored list; pass [] to clear.",
+    inputSchema: { path: modelPath, ops: rawOps, dryRun: z.boolean().optional(), sketchConstraints: z.array(z.looseObject({})).optional() },
   },
-  wrap((args: { path: string; ops: Array<Record<string, unknown>>; dryRun?: boolean }) => applyEditOps(ctx, args))
+  wrap((args: { path: string; ops: Array<Record<string, unknown>>; dryRun?: boolean; sketchConstraints?: Array<Record<string, unknown>> }) => applyEditOps(ctx, args))
 );
 
 server.registerTool(
@@ -2728,6 +2729,20 @@ server.registerTool(
     inputSchema: { path: modelPath },
   },
   wrap((args: { path: string }) => findSymmetryTool(ctx, args))
+);
+
+server.registerTool(
+  "solve_sketch",
+  {
+    description:
+      "Solve the model's sketch constraints (roadmap 'Constrained 2D sketches', Phase 1) over its sketched ops (addLine/addPoint points) with FreeCAD's PlaneGCS, in the kernel worker. Reports facts: solver status (0 success, 1 converged, 2 failed, 3 invalid), degrees of freedom, fully-constrained flag, and the conflicting/redundant/partially-redundant constraint indices named by description — the verdict is yours. On a clean solve the solved coordinates are written back into the ops' own numeric fields and persisted to the edits sidecar (applied:true); a conflicting sketch is reported and left untouched; an expression-bound field counts as fixed and is never overwritten. Constraints come from the `constraints` parameter when supplied (kinds: coincident/horizontal/vertical/horizontalPoints/verticalPoints/distanceX/distanceY/distance ({kind,a:{op,at},b:{op,at},value}), equalLength ({kind,a:{op},b:{op}}), fixed ({kind,at:{op,at}}); `op` indexes the FULL op list, `at` is start/end for addLine, position for addPoint), else from the sidecar list carried by apply_edit_ops. Phase 1 is XY-planar: referenced points must share one Z, else supported:false with the reason. dryRun reports without persisting. Writes the edits sidecar only — never the CAD source (pass expectedRevision like other edits writes).",
+    inputSchema: {
+      path: modelPath,
+      constraints: z.array(z.looseObject({})).optional().describe("Constraint list to solve instead of the sidecar's (validated like ops; malformed entries dropped and reported)"),
+      dryRun: z.boolean().optional().describe("Report only — do not persist solved numbers (default false)"),
+    },
+  },
+  wrap((args: { path: string; constraints?: Array<Record<string, unknown>>; dryRun?: boolean }) => solveSketchTool(ctx, args))
 );
 
 const presetLibraryPath = z.string().describe("Absolute path to the mesh-preset library JSON file (you name it; it is created on first save)");

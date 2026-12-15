@@ -63,6 +63,7 @@ import { extractFlowVolumeModel } from "./flowVolume";
 import { computeCurvature } from "./curvature";
 import { computeSymmetry } from "./massProperties";
 import { unfoldSheetMetal } from "./sheetMetal";
+import { solveSketch } from "./sketchSolver";
 import { recognizePrimitives } from "./primitiveReport";
 import { fitMeshRegion } from "./meshRegionFit";
 import { measureScan, deviationScan, alignScan, surfaceSections, surfaceEdit, scanToCad } from "./meshioScan";
@@ -216,6 +217,7 @@ const handlers: Record<keyof DocumentPipeline, Handler> = {
   computeCurvature: computeCurvature as Handler,
   computeSymmetry: computeSymmetry as Handler,
   unfoldSheetMetal: unfoldSheetMetal as Handler,
+  solveSketch: solveSketch as Handler,
   readMeshioFieldValues: readMeshioFieldValues as Handler,
   checkMeshHealth: checkMeshHealth as Handler,
   checkBrepHealth: checkBrepHealth as Handler,

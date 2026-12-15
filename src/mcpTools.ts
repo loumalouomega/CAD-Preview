@@ -71,7 +71,7 @@ function assertNoConfigSuppression(r: { configSuppressed: number[]; activeConfig
   }
 }
 
-async function readEditsResolved(modelPath: string): Promise<{ ops: EditOp[]; fullOps: EditOp[]; variables: ParamVariable[]; bakedThrough: number; configurations: Configuration[]; activeConfiguration: string | null; configSuppressed: number[] }> {
+async function readEditsResolved(modelPath: string): Promise<{ ops: EditOp[]; fullOps: EditOp[]; variables: ParamVariable[]; bakedThrough: number; configurations: Configuration[]; activeConfiguration: string | null; configSuppressed: number[]; sketchConstraints: import("./sketchConstraints").SketchConstraint[] }> {
   const parsed = await readEditsRaw(modelPath);
   const bakedThrough = parsed.bakedThrough;
   const configurations = parsed.configurations ?? [];
@@ -98,9 +98,9 @@ async function readEditsResolved(modelPath: string): Promise<{ ops: EditOp[]; fu
     // pre-watermark documents behave byte-for-byte as before); `fullOps`
     // keeps display/index/persist semantics for history, stackLength,
     // outcome offsets and sidecar writes.
-    return { ops: replayTail(applySuppression(fullOps, effective), bakedThrough), fullOps, variables: parsed.variables, bakedThrough, configurations, activeConfiguration, configSuppressed: tailSuppressed(effective, bakedThrough) };
+    return { ops: replayTail(applySuppression(fullOps, effective), bakedThrough), fullOps, variables: parsed.variables, bakedThrough, configurations, activeConfiguration, configSuppressed: tailSuppressed(effective, bakedThrough), sketchConstraints: parsed.sketchConstraints ?? [] };
   } catch {
-    return { ops: replayTail(applySuppression(parsedOps, effective), bakedThrough), fullOps: parsedOps, variables: parsed.variables, bakedThrough, configurations, activeConfiguration, configSuppressed: tailSuppressed(effective, bakedThrough) };
+    return { ops: replayTail(applySuppression(parsedOps, effective), bakedThrough), fullOps: parsedOps, variables: parsed.variables, bakedThrough, configurations, activeConfiguration, configSuppressed: tailSuppressed(effective, bakedThrough), sketchConstraints: parsed.sketchConstraints ?? [] };
   }
 }
 import { AsyncLocalStorage } from "async_hooks";
@@ -320,6 +320,7 @@ import {
   geoScriptPath,
   saveJournalPath,
 } from "./mcpSidecars";
+import { validateSketchConstraints, describeSketchConstraint, type SketchConstraint } from "./sketchConstraints";
 import { revisionsOf } from "./mcpRevision";
 import {
   beginSave,
@@ -441,6 +442,7 @@ export interface Pipeline {
   computeCurvature: typeof import("./curvature").computeCurvature;
   computeSymmetry: typeof import("./massProperties").computeSymmetry;
   unfoldSheetMetal: typeof import("./sheetMetal").unfoldSheetMetal;
+  solveSketch: typeof import("./sketchSolver").solveSketch;
 }
 
 export interface ToolContext {
@@ -4663,7 +4665,7 @@ function rebindWarningText(
 
 export async function applyEditOps(
   ctx: ToolContext,
-  params: { path: string; ops: unknown[]; dryRun?: boolean }
+  params: { path: string; ops: unknown[]; dryRun?: boolean; sketchConstraints?: unknown[] }
 ) {
   const modelPath = params.path;
   const route = requireRoute(modelPath);
@@ -4714,9 +4716,17 @@ export async function applyEditOps(
   warnings.push(...variableResolved.issues.filter((i) => /addParametricCurve/.test(i)));
   const { ops: resolvedNewOps } = resolvePlaneRefs(variableResolved.ops, planesForWrite);
   warnings.push(...dimensionIssues(accepted, current.variables));
-  if (!params.dryRun && accepted.length > 0) {
+  // Sketch constraints (roadmap 6.4 Phase 1): carried when supplied —
+  // validated like ops, persisted additively; omitted keeps the stored list.
+  const carriedConstraints = params.sketchConstraints !== undefined
+    ? validateSketchConstraints(params.sketchConstraints) ?? []
+    : undefined;
+  if (carriedConstraints !== undefined && carriedConstraints.length !== (validateSketchConstraints(params.sketchConstraints)?.length ?? 0)) {
+    warnings.push("Some supplied sketchConstraints were malformed and dropped.");
+  }
+  if (!params.dryRun && (accepted.length > 0 || carriedConstraints !== undefined)) {
     // Persist the FULL list (baked prefix included); the watermark rides along.
-    await writeEdits(modelPath, resolvedNewOps, current.variables, current.bakedThrough);
+    await writeEdits(modelPath, resolvedNewOps, current.variables, current.bakedThrough, undefined, carriedConstraints);
   }
 
   let model = null;
@@ -7033,6 +7043,74 @@ export async function findSymmetryTool(ctx: ToolContext, params: { path: string 
     centreOfMass: result.centreOfMass,
     planes: result.planes,
     warnings: [...warnings, ...result.warnings],
+  };
+}
+
+// ---------------------------------------------------------------------------
+// solve_sketch (roadmap "Constrained 2D sketches", Phase 1)
+//
+// Solves the sidecar's sketch constraints (or a supplied list) over the
+// sketched ops with PlaneGCS in the kernel worker. Facts: status, DOF,
+// fully-constrained flag, and the conflicting/redundant constraint indices
+// described by name. On a clean solve the solved numbers are written back
+// into the ops (persisted); a conflicting sketch is reported and left
+// untouched. dryRun reports without persisting. The CAD source is never
+// written — only the edits sidecar.
+
+export async function solveSketchTool(
+  ctx: ToolContext,
+  params: { path: string; constraints?: unknown[]; dryRun?: boolean }
+) {
+  const modelPath = path.resolve(params.path);
+  requireRoute(modelPath);
+  const warnings: string[] = [];
+  const current = await readEditsResolved(modelPath);
+  const supplied = params.constraints !== undefined ? validateSketchConstraints(params.constraints) : undefined;
+  if (params.constraints !== undefined && supplied === undefined) {
+    return {
+      supported: false as const,
+      reason: "supplied constraints are all malformed (see the constraint kinds in the tool description)",
+      constraints: [] as Array<{ index: number; description: string }>,
+      report: null,
+      skipped: [] as Array<{ index: number; reason: string }>,
+      applied: false,
+      warnings,
+    };
+  }
+  const constraints: SketchConstraint[] = supplied ?? current.sketchConstraints;
+  const described = constraints.map((c, index) => ({ index, description: describeSketchConstraint(c) }));
+  if (constraints.length === 0) {
+    return {
+      supported: false as const,
+      reason: "no sketch constraints on this model (pass `constraints` or persist some via apply_edit_ops)",
+      constraints: described,
+      report: null,
+      skipped: [] as Array<{ index: number; reason: string }>,
+      applied: false,
+      warnings,
+    };
+  }
+  const result = await ctx.pipeline.solveSketch?.({ ops: current.fullOps, constraints });
+  if (!result) throw new Error("Sketch solving is unavailable in this pipeline.");
+  const clean = result.supported && (result.report.status === 0 || result.report.status === 1) && result.report.conflicts.length === 0;
+  let applied = false;
+  if (clean && !params.dryRun) {
+    await writeEdits(modelPath, result.ops, current.variables, current.bakedThrough, undefined, constraints);
+    applied = true;
+  } else if (clean && params.dryRun) {
+    warnings.push("dryRun: solved numbers were not persisted.");
+  }
+  for (const s of result.skipped) {
+    warnings.push(`constraint ${s.index} (${described[s.index]?.description ?? "?"}): skipped — ${s.reason}`);
+  }
+  return {
+    supported: result.supported,
+    ...(result.reason ? { reason: result.reason } : {}),
+    constraints: described,
+    report: result.report,
+    skipped: result.skipped,
+    applied,
+    warnings,
   };
 }
 

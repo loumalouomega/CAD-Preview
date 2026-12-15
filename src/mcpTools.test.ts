@@ -95,6 +95,7 @@ import {
   checkCurvatureTool,
   unfoldSheetMetalTool,
   findSymmetryTool,
+  solveSketchTool,
   pinAnnotation,
   saveMeshPreset,
   listMeshPresets,
@@ -108,6 +109,7 @@ import {
 } from "./mcpTools";
 import { readEdits, readParts, writeParts, readLayers, readAnnotations, readPlanes, writeAnnotations, writeEdits, editsSidecarPath, geoScriptPath, partsSidecarPath, layersSidecarPath, annotationsSidecarPath, planesSidecarPath } from "./mcpSidecars";
 import type { EditOp } from "./editOps";
+import type { SketchConstraint } from "./sketchConstraints";
 import { MESH_EXPORT_FORMATS } from "./meshExportFormats";
 import { BREP_ONLY_OPS, TOPOLOGY_CHANGING_OPS } from "./editOps";
 import { DEFAULT_MESH_OPTIONS } from "./meshOptions";
@@ -799,6 +801,12 @@ function fakePipeline(overrides: Partial<Pipeline> = {}): Pipeline {
     extractFlowVolumeModel: vi.fn(async () => FAKE_FLOW_VOLUME_RESULT),
     computeCurvature: vi.fn(async () => FAKE_CURVATURE_RESULT),
     unfoldSheetMetal: vi.fn(async () => FAKE_SHEET_RESULT),
+    solveSketch: vi.fn(async (input: { ops: readonly unknown[] }) => ({
+      supported: true,
+      ops: input.ops,
+      report: { status: 0, dof: 0, fullyConstrained: true, conflicts: [], redundant: [], partiallyRedundant: [], solveMs: 1 },
+      skipped: [],
+    })),
     computeSymmetry: vi.fn(async () => FAKE_SYMMETRY_RESULT),
     ...overrides,
   } as Pipeline;
@@ -4907,6 +4915,52 @@ describe("find_symmetry", () => {
     const result = await findSymmetryTool(ctx(pipeline), { path: stlModel });
     expect(result.supported).toBe(false);
     expect(pipeline.computeSymmetry).not.toHaveBeenCalled();
+  });
+});
+
+describe("solve_sketch", () => {
+  const oneFixed = [{ kind: "fixed", at: { op: 0, at: "start" } }];
+
+  it("reports supported:false with no constraints and never calls the pipeline", async () => {
+    const pipeline = fakePipeline();
+    const result = await solveSketchTool(ctx(pipeline), { path: stpModel });
+    expect(result.supported).toBe(false);
+    expect(pipeline.solveSketch).not.toHaveBeenCalled();
+  });
+
+  it("persists solved ops + supplied constraints on a clean solve", async () => {
+    const pipeline = fakePipeline();
+    const result = await solveSketchTool(ctx(pipeline), { path: stpModel, constraints: oneFixed });
+    expect(result.supported).toBe(true);
+    expect(result.applied).toBe(true);
+    expect(result.report?.dof).toBe(0);
+    expect(result.report?.fullyConstrained).toBe(true);
+    expect(result.constraints).toEqual([{ index: 0, description: "fixed op0.start" }]);
+    const sidecar = JSON.parse(await fs.readFile(editsSidecarPath(stpModel), "utf8")) as { sketchConstraints?: unknown[] };
+    expect(sidecar.sketchConstraints).toEqual(oneFixed);
+  });
+
+  it("does not persist on a conflicted solve and names it", async () => {
+    const pipeline = fakePipeline({
+      solveSketch: vi.fn(async (input: { ops: readonly EditOp[]; constraints: readonly SketchConstraint[] }): Promise<import("./sketchSolver").SketchSolveResult> => ({
+        supported: true,
+        ops: [...input.ops],
+        report: { status: 2, dof: 1, fullyConstrained: false, conflicts: [0], redundant: [], partiallyRedundant: [], solveMs: 1 },
+        skipped: [],
+      })),
+    });
+    const result = await solveSketchTool(ctx(pipeline), { path: stpModel, constraints: oneFixed });
+    expect(result.applied).toBe(false);
+    expect(result.report?.conflicts).toEqual([0]);
+    await expect(fs.stat(editsSidecarPath(stpModel))).rejects.toThrow();
+  });
+
+  it("dryRun reports a clean solve without persisting", async () => {
+    const pipeline = fakePipeline();
+    const result = await solveSketchTool(ctx(pipeline), { path: stpModel, constraints: oneFixed, dryRun: true });
+    expect(result.applied).toBe(false);
+    expect(result.warnings.join(" ")).toMatch(/dryRun/);
+    await expect(fs.stat(editsSidecarPath(stpModel))).rejects.toThrow();
   });
 });
 

@@ -412,6 +412,17 @@ export function viewerBodyHtml(): string {
         </div>
         <div id="curvature-body"></div>
       </div>
+      <div id="sketch-panel" class="side-section" hidden>
+        <div id="sketch-header" class="panel-header">
+          <button class="panel-chevron" type="button" aria-expanded="true" title="Collapse section">${glyph("chevronDown")}</button>
+          <span class="panel-icon" aria-hidden="true">${glyph("link")}</span>
+          <span id="sketch-title" class="panel-title">Sketch constraints</span>
+          <div id="sketch-actions">
+            <button id="sketch-solve" title="Solve the sketch constraints (PlaneGCS). A clean solve writes the numbers back into the ops; conflicts are named and nothing is written.">Solve</button>
+          </div>
+        </div>
+        <div id="sketch-body"></div>
+      </div>
       <div id="sheet-panel" class="side-section" hidden>
         <div id="sheet-header" class="panel-header">
           <button class="panel-chevron" type="button" aria-expanded="true" title="Collapse section">${glyph("chevronDown")}</button>

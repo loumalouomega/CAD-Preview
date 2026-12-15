@@ -375,8 +375,8 @@ try {
   assert(capsText.length > 100, "resources/read cad-preview://capabilities returns JSON text");
 
   const tools = (await request("tools/list", {})).tools.map((t) => t.name);
-  assert(tools.length === 122, `tools/list exposes 122 tools (got ${tools.length}: ${tools.join(", ")})`);
-  for (const t of ["select_entities", "check_draft", "check_printability", "list_workspace_models", "check_interference_all", "generate_bom", "generate_hole_table", "render_ops_prefix", "check_tolerance", "inspect_meshio_fields", "pin_annotation", "import_svg", "save_mesh_preset", "list_mesh_presets", "apply_mesh_preset", "compare_mesh_refinement", "export_tessellated_stl", "estimate_mesh_budget", "analyze_passages", "measure_mesh_deviation", "save_sheet_template", "list_sheet_templates", "batch_export", "check_handoff_manifest", "generate_prep_report", "job_status", "job_cancel", "check_brep_health", "list_scad_parameters", "convert_scad", "list_layers", "set_layer", "assign_layer", "segment_mesh_surface", "fit_mesh_to_cad", "mesh_cad_surface", "check_mesh_conformity", "find_mesh_intersections", "measure_mesh_thickness", "select_mesh_region", "analyze_surface_geometry", "mesh_adjacency", "register_meshes", "measure_mesh", "analyze_deviation", "register_landmarks", "find_symmetry_plane", "auto_align_scan", "mesh_sections", "mesh_silhouette", "fit_mesh_curves", "clip_mesh", "offset_mesh_surface", "flip_mesh_normals", "remove_mesh_islands", "constrain_primitives", "write_step_elements", "profile_to_solid", "fit_cad_iterate", "project_to_cad", "grow_prism_layers", "iga_sample", "iga_refine", "iga_evaluate", "check_mesh_quality", "set_configuration", "naca_section", "wing_from_sections", "create_wake_region", "inspect_step_pmi", "extract_flow_volume", "check_curvature", "unfold_sheet_metal", "find_symmetry"]) {
+  assert(tools.length === 123, `tools/list exposes 123 tools (got ${tools.length}: ${tools.join(", ")})`);
+  for (const t of ["select_entities", "check_draft", "check_printability", "list_workspace_models", "check_interference_all", "generate_bom", "generate_hole_table", "render_ops_prefix", "check_tolerance", "inspect_meshio_fields", "pin_annotation", "import_svg", "save_mesh_preset", "list_mesh_presets", "apply_mesh_preset", "compare_mesh_refinement", "export_tessellated_stl", "estimate_mesh_budget", "analyze_passages", "measure_mesh_deviation", "save_sheet_template", "list_sheet_templates", "batch_export", "check_handoff_manifest", "generate_prep_report", "job_status", "job_cancel", "check_brep_health", "list_scad_parameters", "convert_scad", "list_layers", "set_layer", "assign_layer", "segment_mesh_surface", "fit_mesh_to_cad", "mesh_cad_surface", "check_mesh_conformity", "find_mesh_intersections", "measure_mesh_thickness", "select_mesh_region", "analyze_surface_geometry", "mesh_adjacency", "register_meshes", "measure_mesh", "analyze_deviation", "register_landmarks", "find_symmetry_plane", "auto_align_scan", "mesh_sections", "mesh_silhouette", "fit_mesh_curves", "clip_mesh", "offset_mesh_surface", "flip_mesh_normals", "remove_mesh_islands", "constrain_primitives", "write_step_elements", "profile_to_solid", "fit_cad_iterate", "project_to_cad", "grow_prism_layers", "iga_sample", "iga_refine", "iga_evaluate", "check_mesh_quality", "set_configuration", "naca_section", "wing_from_sections", "create_wake_region", "inspect_step_pmi", "extract_flow_volume", "check_curvature", "unfold_sheet_metal", "find_symmetry", "solve_sketch"]) {
     assert(tools.includes(t), `tools/list exposes ${t}`);
   }
 
@@ -11436,6 +11436,57 @@ try {
       sim.entityIds.includes(cylId) && sim.entityIds.length >= 2,
       `2.56: similarTo finds both r=1 fillet cylinders (got ${JSON.stringify(sim.entityIds)})`
     );
+  }
+
+  {
+    // 6.4 Phase 1 (constrained sketches): the rectangle fully constrains and
+    // writes numbers back; the over-constrained variant names conflicts
+    // [8, 9] and leaves the ops untouched. Sidecar-only — source unchanged.
+    const sketchModel = path.join(dir, "sketch.stp");
+    const sketchOriginal = fs.readFileSync(path.join(ROOT, "examples", "STP", "block.stp"));
+    fs.writeFileSync(sketchModel, sketchOriginal);
+    const rectOps = [
+      { op: "addLine", start: [0.4, 0.3, 0], end: [10.2, -0.2, 0] },
+      { op: "addLine", start: [10.2, -0.2, 0], end: [9.8, 6.1, 0] },
+      { op: "addLine", start: [9.8, 6.1, 0], end: [-0.3, 5.8, 0] },
+      { op: "addLine", start: [-0.3, 5.8, 0], end: [0.4, 0.3, 0] },
+    ];
+    const rectCons = [
+      { kind: "coincident", a: { op: 0, at: "end" }, b: { op: 1, at: "start" } },
+      { kind: "coincident", a: { op: 1, at: "end" }, b: { op: 2, at: "start" } },
+      { kind: "coincident", a: { op: 2, at: "end" }, b: { op: 3, at: "start" } },
+      { kind: "coincident", a: { op: 3, at: "end" }, b: { op: 0, at: "start" } },
+      { kind: "horizontal", line: { op: 0 } },
+      { kind: "horizontal", line: { op: 2 } },
+      { kind: "vertical", line: { op: 1 } },
+      { kind: "vertical", line: { op: 3 } },
+      { kind: "distanceX", a: { op: 0, at: "start" }, b: { op: 0, at: "end" }, value: 10 },
+      { kind: "distanceY", a: { op: 1, at: "start" }, b: { op: 1, at: "end" }, value: 6 },
+      { kind: "fixed", at: { op: 0, at: "start" } },
+    ];
+    const appliedOps = await call("apply_edit_ops", { path: sketchModel, ops: rectOps, sketchConstraints: rectCons });
+    assert(appliedOps.applied === 4 && appliedOps.rejected === 0, `6.4: rectangle ops applied (got applied=${appliedOps.applied} rejected=${appliedOps.rejected})`);
+    const sidecar1 = JSON.parse(fs.readFileSync(`${sketchModel}.edits.json`, "utf8"));
+    assert(sidecar1.sketchConstraints?.length === 11, `6.4: constraints persisted in sidecar (got ${sidecar1.sketchConstraints?.length})`);
+    const solved = await call("solve_sketch", { path: sketchModel });
+    assert(solved.supported === true && solved.applied === true, `6.4: clean solve applied (got ${JSON.stringify(solved).slice(0, 200)})`);
+    assert(solved.report.dof === 0 && solved.report.fullyConstrained === true, `6.4: rectangle fully constrained (got dof=${solved.report.dof})`);
+    assert(solved.constraints.length === 11 && solved.constraints[8].description.includes("Δx"), "6.4: constraints described by name");
+    const sidecar2 = JSON.parse(fs.readFileSync(`${sketchModel}.edits.json`, "utf8"));
+    const end0 = sidecar2.ops[0].end;
+    assert(Math.abs(end0[0] - 10.4) < 1e-6 && Math.abs(end0[1] - 0.3) < 1e-6, `6.4: solved numbers written back (op0.end=${JSON.stringify(end0)})`);
+    const conflictCons = [
+      ...rectCons.slice(0, 8),
+      { kind: "distanceX", a: { op: 0, at: "start" }, b: { op: 0, at: "end" }, value: 10 },
+      { kind: "distanceX", a: { op: 0, at: "start" }, b: { op: 0, at: "end" }, value: 12 },
+      { kind: "fixed", at: { op: 0, at: "start" } },
+    ];
+    const conflicted = await call("solve_sketch", { path: sketchModel, constraints: conflictCons });
+    assert(conflicted.applied === false, "6.4: conflicted solve does not apply");
+    assert(JSON.stringify(conflicted.report.conflicts) === "[8,9]", `6.4: conflicts named [8,9] (got ${JSON.stringify(conflicted.report.conflicts)})`);
+    const sidecar3 = JSON.parse(fs.readFileSync(`${sketchModel}.edits.json`, "utf8"));
+    assert(JSON.stringify(sidecar3.ops[0].end) === JSON.stringify(end0), "6.4: conflicted solve leaves ops untouched");
+    assert(Buffer.compare(fs.readFileSync(sketchModel), sketchOriginal) === 0, "6.4: CAD source byte-identical");
   }
 
   assert(Buffer.compare(fs.readFileSync(model), originalBytes) === 0, "CAD source file is byte-identical");

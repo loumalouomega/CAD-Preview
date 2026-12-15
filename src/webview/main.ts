@@ -79,6 +79,7 @@ import { PassagesPanel } from "./passagesPanel";
 import { PrintabilityPanel } from "./printabilityPanel";
 import { DraftPanel } from "./draftPanel";
 import { CurvaturePanel, type CurvatureFaceFact, type CurvatureField } from "./curvaturePanel";
+import { SketchPanel } from "./sketchPanel";
 import { SheetMetalPanel } from "./sheetMetalPanel";
 import { SymmetryPanel } from "./symmetryPanel";
 import { emitPrimitiveOps } from "../primitiveEmit";
@@ -2990,6 +2991,13 @@ const curvaturePanel = new CurvaturePanel(document.getElementById("curvature-pan
   onHighlight: (faceId) => {
     if (faceId) viewer.renderSelection([{ entityType: "surface" as const, entityId: faceId }]);
     else renderHighlight();
+  },
+});
+
+const sketchPanel = new SketchPanel(document.getElementById("sketch-panel")!, {
+  onSolve: () => {
+    sketchPanel.setBusy(true);
+    post({ type: "sketchSolveRequest" });
   },
 });
 
@@ -8601,6 +8609,9 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
       curvatureRequestId = null;
       curvaturePanel.setBusy(false);
       curvaturePanel.renderMessage(msg.message, true);
+      break;
+    case "sketchState":
+      sketchPanel.setState(msg.constraints, msg.report, msg.skipped, msg.message);
       break;
     case "sheetResult": {
       if (msg.requestId !== sheetRequestId) break; // stale — a newer check/load superseded it

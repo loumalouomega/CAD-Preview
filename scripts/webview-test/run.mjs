@@ -4984,7 +4984,7 @@ test("advanced: the group ships collapsed, hides its eleven children, and opens 
   // The badge must report availability, not the raw child count: on this
   // B-rep fixture Mesh Health and Region fit gate themselves out (Surface Tools shows for STEP).
   const badge = await page.evaluate(() => document.getElementById("advanced-count").textContent.trim());
-  assert(badge === "13 of 15", `the badge counts only the available children (got ${JSON.stringify(badge)})`);
+  assert(badge === "13 of 16", `the badge counts only the available children (got ${JSON.stringify(badge)})`);
 
   await openAdvanced(page);
   const open = await page.evaluate(() => ({

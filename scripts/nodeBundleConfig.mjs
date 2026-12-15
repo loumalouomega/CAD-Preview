@@ -41,6 +41,7 @@ export const WASM_EXTERNALS = Object.freeze([
   "@loumalouomega/openscad-wasm",
   "@meshioplusplus/wasm",
   "float-tetwild-wasm",
+  "@salusoft89/planegcs",
   "playwright",
 ]);
 
@@ -86,6 +87,7 @@ export function kernelVersions() {
     "@loumalouomega/openscad-wasm": read("@loumalouomega/openscad-wasm"),
     "@meshioplusplus/wasm": read("@meshioplusplus/wasm"),
     "float-tetwild-wasm": read("float-tetwild-wasm"),
+    "@salusoft89/planegcs": read("@salusoft89/planegcs"),
   };
 }
 

@@ -1651,6 +1651,14 @@ Sent from the Draft panel (roadmap "Draft and undercut analysis") — the intera
 { "type": "draftRequest", "requestId": "1234-0.56", "pull": "+Z", "minDraftDeg": 2, "twoSided": false }
 ```
 
+### `sketchState` / `sketchSolveRequest`
+
+The Sketch constraints panel (roadmap "Constrained 2D sketches", Phase 1) — the interactive half of `solve_sketch`. `sketchState` is host → webview, posted with every edits post and after a solve: `constraints` is the edits sidecar's constraint list described by name (`{index, description}`), `report` the last PlaneGCS solve (`status`, `dof`, `fullyConstrained`, `conflicts`/`redundant`/`partiallyRedundant` constraint indices, `solveMs`; `null` until a solve runs — and cleared host-side when the ops change), `skipped` the constraints whose op/slot is outside Phase-1 geometry, and optional `message` an error line. An empty constraint list hides the panel. `sketchSolveRequest` (webview → host, parameter-free) asks the host to solve the current ops + constraints in the kernel worker; a clean solve writes the numbers back into the ops, persists the sidecar and replays (B-rep) — a conflicted solve changes nothing and names the conflicting constraints in `report.conflicts` (also posted as a status line).
+
+```json
+{ "type": "sketchSolveRequest" }
+```
+
 ### `qualityGateRequest` / `qualityGateResult` / `qualityGateError`
 
 Sent from the FE Mesh panel's **Quality gate** row (roadmap "meshio++ check_quality as a caller-supplied quality gate") — the interactive half of `check_mesh_quality`. The row is rendered only while a generated mesh is displayed. `qualityGateRequest` carries the caller's threshold text `require` (e.g. `scaled_jacobian >= 0.2; aspect_ratio <= 5 @ 1%`); the host keeps the MSH text of the **last mesh that panel generated** (reset at the start of each generate) and runs meshio++'s `checkQuality` over it. It replies `qualityGateError` when nothing has been generated or the text is malformed (meshio++'s own message names the unknown metric). `qualityGateResult` carries a `QualityGateResult` (`src/meshQualityGate.ts`): `passed`, `numCells`, `numInverted`, `numDegenerate`, `checks[]` (`name`, `metric`, `min`/`max`, `maxFraction`, `evaluated`, `violations`, `fraction`, `worst`, `worstCell`, `passed`, `vacuous`) and `vacuousChecks`. Facts only — the panel words `passed` as "Within / Outside your thresholds". Correlated by `requestId`; a stale reply is ignored.

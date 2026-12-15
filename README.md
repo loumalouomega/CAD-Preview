@@ -271,6 +271,16 @@ files and debug modifications; no restriction on reverse engineering for that
 purpose is imposed. Redistribution must retain the notices and satisfy the
 applicable source/relinking obligations, not merely copy the WASM binary.
 
+[`@salusoft89/planegcs`](https://github.com/Salusoft89/planegcs) (FreeCAD's
+PlaneGCS 2D constraint solver, compiled to WebAssembly; the sketch solver
+behind `solve_sketch`) is **LGPL-2.0-or-later**, compatible with the combined
+work's **GPL-3.0-or-later** licence. Its ESM glue + `.wasm` are staged under
+`dist/planegcs/` (real files, located via `import.meta.url` like the other
+kernels); the package's licence text ships beside its files. You may
+replace/rebuild these library files and debug modifications; redistribution
+must retain the notices and satisfy the applicable source/relinking
+obligations.
+
 [`@loumalouomega/openscad-wasm`](https://github.com/loumalouomega/openscad-wasm)
 (OpenSCAD compiled to WebAssembly, Manifold backend by default, CGAL included —
 evaluates `.scad` to the `.csg` this extension imports, with no `openscad`

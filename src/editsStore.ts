@@ -27,14 +27,19 @@ export async function writeEdits(
   variables: ParamVariable[],
   bakedThrough = 0,
   /** Omitted: the configurations already on disk are kept, so a caller that predates them never drops them. */
-  configState?: Partial<ConfigurationState>
+  configState?: Partial<ConfigurationState>,
+  /** Omitted: the sketch constraints already on disk are kept (same rule). Pass `[]` to clear. */
+  sketchConstraints?: readonly import("./sketchConstraints").SketchConstraint[]
 ): Promise<void> {
   assertNotDirty(editsSidecarUri(modelUri));
-  if (configState === undefined) {
+  if (configState === undefined || sketchConstraints === undefined) {
     const existing = await readEdits(modelUri);
-    configState = { configurations: existing.configurations, activeConfiguration: existing.activeConfiguration };
+    if (configState === undefined) {
+      configState = { configurations: existing.configurations, activeConfiguration: existing.activeConfiguration };
+    }
+    if (sketchConstraints === undefined) sketchConstraints = existing.sketchConstraints;
   }
   const sourceName = modelUri.path.slice(modelUri.path.lastIndexOf("/") + 1);
-  const text = serializeEditsJson(sourceName, ops, variables, bakedThrough, configState);
+  const text = serializeEditsJson(sourceName, ops, variables, bakedThrough, configState, sketchConstraints);
   await vscode.workspace.fs.writeFile(editsSidecarUri(modelUri), Buffer.from(text, "utf8"));
 }

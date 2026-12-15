@@ -113,13 +113,18 @@ export async function writeEdits(
   variables: ParamVariable[],
   bakedThrough = 0,
   /** Omitted: the configurations already on disk are kept, so a caller that predates them never drops them. */
-  configState?: Partial<ConfigurationState>
+  configState?: Partial<ConfigurationState>,
+  /** Omitted: the sketch constraints already on disk are kept (same rule). Pass `[]` to clear. */
+  sketchConstraints?: readonly import("./sketchConstraints").SketchConstraint[]
 ): Promise<void> {
-  if (configState === undefined) {
+  if (configState === undefined || sketchConstraints === undefined) {
     const existing = await readEdits(modelPath);
-    configState = { configurations: existing.configurations, activeConfiguration: existing.activeConfiguration };
+    if (configState === undefined) {
+      configState = { configurations: existing.configurations, activeConfiguration: existing.activeConfiguration };
+    }
+    if (sketchConstraints === undefined) sketchConstraints = existing.sketchConstraints;
   }
-  const text = serializeEditsJson(path.basename(modelPath), ops, variables, bakedThrough, configState);
+  const text = serializeEditsJson(path.basename(modelPath), ops, variables, bakedThrough, configState, sketchConstraints);
   await fs.writeFile(editsSidecarPath(modelPath), text, "utf8");
 }
 

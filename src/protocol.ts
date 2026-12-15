@@ -31,6 +31,7 @@ import type { HoleTableRow } from "./holeTable";
 import type { AnnotatedTolerance } from "./toleranceBand";
 import type { SelectorQuery } from "./selectorQuery";
 import type { ScadParameter, ScadValue } from "./scadParams";
+import type { SketchSolveReport } from "./sketchSolver";
 
 export type { EditOp } from "./editOps";
 export type { ParamVariable } from "./editVariables";
@@ -949,6 +950,17 @@ export type HostToWebview =
       isoLines?: string;
     }
   | { type: "curvatureError"; requestId: string; message: string }
+  /** Sketch constraints (roadmap "Constrained 2D sketches", Phase 1): the
+   * sidecar constraint list described by name, plus the last solve report
+   * (null until a solve runs) and any skipped constraints. Posted with
+   * every edits post and after a solve; empty list hides the panel. */
+  | {
+      type: "sketchState";
+      constraints: Array<{ index: number; description: string }>;
+      report: SketchSolveReport | null;
+      skipped: Array<{ index: number; reason: string }>;
+      message?: string;
+    }
   /** Sheet-metal flat pattern (roadmap "Sheet-metal flat pattern of an imported part"):
    * bend/flat facts plus the developed outline polygon and bend tangent lines
    * (sheet millimetres), or a named refusal reason. */
@@ -1332,6 +1344,9 @@ export type WebviewToHost =
   | { type: "draftRequest"; requestId: string; pull: string; minDraftDeg?: number; twoSided?: boolean; stl?: string }
   /** Curvature panel check: overlay arrays + iso-lines computed host-side for the current document (B-rep only). */
   | { type: "curvatureRequest"; requestId: string }
+  /** Sketch panel Solve: solve the sidecar constraints host-side (PlaneGCS in
+   * the kernel worker); a clean solve writes numbers back and replays. */
+  | { type: "sketchSolveRequest" }
   /** Sheet-metal panel check: develop the flat pattern at the caller's K-factor (B-rep only). */
   | { type: "sheetRequest"; requestId: string; kFactor: number }
   /** Symmetry panel check: principal-plane reflection ratios host-side (B-rep only). */

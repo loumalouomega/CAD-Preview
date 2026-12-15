@@ -21,6 +21,32 @@ describe("history folder tag", () => {
   });
 });
 
+describe("sketch constraints (roadmap 6.4 Phase 1)", () => {
+  const cons = [
+    { kind: "fixed", at: { op: 0, at: "start" } },
+    { kind: "distanceX", a: { op: 0, at: "start" }, b: { op: 0, at: "end" }, value: 10 },
+  ] as const;
+
+  it("round-trips through serialize/parse", () => {
+    const text = serializeEditsJson("m.stp", [], [], 0, undefined, [...cons]);
+    expect(text).toContain("sketchConstraints");
+    const parsed = parseEditsJson(text);
+    expect(parsed.sketchConstraints).toEqual(cons);
+    expect(serializeEditsJson("m.stp", parsed.ops, parsed.variables, parsed.bakedThrough, undefined, parsed.sketchConstraints)).toBe(text);
+  });
+
+  it("is absent (byte-stable) when no constraints were ever written", () => {
+    const text = serializeEditsJson("m.stp", []);
+    expect(text).not.toContain("sketchConstraints");
+    expect(parseEditsJson(text).sketchConstraints).toBeUndefined();
+  });
+
+  it("drops malformed entries at parse, keeps valid ones", () => {
+    const text = JSON.stringify({ version: 1, source: "m.stp", ops: [], sketchConstraints: [...cons, { kind: "bogus" }, { kind: "fixed", at: { op: -1, at: "start" } }] });
+    expect(parseEditsJson(text).sketchConstraints).toEqual(cons);
+  });
+});
+
 describe("parseEditsJson", () => {
   it("parses a well-formed sidecar preserving op order", () => {
     const ops: EditOp[] = [

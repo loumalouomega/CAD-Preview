@@ -106,6 +106,8 @@ export const KERNELS_BY_FUNCTION: Record<keyof DocumentPipeline, readonly Kernel
   extractFlowVolumeModel: O,
   computeCurvature: O,
   computeSymmetry: O,
+  // PlaneGCS WASM (sketch solver) is not one of the six status-bar kernels.
+  solveSketch: NONE,
   unfoldSheetMetal: O,
   readMeshioFieldValues: M,
   checkMeshHealth: O,

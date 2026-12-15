@@ -50,6 +50,7 @@ export const REVISION_GUARDED_TOOLS: Readonly<Record<string, SidecarKind>> = {
   set_mesh_options: "mesh",
   apply_mesh_preset: "mesh",
   create_wake_region: "mesh",
+  solve_sketch: "edits",
 };
 
 export const SIDECAR_REVISION_KINDS: readonly SidecarKind[] = ["edits", "parts", "layers", "planes", "annotations", "mesh"];

@@ -1,6 +1,7 @@
 import { validateEditOp, type EditOp } from "./editOps";
 import { validateVariables, evaluateVariables, resolveEditOps, type ParamVariable } from "./editVariables";
 import { validateConfigurationState, effectiveVariables, type Configuration, type ConfigurationState } from "./configurations";
+import { validateSketchConstraints, type SketchConstraint } from "./sketchConstraints";
 
 /**
  * Pure (vscode-free) parse/serialize for the edits sidecar `<model>.edits.json`
@@ -20,6 +21,8 @@ interface EditsSidecarFile {
   configurations?: Configuration[];
   /** The applied configuration's name; omitted when none. */
   activeConfiguration?: string;
+  /** Sketch constraints (roadmap 6.4 Phase 1); omitted when empty. Additive. */
+  sketchConstraints?: SketchConstraint[];
   /**
    * Tier 0 save-in-place watermark: the file on disk is already
    * `base ∘ ops[0..bakedThrough]`, so replay starts after it. Omitted when 0
@@ -36,6 +39,8 @@ export interface ParsedEdits {
   configurations?: Configuration[];
   /** Name of the applied configuration, if it names one of `configurations`. */
   activeConfiguration?: string | null;
+  /** Sketch constraints (roadmap 6.4 Phase 1); absent when none. */
+  sketchConstraints?: SketchConstraint[];
   /** Count of leading ops already baked into the saved source file. 0 = none. */
   bakedThrough: number;
 }
@@ -60,8 +65,10 @@ export function parseEditsJson(text: string): ParsedEdits {
   const variables = validateVariables(file?.variables);
   const config = validateConfigurationState(file?.configurations, file?.activeConfiguration);
   const configFields = config.configurations.length > 0 ? { configurations: config.configurations, activeConfiguration: config.activeConfiguration } : {};
+  const sketchConstraints = validateSketchConstraints(file?.sketchConstraints);
+  const sketchFields = sketchConstraints ? { sketchConstraints } : {};
   const rawOps = file?.ops;
-  if (!Array.isArray(rawOps)) return { ops: [], variables, ...configFields, bakedThrough: 0 };
+  if (!Array.isArray(rawOps)) return { ops: [], variables, ...configFields, ...sketchFields, bakedThrough: 0 };
 
   const ops: EditOp[] = [];
   for (const raw of rawOps) {
@@ -78,7 +85,7 @@ export function parseEditsJson(text: string): ParsedEdits {
   // a configuration's values.
   const base = evaluateVariables(variables);
   const values = config.activeConfiguration ? evaluateVariables(effectiveVariables(variables, config).variables).values : base.values;
-  return { ops: resolveEditOps(ops, values).ops, variables, ...configFields, bakedThrough };
+  return { ops: resolveEditOps(ops, values).ops, variables, ...configFields, ...sketchFields, bakedThrough };
 }
 
 /** Serializes ops + variables to the sidecar JSON text (pretty-printed, trailing
@@ -89,7 +96,8 @@ export function serializeEditsJson(
   ops: EditOp[],
   variables: ParamVariable[] = [],
   bakedThrough = 0,
-  configState?: Partial<ConfigurationState> | null
+  configState?: Partial<ConfigurationState> | null,
+  sketchConstraints?: readonly SketchConstraint[]
 ): string {
   const file: EditsSidecarFile = { version: EDITS_SIDECAR_VERSION, source: sourceName, ops };
   if (variables.length > 0) file.variables = variables;
@@ -99,6 +107,8 @@ export function serializeEditsJson(
     if (config.activeConfiguration) file.activeConfiguration = config.activeConfiguration;
   }
   if (Number.isInteger(bakedThrough) && bakedThrough > 0) file.bakedThrough = Math.min(bakedThrough, ops.length);
+  const validatedConstraints = validateSketchConstraints(sketchConstraints);
+  if (validatedConstraints) file.sketchConstraints = validatedConstraints;
   return JSON.stringify(file, null, 2) + "\n";
 }
 
