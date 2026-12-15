@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 
 ## [Unreleased]
 
+### Added
+
+- **On-canvas parameter handle for extrude length (roadmap 5.5).** The Extrude form now shows a draggable knob on the extrusion axis at the selected profile: dragging it updates the `Length` field live (with a value box at the knob, grid snap honoured) and Apply commits the dragged value through the existing form path. Like the transform gizmo it is a proxy preview — no kernel replay per drag step (the 5.5 probe's ~100 ms round trip was the hosted-replay preview, now bypassed during the drag). Verified live against the bull fixture: 26 field updates tracking a continuous drag (max 21 ms gap at CDP cadence) and Apply posting exactly the dragged length.
+- **Large-assembly instancing prototype measured (roadmap 5.8, partial).** `scripts/assembly-probe/instancing.mjs`: the 5,000-box synthetic assembly as one `InstancedMesh` pair draws in **2 calls instead of 10,000** with picking still exact (instanceIds correct, points identical to a lone mesh), but under software rendering both modes orbit at ~17–19 fps (vertex-bound), so the integrated-GPU gate is unmeasured and viewer instancing is not shipped. The guide ceiling now records both numbers.
+
 ## [4.0.0] - 2026-12-15
 ### Added
 

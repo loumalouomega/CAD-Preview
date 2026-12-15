@@ -135,6 +135,21 @@ export class Viewer {
   private readonly gizmoBasePosition = new THREE.Vector3();
   private onGizmoChange: (() => void) | null = null;
   private onGizmoDraggingChanged: ((dragging: boolean) => void) | null = null;
+  /** On-canvas parameter handle (roadmap 5.5): a shaft + knob on an axis line
+   * through an anchor (the extrude form's profile centre), dragged along the
+   * axis. Scene-resident like the gizmo helper — never part of `this.model`,
+   * so entity picking (`collectTargets(this.model, …)`) never sees it. The
+   * drag math itself is pure (`handleDrag.ts`); the knob is a PROXY preview
+   * (no kernel round trip per step — the field only reaches the kernel at
+   * Apply, exactly like the transform gizmo). */
+  private handleGroup: THREE.Group | null = null;
+  private handleKnob: THREE.Mesh | null = null;
+  private handleShaft: THREE.Mesh | null = null;
+  private handleDragging = false;
+  private handlePaneIndex = 0;
+  private handleAnchorWorld = new THREE.Vector3();
+  private handleEndWorld = new THREE.Vector3();
+  private onHandleDrag: ((ray: THREE.Ray, phase: "move" | "end") => void) | null = null;
   /** Not `readonly`: a theme change REBUILDS the grid rather than setting a
    * material colour, because `GridHelper` bakes its two colours into a vertex
    * colour buffer at construction. */
@@ -428,6 +443,12 @@ export class Viewer {
     this.renderer.domElement.addEventListener("wheel", this.onTouchpadWheel, { capture: true, passive: false });
     // Capture-phase so a face click is handled before OrbitControls starts a drag.
     this.renderer.domElement.addEventListener("pointerdown", this.onGizmoPointerDown, true);
+    // Parameter-handle drag (5.5): also capture-phase, after the pane gate so
+    // the pane under the pointer is focused, before OrbitControls.
+    this.renderer.domElement.addEventListener("pointerdown", this.onHandlePointerDown, true);
+    this.renderer.domElement.addEventListener("pointermove", this.onHandlePointerMove);
+    this.renderer.domElement.addEventListener("pointerup", this.onHandlePointerUp);
+    this.renderer.domElement.addEventListener("pointercancel", this.onHandlePointerUp);
     // Entity picking: select on a click (down+up without a drag) so orbit still works.
     this.renderer.domElement.addEventListener("pointerdown", this.onSelectPointerDown);
     this.renderer.domElement.addEventListener("pointerup", this.onSelectPointerUp);
@@ -2245,6 +2266,159 @@ export class Viewer {
     this.onGizmoDraggingChanged = onDraggingChanged;
   }
 
+  /** Registers the parameter-handle drag callback (world-space ray + phase). */
+  setHandleHandlers(onDrag: (ray: THREE.Ray, phase: "move" | "end") => void): void {
+    this.onHandleDrag = onDrag;
+  }
+
+  /** True while a parameter handle is being dragged — callers gate attach/
+   * refresh work on it, exactly like `isGizmoDragging`. */
+  isHandleDragging(): boolean {
+    return this.handleDragging;
+  }
+
+  /**
+   * Shows (or reshapes) the parameter handle: a shaft from `anchorWorld`
+   * along `dirWorldUnit` and a knob at `anchor + dir * length`. Rebuilt per
+   * call (cheap cylinder+sphere, disposed previous) — called on attach and
+   * on every drag step so the knob IS the live preview. `knobRadius` is in
+   * world units (callers scale it to the model diagonal).
+   */
+  setExtrudeHandle(anchorWorld: THREE.Vector3, dirWorldUnit: THREE.Vector3, length: number, knobRadius: number): void {
+    this.handleAnchorWorld.copy(anchorWorld);
+    const dir = dirWorldUnit.clone().normalize();
+    const end = anchorWorld.clone().addScaledVector(dir, length);
+    this.handleEndWorld.copy(end);
+    if (!this.handleGroup) {
+      this.handleGroup = new THREE.Group();
+      this.handleGroup.name = "paramHandle";
+      this.scene.add(this.handleGroup);
+    }
+    const group = this.handleGroup;
+    for (const child of [...group.children]) {
+      group.remove(child);
+      const mesh = child as THREE.Mesh;
+      mesh.geometry.dispose();
+      (mesh.material as THREE.Material).dispose();
+    }
+    const material = new THREE.MeshBasicMaterial({
+      color: paletteColor("accent"),
+      depthTest: false,
+      transparent: true,
+      opacity: 0.92,
+    });
+    const knob = new THREE.Mesh(new THREE.SphereGeometry(knobRadius, 20, 14), material);
+    knob.position.copy(end);
+    knob.renderOrder = 999;
+    group.add(knob);
+    this.handleKnob = knob;
+    // Shaft: cylinder from the anchor to the knob (skipped when degenerate).
+    const shaftLen = Math.max(length, knobRadius * 0.5);
+    if (shaftLen > 1e-9 && end.distanceTo(anchorWorld) > 1e-9) {
+      const shaft = new THREE.Mesh(
+        new THREE.CylinderGeometry(knobRadius * 0.32, knobRadius * 0.32, shaftLen, 12),
+        material
+      );
+      shaft.position.copy(anchorWorld).addScaledVector(dir, shaftLen / 2);
+      shaft.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+      shaft.renderOrder = 998;
+      group.add(shaft);
+      this.handleShaft = shaft;
+    } else {
+      this.handleShaft = null;
+    }
+    this.requestRender();
+  }
+
+  /** Hides the parameter handle. Safe when none is shown. */
+  clearExtrudeHandle(): void {
+    if (this.handleDragging) this.endHandleDrag(null);
+    if (this.handleGroup) {
+      this.scene.remove(this.handleGroup);
+      for (const child of [...this.handleGroup.children]) {
+        const mesh = child as THREE.Mesh;
+        mesh.geometry.dispose();
+        (mesh.material as THREE.Material).dispose();
+      }
+      this.handleGroup = null;
+      this.handleKnob = null;
+      this.handleShaft = null;
+      this.requestRender();
+    }
+  }
+
+  /** The renderer's canvas element (value-box positioning by callers). */
+  getCanvasElement(): HTMLCanvasElement {
+    return this.renderer.domElement;
+  }
+
+  /** Canvas-relative CSS px of the handle knob (for the value box), or null
+   * when no handle is shown / the knob is behind the camera. */
+  handleScreenPoint(): { x: number; y: number } | null {
+    if (!this.handleGroup) return null;
+    const camera = this.panes[this.handlePaneIndex]?.active ?? this.activeCamera;
+    const rect = this.paneRects[this.handlePaneIndex];
+    if (!rect) return null;
+    const ndc = this.handleEndWorld.clone().project(camera);
+    if (ndc.z < -1 || ndc.z > 1) return null;
+    return {
+      x: rect.x + (ndc.x * 0.5 + 0.5) * rect.width,
+      y: rect.y + (-ndc.y * 0.5 + 0.5) * rect.height,
+    };
+  }
+
+  private endHandleDrag(ray: THREE.Ray | null): void {
+    if (!this.handleDragging) return;
+    this.handleDragging = false;
+    for (const pane of this.panes) pane.controls.enabled = true;
+    if (ray) this.onHandleDrag?.(ray, "end");
+  }
+
+  private handleRayFromEvent(event: PointerEvent): THREE.Ray | null {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    const cssX = event.clientX - rect.left;
+    const cssY = event.clientY - rect.top;
+    const index = paneAtPoint(this.paneRects, cssX, cssY);
+    if (index < 0) return null;
+    const ndc = ndcInPane(this.paneRects[index], cssX, cssY);
+    this.raycaster.setFromCamera(new THREE.Vector2(ndc.x, ndc.y), this.panes[index].active);
+    return this.raycaster.ray.clone();
+  }
+
+  private onHandlePointerDown = (event: PointerEvent): void => {
+    if (!this.handleGroup || this.handleDragging || this.transformControls.dragging) return;
+    if (!this.handleKnob) return;
+    const ray = this.handleRayFromEvent(event);
+    if (!ray) return;
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    const index = paneAtPoint(this.paneRects, event.clientX - rect.left, event.clientY - rect.top);
+    if (index < 0) return;
+    const targets = this.handleShaft ? [this.handleKnob, this.handleShaft] : [this.handleKnob];
+    this.raycaster.set(ray.origin, ray.direction);
+    if (this.raycaster.intersectObjects(targets, false).length === 0) return;
+    this.handleDragging = true;
+    this.handlePaneIndex = index;
+    for (const pane of this.panes) pane.controls.enabled = false;
+    try { this.renderer.domElement.setPointerCapture(event.pointerId); } catch { /* synthetic events may refuse */ }
+    event.preventDefault();
+    event.stopPropagation();
+    this.onHandleDrag?.(ray, "move");
+  };
+
+  private onHandlePointerMove = (event: PointerEvent): void => {
+    if (!this.handleDragging) return;
+    const ray = this.handleRayFromEvent(event);
+    if (!ray) return;
+    this.onHandleDrag?.(ray, "move");
+    this.requestRender();
+  };
+
+  private onHandlePointerUp = (event: PointerEvent): void => {
+    if (!this.handleDragging) return;
+    const ray = this.handleRayFromEvent(event);
+    this.endHandleDrag(ray);
+  };
+
   getModelWorldBounds(): { min: [number, number, number]; max: [number, number, number] } | null {
     if (!this.model) return null;
     this.model.updateMatrixWorld(true);
@@ -3477,6 +3651,10 @@ export class Viewer {
     this.renderer.domElement.removeEventListener("wheel", this.onGateWheel, { capture: true });
     this.renderer.domElement.removeEventListener("wheel", this.onTouchpadWheel, { capture: true });
     this.renderer.domElement.removeEventListener("pointerdown", this.onGizmoPointerDown, true);
+    this.renderer.domElement.removeEventListener("pointerdown", this.onHandlePointerDown, true);
+    this.renderer.domElement.removeEventListener("pointermove", this.onHandlePointerMove);
+    this.renderer.domElement.removeEventListener("pointerup", this.onHandlePointerUp);
+    this.renderer.domElement.removeEventListener("pointercancel", this.onHandlePointerUp);
     this.renderer.domElement.removeEventListener("pointerdown", this.onSelectPointerDown);
     this.renderer.domElement.removeEventListener("pointerup", this.onSelectPointerUp);
     this.renderer.domElement.removeEventListener("pointermove", this.onHoverPointerMove);
@@ -3668,6 +3846,7 @@ export class Viewer {
 
   private onSelectPointerDown = (event: PointerEvent): void => {
     if (this.transformControls.dragging) return; // the gizmo owns this pointer interaction
+    if (this.handleDragging) return; // the parameter handle (5.5) owns this drag
     this.pointerDownPos = { x: event.clientX, y: event.clientY };
     // Touch/pen long-press (roadmap 5.10): a stationary 500 ms hold opens the
     // same context menu as right-click. Mouse pointers keep the real

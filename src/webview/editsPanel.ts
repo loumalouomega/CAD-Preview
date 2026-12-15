@@ -2710,6 +2710,51 @@ export class EditsPanel {
   }
 
   /**
+   * Side-effect-free read of a rendered numeric field's CURRENT value
+   * (on-canvas handle attach, roadmap 5.5) — unlike `parseNumeric` this
+   * records nothing in `pendingExprs`/`pendingErrors`: an expression is
+   * evaluated read-only against the current variable values, and anything
+   * unresolvable reads as `null` (no field, blank, or bad expression).
+   */
+  getNumField(name: string): number | null {
+    const input = this.paramsEl.querySelector<HTMLInputElement>(`input[data-name="${name}"]`);
+    if (!input) return null;
+    const raw = input.value.trim();
+    if (raw === "") return null;
+    const comma = normalizeDecimalComma(raw);
+    if (!comma.ok) return null;
+    const n = Number(comma.text);
+    if (Number.isFinite(n)) return n;
+    const r = evalExpr(comma.text, this.variableValues);
+    return r.ok ? r.value : null;
+  }
+
+  /** See {@link getNumField} for a `vecField`'s three components. */
+  getVecField(name: string): Vec3 | null {
+    const inputs = this.paramsEl.querySelectorAll<HTMLInputElement>(`input[data-name="${name}"]`);
+    if (inputs.length < 3) return null;
+    const out: number[] = [];
+    for (let i = 0; i < 3; i++) {
+      const input = Array.from(inputs).find((el) => Number(el.dataset.i) === i);
+      const v = input ? this.getNumFieldAt(input) : null;
+      if (v === null || !Number.isFinite(v)) return null;
+      out.push(v);
+    }
+    return [out[0], out[1], out[2]];
+  }
+
+  private getNumFieldAt(input: HTMLInputElement): number | null {
+    const raw = input.value.trim();
+    if (raw === "") return null;
+    const comma = normalizeDecimalComma(raw);
+    if (!comma.ok) return null;
+    const n = Number(comma.text);
+    if (Number.isFinite(n)) return n;
+    const r = evalExpr(comma.text, this.variableValues);
+    return r.ok ? r.value : null;
+  }
+
+  /**
    * Explode's live-preview slider — unlike every other op's plain numeric
    * field, dragging this moves the ALREADY-DISPLAYED model directly (via
    * `onExplodePreview`, no host round-trip, no edit op) while keeping the

@@ -124,6 +124,7 @@ import { MAX_REFINEMENT_REGIONS } from "../meshOptions";
 import { modelSpaceBounds, unionSelectionBounds } from "./selectionBounds";
 import { captureExplodeBase, applyExplodePreview, resetExplodePreview, type ExplodeBase } from "./explodePreview";
 import { applyTranslateDelta, applyRotateDelta, applyScaleDelta, quaternionToAxisAngle, snapTranslateDelta, nearestSnapPoint, gizmoDeltaToModelSpace, type TransformBase } from "./gizmoTransform";
+import { axisParamForRay, snapHandleLength, formatHandleValue } from "./handleDrag";
 import {
   planeForClip,
   planesForClipBox,
@@ -1295,6 +1296,117 @@ interface GizmoTarget extends TransformBase {
  * form, or a non-transform form, is open. Set by `EditsPanelCallbacks.
  * onFormChanged`. */
 let gizmoMode: GizmoMode | null = null;
+/** The Edits panel's currently-open form (any op), for the parameter handle
+ * (roadmap 5.5) — set alongside `gizmoMode` in `updateGizmoForForm`. */
+let activePanelForm: PanelOpId | null = null;
+/** Live parameter-handle state (extrude length): anchor + axis in BOTH model
+ * space (drag math + field semantics) and world space (the viewer's handle
+ * meshes). `null` when no handle is attached. */
+let extrudeHandle: {
+  anchorModel: THREE.Vector3;
+  dirModelUnit: THREE.Vector3;
+  anchorWorld: THREE.Vector3;
+  dirWorldUnit: THREE.Vector3;
+  knobRadius: number;
+} | null = null;
+let handleValueBox: HTMLDivElement | null = null;
+
+function hideHandleValueBox(): void {
+  if (handleValueBox) handleValueBox.style.display = "none";
+}
+
+function clearExtrudeHandleState(): void {
+  extrudeHandle = null;
+  viewer.clearExtrudeHandle();
+  hideHandleValueBox();
+}
+
+/** The live face object for a `face-N` id (deep traversal — faces nest inside
+ * solid groups, unlike volumes which are top-level). */
+function resolveSurfaceObject(id: string): THREE.Object3D | null {
+  const model = viewer.getModel();
+  if (!model) return null;
+  let found: THREE.Object3D | null = null;
+  model.traverse((o) => {
+    if (!found && o.userData.entityType === "surface" && o.userData.entityId === id) found = o;
+  });
+  return found;
+}
+
+/** (Re)attaches the extrude parameter handle (roadmap 5.5) from the open
+ * form's CURRENT `dir`/`length` fields and the selected profile faces'
+ * combined centre. Any missing piece (no form, no face selected, a field
+ * that doesn't resolve — e.g. the up-to-face capture form has no length
+ * field) clears the handle. Never yanks the handle mid-drag. */
+function refreshExtrudeHandle(): void {
+  if (viewer.isHandleDragging()) return;
+  if (activePanelForm !== "extrude") {
+    clearExtrudeHandleState();
+    return;
+  }
+  const dir = editsPanel.getVecField("dir");
+  const length = editsPanel.getNumField("length");
+  const faceIds = selection.list().filter((e) => e.entityType === "surface").map((e) => e.entityId);
+  if (!dir || length === null || faceIds.length === 0) {
+    clearExtrudeHandleState();
+    return;
+  }
+  const dirModel = new THREE.Vector3(dir[0], dir[1], dir[2]);
+  if (dirModel.lengthSq() < 1e-18) {
+    clearExtrudeHandleState();
+    return;
+  }
+  const box = new THREE.Box3();
+  let any = false;
+  for (const id of faceIds) {
+    const obj = resolveSurfaceObject(id);
+    if (obj) {
+      box.union(new THREE.Box3().setFromObject(obj));
+      any = true;
+    }
+  }
+  if (!any || box.isEmpty()) {
+    clearExtrudeHandleState();
+    return;
+  }
+  const upAxis = viewer.getUpAxis();
+  const centreWorld = box.getCenter(new THREE.Vector3());
+  const anchorModelTuple = worldToModelVector([centreWorld.x, centreWorld.y, centreWorld.z], upAxis);
+  const dirModelUnit = dirModel.clone().normalize();
+  const dirWorldTuple = modelToWorldVector([dirModelUnit.x, dirModelUnit.y, dirModelUnit.z], upAxis);
+  const dirWorldUnit = new THREE.Vector3(dirWorldTuple[0], dirWorldTuple[1], dirWorldTuple[2]).normalize();
+  const knobRadius = Math.max((viewer.getModelExtents()?.diagonal ?? 100) * 0.02, 1e-6);
+  extrudeHandle = {
+    anchorModel: new THREE.Vector3(anchorModelTuple[0], anchorModelTuple[1], anchorModelTuple[2]),
+    dirModelUnit,
+    anchorWorld: centreWorld,
+    dirWorldUnit,
+    knobRadius,
+  };
+  viewer.setExtrudeHandle(centreWorld, dirWorldUnit, length, knobRadius);
+}
+
+/** Positions/shows the drag value box at the handle knob (canvas-fixed). */
+function showHandleValueBox(value: number): void {
+  if (!handleValueBox) {
+    handleValueBox = document.createElement("div");
+    handleValueBox.id = "param-handle-value";
+    handleValueBox.style.cssText =
+      "position:fixed;z-index:60;pointer-events:none;display:none;padding:2px 7px;font-size:12px;font-family:var(--vscode-editor-font-family,monospace);background:var(--vscode-editorWidget-background,#252526);color:var(--vscode-editorWidget-foreground,#ccc);border:1px solid var(--vscode-widget-border,#454545);border-radius:3px;white-space:nowrap;";
+    document.body.appendChild(handleValueBox);
+  }
+  handleValueBox.textContent = formatHandleValue(value);
+  const point = viewer.handleScreenPoint();
+  const canvas = viewer.getCanvasElement();
+  if (!point || !canvas) {
+    handleValueBox.style.display = "none";
+    return;
+  }
+  const rect = canvas.getBoundingClientRect();
+  handleValueBox.style.left = `${rect.left + point.x + 14}px`;
+  handleValueBox.style.top = `${rect.top + point.y - 10}px`;
+  handleValueBox.style.display = "block";
+}
 /** Non-null only WHILE a drag is in progress (set on `dragging-changed`
  * true, cleared on Apply/cancel) — `null` between drags, even though the
  * live-previewed positions remain displayed until Apply or a form/selection
@@ -1417,6 +1529,9 @@ function resolveVolumeObject(id: string): THREE.Object3D | null {
  * already established, just also triggered by a selection change here. */
 function refreshGizmoAttachment(): void {
   cancelGizmoPreview();
+  // Selection changes also re-aim the parameter handle (5.5) — its refresh
+  // is a no-op clear on non-extrude forms and never yanks mid-drag.
+  refreshExtrudeHandle();
   if (!gizmoMode || viewer.isGizmoDragging()) return;
   const selected = selectedVolumes();
   // Layer lock: a locked entity refuses as a Transform Gizmo target, in the
@@ -1471,12 +1586,18 @@ function updateGizmoForForm(id: PanelOpId | null): void {
     const staged = pendingOpQueries.filter((q) => q.form === id);
     if (staged.length > 0) editsPanel.showQueryResult(staged.map((q) => q.summary).join("\n"));
   }
+  activePanelForm = id;
   gizmoMode = gizmoModeForForm(id);
   if (!gizmoMode) {
     cancelGizmoPreview();
     viewer.detachTransformGizmo();
+    // Parameter handle (5.5): the extrude form gets a length handle; every
+    // other form clears it.
+    if (id === "extrude") refreshExtrudeHandle();
+    else clearExtrudeHandleState();
     return;
   }
+  clearExtrudeHandleState();
   refreshGizmoAttachment(); // also discards any preview from the PREVIOUS form/mode
 }
 
@@ -1495,6 +1616,30 @@ function syncRefinementRegionOverlay(): void {
   }
   viewer.setRefinementRegions(regions, activeRegionGizmo?.index ?? null, viewer.getModelSpaceBounds());
 }
+
+// Parameter-handle drag (roadmap 5.5): world ray → model-space axis
+// parameter → the extrude form's `length` field (the knob is the proxy
+// preview; Apply commits through the existing form path). Grid snap rounds
+// the shared value once, like the gizmo's grid snap.
+viewer.setHandleHandlers((ray, phase) => {
+  const state = extrudeHandle;
+  if (!state) return;
+  const upAxis = viewer.getUpAxis();
+  const originTuple = worldToModelVector([ray.origin.x, ray.origin.y, ray.origin.z], upAxis);
+  const dirTuple = worldToModelVector([ray.direction.x, ray.direction.y, ray.direction.z], upAxis);
+  const t = axisParamForRay(
+    new THREE.Vector3(originTuple[0], originTuple[1], originTuple[2]),
+    new THREE.Vector3(dirTuple[0], dirTuple[1], dirTuple[2]),
+    state.anchorModel,
+    state.dirModelUnit
+  );
+  if (t === null) return;
+  const value = snapHandleLength(t, snapToGridEnabled ? gridSnapSize : 0);
+  editsPanel.setNumField("length", value);
+  viewer.setExtrudeHandle(state.anchorWorld, state.dirWorldUnit, value, state.knobRadius);
+  if (phase === "move") showHandleValueBox(value);
+  else hideHandleValueBox();
+});
 
 viewer.setGizmoHandlers(
   () => {
