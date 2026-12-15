@@ -205,6 +205,36 @@ function nearestSampleSizes(
 }
 
 /**
+ * Growth-rate field (roadmap "Physics-calibrated size presets", probe step 2):
+ * `h(d) = h0 + (rate - 1) * d` via a `Distance` field from the given wall
+ * surfaces feeding a `MathEval`, capped by a `Constant` at `cap` — returned
+ * as a `Min` tag for the shared background list (nested Min composes in
+ * Gmsh). Probed on `bull.stp`: near/mid-band achieved sizes track the
+ * request within ~15% (h0 = sizeMax/4, rate 1.3: near 4.03 vs ~3.5 requested,
+ * far 6.8 vs ≥5.7). Returns null when there are no wall surfaces.
+ */
+export function addGrowthField(
+  gmsh: GmshApi,
+  surfaceTags: readonly number[],
+  h0: number,
+  rate: number,
+  cap: number
+): number | null {
+  if (surfaceTags.length === 0 || !(rate > 1) || !(h0 > 0)) return null;
+  const F = gmsh.model.mesh.field;
+  const distTag = F.add("Distance") as number;
+  F.setNumbers(distTag, "SurfacesList", [...surfaceTags]);
+  F.setNumber(distTag, "Sampling", 20);
+  const mathTag = F.add("MathEval") as number;
+  F.setString(mathTag, "F", `${h0} + ${rate - 1} * F${distTag}`);
+  const capTag = F.add("Constant") as number;
+  F.setNumber(capTag, "VIn", cap);
+  const minTag = F.add("Min") as number;
+  F.setNumbers(minTag, "FieldsList", [mathTag, capTag]);
+  return minTag;
+}
+
+/**
  * View-driven sizing (roadmap "View-driven mesh sizing", corrected by the
  * 4.15 probe): the samples are carried into an `SS` (scalar-on-tetrahedron;
  * `ST` on triangles for a 2-D generate) list view built from a COARSE mesh

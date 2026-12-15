@@ -241,6 +241,7 @@ export class MeshingPanel {
   private sourceKind: "brep" | "mesh" = "brep";
   private readonly stlAngleInput: HTMLInputElement;
   private readonly budgetInput: HTMLInputElement;
+  private readonly growthRateInput: HTMLInputElement;
   private readonly mdpaRanksInput: HTMLInputElement;
   private readonly mdpaMethodSelect: HTMLSelectElement;
   private readonly regionsInput: HTMLTextAreaElement;
@@ -732,6 +733,19 @@ export class MeshingPanel {
     });
     crinkleRow.appendChild(this.crinkleCheckbox);
     form.appendChild(crinkleRow);
+
+    this.growthRateInput = this.numberField(form, "Growth rate", 0);
+    this.growthRateInput.id = "meshing-growth-rate";
+    this.growthRateInput.value = "";
+    this.growthRateInput.placeholder = "off";
+    this.growthRateInput.step = "0.05";
+    this.growthRateInput.title =
+      "Volume size growth from the wall: size grows as h0 + (rate\u22121)\u00b7distance-from-wall, capped at Size max (h0 = Size min when set, else Size max/4). Gmsh engine, 3-D only; blank or \u22641 = off.";
+    this.growthRateInput.addEventListener("change", () => {
+      const raw = this.growthRateInput.value.trim();
+      const v = raw === "" ? undefined : Number(raw);
+      cb.onOptionsChange({ growthRate: v !== undefined && Number.isFinite(v) && v > 1 ? v : undefined });
+    });
 
     this.stlAngleInput = this.numberField(form, "STL angle (°)", 40);
     this.stlAngleInput.title = "Only used by engine: Gmsh (classifySurfaces' angle threshold) — ignored under fTetWild.";
@@ -1734,6 +1748,7 @@ export class MeshingPanel {
     this.conformalCheckbox.checked = options.conformal;
     this.stlAngleInput.value = String(options.stlAngle);
     this.budgetInput.value = options.budgetElements ? String(options.budgetElements) : "";
+    this.growthRateInput.value = options.growthRate ? String(options.growthRate) : "";
     this.mdpaRanksInput.value = options.mdpaRanks ? String(options.mdpaRanks) : "";
     this.mdpaMethodSelect.value = options.mdpaPartitionMethod ?? "auto";
     this.regionsNoteIsParseError = false;

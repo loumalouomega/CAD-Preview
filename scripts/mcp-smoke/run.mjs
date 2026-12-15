@@ -4973,6 +4973,22 @@ try {
     assert(mPlain1.text !== mPlain2.text, "CONTROL: two ordinary handoff manifests differ (createdAt + random exportId)");
   }
 
+  // Growth-rate volume sizing (roadmap 4.12 probe step 2): the Distance+
+  // MathEval growth field measurably refines near the walls vs the uniform
+  // control at the same sizeMax (probed 12x elements; assert a safe 3x).
+  {
+    const growthModel = path.join(dir, "growth-bull.stp");
+    fs.copyFileSync(path.join(ROOT, "examples", "STP", "bull.stp"), growthModel);
+    const uniform = await call("generate_mesh", { path: growthModel, options: { dimension: 3, sizeMax: 12, sizeMin: 0 } });
+    const grown = await call("generate_mesh", { path: growthModel, options: { dimension: 3, sizeMax: 12, sizeMin: 3, growthRate: 1.3 } });
+    assert(uniform.elementCount > 0, `uniform control meshes (${uniform.elementCount} elements)`);
+    assert(
+      grown.elementCount > uniform.elementCount * 3,
+      `growthRate refines near the walls (uniform ${uniform.elementCount} vs growth ${grown.elementCount} elements)`
+    );
+    assert((grown.quality?.min ?? 0) > 0, `growth mesh has positive min quality (got ${grown.quality?.min})`);
+  }
+
   // Tier 0 Phase 1 — the `bakedThrough` watermark end to end through the real
   // kernel: export a file with an edit baked in (exactly what save-in-place
   // writes), attach the sidecar WITH the watermark (exactly what save-in-place

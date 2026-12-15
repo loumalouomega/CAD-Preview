@@ -438,12 +438,24 @@ async function loadGeometryAndApplyOptions(
     const partsForCorrelation = parts.some((p) => p.meshSwept != null)
       ? parts.map((p) => (p.meshSwept != null ? { ...p, meshSize: undefined, meshGrading: undefined, meshStructured: undefined } : p))
       : parts;
-    const applied = await applyPartsToGmshModel(extensionPath, gmsh, input.stepBytes, partsForCorrelation, warnings, options.periodic, options.dimension, options.sizeField ?? [], options.refinementRegions ?? []);
+    const growthParam = (() => {
+      if (!(options.growthRate && options.growthRate > 1)) return null;
+      const num = (v: unknown): number => (typeof v === "number" ? v : (v as { value: number }).value);
+      const bb = gmsh.model.getBoundingBox(-1, -1) as { xmin: unknown; ymin: unknown; zmin: unknown; xmax: unknown; ymax: unknown; zmax: unknown };
+      const diag = Math.hypot(num(bb.xmax) - num(bb.xmin), num(bb.ymax) - num(bb.ymin), num(bb.zmax) - num(bb.zmin));
+      const cap = options.sizeMax !== SIZE_MAX_SENTINEL && options.sizeMax > 0 ? options.sizeMax : diag / 20;
+      const h0 = options.sizeMin > 0 ? Math.min(options.sizeMin, cap) : cap / 4;
+      return { rate: options.growthRate, h0, cap };
+    })();
+    const applied = await applyPartsToGmshModel(extensionPath, gmsh, input.stepBytes, partsForCorrelation, warnings, options.periodic, options.dimension, options.sizeField ?? [], options.refinementRegions ?? [], growthParam);
     groupMaps = applied.maps;
     viewTag = applied.viewTag;
   } else {
     if ((options.sizeField?.length ?? 0) > 0) {
       warnings.push("sizeField was ignored — view-driven sizing applies to B-rep sources only (this is a mesh source with no entity correlation).");
+    }
+    if (options.growthRate && options.growthRate > 1) {
+      warnings.push("growthRate was ignored — the growth field applies to B-rep sources only (this is a mesh source with no entity correlation).");
     }
     if ((options.refinementRegions?.length ?? 0) > 0) {
       warnings.push("refinementRegions was ignored — refinement regions apply to B-rep sources only (this is a mesh source with no entity correlation).");
@@ -623,6 +635,7 @@ export function octreeUnsupportedOptions(options: MeshOptions, parts: readonly P
   if (options.elementShape !== DEFAULT_MESH_OPTIONS.elementShape) refuse.push(`elementShape "${options.elementShape}" (${family} ${mix})`);
   if ((options.periodic?.length ?? 0) > 0) refuse.push(`periodic (${family} has no face correlation)`);
   if ((options.sizeField?.length ?? 0) > 0) refuse.push(`sizeField (${family} refines by ${sizing} only)`);
+  if (options.growthRate && options.growthRate > 1) refuse.push(`growthRate (${family} has no Gmsh Distance/MathEval growth field)`);
   if ((options.refinementRegions?.length ?? 0) > 0) refuse.push(`refinementRegions (${family} refines by ${sizing} only)`);
   if (options.optimize !== DEFAULT_MESH_OPTIONS.optimize && options.optimize !== "none") ignored.push(`optimize "${options.optimize}"`);
   if (parts.length > 0) {
@@ -647,6 +660,7 @@ export function meshcadUnsupportedOptions(options: MeshOptions, parts: readonly 
   if (options.prismLayers && options.elementOrder !== 1) refuse.push("prismLayers with elementOrder 2 (layers grow over linear triangles)");
   if ((options.periodic?.length ?? 0) > 0) refuse.push("periodic (mesh-cad has no face correlation)");
   if ((options.sizeField?.length ?? 0) > 0) refuse.push("sizeField (mesh-cad sizes by Max size, curvature deviation and cells-across-gaps)");
+  if (options.growthRate && options.growthRate > 1) refuse.push("growthRate (mesh-cad sizes by Max size, curvature deviation and cells-across-gaps)");
   if ((options.refinementRegions?.length ?? 0) > 0) refuse.push("refinementRegions (mesh-cad sizes by Max size, curvature deviation and cells-across-gaps)");
   if (options.sizeMin !== DEFAULT_MESH_OPTIONS.sizeMin) ignored.push(`sizeMin ${options.sizeMin}`);
   if (options.optimize !== DEFAULT_MESH_OPTIONS.optimize && options.optimize !== "none") ignored.push(`optimize "${options.optimize}"`);
@@ -673,6 +687,7 @@ export function meshioppUnsupportedOptions(options: MeshOptions, parts: readonly
   if (options.elementShape !== DEFAULT_MESH_OPTIONS.elementShape) refuse.push(`elementShape "${options.elementShape}" (meshiopp always emits tetrahedra)`);
   if ((options.periodic?.length ?? 0) > 0) refuse.push("periodic (meshiopp has no face correlation)");
   if ((options.sizeField?.length ?? 0) > 0) refuse.push("sizeField (meshiopp sizes by sizeMax + octreeMeshLevels only)");
+  if (options.growthRate && options.growthRate > 1) refuse.push("growthRate (meshiopp sizes by sizeMax + octreeMeshLevels only)");
   if ((options.refinementRegions?.length ?? 0) > 0) refuse.push("refinementRegions (meshiopp sizes by sizeMax + octreeMeshLevels only)");
   if (options.sizeMin !== DEFAULT_MESH_OPTIONS.sizeMin) ignored.push(`sizeMin ${options.sizeMin}`);
   if (options.optimize !== DEFAULT_MESH_OPTIONS.optimize && options.optimize !== "none") ignored.push(`optimize "${options.optimize}"`);
@@ -1166,6 +1181,9 @@ async function populateMeshedModel(
 
   if ((options.sizeField?.length ?? 0) > 0) {
     warnings.push('sizeField was ignored — engine "ftetwild" never runs Gmsh\'s field pipeline (mesh-format 3D only); switch to engine "gmsh" for view-driven sizing.');
+    if (options.growthRate && options.growthRate > 1) {
+      warnings.push('growthRate was ignored — engine "ftetwild" never runs Gmsh\'s field pipeline (mesh-format 3D only); switch to engine "gmsh" for growth sizing.');
+    }
   }
   if ((options.refinementRegions?.length ?? 0) > 0) {
     warnings.push('refinementRegions was ignored — engine "ftetwild" never runs Gmsh\'s field pipeline (mesh-format 3D only); switch to engine "gmsh" for refinement regions.');

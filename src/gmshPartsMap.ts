@@ -5,7 +5,7 @@ import { getOcct, readShape, wrapOcctFault } from "./occtService";
 import { resetGmsh } from "./gmshService";
 import { collectFaces, collectSolids, collectVertices, bboxCenter, bboxExtent } from "./occtOperations";
 import { enumerateEdges } from "./edgeEnumeration";
-import { addBoundaryLayerField, addConstantField, addDistanceThresholdField, addPostViewField, addRegionField, setBackgroundMin } from "./gmshSizingFields";
+import { addBoundaryLayerField, addConstantField, addDistanceThresholdField, addGrowthField, addPostViewField, addRegionField, setBackgroundMin } from "./gmshSizingFields";
 import { addFreeEntitiesToGmshModel, type FreeEntitySpec } from "./gmshEmbed";
 import { balanceEdgeCounts } from "./structuredBalance";
 
@@ -80,9 +80,10 @@ export async function applyPartsToGmshModel(
   periodic: PeriodicPair[] = [],
   dimension: 1 | 2 | 3 = 3,
   sizeField: readonly SizeFieldSample[] = [],
-  refinementRegions: readonly RefinementRegion[] = []
+  refinementRegions: readonly RefinementRegion[] = [],
+  growth?: { rate: number; h0: number; cap: number } | null
 ): Promise<{ maps: PartGroupMaps | null; viewTag: number | null }> {
-  if (parts.length === 0 && sizeField.length === 0 && refinementRegions.length === 0) {
+  if (parts.length === 0 && sizeField.length === 0 && refinementRegions.length === 0 && !growth) {
     if (periodic.length > 0) warnings?.push("Periodic pairs ignored: they are declared between Parts and the model has none.");
     return { maps: null, viewTag: null };
   }
@@ -407,6 +408,18 @@ export async function applyPartsToGmshModel(
         }
         sizeFieldTags.push(addRegionField(gmsh, region));
       });
+    }
+
+    if (growth) {
+      if (dimension !== 3) {
+        warnings?.push(`growthRate was ignored — the growth field sizes the volume by distance from the walls, so it needs a 3-D generate (this is a ${dimension}-D generate).`);
+      } else {
+        const dt = (gmsh.model.getEntities(2).dimTags as number[]) ?? [];
+        const allSurfTags: number[] = [];
+        for (let i = 0; i + 1 < dt.length; i += 2) allSurfTags.push(Math.abs(dt[i + 1]));
+        const growthTag = addGrowthField(gmsh, allSurfTags, growth.h0, growth.rate, growth.cap);
+        if (growthTag !== null) sizeFieldTags.push(growthTag);
+      }
     }
 
     setBackgroundMin(gmsh, sizeFieldTags);

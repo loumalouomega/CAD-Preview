@@ -544,6 +544,18 @@ export interface MeshOptions {
    */
   budgetElements?: number;
   /**
+   * Growth-rate limit for volume sizing (roadmap "Physics-calibrated size
+   * presets", probe step 2): element size grows from the wall as
+   * `h(d) = h0 + (growthRate - 1) * d` (d = distance from the nearest wall
+   * surface), capped at the effective sizeMax — a Gmsh `Distance` +
+   * `MathEval` field joined into the shared `Min` background. `h0` is
+   * `sizeMin` when set, else `sizeMax/4`. Only honoured by the gmsh engine
+   * at dimension 3 (a 2-D generate sizes ON the walls, distance 0); other
+   * engines refuse it by name. Optional: absent or <= 1 means no growth
+   * field (byte-stable sidecar), dimensionless (never unit-scaled).
+   */
+  growthRate?: number;
+  /**
    * Partitioned Kratos MDPA export (roadmap "KaHIP partitioning"): the number
    * of MPI ranks to split the domain cells over, one `<stem>_<rank>.mdpa` per
    * rank plus a `<stem>.partition.json` manifest. Only the two MDPA export
@@ -950,7 +962,7 @@ export const NO_BEHAVIOUR_CHANGE_FIELDS: readonly (keyof MeshOptions)[] = [
   "stlAngle", "engine", "ftetwildEpsRel", "ftetwildManifoldSurface", "ftetwildCoarsen", "ftetwildDisableFiltering",
   "octreeMaxLevel", "octreeSnap", "octreeTransition", "mpcVariables", "octreeMeshOutput", "octreeMeshMaxSize",
   "octreeMeshLevels", "meshcadMinAngle", "meshcadSmoothIterations", "meshcadCurvatureDeviation",
-  "meshcadCellsAcrossGaps", "meshcadGrading",
+  "meshcadCellsAcrossGaps", "meshcadGrading", "growthRate",
 ];
 
 /**
@@ -1121,6 +1133,7 @@ export function validateMeshOptions(raw: unknown): MeshOptions | null {
   };
   // Optional and omitted when absent, so an untouched sidecar stays byte-stable.
   if (isFiniteNumber(o.budgetElements) && o.budgetElements >= 1) out.budgetElements = Math.round(o.budgetElements);
+  if (isFiniteNumber(o.growthRate) && o.growthRate > 1) out.growthRate = o.growthRate;
   const periodic = validatePeriodicPairs(o.periodic);
   if (periodic.length > 0) out.periodic = periodic;
   const sizeField = validateSizeField(o.sizeField);
