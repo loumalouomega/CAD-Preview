@@ -65,8 +65,15 @@
     {
       "id": "author-profiles-on-a-named-construction-pl",
       "section": "Author profiles on a named construction plane (roadmap Tier 1, closed)",
-      "gap": "the plane-picker feel and tilted-rectangle stability across reopen need the F5 checklist below (pick a plane → sketch lands on it; move the plane → sketch follows; delete",
-      "status": "open"
+      "gap": "a profile on a named plane across reopen: it lands on the plane (analytic bbox), follows a plane move overwriting a stale persisted cache, and replays from the frozen last-good cache when the plane is deleted — plus the webview picker behaviour (lists saved planes, picking fills and disables placement, offsets attach planeId + cache, Custom restores hand typing).",
+      "status": "closed",
+      "closedBy": [
+        "a profile on a named plane lands, follows a plane move, and freezes when the plane is deleted",
+        "profile planes: picker lists saved planes; picking fills and disables placement",
+        "profile planes: offsets shift the fill; Apply attaches planeId + cache",
+        "profile planes: Custom restores hand typing"
+      ],
+      "note": "New test:integration case (increment 8) with .planes.json/.edits.json staged directly on disk: seam-fed editsChanged state does not survive editor close in the harness (closeAllEditors flushes ops:[] — found by sidecar dump during development, after two red runs). Bug-injected red by ignoring plane.point[0] in profilePlacementFromPlane (phase A/B bboxes collapsed to x[-2,2]) and restored; phase C correctly unaffected (no plane to resolve). Residual: the picker feel and tilted-rectangle stability as human judgements stay F5."
     },
     {
       "id": "volume-and-point-selection-predicates",
@@ -103,8 +110,12 @@
     {
       "id": "split-view",
       "section": "Split view — synchronized quad viewports (roadmap item, all 3 phases closed)",
-      "gap": "the Transform Gizmo drag inside a split view and the human feel of the toggle are F5-only; see \"Verify a change\" below for the manual steps.",
-      "status": "open"
+      "gap": "the Transform Gizmo drag inside split view: selecting in pane 0 and dragging the X arrow in pane 3 (2x2 layout, never focused) focuses that pane, previews an X-only delta in the Move form with no op and no viewChanged posted, and Apply commits exactly the dragged delta.",
+      "status": "closed",
+      "closedBy": [
+        "gizmo in split view: dragging the X arrow in a non-focused pane previews and commits along X only"
+      ],
+      "note": "New test:webview case (increment 8), bug-injected red by pinning syncTransformControlsToFocus to pane 0's rect (pane-3 drag wrote vec [0,0,0]) and restored. Harness adaptations recorded in the case: gizmoHandle gained a pane-region parameter (four gizmo copies render in 2x2), and Apply is evaluate-clicked (the sticky compose footer lands under a neighbouring sidebar section in 2x2, which Playwright's hit-test refuses). Residual: the toggle's human feel stays F5."
     },
     {
       "id": "import-svg",

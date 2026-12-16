@@ -8404,12 +8404,12 @@ async function openGizmoForm(page, opName) {
  * grab point 75% of the way out — on the shaft/ring, not on the arrow tip's
  * edge, where a one-pixel miss would fall through to OrbitControls.
  */
-async function gizmoHandle(page, axis, frac = 0.75) {
+async function gizmoHandle(page, axis, frac = 0.75, region = null) {
   const want = { x: [255, 0, 0], y: [0, 255, 0], z: [0, 0, 255] }[axis];
   const box = await viewportBox(page);
   const shot = await shotWithoutToast(page, () => page.locator("#app").screenshot());
   const found = await page.evaluate(
-    async ({ b64, want }) => {
+    async ({ b64, want, region }) => {
       const dpr = window.devicePixelRatio || 1;
       const bmp = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob());
       const c = document.createElement("canvas");
@@ -8424,6 +8424,9 @@ async function gizmoHandle(page, axis, frac = 0.75) {
         for (let x = 0; x < c.width; x++) {
           // Skip the orientation cube's corner — it draws axis arrows too.
           if (x < cubeLimit && y < cubeLimit) continue;
+          // Pane-scoped scans (split view draws one gizmo per pane): only
+          // pixels inside the requested CSS-px region count.
+          if (region && (x / dpr < region.x0 || x / dpr >= region.x1 || y / dpr < region.y0 || y / dpr >= region.y1)) continue;
           const i = (y * c.width + x) * 4;
           const r = data[i], g = data[i + 1], b = data[i + 2];
           const pure = (r === 255 && !g && !b) || (g === 255 && !r && !b) || (b === 255 && !r && !g);
@@ -8434,7 +8437,7 @@ async function gizmoHandle(page, axis, frac = 0.75) {
       }
       return { n, cx: sx / Math.max(n, 1), cy: sy / Math.max(n, 1), mine };
     },
-    { b64: shot.toString("base64"), want }
+    { b64: shot.toString("base64"), want, region }
   );
   if (found.n === 0 || found.mine.length === 0) return null;
   let far = found.mine[0], best = -1;
@@ -8510,6 +8513,61 @@ test("gizmo under z-up: dragging the blue (world Z) arrow writes a model -Y vec"
   const vec = await formVec(page, "vec");
   assert(vec[1] < -0.5, `the world-Z drag writes a negative model-Y delta into the form (got ${JSON.stringify(vec)})`);
   assert(Math.abs(vec[0]) < 1e-3 && Math.abs(vec[2]) < 1e-3, "the drag is constrained: model X and Z stay 0");
+});
+
+test("gizmo in split view: dragging the X arrow in a non-focused pane previews and commits along X only", async (page) => {
+  // Registry `split-view`: the gizmo-in-split-view drag was F5-only. The
+  // designed mechanism is the pane gate focusing the dragged pane on
+  // capture-phase pointerdown plus `syncTransformControlsToFocus`
+  // retargeting TransformControls' camera+viewport per pane — this case
+  // drives exactly that path: select in pane 0, drag in pane 3.
+  await populate(page);
+  await post(page, {
+    type: "viewState",
+    view: { viewDirection: [1, 0.8, 1], cameraUp: [0, 1, 0], orthographic: false, displayMode: "shaded", clip: null, layout: "2x2" },
+  });
+  await sleep(500);
+  const box = await viewportBox(page);
+  // Select the volume in pane 0 (its centre — the canvas centre is the
+  // four-pane junction, which no pane owns cleanly).
+  await page.click("#select-menu");
+  await page.click("#sel-toggle");
+  await page.click('.sel-mode[data-mode="volume"]');
+  await page.click("#select-menu");
+  await sleep(150);
+  await page.mouse.click(box.x + box.width * 0.25, box.y + box.height * 0.25);
+  await sleep(300);
+  await page.evaluate(() => [...document.querySelectorAll(".edits-tab")].find((b) => b.textContent === "Edit")?.click());
+  await sleep(150);
+  await page.evaluate(() => [...document.querySelectorAll(".op-btn")].find((b) => b.querySelector(".op-name")?.textContent === "Move")?.click());
+  await sleep(500);
+  // Bottom-right pane (row-major index 3), never focused yet.
+  const region = { x0: box.width / 2, y0: box.height / 2, x1: box.width, y1: box.height };
+  const h = await gizmoHandle(page, "x", 0.75, region);
+  assert(h !== null, "the translate gizmo's X handle is findable in the bottom-right pane");
+  if (!h) return;
+  assert(
+    h.grab[0] >= box.x + region.x0 && h.grab[0] < box.x + region.x1 && h.grab[1] >= box.y + region.y0 && h.grab[1] < box.y + region.y1,
+    `the grab point sits inside pane 3 (got ${JSON.stringify(h.grab)})`
+  );
+  const edits0 = await sentCount(page, "editsChanged");
+  const view0 = await sentCount(page, "viewChanged");
+  await dragFromTo(page, h.grab, [h.grab[0] + h.dir[0] * 55, h.grab[1] + h.dir[1] * 55]);
+  const vec = await formVec(page, "vec");
+  assert(Math.abs(vec[0]) > 0.5, `the pane-3 drag wrote a non-zero X delta into the form (got ${JSON.stringify(vec)})`);
+  assert(Math.abs(vec[1]) < 1e-3 && Math.abs(vec[2]) < 1e-3, "the pane-3 X-arrow drag is constrained: Y and Z stay 0");
+  assert((await sentCount(page, "editsChanged")) === edits0, "a split-pane drag is a PREVIEW — it pushes no op until Apply");
+  assert((await sentCount(page, "viewChanged")) === view0, "the pane-3 drag did not also orbit a camera");
+  // Evaluate-click, not page.click: in the 2x2 layout the sticky compose
+  // footer lands under a neighbouring sidebar section and Playwright's
+  // hit-test refuses the point (the Unify case's precedent). The behaviour
+  // under test is the commit post, not the hit-test.
+  await page.evaluate(() => document.querySelector("#edits-params .compose-apply")?.click());
+  await sleep(300);
+  const sent = await page.evaluate(() => (window.__sent ?? []).filter((m) => m.type === "editsChanged").at(-1) ?? null);
+  const op = sent?.ops?.at(-1);
+  assert((await sentCount(page, "editsChanged")) === edits0 + 1, "Apply pushes exactly one editsChanged");
+  assert(op?.op === "translate" && Math.abs(op.vec[0] - vec[0]) < 1e-3, `the committed op carries the pane-3 dragged delta (got ${JSON.stringify(op)})`);
 });
 
 test("gizmo: rotate ring and scale handle drive their forms; nothing commits until Apply", async (page) => {
