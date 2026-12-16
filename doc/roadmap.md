@@ -938,6 +938,7 @@ Section 4 was emptied and removed when its last probe closed; it is recreated he
 | 5.10 | Touch and pen input | a touch device | Cannot be judged without hardware |
 | 5.11 | Presentation captures | — | A narrow, consumer-backed slice of a rejected workspace |
 | 5.12 | Memory ceiling for the kernel worker | — | One runaway mesh should not take the editor host down |
+| 5.13 | Project material presets in the Parts picker | KKSS host protocol field | One material library for the whole model; KKSS carries the KKSS half |
 
 
 ##### 5.1 Per-document kernel isolation {#per-document-kernel-isolation}
@@ -1159,6 +1160,19 @@ Section 4 was emptied and removed when its last probe closed; it is recreated he
 - **Probe result (2026-12-15, `scripts/probe/examples/kernel-vmsize512.ts` + `kernel-memlimit512.ts`): PARTIAL (RSS sampler).** Address-space limits are unusable: the worker reserves 18.4 GB virtual after OCCT alone, 39.9 GB after Gmsh, 48.3 GB after meshio++ — any `RLIMIT_AS` that fires on runaway growth would first trip at startup. An RSS sampler works: with a 100 MB ceiling a `loadBRep` job was killed mid-load at 283 MB with a distinct `KernelMemoryLimitError` (control unlimited succeeded).
 - **Shipped 2026-12-15 (partial):** `cadPreview.kernelMemoryLimitPercent` (percent of total system memory, default 0 = off; Linux only — no native module for macOS/Windows RSS reads, same build rule as the rest) drives an RSS sampler in `kernelClient` (250 ms while a job runs): on exceed the child is killed like a watchdog timeout but settles with the distinct `kernel-memory` MCP error code telling the user to coarsen. MCP server equivalent: `CAD_PREVIEW_KERNEL_MEMORY_LIMIT_MB`. Not smoke-pinned (a deterministic OOM kill inside the shared smoke worker is a flake risk); verified by the probe above + unit tests of the sampler helpers/classifier (bug-injected).
 - **Out of scope:** a second native module for job objects (the same rule as the rest of the build).
+
+##### 5.13 Project material presets in the Parts picker {#project-material-presets-picker}
+
+*Area: Platform. Added 2026-12-16 from KKSS's project material library work (its roadmap item on the shared library).*
+
+- **Hypothesis:** the Parts material picker can offer the host's project preset list (name + density) beside the bundled table, so a material defined once in the project library is pickable in CAD, the mesh Materials form and the assistant's list — with the same values.
+- **Evidence today:**
+  - The picker builds its `<select>` solely from the statically imported `MATERIALS` (11 bundled rows, `materialDensity.ts`); there is no host-supplied list field in the protocol.
+  - `Part.material` is a snapshot `{name, density}` (g/cm³) (plus a separate `Part.density`); mesh presets are multi-variable rows in SI units — only a preset carrying `DENSITY` (kg/m³) maps to a pickable density.
+  - `set_part`'s material parameter resolves names through `densityForMaterial` against the bundled table only; unknown names warn and change nothing.
+  - KKSS already ships the consuming halves: sidebar/list discovery of `<projectRoot>/.kratos/materials` (mesh catalog), `app__materials_list`, intent carriage + divergence findings — the picker is the one surface still on bundled rows.
+- **Needs (M):** a protocol field/message carrying the host's preset list (`{name, densityG}[]`, derived host-side from presets with a `DENSITY` value, kg/m³ ÷ 1000) merged into `partsPanel`'s options with its source marked; `set_part` name resolution against the same list (the MCP kernel worker receiving the list the same way the interactive host sends it); a rule for presets without `DENSITY` (listed unpickable with their reason, never guessed).
+- **Decision gate:** *pass* — a project preset appears in both pickers with the project source shown, picking it snapshots the same density the case later resolves, and a preset without `DENSITY` is visibly unpickable rather than silently absent. *Fail* — recorded with the conversion rule that broke.
 
 ### 6. Strategic — multi-phase bets {#strategic-—-multi-phase-bets}
 
