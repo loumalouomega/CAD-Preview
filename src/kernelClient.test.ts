@@ -466,7 +466,7 @@ describe("createKernelClient", () => {
     });
   });
 
-  describe("memory ceiling helpers (roadmap 5.12)", () => {
+  describe("memory ceiling helpers (roadmap: kernel memory ceiling)", () => {
     it("parses VmRSS from /proc status text", () => {
       expect(parseVmRssKb("Name:\tnode\nVmRSS:\t  131072 kB\nVmSize:\t 999 kB\n")).toBe(131072);
       expect(parseVmRssKb("Name:\tnode\n")).toBeNull();

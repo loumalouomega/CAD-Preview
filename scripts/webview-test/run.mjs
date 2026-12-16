@@ -8926,7 +8926,7 @@ test("mass properties: Compute posts for the whole model; the reply renders; Uni
   let text = await massText(page);
   assert(text.includes("Volume") && text.includes("mm"), `the reply renders with the default unit label (got ${JSON.stringify(text.slice(0, 80))})`);
 
-  // A planar-face reply carries section properties (2.13): principals + angle rows render.
+  // A planar-face reply carries section properties: principals + angle rows render.
   await page.click("#mass-refresh");
   const reqS = await lastSent(page, "massPropertiesRequest");
   await post(page, {

@@ -1,6 +1,6 @@
 /**
  * Parity between the `cad-core` Rust/WASM kernels and their TypeScript twins
- * (roadmap 6.5). The TS functions are the oracle: every WASM result must be
+ * (the Rust/WASM core). The TS functions are the oracle: every WASM result must be
  * identical, not merely close. The `*Wasm` entry points are called directly
  * with the module, so the size threshold in `cadCoreFor` does not hide them.
  * Skipped when `src/wasm/cad-core/` is absent (it is committed, so CI runs it).

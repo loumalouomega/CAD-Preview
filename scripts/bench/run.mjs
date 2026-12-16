@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 /**
- * TS-vs-Rust/WASM probe runner (roadmap 6.5). Bundles one TypeScript bench
+ * TS-vs-Rust/WASM probe runner (the Rust/WASM core). Bundles one TypeScript bench
  * entry under `scripts/bench/` with esbuild into `out/bench/` and runs it with
  * `--expose-gc`, so the entry imports the real `src/` modules (and, through
  * `src/cadCoreWasm.ts`, the committed `src/wasm/cad-core/` build). Not part of
- * `npm test`; numbers go into `doc/roadmap.md` 6.5.
+ * `npm test`; numbers go into AGENTS.md's Rust/WASM core section.
  *
  *   node scripts/bench/run.mjs <entry>   # e.g. weld, stl, topology, deviation
  */

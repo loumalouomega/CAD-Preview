@@ -1,4 +1,4 @@
-/** TS vs Rust/WASM for the PLY and OBJ readers (roadmap 6.5). */
+/** TS vs Rust/WASM for the PLY and OBJ readers (the Rust/WASM core). */
 import { torusSoup, plyAscii, plyBinary, objText, time } from "./fixtures";
 import { weldTriangleSoup } from "../../src/meshComponents";
 import { parsePlyTs, parsePly } from "../../src/plyParser";

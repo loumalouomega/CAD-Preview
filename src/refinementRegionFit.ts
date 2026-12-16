@@ -1,5 +1,5 @@
 /**
- * Pure helper for "Fit around Part" (roadmap 2.58): builds a `box` or
+ * Pure helper for "Fit around Part" (roadmap: cell estimate per refinement region and Fit around Part): builds a `box` or
  * `cylinder` `RefinementRegion` enclosing a Part's bounding box plus a margin.
  *
  * Pure, DOM-free, THREE-free so it is unit-tested directly.

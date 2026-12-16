@@ -1,5 +1,5 @@
 /**
- * Parity for the `cad-core` edge-walk kernels (roadmap 6.5, phase 2): the
+ * Parity for the `cad-core` edge-walk kernels (the Rust/WASM core, phase 2): the
  * flood fills behind `coplanarFacets`, `growRegion`, `segmentFacets` and
  * `silhouetteEdges`. The TypeScript twins are the oracle; every WASM result
  * must be identical. Skipped when `src/wasm/cad-core/` is absent.

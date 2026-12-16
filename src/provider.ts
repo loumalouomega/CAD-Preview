@@ -947,7 +947,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
     // happens in the webview (resolve-on-read); the host only carries them.
     let currentConfigurations: Configuration[] = [];
     let currentActiveConfiguration: string | null = null;
-    // Sketch constraints (roadmap 6.4 Phase 1): adopted from the edits
+    // Sketch constraints (roadmap: constrained 2D sketches, Phase 1): adopted from the edits
     // sidecar wherever the ops are; the panel lists them and Solve runs
     // them host-side. `lastSketchReport` is the last solve's facts (cleared
     // when the ops change underneath it).
@@ -1475,7 +1475,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
         return false;
       }
       // Settle any transaction a previous session left in flight BEFORE opening
-      // a new one, so two saves can never stack their markers (roadmap 1.5,
+      // a new one, so two saves can never stack their markers (recoverable mesh save,
       // "Recoverable mesh source saves"). A `finish` here moves the watermark,
       // so re-read the sidecar and adopt it; a `restore` rewrote the source, so
       // the webview's copy is stale.
@@ -2402,7 +2402,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
     let handleWebviewMessage: (msg: WebviewToHost) => Promise<void> = async () => {};
     webviewPanel.webview.onDidReceiveMessage(handleWebviewMessage = async (msg: WebviewToHost) => {
       if (msg.type === "contextLost") {
-        // WebGL context loss (roadmap 5.7): the viewer recovers in place;
+        // WebGL context loss (roadmap: WebGL context-loss recovery): the viewer recovers in place;
         // log it so an embedder/operator can correlate driver resets.
         console.error("[cad-preview] WebGL context lost in a viewer; awaiting browser restore");
         return;
@@ -3009,7 +3009,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
       }
 
       if (msg.type === "recordTurntable") {
-        // Turntable recording (roadmap 5.11): the webview encoded the orbit;
+        // Turntable recording (roadmap: presentation captures): the webview encoded the orbit;
         // the host only picks the path and writes the bytes. Source untouched.
         void (async () => {
           try {

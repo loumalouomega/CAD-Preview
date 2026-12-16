@@ -7255,7 +7255,7 @@ describe("FBX is display-only on the host", () => {
   });
 });
 
-describe("3MF on the host (roadmap 4.17): meshio++ boundary for meshing/compare/mass, display-only refusals elsewhere", () => {
+describe("3MF on the host (roadmap: triangles for display-only formats, 3MF scope): meshio++ boundary for meshing/compare/mass, display-only refusals elsewhere", () => {
   // meshio++ 21.0 reads 3MF, so meshing/compare/mass convert it through the
   // meshio STL boundary (surfaceDerived); health/promote/repair/drawings/
   // printability/save still refuse it BY NAME before any parser sees it.

@@ -874,7 +874,7 @@ export type HostToWebview =
   | { type: "macroApplyOps"; ops: EditOp[] }
   | { type: "entityFactsResult"; requestId: string; facts: EntityFacts }
   | { type: "entityFactsError"; requestId: string; message: string }
-  /** Selector re-resolution for pasted Copy-reference blocks (roadmap 2.54). */
+  /** Selector re-resolution for pasted Copy-reference blocks (roadmap: select by typed/pasted id list). */
   | { type: "resolveSelectorResult"; requestId: string; entityIds: string[] }
   | { type: "resolveSelectorError"; requestId: string; message: string }
   /** Grow across tangent/smooth faces or find similar analytic faces (B-rep). */
@@ -1162,7 +1162,7 @@ export type WebviewToHost =
   | { type: "historyState"; canUndo: boolean; canRedo: boolean; undoLabel?: string; redoLabel?: string }
   | { type: "log"; message: string }
   | { type: "contextLost" }
-  /** Recorded turntable WebM, base64-encoded (roadmap 5.11) — the host
+  /** Recorded turntable WebM, base64-encoded (roadmap: presentation captures) — the host
    * prompts for the save path; the source file is never touched. */
   | { type: "recordTurntable"; dataB64: string; mime: string }
   | { type: "partsChanged"; parts: Part[] }
@@ -1254,7 +1254,7 @@ export type WebviewToHost =
   | { type: "macroSaveCurrent" }
   | { type: "macroDelete"; name: string }
   | { type: "entityFactsRequest"; requestId: string; entityId: string }
-  /** Re-resolve a stored SelectorQuery from a pasted Copy-reference block (roadmap 2.54). */
+  /** Re-resolve a stored SelectorQuery from a pasted Copy-reference block (roadmap: select by typed/pasted id list). */
   | { type: "resolveSelectorRequest"; requestId: string; query: SelectorQuery }
   /** Grow across tangent/smooth faces or find similar analytic faces (B-rep). */
   | { type: "selectEntitiesRequest"; requestId: string; entityId: string; mode: "grow" | "similar"; maxAngleDeg?: number }

@@ -1,4 +1,4 @@
-/** Parity: the Rust `canon_facets` kernel vs the TypeScript `segmentCoplanarFacets` (roadmap 6.5). */
+/** Parity: the Rust `canon_facets` kernel vs the TypeScript `segmentCoplanarFacets` (the Rust/WASM core). */
 import { describe, it, expect } from "vitest";
 import * as THREE from "three";
 import { loadCadCore } from "../cadCoreWasm";

@@ -21,7 +21,7 @@ describe("history folder tag", () => {
   });
 });
 
-describe("sketch constraints (roadmap 6.4 Phase 1)", () => {
+describe("sketch constraints (roadmap: constrained 2D sketches, Phase 1)", () => {
   const cons = [
     { kind: "fixed", at: { op: 0, at: "start" } },
     { kind: "distanceX", a: { op: 0, at: "start" }, b: { op: 0, at: "end" }, value: 10 },

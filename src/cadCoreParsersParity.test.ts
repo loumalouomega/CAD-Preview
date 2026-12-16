@@ -1,5 +1,5 @@
 /**
- * Parity for the `cad-core` OBJ and PLY readers (roadmap 6.5, phase 2): the
+ * Parity for the `cad-core` OBJ and PLY readers (the Rust/WASM core, phase 2): the
  * TypeScript parsers are the oracle, `undefined` from the kernel means "run the
  * TypeScript" and is itself checked (the fallback must be taken, not guessed).
  */
