@@ -3926,12 +3926,14 @@ test("the clash check validates the clearance, forwards it to the kernel and rep
   assert(await openDocument(staged), "the STEP fixture opens");
   await sleep(1500);
 
-  const results: Array<{ requestId?: string; result?: { hasOverlap?: boolean; clearance?: number; withinClearance?: boolean } }> = [];
+  const results: Array<{ requestId?: string; result?: { hasOverlap?: boolean; overlapVolume?: number; clearance?: number; withinClearance?: boolean } }> = [];
   const errors: Array<{ requestId?: string; message?: string }> = [];
+  const statuses: string[] = [];
   const sub = api.onDidPostMessage((m) => {
-    const msg = m as { type: string; requestId?: string; result?: { hasOverlap?: boolean; clearance?: number; withinClearance?: boolean }; message?: string };
+    const msg = m as { type: string; requestId?: string; text?: string; result?: { hasOverlap?: boolean; overlapVolume?: number; clearance?: number; withinClearance?: boolean }; message?: string };
     if (msg.type === "clashCheckResult") results.push({ requestId: msg.requestId, result: msg.result });
     if (msg.type === "clashCheckError") errors.push({ requestId: msg.requestId, message: msg.message });
+    if (msg.type === "status" && msg.text) statuses.push(msg.text);
   });
   try {
     // A second solid, 7 mm clear of the box.
@@ -3986,6 +3988,34 @@ test("the clash check validates the clearance, forwards it to the kernel and rep
       `the invalid clearance is refused by name (got ${JSON.stringify(bad?.message)})`
     );
     assert(!results.some((r) => r.requestId === "clash-bad"), "the refused request produces no result");
+
+    // Empty-side short-circuit (registry `clash-panel`): an operand naming
+    // no Part degrades to a named warning + a clean no-overlap result —
+    // never an error, and the kernel is not consulted (the short-circuit
+    // returns before `checkInterference`).
+    await api.simulateWebviewMessage!(vscode.Uri.file(staged), {
+      type: "clashCheckRequest",
+      requestId: "clash-unknown",
+      partA: "A",
+      partB: "NoSuchPart",
+    });
+    assert(
+      await waitFor(
+        () => results.some((r) => r.requestId === "clash-unknown") || errors.some((e) => e.requestId === "clash-unknown"),
+        60000
+      ),
+      "the unknown-operand check answers"
+    );
+    const unknown = results.find((r) => r.requestId === "clash-unknown")?.result;
+    assert(
+      unknown?.hasOverlap === false && unknown?.overlapVolume === 0,
+      `an empty side short-circuits to a clean no-overlap result (got ${JSON.stringify(unknown)})`
+    );
+    assert(
+      statuses.some((t) => /Part "NoSuchPart" \(operand B\) not found/.test(t)),
+      `the warning names the missing Part and operand (saw ${JSON.stringify(statuses)})`
+    );
+    assert(!errors.some((e) => e.requestId === "clash-unknown"), "an unknown operand is a warning, not an error");
   } finally {
     sub.dispose();
   }
@@ -4648,6 +4678,24 @@ test("Check-all names every pair in C(n,2) order and truncates past the budget a
     assert(
       (bounded.warnings ?? []).some((w) => /2 of 3 pair\(s\) unchecked/.test(w)),
       `the budget warning names the unchecked count (got ${JSON.stringify(bounded.warnings)})`
+    );
+    // The <2-usable-Parts refusal (registry `clash-panel`): with only one
+    // Part carrying volumes, check-all refuses by name instead of returning
+    // a zero-pair "result".
+    await api.simulateWebviewMessage!(vscode.Uri.file(staged), {
+      type: "partsChanged",
+      parts: [{ name: "Body", color: "#ff0000", volumes: ["solid-0"], surfaces: [], lines: [], points: [] }],
+    });
+    await sleep(1500); // debounced sidecar write, as above
+    await api.simulateWebviewMessage!(vscode.Uri.file(staged), { type: "clashCheckAllRequest", requestId: "all-lonely" });
+    assert(
+      await waitFor(() => seen.some((m) => m.requestId === "all-lonely"), 180000),
+      "the lonely check-all answers"
+    );
+    const lonely = seen.find((m) => m.requestId === "all-lonely")!;
+    assert(
+      lonely.type === "clashCheckAllError" && /Only one Part has assigned solids/.test(lonely.message ?? ""),
+      `one usable Part is refused by name (got ${JSON.stringify(lonely)})`
     );
   } finally {
     sub.dispose();

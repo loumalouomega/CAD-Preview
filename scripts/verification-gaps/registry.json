@@ -213,8 +213,14 @@
     {
       "id": "explain-the-geometry-under-the-cursor",
       "section": "Explain the geometry under the cursor (roadmap Tier 1, closed — hover tooltip + inspector card)",
-      "gap": "the visual placement/edge-flipping of the tooltip near the viewport border, and how the card reads at a glance.",
-      "status": "open"
+      "gap": "the tooltip's content (entity id + 1-based op positions mentioning it, never 'acts on') and its placement: mid-model it sits right of the cursor, near the right edge it flips to the cursor's other side and stays inside the viewport where an unflipped tip would overflow; the inspector card renders only the fields applying to the classification.",
+      "status": "closed",
+      "closedBy": [
+        "hover tooltip: near the right edge it flips to the cursor's other side instead of overflowing the viewport",
+        "hover: moving over geometry shows the entity id and which ops mention it",
+        "inspector card: selection requests facts, and the reply renders per classification"
+      ],
+      "note": "New test:webview flip case (increment 7), bug-injected red by disabling the flip condition and restored. Two harness facts learned: showHoverTip places from the PREVIOUS pointermove (the canvas handler runs before the #app bubble listener updates lastHoverPointer), so cases must move twice per target; a single-step move shows stale placement. Residual: how the card reads at a glance stays F5."
     },
     {
       "id": "multi-view-drawing-sheets",
@@ -303,8 +309,13 @@
     {
       "id": "build-time-classification-buckets",
       "section": "Build-time classification buckets (roadmap item 7 Phase 1, closed)",
-      "gap": "the chip rendering, click-to-highlight feel, and tooltip layout have NOT been exercised in a real Extension Development Host session — see \"Verify a change\" below.",
-      "status": "open"
+      "gap": "the chip rendering and layout (exactly one +N chip on the producing row, none on a bucketless row; tooltip = role summary + face ids + the staleness note), click-to-highlight (pin tints the bucket's faces, no timeline jump posted, second click unpins and restores the real rendering), and the row-hover tint with restore on leave.",
+      "status": "closed",
+      "closedBy": [
+        "bucket chips: the chip names its faces and staleness, click pins the highlight without jumping the timeline, click again clears",
+        "history rows: hovering a row tints the faces its op produced and leaving restores"
+      ],
+      "note": "New test:webview chip case (increment 7), bug-injected red by gutting onHighlightBucket (pin pixel-diff 0) and restored; the hover-tint case pre-existed. Residual: the highlight's feel in a live host stays F5."
     },
     {
       "id": "interactive-half",
@@ -351,8 +362,22 @@
     {
       "id": "clash-panel",
       "section": "Clash panel (roadmap Tier 2 \"Clash panel\", closed)",
-      "gap": "no real Extension Development Host session was run here. The host handlers (operand resolution, empty-side short-circuit, `<2`-usable-Parts error, `C(n,2)` guard) are cov",
-      "status": "open"
+      "gap": "the host handlers exercised live through the real messages: operand resolution (exact 7 mm gap between two Parts), clearance validation/refusal, the empty-side short-circuit (unknown Part -> named warning + clean no-overlap result, no error), the `<2`-usable-Parts refusal by name, and the C(n,2) guard (every pair named in i<j order, budget truncation as unchecked rows) — plus the panel's rendering over the real bundle (dropdowns, stale-reply discipline, partial labelling, near-miss rows, same-Part refusal, hidden section).",
+      "status": "closed",
+      "closedBy": [
+        "the clash check validates the clearance, forwards it to the kernel and reports the exact gap",
+        "Check-all names every pair in C(n,2) order and truncates past the budget as unchecked",
+        "clash: B-rep source shows the section with Part dropdowns populated",
+        "clash: Check posts clashCheckRequest; the reply renders; a stale reply is ignored",
+        "clash: Check-all posts one request and renders named pairs with the screened badge",
+        "clash: a partial all-pairs result labels itself partial and never as clash-free",
+        "clash: the clearance field rides both requests in mm, and is absent when empty",
+        "clash: an invalid clearance is refused with guidance and posts nothing",
+        "clash: near-miss rows render as their own state and rescale with the display unit",
+        "clash: the same Part twice is refused without a host round trip",
+        "clash: the hidden attribute genuinely hides the section"
+      ],
+      "note": "Increment 7 added the two clauses no case asserted — the empty-side short-circuit in the clearance case and the <2 refusal in the Check-all case — each bug-injected red (unknown Part made to throw; the <2 guard removed) and restored. (Bypassing the short-circuit alone is NOT an observable fault: the kernel path returns the identical clean result, probed during injection.) Residual: the panel's feel in a live host stays F5."
     },
     {
       "id": "bounded-assembly-interference-checks",
@@ -453,8 +478,17 @@
     {
       "id": "saved-view-bookmarks",
       "section": "Saved view bookmarks (roadmap Tier 1 item, closed)",
-      "gap": "the human feel of the menu interaction and restore framing in a live host is F5-only.",
-      "status": "open"
+      "gap": "bookmark behaviour over the real bundle: two-row hydration, silent initial hydration (zero viewChanged), save posting the bookmark with a real camera direction, restore reframing and persisting exactly one matching viewChanged, rename collision refused with guidance and zero posts, delete rendering and persisting the removal.",
+      "status": "closed",
+      "closedBy": [
+        "bookmarks: hydrating two bookmarks renders two rows with their names",
+        "bookmarks: hydration posts no viewChanged (silent restore, not an echo)",
+        "bookmarks: saving the current view posts viewChanged carrying the bookmark",
+        "bookmarks: restoring reframes and persists exactly one viewChanged matching the bookmark",
+        "bookmarks: rename collision is refused with guidance and posts nothing",
+        "bookmarks: delete removes the row and persists the removal"
+      ],
+      "note": "Closed by naming the six existing test:webview cases (increment 7 audit: every behaviour clause of the original claim is asserted there; the rename-collision guard was spot bug-injected red and restored). Residual in the note only: the human feel of the menu interaction and restore framing in a live host stays F5."
     },
     {
       "id": "reusable-meshing-presets",
@@ -479,8 +513,9 @@
     {
       "id": "drawing-sheet-settings-and-reusable-templa",
       "section": "Drawing-sheet settings and reusable templates (roadmap Tier 1, closed)",
-      "gap": "the form's feel.",
-      "status": "open"
+      "gap": "the sheet form panel's own behaviour — template apply/save inside the standalone panel webview, and the form's feel. The form SEAM's settings path is decided (views/scale/projection/title-block fields reach the written sheet for B-rep and mesh sources; bundled templates are offered by name), but neither harness can drive the standalone panel, the same seam limit as layers-sheet-form.",
+      "status": "open",
+      "note": "Assessed for increment 7 and deliberately left open: the settings half is covered by 'Export Drawing Sheet applies the form's settings: views, scale, projection and title-block fields' and 'Export Drawing Sheet draws the chosen views for a mesh source too' (test:integration), but template apply/save lives in drawingSheetForm.ts's panel webview, which the integration Test seam replaces wholesale and test:webview never loads. Closing needs a panel seam, like layers-sheet-form."
     },
     {
       "id": "simulation-handoff-manifest-and-boundary-c",
@@ -504,8 +539,18 @@
     {
       "id": "recoverable-mesh-save-in-place",
       "section": "Recoverable mesh save-in-place (roadmap 1.5, \"Recoverable mesh source saves\", closed)",
-      "gap": "the recovery *modal*'s feel in a live session (both buttons offered by name is asserted, but which one a user reaches for is not) and the status/error wording's readabili",
-      "status": "open"
+      "gap": "the recovery decisions through the real host: finish (interrupted save completed on open, not replayed over baked geometry, source byte-identical, marker cleared), discard (source never rewritten, pending edits apply exactly once), ask-Keep (unrecognised source reported, byte-identical, marker survives, second open asks nothing), ask-Restore (both repairs offered by name, source restored to the pre-save backup, decision recorded), the watermark-landed no-op, and the no-marker double-apply sensitivity control proving the assertions bite.",
+      "status": "closed",
+      "closedBy": [
+        "An interrupted mesh save is completed on open, not replayed over the baked geometry",
+        "An interrupted mesh save with no marker double-applies — the sensitivity control",
+        "An interrupted save whose source was never rewritten leaves the pending edits alone",
+        "An unrecognised source is reported, never silently overwritten, and does not prompt twice",
+        "The unrecognised source can be rolled back to the pre-save backup",
+        "Recovery is a no-op when the watermark already landed, and still cleans up",
+        "An interrupted B-rep save is completed on open, not replayed over the baked geometry"
+      ],
+      "note": "Closed by naming the existing test:integration recovery cases (increment 7 audit: finish/discard/ask/no-op plus the sensitivity control decide every clause; the original entry itself recorded the decisions as fully covered). Residual in the note only: the modal's feel in a live session and the wording's readability as a human judgement stay F5 — the key status phrases are asserted by regex in the named cases."
     },
     {
       "id": "meshio-16-22-0-16-27-0",
@@ -785,8 +830,12 @@
     {
       "id": "unify-same-domain-faces",
       "section": "Unify same-domain faces",
-      "gap": "The Unify faces button's look in light and high-contrast themes, and the history row's skipped marking for a nothing-to-merge apply, in a real Extension Development Host session; the message flow is covered over the real bundle.",
-      "status": "open"
+      "gap": "the history row's skipped marking for a nothing-to-merge apply: the row gains edit-row-skipped, the ⚠ marker and a Did-not-apply tooltip carrying diagnostic + hint; a suppressed outcome is never shown as a failure and an applied outcome leaves the row unmarked.",
+      "status": "closed",
+      "closedBy": [
+        "Unify faces: a nothing-to-merge apply marks its history row skipped, and applied/suppressed rows stay unmarked"
+      ],
+      "note": "New test:webview case (increment 7), bug-injected red by inverting the applied check in the row renderer and restored. The button's look in light/high-contrast themes stays F5 (residual in the original claim, unchanged)."
     },
     {
       "id": "mcp-vscode-registration",
