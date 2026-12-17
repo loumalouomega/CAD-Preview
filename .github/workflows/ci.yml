@@ -35,6 +35,12 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # crates/cad-core's output is committed under src/wasm/. Recompile it
+      # with the pinned toolchain and require the committed files to stay
+      # byte-identical, so a Rust change without a rebuild fails here.
+      - name: Build cad-core Rust/WASM and verify committed output
+        uses: ./.github/actions/build-cad-core
+
       - name: Build (bundle + type-check)
         run: npm run build
 
@@ -166,6 +172,13 @@ jobs:
       - name: Install dependencies
         if: steps.tag.outputs.moved != 'true'
         run: npm ci
+
+      # The released VSIX must carry a freshly compiled cad-core: recompile it
+      # here (before bundling) and fail if it differs from the committed and
+      # tested output, rather than trusting src/wasm/ blindly.
+      - name: Build cad-core Rust/WASM and verify committed output
+        if: steps.tag.outputs.moved != 'true'
+        uses: ./.github/actions/build-cad-core
 
       - name: Build
         if: steps.tag.outputs.moved != 'true'

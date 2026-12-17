@@ -6,6 +6,7 @@
 - **npm** (included with Node.js)
 - **VS Code 1.144+** (the `engines.vscode` floor in `package.json`) for running the Extension Development Host
 - **Git**
+- **Rust 1.97.0** with the `wasm32-unknown-unknown` target and **`wasm-bindgen-cli` 0.2.130** — only needed to rebuild `crates/cad-core`; `rust-toolchain.toml` pins the toolchain (rustup installs it on first use in the repo) and the built files are committed
 
 ## Setup
 
@@ -21,6 +22,7 @@ npm install
 | --- | --- |
 | `npm run build` | Bundle extension host + MCP server + webview (esbuild) and type-check (tsc) |
 | `npm run watch` | Rebuild incrementally on file changes |
+| `npm run build:cad-wasm` | Rebuild `crates/cad-core` into `src/wasm/cad-core/` and `src/wasm/cad-core-web/` (output is committed; see [Rust/WASM core](#rustwasm-core)) |
 | `npm test` | Run unit tests with Vitest (headless, no display server needed) |
 | `npm run test:watch` | Run Vitest in watch mode |
 | `npm run package` | Produce `cad-preview.vsix` for manual installation |
@@ -34,6 +36,12 @@ npm install
 | `npm run probe -- <entry.ts>` | Build, then run a TypeScript probe against the real WASM kernels (see [Probing the WASM kernels](#probing-the-wasm-kernels)) |
 | `npm run test:webview` | Playwright assertions over the real viewer bundle (needs a display server) |
 | `npm run test:integration` | The host-side suite inside a real VS Code (needs a display server) |
+
+### Rust/WASM core
+
+`crates/cad-core` compiles to `src/wasm/cad-core/` (Node) and `src/wasm/cad-core-web/` (webview), and both directories are committed. Rerun `npm run build:cad-wasm` after any change under `crates/cad-core/` and commit the output in the same change — CI rebuilds the crate and fails unless `src/wasm/` is unchanged.
+
+`rust-toolchain.toml` pins Rust 1.97.0 with the `wasm32-unknown-unknown` target (rustup installs it automatically inside the repo), and `wasm-bindgen-cli` must match the `wasm-bindgen` pin in `crates/cad-core/Cargo.toml` (0.2.130: `cargo install wasm-bindgen-cli --version 0.2.130 --locked`). The script builds with `--locked` and rejects a mismatched CLI. That exact toolchain reproduces the committed bytes, so bumping the pin is a deliberate change that reruns the build and commits the refreshed artifacts.
 
 ### Running the toolchain without `node` on `PATH` (Flatpak VS Code)
 
@@ -252,22 +260,23 @@ See `.github/workflows/ci.yml`. Two jobs:
 
 1. Checkout + Node 20 setup
 2. `npm ci` — clean install
-3. `npm run build` — bundle + type-check
-4. `npm test` — unit tests (including the `doc/**` example-compile, op-coverage, and no-ordinal-roadmap-citation gates)
-5. `npm run docs:build` — VitePress build, which is also the only dead-link check over `doc/**`
+3. `.github/actions/build-cad-core` — install the pinned Rust toolchain and matching `wasm-bindgen-cli`, run `npm run build:cad-wasm`, and fail unless `src/wasm/` is byte-identical to the commit
+4. `npm run build` — bundle + type-check
+5. `npm test` — unit tests (including the `doc/**` example-compile, op-coverage, and no-ordinal-roadmap-citation gates)
+6. `npm run docs:build` — VitePress build, which is also the only dead-link check over `doc/**`
    - Then `npm run ui:drift` (`scripts/ui-drift-check.mjs`): informational — it fetches VSCode-MDPA-Preview's `webview/design-system.css` and `src/toolbarIcons.ts` and prints the `--ui-*` token and icon-id differences against this repository. It exits 0 on drift and prints "skipped" when the sibling is unreachable; the icon sets differ by design (each extension has its own surfaces), so read it for the shared tokens.
-6. `npm run test:webview` — Playwright assertions over the real viewer bundle (under `xvfb-run`)
-7. `npm run test:integration` — the host-side suite in a real VS Code (under `xvfb-run`, retried on network flakes)
-8. `npm run package` — produce `.vsix`
-9. `npm run compat:vsix` — assert the packaged archive holds every runtime file the kernel loaders resolve (derived from `.vscodeignore`'s carve-outs) and no dev/test file
-10. Upload `.vsix` as a workflow artifact
+7. `npm run test:webview` — Playwright assertions over the real viewer bundle (under `xvfb-run`)
+8. `npm run test:integration` — the host-side suite in a real VS Code (under `xvfb-run`, retried on network flakes)
+9. `npm run package` — produce `.vsix`
+10. `npm run compat:vsix` — assert the packaged archive holds every runtime file the kernel loaders resolve (derived from `.vscodeignore`'s carve-outs) and no dev/test file
+11. Upload `.vsix` as a workflow artifact
 
 **`release`** (only on `v*` tags):
 
-1. Same steps as `build-and-test`
-2. `npx vsce package --out cad-preview-<tag>.vsix`
-3. Create a GitHub Release with auto-generated release notes
-4. Attach the `.vsix` as a release asset
+1. `npm ci`, the pinned cad-core build/verification, `npm run build` and `npm run package` — the same prerequisites as `build-and-test`, so the VSIX ships a freshly compiled `cad-core` that matches the committed output
+2. `npm run compat:vsix` — packaged runtime file check
+3. `npx vsce publish --packagePath cad-preview-<tag>.vsix` — Marketplace publish (retried on network flakes)
+4. Create a GitHub Release with auto-generated release notes and attach the `.vsix` as a release asset
 
 **Both jobs check out a commit, not a ref.** The ref a run was triggered for is a moving target: `v3.27.0`'s tag was force-moved to a later commit four minutes after it was pushed, and the run that was still queued died in its checkout step with *"The ref 'refs/tags/v3.27.0' does not point to the expected commit"* — before a single test ran. Both jobs therefore check out `github.sha`, the commit the run was triggered for, so a run always tests exactly one commit. The `release` job additionally re-reads the tag from the remote and **publishes nothing** when it no longer points at that commit: the move triggered a newer run, and that run owns the release. (A `pull_request` run keeps the default merge-ref checkout — `github.sha` is the PR's merge commit, which the merge ref already pins.)
 
@@ -282,8 +291,9 @@ It is not in CI (it runs the WASM kernels for minutes); run it before and after 
 1. `npm outdated @meshioplusplus/wasm @loumalouomega/gmsh-wasm opencascade.js float-tetwild-wasm` — kernel drift is caught here, not at the next incident.
 2. `npm ci` so the checkout matches the lockfile (a stale `node_modules` silently tests a different artifact).
 3. `npm run compat` — update `corpus.json`'s `verifiedAt` when versions changed, and record any FIXED-UPSTREAM row in `AGENTS.md`.
-4. `npm run package -- --out cad-preview.vsix && npm run compat:vsix -- cad-preview.vsix`.
-5. **Never move a tag that has been pushed.** A tag push *is* the release trigger: CI builds it, publishes it to the Marketplace and creates the GitHub Release. A tag that moves afterwards leaves the in-flight run standing down (see the CI section) and the release is whatever the *new* tag points at — so amend before tagging, or cut a new version after tagging.
+4. `npm run build:cad-wasm` — the committed `src/wasm/` output must stay unchanged (the pinned toolchain reproduces it; CI enforces this in both jobs).
+5. `npm run package -- --out cad-preview.vsix && npm run compat:vsix -- cad-preview.vsix`.
+6. **Never move a tag that has been pushed.** A tag push *is* the release trigger: CI builds it, publishes it to the Marketplace and creates the GitHub Release. A tag that moves afterwards leaves the in-flight run standing down (see the CI section) and the release is whatever the *new* tag points at — so amend before tagging, or cut a new version after tagging.
 
 ## Dependency Hygiene
 

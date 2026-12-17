@@ -130,6 +130,9 @@ mesh-presets/**
 process-limits/**
 # And `sheet-templates/` → `dist/sheet-templates/` (bundledSheetTemplatesPath).
 sheet-templates/**
+# Rust/WASM crate sources and Cargo build tree — the runtime ships only the
+# compiled artifact under `dist/cad-core/` (staged from `src/wasm/`).
+crates/**
 # Every dev/test script (screenshots, mcp-smoke, perf, webview-test, compat,
 # reinstall-local.sh) — none is runtime. A per-directory list here let
 # reinstall-local.sh leak into the .vsix until compat:vsix caught it.
@@ -142,4 +145,5 @@ vitest.config.ts
 mkdocs.yml
 .gitignore
 AGENTS.md
+rust-toolchain.toml
 **/*.vsix

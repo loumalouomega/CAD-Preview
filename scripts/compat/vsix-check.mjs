@@ -90,6 +90,9 @@ const required = [...new Set([
 
 const forbidden = [
   /^src\//,
+  // Rust source and Cargo build tree — only the compiled dist/cad-core ships.
+  /^crates\//,
+  /^rust-toolchain\.toml$/,
   // Only the full pair is staged; the lean pair and both `_mt` flavours must
   // never ship (see scripts/runtimeAssets.mjs).
   /^dist\/meshio\/dist\/meshioplusplus_wasm\.(?:mjs|wasm)$/,

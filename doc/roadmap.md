@@ -48,7 +48,7 @@ Closed. All four transferable gaps it found have shipped: narrow-passage preflig
 | Gmsh `setSizeCallback` | Probed and recorded: works, and nothing ships on it — no sizing source here outgrows Gmsh's declarative fields |
 | TetGen, CGAL meshers, ParMmg, standalone Netgen | Rejected — see [Rejected scope](#rejected-scope) |
 
-The per-version meshio++ triage (16.7 through 21.1: what each bump adopted, what it probed and did not adopt, and the call shapes behind both) is recorded in `AGENTS.md`'s kernel facts, `CHANGELOG.md`, and the `scripts/probe/examples/meshio-*.ts` probes; the adopted surface is what `doc/mcp-server.md` describes. The deliberately-not-adopted items worth remembering: meshio++'s clustering `remesh` (MMG covers it), `edit_regions` (a second concept beside `Part`), `tessellate` (no curved-cell display workflow), the `MfemInfo` NURBS side channel (`mfem` is not routed), and — since 21.0.1 — `meshBoolean` (no BooleanProvider in the WASM build; headless mesh booleans stay on manifold), the unit/CRS metadata family, and `transferOperator` (solver transfer is the sibling extension's). `cutLevelSet`/`cutQuadrature` were verified working in 21.0.1 but not wired — no cut-cell workflow here consumes them.
+The per-version meshio++ triage (16.7 through 21.2: what each bump adopted, what it probed and did not adopt, and the call shapes behind both) is recorded in `AGENTS.md`'s kernel facts, `CHANGELOG.md`, and the `scripts/probe/examples/meshio-*.ts` probes; the adopted surface is what `doc/mcp-server.md` describes. The deliberately-not-adopted items worth remembering: meshio++'s clustering `remesh` (MMG covers it), `edit_regions` (a second concept beside `Part`), `tessellate` (no curved-cell display workflow), the `MfemInfo` NURBS side channel (`mfem` is not routed), and — since 21.0.1 — `meshBoolean` (no BooleanProvider in the WASM build; headless mesh booleans stay on manifold), the unit/CRS metadata family, and `transferOperator` (solver transfer is the sibling extension's). `cutLevelSet`/`cutQuadrature` were verified working in 21.0.1 but not wired — no cut-cell workflow here consumes them.
 
 ### Kernel capability review — 2026-09-24 {#kernel-capability-review}
 
@@ -213,7 +213,7 @@ These are outcome groupings, not release numbers. Independent small items can sh
 
 **Probe protocol.** Every probe write-up records:
 
-- **Installed artifact versions.** At the time of writing: `opencascade.js` 1.1.1, `@loumalouomega/gmsh-wasm` 0.4.0 (Gmsh `5.0.0-git-29726e7`, the same commit as 0.3.0; it adds only the `view` namespace) and `@meshioplusplus/wasm` 21.1.0 (adopted 2026-12-15; the MMG probes install `@loumalouomega/mmg-wasm` 0.1.0 first).
+- **Installed artifact versions.** At the time of writing: `opencascade.js` 1.1.1, `@loumalouomega/gmsh-wasm` 0.4.0 (Gmsh `5.0.0-git-29726e7`, the same commit as 0.3.0; it adds only the `view` namespace) and `@meshioplusplus/wasm` 21.2.0 (adopted 2026-12-17; the MMG probes install `@loumalouomega/mmg-wasm` 0.1.0 first).
 - **The fixture path.**
 - **The exact call shapes that worked:** overload suffix and argument count. There is no `.d.ts` for OCCT, so signatures are found by enumerating a prototype and trying suffixes, the same way every other OCCT call site here was found.
 - **The output facts.**
