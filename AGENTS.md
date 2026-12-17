@@ -39,6 +39,8 @@ npm run compat            # format/dependency corpus;  compat:vsix → packaged-
 npm run perf              # opt-in perf benchmark vs scripts/perf/baseline.json (3× tolerance)
 npm run probe -- <entry.ts> [--run]   # esbuild-bundle + run a live-kernel probe (scratch in scripts/probe/scratch/)
 npm run build:cad-wasm    # rebuild crates/cad-core into src/wasm/cad-core/ (committed; needs the wasm32-unknown-unknown target + wasm-bindgen-cli 0.2.130)
+# KKSS uses Rust 1.100.1, the official wasm-bindgen 0.2.130 Linux x64 CLI and
+# RUSTFLAGS="--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=cargo" for reproducible output.
 npm run bench:wasm -- <entry>         # TS vs Rust/WASM probe from scripts/bench/<entry>.bench.ts (wasm, baseline, printability); not part of npm test
 npm run docs:build / docs:screenshots
 ```
