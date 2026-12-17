@@ -4602,7 +4602,7 @@ async function maybeRebindParts(
   // Rebind FIRST: the geometric pass maps the stored (pre-op) ids onto the new
   // state. Stored selectors then re-resolve against the new state, so their ids
   // are already new-state ids. Running the rebind after them would read a rule's
-  // freshly added face as an unknown pre-op id and drop it (roadmap 2.27).
+  // freshly added face as an unknown pre-op id and drop it (roadmap: rule-defined Part membership).
   const result = await ctx.pipeline.rebindPartsAcrossOps(
     ctx.extensionPath,
     bytes,
@@ -4716,7 +4716,7 @@ export async function applyEditOps(
   warnings.push(...variableResolved.issues.filter((i) => /addParametricCurve/.test(i)));
   const { ops: resolvedNewOps } = resolvePlaneRefs(variableResolved.ops, planesForWrite);
   warnings.push(...dimensionIssues(accepted, current.variables));
-  // Sketch constraints (roadmap 6.4 Phase 1): carried when supplied —
+  // Sketch constraints (roadmap: constrained 2D sketches, Phase 1): carried when supplied —
   // validated like ops, persisted additively; omitted keeps the stored list.
   const carriedConstraints = params.sketchConstraints !== undefined
     ? validateSketchConstraints(params.sketchConstraints) ?? []
@@ -6014,7 +6014,7 @@ const PART_COLORS = ["#e6194b", "#3cb44b", "#4363d8", "#f58231", "#911eb4", "#42
 export async function setPart(params: {
   path: string;
   name: string;
-  /** Rename the named Part (id and membership preserved; roadmap 5.4). Only valid for an existing part. */
+  /** Rename the named Part (id and membership preserved; roadmap: Part rename and delete events). Only valid for an existing part. */
   newName?: string;
   remove?: boolean;
   color?: string;
@@ -6700,7 +6700,7 @@ export async function setMeshOptions(params: { path: string; options: Partial<Me
 }
 
 // ---------------------------------------------------------------------------
-// create_wake_region (roadmap 2.5 "Wake refinement region behind a Part")
+// create_wake_region (roadmap: "Wake refinement region behind a Part")
 //
 // Headless twin of the FE Mesh panel's Wake-behind-Part row: builds the same
 // pure `buildWakeRegion` region from a Part's tessellated bounds and appends
@@ -8845,7 +8845,7 @@ export async function saveModelTool(ctx: ToolContext, params: { path: string }) 
  * fatal (the saved file is what the viewer displays); a failed bake throws
  * before anything is written.
  *
- * Wrapped in the recoverable transaction of roadmap 1.5, "Recoverable mesh
+ * Wrapped in the recoverable transaction of the shipped "Recoverable mesh
  * source saves", and now writing through a temp sibling + rename rather than in
  * place — this path was the one
  * place a process death mid-write could truncate the source, which is the

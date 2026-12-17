@@ -1,4 +1,4 @@
-/** TS vs Rust/WASM for the webview's `segmentCoplanarFacets` (roadmap 6.5). */
+/** TS vs Rust/WASM for the webview's `segmentCoplanarFacets` (the Rust/WASM core). */
 import * as THREE from "three";
 import { torusSoup, time } from "./fixtures";
 import { weldTriangleSoup } from "../../src/meshComponents";

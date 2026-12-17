@@ -2837,6 +2837,75 @@ test("hover: moving over geometry shows the entity id and which ops mention it",
   );
 });
 
+test("hover tooltip: near the right edge it flips to the cursor's other side instead of overflowing the viewport", async (page) => {
+  // Registry `explain-the-geometry-under-the-cursor`: the tooltip's content
+  // is covered above; its PLACEMENT near a border was F5-only. The flip rule
+  // (main.ts showHoverTip: `x + 14 + w > hostW` → place left of the cursor)
+  // is geometry — decidable from the tip's own rect against its host.
+  await populate(page);
+  await page.click("#select-menu");
+  await page.click("#sel-toggle");
+  await page.click('.sel-mode[data-mode="surface"]');
+  await page.click("#select-menu");
+  await sleep(150);
+  const box = await viewportBox(page);
+  const tipRect = () =>
+    page.evaluate(() => {
+      const el = document.getElementById("hover-tip");
+      if (!el || el.offsetParent === null) return null;
+      const host = el.parentElement;
+      const r = el.getBoundingClientRect();
+      const hr = host.getBoundingClientRect();
+      return { left: r.left - hr.left, width: r.width, hostW: hr.width };
+    });
+  // showHoverTip reads lastHoverPointer, which the #app bubble listener
+  // updates AFTER the canvas handler has already placed the tip from the
+  // previous move — a single-step move therefore positions the tip from the
+  // stale point. Move twice per target so the measured placement is the
+  // target's own.
+  const moveTo = async (x, y) => {
+    await page.mouse.move(x, y, { steps: 5 });
+    await page.mouse.move(x, y);
+    await sleep(120);
+  };
+  // Control: mid-model there is room to the right, so the tip sits right of
+  // the cursor (left = x + 14), unflipped.
+  const midX = box.x + box.width / 2;
+  await moveTo(midX, box.y + box.height / 2);
+  await sleep(150);
+  const mid = await tipRect();
+  assert(mid !== null, "precondition: the tooltip shows over the model");
+  assert(mid !== null && mid.left > box.width / 2, `control: mid-model the tip sits right of the cursor (left ${mid?.left?.toFixed(0)})`);
+  // Zoom in until the model reaches toward the right edge, then scan
+  // rightwards along the mid-height row for the flipped placement: tip
+  // entirely LEFT of the cursor, yet still inside the host.
+  let flipped = null;
+  for (let round = 0; round < 6 && !flipped; round++) {
+    await moveTo(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.wheel(0, -350);
+    await sleep(250);
+    for (let frac = 0.55; frac <= 0.98 && !flipped; frac += 0.03) {
+      const x = box.x + box.width * frac;
+      await moveTo(x, box.y + box.height / 2);
+      const st = await tipRect();
+      if (st && st.left + st.width < box.width * frac - 5) flipped = { ...st, frac };
+    }
+  }
+  assert(flipped !== null, "hovering near the right edge over geometry flips the tip to the cursor's left");
+  if (flipped) {
+    assert(
+      flipped.left + flipped.width <= flipped.hostW + 1,
+      `the flipped tip stays inside the viewport (right edge ${(flipped.left + flipped.width).toFixed(0)} of ${flipped.hostW.toFixed(0)})`
+    );
+    // And the flip was necessary there: unflipped, the tip would have
+    // overflowed the host by construction of the scan position.
+    assert(
+      flipped.frac * flipped.hostW + 14 + flipped.width > flipped.hostW,
+      "control: at the scanned position an unflipped tip would have overflowed — the flip is what keeps it in"
+    );
+  }
+});
+
 test("hover: stepping under the cursor reaches the face behind and the next click picks it", async (page) => {
   await populate(page);
   await page.click("#select-menu");
@@ -4027,6 +4096,58 @@ test("Unify faces: the Modify button applies a parameter-free unifySameDomain op
   await typeCommand(page, "unifySameDomain {}"); // a bare command name opens the form; an empty body commits
   assert((await sentCount(page, "editsChanged")) === before + 2, `the typed command posts one more editsChanged (message: ${JSON.stringify(await cmdMessage(page))})`);
   assert(JSON.stringify(await lastOp(page)) === JSON.stringify(panelOp), "the typed op equals the panel op");
+});
+
+test("Unify faces: a nothing-to-merge apply marks its history row skipped, and applied/suppressed rows stay unmarked", async (page) => {
+  // Registry `unify-same-domain-faces`: the message flow (the op posts) is
+  // covered by the case above; what had no case is the history row's skipped
+  // marking for the kernel's nothing-to-merge refusal (applied:false with a
+  // diagnostic — the face-count guard in occtOperations). Host outcome
+  // replies are faked by re-posting the captured geometry with `opOutcomes`
+  // swapped, the report-issue case's precedent.
+  await page.evaluate(() => {
+    window.__lastGeometry = null;
+    window.addEventListener("message", (e) => {
+      if (e.data?.type === "geometry") window.__lastGeometry = e.data;
+    });
+  });
+  await populate(page);
+  await post(page, { type: "edits", ops: [{ op: "unifySameDomain" }], variables: [] });
+  await sleep(300);
+  const rowState = () =>
+    page.evaluate(() => {
+      const li = document.querySelector('.edit-row[data-op-index="0"]');
+      return {
+        skipped: li?.classList.contains("edit-row-skipped") ?? false,
+        warn: li?.querySelector(".edit-skip-warning")?.textContent ?? null,
+        title: li?.title ?? "",
+      };
+    });
+  const control = await rowState();
+  assert(!control.skipped && control.warn === null, "control: before any outcome lands the row is unmarked");
+  const postOutcome = async (outcome) => {
+    await page.evaluate((o) => window.postMessage({ ...window.__lastGeometry, opOutcomes: o }, "*"), [outcome]);
+    await sleep(300);
+  };
+  await postOutcome({
+    index: 0, kind: "unifySameDomain", applied: false,
+    diagnostic: "nothing to merge — face count unchanged", hint: "the model has no same-domain adjacent faces",
+  });
+  const skipped = await rowState();
+  assert(skipped.skipped, "the nothing-to-merge row is marked skipped (edit-row-skipped)");
+  assert(skipped.warn === "⚠", `the ⚠ marker renders on the row (got ${JSON.stringify(skipped.warn)})`);
+  assert(
+    /Did not apply — nothing to merge/.test(skipped.title) && /Hint: the model has no same-domain/.test(skipped.title),
+    `the row tooltip carries the diagnostic and the hint (got ${JSON.stringify(skipped.title)})`
+  );
+  // The exclusion rule: a suppressed outcome reads as "not applied" everywhere
+  // EXCEPT the failure markings — it must never show as a ⚠.
+  await postOutcome({ index: 0, kind: "unifySameDomain", applied: false, suppressed: true, note: "suppressed" });
+  const suppressed = await rowState();
+  assert(!suppressed.skipped && suppressed.warn === null, "a suppressed outcome is never shown as a failure");
+  await postOutcome({ index: 0, kind: "unifySameDomain", applied: true });
+  const applied = await rowState();
+  assert(!applied.skipped && applied.warn === null, "an applied outcome leaves the row unmarked");
 });
 
 test("Split face form renders P1/P2 fields; Apply with one face + points posts a splitFace op, and refuses an empty selection", async (page) => {
@@ -7569,6 +7690,48 @@ test("history rows: hovering a row tints the faces its op produced and leaving r
   assert(restored < 1000, `leaving restores the real rendering (${restored} pixels vs baseline; a missed restore would differ by ${tinted})`);
 });
 
+test("bucket chips: the chip names its faces and staleness, click pins the highlight without jumping the timeline, click again clears", async (page) => {
+  // Registry `build-time-classification-buckets`: the row-HOVER tint is
+  // covered by the case above, but the chip itself — its rendering, the
+  // tooltip layout, and the click-to_PIN path (vs hover's transient tint) —
+  // had no case. Same fixture flow: edits rows, then geometry re-posted with
+  // `opBuckets`.
+  await populate(page);
+  await post(page, {
+    type: "edits",
+    ops: [{ op: "addBox", center: [0, 0, 0], size: [4, 5, 6] }, { op: "addSphere", center: [9, 0, 0], radius: 2 }],
+    variables: [],
+    bakedThrough: 0,
+  });
+  await sleep(300);
+  const geometry = fixture("geometry");
+  await post(page, { ...geometry, autoFit: false, opBuckets: [{ op: 1, kind: "addSphere", roles: { body: ["face-0", "face-1", "face-2", "face-3"] } }] });
+  await sleep(400);
+  const chip = page.locator('.edit-row[data-op-index="1"] .edit-bucket');
+  assert((await chip.count()) === 1, "the producing row renders exactly one bucket chip");
+  assert((await page.locator('.edit-row[data-op-index="0"] .edit-bucket').count()) === 0, "a row with no bucket renders no chip");
+  const chipText = (await chip.textContent())?.trim();
+  assert(chipText === "+4", `the chip counts the bucket's faces (got ${JSON.stringify(chipText)})`);
+  const chipTitle = (await chip.getAttribute("title")) ?? "";
+  assert(
+    /Produced: new body ×4/.test(chipTitle) && /face-0, face-1, face-2, face-3/.test(chipTitle) && /renumber/.test(chipTitle),
+    `the chip tooltip is role summary + ids + the staleness note (got ${JSON.stringify(chipTitle)})`
+  );
+  const baseline = await parkedShot(page);
+  const posted = (await sentOf(page, "editsChanged")).length;
+  await chip.click();
+  await sleep(300);
+  assert(await chip.evaluate((el) => el.classList.contains("active")), "clicking the chip pins it active");
+  const tinted = await canvasDiffCount(page, baseline, await canvasShot(page));
+  assert(tinted > 100, `the pinned chip highlights its faces (${tinted} pixels differ)`);
+  assert((await sentOf(page, "editsChanged")).length === posted, "the chip click does not jump the timeline (no editsChanged posted)");
+  await chip.click();
+  await sleep(300);
+  assert(!(await chip.evaluate((el) => el.classList.contains("active"))), "clicking again unpins the chip");
+  const restored = await canvasDiffCount(page, baseline, await canvasShot(page));
+  assert(restored < 1000, `unpinning restores the real rendering (${restored} pixels vs baseline; a missed restore would differ by ${tinted})`);
+});
+
 // ── Saved view bookmarks (roadmap Tier 1 "Saved view bookmarks") ─────────────
 //
 // A named collection of inspection viewpoints persisted as a top-level
@@ -8241,12 +8404,12 @@ async function openGizmoForm(page, opName) {
  * grab point 75% of the way out — on the shaft/ring, not on the arrow tip's
  * edge, where a one-pixel miss would fall through to OrbitControls.
  */
-async function gizmoHandle(page, axis, frac = 0.75) {
+async function gizmoHandle(page, axis, frac = 0.75, region = null) {
   const want = { x: [255, 0, 0], y: [0, 255, 0], z: [0, 0, 255] }[axis];
   const box = await viewportBox(page);
   const shot = await shotWithoutToast(page, () => page.locator("#app").screenshot());
   const found = await page.evaluate(
-    async ({ b64, want }) => {
+    async ({ b64, want, region }) => {
       const dpr = window.devicePixelRatio || 1;
       const bmp = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob());
       const c = document.createElement("canvas");
@@ -8261,6 +8424,9 @@ async function gizmoHandle(page, axis, frac = 0.75) {
         for (let x = 0; x < c.width; x++) {
           // Skip the orientation cube's corner — it draws axis arrows too.
           if (x < cubeLimit && y < cubeLimit) continue;
+          // Pane-scoped scans (split view draws one gizmo per pane): only
+          // pixels inside the requested CSS-px region count.
+          if (region && (x / dpr < region.x0 || x / dpr >= region.x1 || y / dpr < region.y0 || y / dpr >= region.y1)) continue;
           const i = (y * c.width + x) * 4;
           const r = data[i], g = data[i + 1], b = data[i + 2];
           const pure = (r === 255 && !g && !b) || (g === 255 && !r && !b) || (b === 255 && !r && !g);
@@ -8271,7 +8437,7 @@ async function gizmoHandle(page, axis, frac = 0.75) {
       }
       return { n, cx: sx / Math.max(n, 1), cy: sy / Math.max(n, 1), mine };
     },
-    { b64: shot.toString("base64"), want }
+    { b64: shot.toString("base64"), want, region }
   );
   if (found.n === 0 || found.mine.length === 0) return null;
   let far = found.mine[0], best = -1;
@@ -8347,6 +8513,61 @@ test("gizmo under z-up: dragging the blue (world Z) arrow writes a model -Y vec"
   const vec = await formVec(page, "vec");
   assert(vec[1] < -0.5, `the world-Z drag writes a negative model-Y delta into the form (got ${JSON.stringify(vec)})`);
   assert(Math.abs(vec[0]) < 1e-3 && Math.abs(vec[2]) < 1e-3, "the drag is constrained: model X and Z stay 0");
+});
+
+test("gizmo in split view: dragging the X arrow in a non-focused pane previews and commits along X only", async (page) => {
+  // Registry `split-view`: the gizmo-in-split-view drag was F5-only. The
+  // designed mechanism is the pane gate focusing the dragged pane on
+  // capture-phase pointerdown plus `syncTransformControlsToFocus`
+  // retargeting TransformControls' camera+viewport per pane — this case
+  // drives exactly that path: select in pane 0, drag in pane 3.
+  await populate(page);
+  await post(page, {
+    type: "viewState",
+    view: { viewDirection: [1, 0.8, 1], cameraUp: [0, 1, 0], orthographic: false, displayMode: "shaded", clip: null, layout: "2x2" },
+  });
+  await sleep(500);
+  const box = await viewportBox(page);
+  // Select the volume in pane 0 (its centre — the canvas centre is the
+  // four-pane junction, which no pane owns cleanly).
+  await page.click("#select-menu");
+  await page.click("#sel-toggle");
+  await page.click('.sel-mode[data-mode="volume"]');
+  await page.click("#select-menu");
+  await sleep(150);
+  await page.mouse.click(box.x + box.width * 0.25, box.y + box.height * 0.25);
+  await sleep(300);
+  await page.evaluate(() => [...document.querySelectorAll(".edits-tab")].find((b) => b.textContent === "Edit")?.click());
+  await sleep(150);
+  await page.evaluate(() => [...document.querySelectorAll(".op-btn")].find((b) => b.querySelector(".op-name")?.textContent === "Move")?.click());
+  await sleep(500);
+  // Bottom-right pane (row-major index 3), never focused yet.
+  const region = { x0: box.width / 2, y0: box.height / 2, x1: box.width, y1: box.height };
+  const h = await gizmoHandle(page, "x", 0.75, region);
+  assert(h !== null, "the translate gizmo's X handle is findable in the bottom-right pane");
+  if (!h) return;
+  assert(
+    h.grab[0] >= box.x + region.x0 && h.grab[0] < box.x + region.x1 && h.grab[1] >= box.y + region.y0 && h.grab[1] < box.y + region.y1,
+    `the grab point sits inside pane 3 (got ${JSON.stringify(h.grab)})`
+  );
+  const edits0 = await sentCount(page, "editsChanged");
+  const view0 = await sentCount(page, "viewChanged");
+  await dragFromTo(page, h.grab, [h.grab[0] + h.dir[0] * 55, h.grab[1] + h.dir[1] * 55]);
+  const vec = await formVec(page, "vec");
+  assert(Math.abs(vec[0]) > 0.5, `the pane-3 drag wrote a non-zero X delta into the form (got ${JSON.stringify(vec)})`);
+  assert(Math.abs(vec[1]) < 1e-3 && Math.abs(vec[2]) < 1e-3, "the pane-3 X-arrow drag is constrained: Y and Z stay 0");
+  assert((await sentCount(page, "editsChanged")) === edits0, "a split-pane drag is a PREVIEW — it pushes no op until Apply");
+  assert((await sentCount(page, "viewChanged")) === view0, "the pane-3 drag did not also orbit a camera");
+  // Evaluate-click, not page.click: in the 2x2 layout the sticky compose
+  // footer lands under a neighbouring sidebar section and Playwright's
+  // hit-test refuses the point (the Unify case's precedent). The behaviour
+  // under test is the commit post, not the hit-test.
+  await page.evaluate(() => document.querySelector("#edits-params .compose-apply")?.click());
+  await sleep(300);
+  const sent = await page.evaluate(() => (window.__sent ?? []).filter((m) => m.type === "editsChanged").at(-1) ?? null);
+  const op = sent?.ops?.at(-1);
+  assert((await sentCount(page, "editsChanged")) === edits0 + 1, "Apply pushes exactly one editsChanged");
+  assert(op?.op === "translate" && Math.abs(op.vec[0] - vec[0]) < 1e-3, `the committed op carries the pane-3 dragged delta (got ${JSON.stringify(op)})`);
 });
 
 test("gizmo: rotate ring and scale handle drive their forms; nothing commits until Apply", async (page) => {
@@ -8926,7 +9147,7 @@ test("mass properties: Compute posts for the whole model; the reply renders; Uni
   let text = await massText(page);
   assert(text.includes("Volume") && text.includes("mm"), `the reply renders with the default unit label (got ${JSON.stringify(text.slice(0, 80))})`);
 
-  // A planar-face reply carries section properties (2.13): principals + angle rows render.
+  // A planar-face reply carries section properties: principals + angle rows render.
   await page.click("#mass-refresh");
   const reqS = await lastSent(page, "massPropertiesRequest");
   await post(page, {

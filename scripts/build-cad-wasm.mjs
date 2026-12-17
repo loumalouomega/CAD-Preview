@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Build the `cad-core` Rust/WASM crate into `src/wasm/cad-core/` (Node) and `src/wasm/cad-core-web/` (webview) (roadmap 6.5).
+ * Build the `cad-core` Rust/WASM crate into `src/wasm/cad-core/` (Node) and `src/wasm/cad-core-web/` (webview) (the Rust/WASM core — see AGENTS.md).
  * The output is committed, so `npm run build`, `npm test` and CI need no Rust;
  * rerun this after any change under `crates/cad-core/` and commit the result.
  *

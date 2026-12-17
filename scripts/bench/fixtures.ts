@@ -1,4 +1,4 @@
-/** Synthetic ~1M-triangle inputs for the WASM probes (roadmap 6.5). */
+/** Synthetic ~1M-triangle inputs for the WASM probes (the Rust/WASM core). */
 
 /** Closed, manifold torus soup: `2 * n * m` triangles, 9 floats each, file order. */
 export function torusSoup(n: number, m: number, R = 10, r = 3, jitter = 0): Float32Array {

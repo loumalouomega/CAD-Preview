@@ -1,5 +1,5 @@
 /**
- * Visual-regression scenes (roadmap 5.9): render five committed-reference
+ * Visual-regression scenes (roadmap: Visual-regression scenes): render five committed-reference
  * scenes in the shared screenshot harness and compare pixels against
  * `doc/public/render-references/`, tolerating the measured run-to-run
  * rasterisation churn (~0.01% AA noise). A deliberate break (wrong display

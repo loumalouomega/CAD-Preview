@@ -2210,6 +2210,80 @@ test("an external .planes.json edit is reconciled into the webview", async () =>
   await closeAll();
 });
 
+/**
+ * Roadmap 1.1 (registry `author-profiles-on-a-named-construction-pl`): a
+ * profile authored on a named construction plane, across reopen — the
+ * picker half is covered over the real bundle by test:webview; what had no
+ * case is the HOST resolution (resolvePlaneRefs on load): the sketch lands
+ * on its plane, follows a plane move (overwriting a stale persisted
+ * cache), and freezes on the last-good cache when the plane is deleted.
+ * Sidecars are staged directly on disk (the state a real session leaves;
+ * seam-fed editsChanged state does not survive editor close in this
+ * harness). Staged analytically: `block.stp` is 3×4×5 centred on the
+ * origin; a 4×4 square profile on plane (10,0,0)/+Z extruded 5 along +Z
+ * unions to x[-1.5,12] y[-2,2] z[-2.5,5]; moving the plane to (20,6,0)
+ * shifts the union to x[-1.5,22] y[-2,8] z[-2.5,5]; deleting the plane
+ * freezes exactly that bbox.
+ */
+test("a profile on a named plane lands, follows a plane move, and freezes when the plane is deleted", async () => {
+  const api = await saveTestApi();
+  if (!api?.onDidPostMessage) return;
+  const staged = stage(STEP_FIXTURE);
+  const uri = vscode.Uri.file(staged);
+  const sourceBefore = fs.readFileSync(staged);
+  type Seen = Array<{ type: string; meshes?: Array<{ positions?: string }> }>;
+  const plane = (point: [number, number, number]) => ({ id: "plane-0", name: "Datum", point, normal: [0, 0, 1] as [number, number, number] });
+  const rectOp = (centre: [number, number, number]) => ({
+    op: "addRectangleProfile", width: 4, height: 4, planeId: "plane-0",
+    offsetU: 0, offsetV: 0, rotationDeg: 0,
+    center: centre, normal: [0, 0, 1], up: [1, 0, 0],
+  });
+  const extrudeOp = { op: "extrude", profile: "face-6", dir: [0, 0, 1], length: 5 };
+  const writeEdits = (centre: [number, number, number]) =>
+    fs.writeFileSync(
+      `${staged}.edits.json`,
+      JSON.stringify({ version: 1, source: path.basename(staged), ops: [rectOp(centre), extrudeOp] })
+    );
+  const near = (a: number[], b: number[]) => a.every((v, i) => Math.abs(v - b[i]) < 2e-3);
+  const bboxIs = (seen: Seen, min: number[], max: number[]) => {
+    const e = extentOfPosts(seen);
+    return e !== null && near(e.min, min) && near(e.max, max);
+  };
+  // One open cycle: attach the observer, open, and wait until the geometry
+  // post carries the phase's analytic bbox (the load may post geometry
+  // before the replayed result settles).
+  const phase = async (label: string, min: number[], max: number[]) => {
+    const seen: Seen = [];
+    const sub = api.onDidPostMessage((m) => seen.push(m as { type: string }));
+    try {
+      assert(await openDocument(staged), `${label}: the staged STEP opens`);
+      assert(await waitFor(() => bboxIs(seen, min, max), 60000), `${label}: geometry posts with the analytic bbox`);
+      assert(bboxIs(seen, min, max), `${label}: bbox is exactly x[${min[0]},${max[0]}] y[${min[1]},${max[1]}] z[${min[2]},${max[2]}] (got ${JSON.stringify(extentOfPosts(seen))})`);
+    } finally {
+      sub.dispose();
+    }
+    await closeAll();
+  };
+
+  await writePlanes(uri, [plane([10, 0, 0])]);
+  writeEdits([10, 0, 0]);
+  await phase("phase A (lands on the plane)", [-1.5, -2, -2.5], [12, 2, 5]);
+
+  // Move the plane, leaving the persisted cache stale at A: resolution on
+  // load must overwrite it (the bbox follows the plane, not the cache).
+  await writePlanes(uri, [plane([20, 6, 0])]);
+  writeEdits([10, 0, 0]);
+  await phase("phase B (follows the plane move)", [-1.5, -2, -2.5], [22, 8, 5]);
+
+  // Delete the plane, persisting the B cache a resolved session would have
+  // stored: the op replays from the frozen placement.
+  await writePlanes(uri, []);
+  writeEdits([20, 6, 0]);
+  await phase("phase C (frozen cache)", [-1.5, -2, -2.5], [22, 8, 5]);
+
+  assert(Buffer.compare(sourceBefore, fs.readFileSync(staged)) === 0, "the source stays byte-identical throughout");
+});
+
 test("MMG host remesh writes a new mesh and rebound material Parts without touching the source", async () => {
   const api = await saveTestApi();
   assert(!!api?.simulateWebviewMessage && !!api.onDidPostMessage, "MMG host test seams are available");
@@ -3926,12 +4000,14 @@ test("the clash check validates the clearance, forwards it to the kernel and rep
   assert(await openDocument(staged), "the STEP fixture opens");
   await sleep(1500);
 
-  const results: Array<{ requestId?: string; result?: { hasOverlap?: boolean; clearance?: number; withinClearance?: boolean } }> = [];
+  const results: Array<{ requestId?: string; result?: { hasOverlap?: boolean; overlapVolume?: number; clearance?: number; withinClearance?: boolean } }> = [];
   const errors: Array<{ requestId?: string; message?: string }> = [];
+  const statuses: string[] = [];
   const sub = api.onDidPostMessage((m) => {
-    const msg = m as { type: string; requestId?: string; result?: { hasOverlap?: boolean; clearance?: number; withinClearance?: boolean }; message?: string };
+    const msg = m as { type: string; requestId?: string; text?: string; result?: { hasOverlap?: boolean; overlapVolume?: number; clearance?: number; withinClearance?: boolean }; message?: string };
     if (msg.type === "clashCheckResult") results.push({ requestId: msg.requestId, result: msg.result });
     if (msg.type === "clashCheckError") errors.push({ requestId: msg.requestId, message: msg.message });
+    if (msg.type === "status" && msg.text) statuses.push(msg.text);
   });
   try {
     // A second solid, 7 mm clear of the box.
@@ -3986,6 +4062,34 @@ test("the clash check validates the clearance, forwards it to the kernel and rep
       `the invalid clearance is refused by name (got ${JSON.stringify(bad?.message)})`
     );
     assert(!results.some((r) => r.requestId === "clash-bad"), "the refused request produces no result");
+
+    // Empty-side short-circuit (registry `clash-panel`): an operand naming
+    // no Part degrades to a named warning + a clean no-overlap result —
+    // never an error, and the kernel is not consulted (the short-circuit
+    // returns before `checkInterference`).
+    await api.simulateWebviewMessage!(vscode.Uri.file(staged), {
+      type: "clashCheckRequest",
+      requestId: "clash-unknown",
+      partA: "A",
+      partB: "NoSuchPart",
+    });
+    assert(
+      await waitFor(
+        () => results.some((r) => r.requestId === "clash-unknown") || errors.some((e) => e.requestId === "clash-unknown"),
+        60000
+      ),
+      "the unknown-operand check answers"
+    );
+    const unknown = results.find((r) => r.requestId === "clash-unknown")?.result;
+    assert(
+      unknown?.hasOverlap === false && unknown?.overlapVolume === 0,
+      `an empty side short-circuits to a clean no-overlap result (got ${JSON.stringify(unknown)})`
+    );
+    assert(
+      statuses.some((t) => /Part "NoSuchPart" \(operand B\) not found/.test(t)),
+      `the warning names the missing Part and operand (saw ${JSON.stringify(statuses)})`
+    );
+    assert(!errors.some((e) => e.requestId === "clash-unknown"), "an unknown operand is a warning, not an error");
   } finally {
     sub.dispose();
   }
@@ -4648,6 +4752,24 @@ test("Check-all names every pair in C(n,2) order and truncates past the budget a
     assert(
       (bounded.warnings ?? []).some((w) => /2 of 3 pair\(s\) unchecked/.test(w)),
       `the budget warning names the unchecked count (got ${JSON.stringify(bounded.warnings)})`
+    );
+    // The <2-usable-Parts refusal (registry `clash-panel`): with only one
+    // Part carrying volumes, check-all refuses by name instead of returning
+    // a zero-pair "result".
+    await api.simulateWebviewMessage!(vscode.Uri.file(staged), {
+      type: "partsChanged",
+      parts: [{ name: "Body", color: "#ff0000", volumes: ["solid-0"], surfaces: [], lines: [], points: [] }],
+    });
+    await sleep(1500); // debounced sidecar write, as above
+    await api.simulateWebviewMessage!(vscode.Uri.file(staged), { type: "clashCheckAllRequest", requestId: "all-lonely" });
+    assert(
+      await waitFor(() => seen.some((m) => m.requestId === "all-lonely"), 180000),
+      "the lonely check-all answers"
+    );
+    const lonely = seen.find((m) => m.requestId === "all-lonely")!;
+    assert(
+      lonely.type === "clashCheckAllError" && /Only one Part has assigned solids/.test(lonely.message ?? ""),
+      `one usable Part is refused by name (got ${JSON.stringify(lonely)})`
     );
   } finally {
     sub.dispose();

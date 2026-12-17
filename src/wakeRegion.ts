@@ -1,5 +1,5 @@
 /**
- * Pure builder for roadmap 2.5 "Wake refinement region behind a Part".
+ * Pure builder for the roadmap item "Wake refinement region behind a Part" (shipped).
  *
  * Builds a `box` (axis-aligned flow) or `cylinder` (skew flow) `RefinementRegion`
  * starting at a Part bounding box's downstream face and extending downstream

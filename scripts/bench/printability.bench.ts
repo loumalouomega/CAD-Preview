@@ -1,4 +1,4 @@
-/** Where `analyzePrintability` spends its time on 1M triangles (roadmap 6.5 probe). */
+/** Where `analyzePrintability` spends its time on 1M triangles (Rust/WASM core probe). */
 import { torusSoup, time } from "./fixtures";
 import { weldTriangleSoup } from "../../src/meshComponents";
 import { analyzePrintability } from "../../src/printability";

@@ -1,5 +1,5 @@
 /**
- * TS vs Rust/WASM probe for every admitted `cad-core` kernel (roadmap 6.5):
+ * TS vs Rust/WASM probe for every admitted `cad-core` kernel (the Rust/WASM core):
  * ~1M-triangle torus, median of 3 (1 run for the slow text paths), and an
  * equality check on every result. `npm run bench:wasm -- wasm`.
  */
