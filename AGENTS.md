@@ -38,7 +38,11 @@ npm run test:integration  # real VS Code via @vscode/test-electron (xvfb-run -a 
 npm run compat            # format/dependency corpus;  compat:vsix → packaged-VSIX asset check
 npm run perf              # opt-in perf benchmark vs scripts/perf/baseline.json (3× tolerance)
 npm run probe -- <entry.ts> [--run]   # esbuild-bundle + run a live-kernel probe (scratch in scripts/probe/scratch/)
-npm run build:cad-wasm    # rebuild crates/cad-core into src/wasm/cad-core/ (committed; rust-toolchain.toml pins Rust 1.97.0, Cargo.toml pins wasm-bindgen-cli 0.2.130; CI rebuilds and byte-compares)
+npm run build:cad-wasm    # rebuild crates/cad-core into src/wasm/cad-core/ (committed; rust-toolchain.toml pins Rust 1.100.1, Cargo.toml pins wasm-bindgen-cli 0.2.130; CI rebuilds and byte-compares)
+# Shared with KKSS: Rust 1.100.1, the official wasm-bindgen 0.2.130 Linux x64 CLI and
+# RUSTFLAGS="--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=cargo" for reproducible output.
+# The script sets the RUSTFLAGS; CI downloads the official CLI (a cargo-installed
+# wasm-bindgen omits the git hash from the producers section and changes the bytes).
 npm run bench:wasm -- <entry>         # TS vs Rust/WASM probe from scripts/bench/<entry>.bench.ts (wasm, baseline, printability); not part of npm test
 npm run docs:build / docs:screenshots
 ```
@@ -88,7 +92,7 @@ Pure, CPU-bound host loops can have a Rust twin in `crates/cad-core`, compiled w
 
 `CAD_PREVIEW_CAD_CORE=off` disables the module for the process. Use it for the fallback check: `CAD_PREVIEW_CAD_CORE=off npx vitest run` must stay green. Not ported (skip numbers in the probe history under `scripts/bench/`): binary STL, `castRay`, `buildEdgeAdjacency`, hidden-line removal, glTF, `writeMdpa`, and the Rust side of `analyzePrintability` (its typed-array TS layout shipped instead). Never spread a large array into `push(...)`: `writeMdpa` overflowed the stack that way.
 
-**Toolchain pin and CI freshness gate:** `rust-toolchain.toml` pins Rust 1.97.0 (+ `wasm32-unknown-unknown`); with `wasm-bindgen-cli` 0.2.130 it reproduces the committed `src/wasm/` output byte-for-byte (the script uses `cargo build --locked` and rejects a mismatched CLI). `.github/actions/build-cad-core` runs `npm run build:cad-wasm` in both CI jobs and fails on any `git status`/`git diff` under `src/wasm/`; the release job packages that fresh compile, not the committed copy blindly. Never hand-edit `src/wasm/`; bump the toolchain pin only in a change that rebuilds and commits the artifacts.
+**Toolchain pin and CI freshness gate:** `rust-toolchain.toml` pins Rust 1.100.1 (+ `wasm32-unknown-unknown`), the script sets `RUSTFLAGS="--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=cargo"`, and the official `wasm-bindgen` 0.2.130 CLI (the prebuilt release binary, which embeds its git hash in the `producers` section; a cargo-installed CLI does not and produces different bytes) reproduces the committed `src/wasm/` output byte-for-byte. This is KKSS's recipe too. The script uses `cargo build --locked` and rejects a mismatched CLI version. `.github/actions/build-cad-core` fetches the official CLI, runs `npm run build:cad-wasm` in both CI jobs and fails on any `git status`/`git diff` under `src/wasm/`; the release job packages that fresh compile, not the committed copy blindly. Never hand-edit `src/wasm/`; bump the toolchain pin only in a change that rebuilds and commits the artifacts.
 
 ## Kernel facts (verified live — don't re-probe)
 

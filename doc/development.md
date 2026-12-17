@@ -6,7 +6,7 @@
 - **npm** (included with Node.js)
 - **VS Code 1.144+** (the `engines.vscode` floor in `package.json`) for running the Extension Development Host
 - **Git**
-- **Rust 1.97.0** with the `wasm32-unknown-unknown` target and **`wasm-bindgen-cli` 0.2.130** — only needed to rebuild `crates/cad-core`; `rust-toolchain.toml` pins the toolchain (rustup installs it on first use in the repo) and the built files are committed
+- **Rust 1.100.1** with the `wasm32-unknown-unknown` target and the official **`wasm-bindgen` 0.2.130** CLI — only needed to rebuild `crates/cad-core`; `rust-toolchain.toml` pins the toolchain (rustup installs it on first use in the repo) and the built files are committed
 
 ## Setup
 
@@ -41,7 +41,7 @@ npm install
 
 `crates/cad-core` compiles to `src/wasm/cad-core/` (Node) and `src/wasm/cad-core-web/` (webview), and both directories are committed. Rerun `npm run build:cad-wasm` after any change under `crates/cad-core/` and commit the output in the same change — CI rebuilds the crate and fails unless `src/wasm/` is unchanged.
 
-`rust-toolchain.toml` pins Rust 1.97.0 with the `wasm32-unknown-unknown` target (rustup installs it automatically inside the repo), and `wasm-bindgen-cli` must match the `wasm-bindgen` pin in `crates/cad-core/Cargo.toml` (0.2.130: `cargo install wasm-bindgen-cli --version 0.2.130 --locked`). The script builds with `--locked` and rejects a mismatched CLI. That exact toolchain reproduces the committed bytes, so bumping the pin is a deliberate change that reruns the build and commits the refreshed artifacts.
+`rust-toolchain.toml` pins Rust 1.100.1 with the `wasm32-unknown-unknown` target (rustup installs it automatically inside the repo), and `wasm-bindgen` must match the `wasm-bindgen` pin in `crates/cad-core/Cargo.toml` (0.2.130). Use the official prebuilt release binary (`wasm-bindgen-0.2.130-x86_64-unknown-linux-musl.tar.gz` from the wasm-bindgen GitHub release), not a `cargo install`ed CLI: the prebuilt binary embeds its git hash in the wasm `producers` section, while a cargo-installed one omits it and produces different bytes. The script sets `RUSTFLAGS="--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=cargo"` (the same recipe as KKSS), builds with `--locked`, and rejects a mismatched CLI version. That exact toolchain reproduces the committed bytes, so bumping the pin is a deliberate change that reruns the build and commits the refreshed artifacts.
 
 ### Running the toolchain without `node` on `PATH` (Flatpak VS Code)
 
@@ -260,7 +260,7 @@ See `.github/workflows/ci.yml`. Two jobs:
 
 1. Checkout + Node 20 setup
 2. `npm ci` — clean install
-3. `.github/actions/build-cad-core` — install the pinned Rust toolchain and matching `wasm-bindgen-cli`, run `npm run build:cad-wasm`, and fail unless `src/wasm/` is byte-identical to the commit
+3. `.github/actions/build-cad-core` — install the pinned Rust toolchain and the official matching `wasm-bindgen` release CLI, run `npm run build:cad-wasm`, and fail unless `src/wasm/` is byte-identical to the commit
 4. `npm run build` — bundle + type-check
 5. `npm test` — unit tests (including the `doc/**` example-compile, op-coverage, and no-ordinal-roadmap-citation gates)
 6. `npm run docs:build` — VitePress build, which is also the only dead-link check over `doc/**`

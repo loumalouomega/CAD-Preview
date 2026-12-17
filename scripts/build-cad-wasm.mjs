@@ -9,8 +9,13 @@
  * Requires:
  *   - The Rust toolchain pinned in `rust-toolchain.toml` (rustup installs it,
  *     with the `wasm32-unknown-unknown` target, on first use in the repo)
- *   - `wasm-bindgen-cli` matching the `wasm-bindgen` pin in Cargo.toml
- *     (`cargo install wasm-bindgen-cli --version 0.2.130 --locked`)
+ *   - The official prebuilt `wasm-bindgen-cli` matching the `wasm-bindgen`
+ *     pin in Cargo.toml (0.2.130, the `wasm-bindgen-0.2.130-*.tar.gz` release
+ *     asset). The prebuilt CLI records its git hash in the wasm `producers`
+ *     section; a cargo-installed CLI omits it and produces different bytes.
+ *
+ * `RUSTFLAGS` gets KKSS's `--remap-path-prefix` so the committed bytes are
+ * reproducible across home directories.
  */
 
 import { spawnSync } from "node:child_process";
@@ -29,7 +34,10 @@ const WEB_OUT_DIR = path.join(REPO_ROOT, "src", "wasm", "cad-core-web");
 const WASM_IN = path.join(CRATE_DIR, "target", "wasm32-unknown-unknown", "release", "cad_core.wasm");
 const TOOL_ENV = {
   ...process.env,
-  PATH: `${path.join(process.env.HOME || "", ".cargo", "bin")}${path.delimiter}${process.env.PATH || ""}`,
+  RUSTFLAGS: `${process.env.RUSTFLAGS ? `${process.env.RUSTFLAGS} ` : ""}--remap-path-prefix=${process.env.CARGO_HOME || path.join(process.env.HOME || "", ".cargo")}=cargo`,
+  // Keep the caller's PATH first so an official wasm-bindgen on PATH beats a
+  // cargo-installed one in ~/.cargo/bin.
+  PATH: `${process.env.PATH || ""}${path.delimiter}${path.join(process.env.HOME || "", ".cargo", "bin")}`,
 };
 
 function run(cmd, args) {
@@ -48,13 +56,13 @@ function checkWasmBindgen(pin) {
   const res = spawnSync("wasm-bindgen", ["--version"], { cwd: REPO_ROOT, env: TOOL_ENV, encoding: "utf8" });
   if (res.error) {
     if (res.error.code === "ENOENT") {
-      throw new Error(`wasm-bindgen-cli ${pin} not found on PATH (cargo install wasm-bindgen-cli --version ${pin} --locked)`);
+      throw new Error(`wasm-bindgen-cli ${pin} not found on PATH (download the official wasm-bindgen ${pin} release binary)`);
     }
     throw res.error;
   }
   const installed = res.stdout.trim().replace(/^wasm-bindgen\s+/, "");
   if (res.status !== 0 || installed !== pin) {
-    throw new Error(`wasm-bindgen-cli ${installed || "unknown"} does not match the Cargo.toml pin ${pin}; install wasm-bindgen-cli ${pin}`);
+    throw new Error(`wasm-bindgen-cli ${installed || "unknown"} does not match the Cargo.toml pin ${pin}; use the official wasm-bindgen ${pin} release binary`);
   }
 }
 
