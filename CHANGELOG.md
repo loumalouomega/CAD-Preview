@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 
 ## [Unreleased]
 
+### Changed
+
+- **`@meshioplusplus/wasm` upgraded from 21.1.0 to 21.2.0.** Runtime-only bump: `index.d.ts`, the JS wrapper, `README.md` and `THIRD_PARTY_NOTICES.md` are byte-identical, format lists and `has*` flags are unchanged (read 100 / write 98), and the FULL artifact grows from 44,319,460 to 44,358,792 bytes with upstream's speed/memory work on the volume and interpolation kernels (the separate `meshioplusplus-gui` Python package is not part of the wasm). No API surface to adopt; the compat corpus and `mcp:smoke` pins are unchanged.
+- **`crates/cad-core` Rust/WASM is rebuilt in CI.** `rust-toolchain.toml` pins Rust 1.100.1 (the toolchain that produced the committed artifacts, shared with KKSS) and `scripts/build-cad-wasm.mjs` sets the reproducibility `RUSTFLAGS="--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=cargo"`, builds with `--locked`, and checks the `wasm-bindgen` CLI version against the `Cargo.toml` pin (0.2.130; the official prebuilt release CLI, which carries the producers git hash). `.github/actions/build-cad-core` downloads the official CLI and runs the build in both `build-and-test` and `release`, failing unless the committed `src/wasm/` output is byte-identical. The release job therefore packages a freshly compiled kernel rather than trusting the committed copy.
+- **Dev-tooling security updates.** `vite` 6.4.5 → 6.4.6 (GHSA-p4f5-76q4-ffq7) and `semver` 7.8.5 → 7.8.6 (GHSA-rfgr-cjwv-66j6) via the existing override/dependency ranges, clearing the open Dependabot alerts; `npm audit` reports 0 vulnerabilities. Neither ships in the VSIX.
+
 ## [4.1.0] - 2026-12-15
 
 ### Added

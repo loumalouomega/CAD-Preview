@@ -27,6 +27,7 @@ A red `master` makes the release run red, so check before tagging:
 - Kernel drift: `npm outdated @meshioplusplus/wasm @loumalouomega/gmsh-wasm opencascade.js float-tetwild-wasm @loumalouomega/mmg-wasm @loumalouomega/openscad-wasm`.
 - `npm ls --depth=0` — if it reports invalid/missing packages, run `npm ci`. A drifted `node_modules` manufactures convincing fake test reds (`AGENTS.md`).
 - `npm run build` and `npm test` (the latter also runs the `doc/**` example-compile, op-coverage and roadmap-citation gates).
+- `npm run build:cad-wasm` — the pinned Rust toolchain must reproduce the committed `src/wasm/` files with no diff; CI rebuilds and enforces this in both the test and release jobs.
 - For kernel or dependency changes, also run `npm run compat`, `npm run mcp:smoke` and `npm run test:webview`. The full pre-tag checklist is in `doc/development.md` → "Release checklist, before tagging".
 
 The tag run repeats build/test/package; it cannot repair a bad commit.
