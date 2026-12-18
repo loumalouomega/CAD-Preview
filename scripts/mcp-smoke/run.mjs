@@ -3462,82 +3462,81 @@ try {
     assert(inchMass.supported === true && inchMass.surfaceDerived === true && Math.abs(inchMass.volume - 25.4 ** 3) / 25.4 ** 3 < 1e-6, `inch 3MF mass is unit-scaled to mm (got volume ${inchMass.volume})`);
   }
 
-  // Collada is DISPLAY-ONLY on the host exactly like 3MF: same refusals, by name.
+  // Host three.js-loader mesh formats (roadmap "Triangles for display-only
+  // formats"): Collada, USD, VRML, FBX and AMF parse host-side through the
+  // same three.js loaders the viewer uses, with the viewer's unit/axis
+  // normalization. Every host consumer that used to refuse them by name now
+  // reads real triangles; save_model still refuses (no same-format writer).
   {
-    const dae = path.join(ROOT, "examples", "Collada", "cube.dae");
-    const healthDae = await call("check_mesh_health", { path: dae });
+    const hostThree = [
+      [path.join(ROOT, "examples", "Collada", "cube.dae"), "dae"],
+      [path.join(ROOT, "examples", "USD", "cube.usda"), "usd"],
+      [path.join(ROOT, "examples", "VRML", "cube.wrl"), "wrl"],
+      [path.join(ROOT, "examples", "FBX", "cube.fbx"), "fbx"],
+      [path.join(ROOT, "examples", "AMF", "cube.amf"), "amf"],
+    ];
+    for (const [file, format] of hostThree) {
+      const label = `${format} (${path.basename(file)})`;
+      const health = await call("check_mesh_health", { path: file });
+      assert(
+        health.supported === true && health.componentCount === 1 && health.components?.[0]?.freeEdgeCount === 0,
+        `check_mesh_health accepts ${label} as one closed cube (got: ${JSON.stringify(health).slice(0, 240)})`
+      );
+      assert(
+        Math.abs(health.components[0].healedVolume - 1000) < 1e-6,
+        `check_mesh_health(${label}): the 10 mm cube heals to volume 1000 (got ${health.components[0].healedVolume})`
+      );
+      const promote = await call("promote_mesh_to_brep", { path: file, outputPath: path.join(dir, `from-${format}.step`) });
+      assert(
+        promote.written === path.join(dir, `from-${format}.step`),
+        `promote_mesh_to_brep accepts ${label} and writes a STEP (got: ${JSON.stringify(promote).slice(0, 240)})`
+      );
+      const compare = await call("compare_models", { pathA: file, pathB: file });
+      assert(
+        compare.supported === true && compare.sides?.A?.kind === "mesh" && compare.diff?.matched?.length === 1 && Math.abs(compare.diff.matched[0].volumeDeltaPct) < 1e-6,
+        `compare_models compares ${label} host-side with one matched solid of zero volume delta (got: ${JSON.stringify(compare).slice(0, 240)})`
+      );
+      const load = await call("load_model", { path: file });
+      assert(
+        load.format === format && load.meshEntities?.triangleCount === 12 && !/display-only/.test((load.warnings ?? []).join(" ")),
+        `load_model returns a 12-triangle inventory for ${label} with no display-only warning (got: ${JSON.stringify(load).slice(0, 240)})`
+      );
+      const mass = await call("get_mass_properties", { path: file });
+      assert(
+        mass.supported === true && mass.watertight === true && Math.abs(mass.volume - 1000) < 1e-3,
+        `get_mass_properties reads ${label} headlessly at volume 1000 (got: ${JSON.stringify(mass).slice(0, 240)})`
+      );
+      const mesh = await call("generate_mesh", { path: file, options: { sizeMax: 5 } });
+      assert(
+        mesh.nodeCount > 0 && mesh.elementCount > 0,
+        `generate_mesh meshes ${label} host-side (got ${mesh.nodeCount} nodes, ${mesh.elementCount} elements)`
+      );
+      const save = await callTolerant("save_model", { path: file });
+      assert(
+        /import-only|same-format writer/i.test(save.error ?? ""),
+        `save_model still refuses ${label} (no same-format writer; got: ${JSON.stringify(save).slice(0, 240)})`
+      );
+    }
+    // Declared-unit scaling: the inch Collada and AMF fixtures read at 25.4 mm.
+    for (const [label, file] of [
+      ["inch Collada", path.join(ROOT, "examples", "Collada", "cube-inch.dae")],
+      ["inch AMF", path.join(ROOT, "examples", "AMF", "cube-inch.amf")],
+    ]) {
+      const inch = await call("get_mass_properties", { path: file });
+      assert(
+        inch.supported === true && Math.abs(inch.volume - 25.4 ** 3) / 25.4 ** 3 < 1e-6,
+        `${label} mass is unit-scaled to mm (got volume ${inch.volume})`
+      );
+    }
+    // Drawing exports accept these sources too (silhouette over host triangles).
+    const daeSilhouette = await call("export_svg_silhouette", {
+      path: path.join(ROOT, "examples", "Collada", "cube.dae"),
+      outputPath: path.join(dir, "dae-silhouette.svg"),
+    });
     assert(
-      healthDae.supported === false && /dae has no host-side triangle-soup parser/i.test(healthDae.warnings?.[0] ?? ""),
-      `check_mesh_health refuses a Collada file by name (got: ${JSON.stringify(healthDae)})`
+      daeSilhouette.written === path.join(dir, "dae-silhouette.svg") && fs.statSync(daeSilhouette.written).size > 0,
+      `export_svg_silhouette draws a Collada source (got: ${JSON.stringify(daeSilhouette).slice(0, 240)})`
     );
-    const promoteDae = await callTolerant("promote_mesh_to_brep", { path: dae, outputPath: path.join(dir, "from-dae.step") });
-    assert(/dae has no host-side triangle-soup parser/i.test(promoteDae.error ?? ""), `promote_mesh_to_brep refuses a Collada file by name (got: ${JSON.stringify(promoteDae)})`);
-    const compareDae = await call("compare_models", { pathA: dae, pathB: path.join(ROOT, "examples", "STL", "cube.stl") });
-    assert(compareDae.supported === false && /display-only/i.test((compareDae.warnings ?? []).join(" ")), `compare_models refuses a Collada file and says display-only (got: ${JSON.stringify(compareDae).slice(0, 240)})`);
-    const loadDae = await call("load_model", { path: dae });
-    assert(loadDae.format === "dae" && /DAE is display-only/.test((loadDae.warnings ?? []).join(" ")), `load_model opens a Collada file with a display-only warning (got: ${JSON.stringify(loadDae).slice(0, 240)})`);
-    const meshDae = await callTolerant("generate_mesh", { path: dae });
-    assert(/display-only mesh format/i.test(meshDae.error ?? ""), `generate_mesh refuses a Collada file by name (got: ${JSON.stringify(meshDae).slice(0, 240)})`);
-  }
-
-  // USD is DISPLAY-ONLY on the host exactly like AMF: same refusals, by name.
-  {
-    const usd = path.join(ROOT, "examples", "USD", "cube.usda");
-    const healthUsd = await call("check_mesh_health", { path: usd });
-    assert(
-      healthUsd.supported === false && /usd has no host-side triangle-soup parser/i.test(healthUsd.warnings?.[0] ?? ""),
-      `check_mesh_health refuses a USD file by name (got: ${JSON.stringify(healthUsd)})`
-    );
-    const loadUsd = await call("load_model", { path: usd });
-    assert(loadUsd.format === "usd" && /USD is display-only/.test((loadUsd.warnings ?? []).join(" ")), `load_model opens a USD file with a display-only warning (got: ${JSON.stringify(loadUsd).slice(0, 240)})`);
-    const meshUsd = await callTolerant("generate_mesh", { path: usd });
-    assert(/display-only mesh format/i.test(meshUsd.error ?? ""), `generate_mesh refuses a USD file by name (got: ${JSON.stringify(meshUsd).slice(0, 240)})`);
-  }
-
-  // VRML (.wrl) is DISPLAY-ONLY on the host exactly like USD: same refusals, by name.
-  {
-    const wrl = path.join(ROOT, "examples", "VRML", "cube.wrl");
-    const healthWrl = await call("check_mesh_health", { path: wrl });
-    assert(
-      healthWrl.supported === false && /wrl has no host-side triangle-soup parser/i.test(healthWrl.warnings?.[0] ?? ""),
-      `check_mesh_health refuses a VRML file by name (got: ${JSON.stringify(healthWrl)})`
-    );
-    const loadWrl = await call("load_model", { path: wrl });
-    assert(loadWrl.format === "wrl" && /WRL is display-only/.test((loadWrl.warnings ?? []).join(" ")), `load_model opens a VRML file with a display-only warning (got: ${JSON.stringify(loadWrl).slice(0, 240)})`);
-    const meshWrl = await callTolerant("generate_mesh", { path: wrl });
-    assert(/display-only mesh format/i.test(meshWrl.error ?? ""), `generate_mesh refuses a VRML file by name (got: ${JSON.stringify(meshWrl).slice(0, 240)})`);
-  }
-
-  // FBX is DISPLAY-ONLY on the host exactly like VRML: same refusals, by name.
-  {
-    const fbx = path.join(ROOT, "examples", "FBX", "cube.fbx");
-    const healthFbx = await call("check_mesh_health", { path: fbx });
-    assert(
-      healthFbx.supported === false && /fbx has no host-side triangle-soup parser/i.test(healthFbx.warnings?.[0] ?? ""),
-      `check_mesh_health refuses an FBX file by name (got: ${JSON.stringify(healthFbx)})`
-    );
-    const loadFbx = await call("load_model", { path: fbx });
-    assert(loadFbx.format === "fbx" && /FBX is display-only/.test((loadFbx.warnings ?? []).join(" ")), `load_model opens an FBX file with a display-only warning (got: ${JSON.stringify(loadFbx).slice(0, 240)})`);
-    const meshFbx = await callTolerant("generate_mesh", { path: fbx });
-    assert(/display-only mesh format/i.test(meshFbx.error ?? ""), `generate_mesh refuses an FBX file by name (got: ${JSON.stringify(meshFbx).slice(0, 240)})`);
-  }
-
-  // AMF is DISPLAY-ONLY on the host exactly like 3MF: same refusals, by name.
-  {
-    const amf = path.join(ROOT, "examples", "AMF", "cube.amf");
-    const healthAmf = await call("check_mesh_health", { path: amf });
-    assert(
-      healthAmf.supported === false && /amf has no host-side triangle-soup parser/i.test(healthAmf.warnings?.[0] ?? ""),
-      `check_mesh_health refuses an AMF file by name (got: ${JSON.stringify(healthAmf)})`
-    );
-    const promoteAmf = await callTolerant("promote_mesh_to_brep", { path: amf, outputPath: path.join(dir, "from-amf.step") });
-    assert(/amf has no host-side triangle-soup parser/i.test(promoteAmf.error ?? ""), `promote_mesh_to_brep refuses an AMF file by name (got: ${JSON.stringify(promoteAmf)})`);
-    const compareAmf = await call("compare_models", { pathA: amf, pathB: path.join(ROOT, "examples", "STL", "cube.stl") });
-    assert(compareAmf.supported === false && /display-only/i.test((compareAmf.warnings ?? []).join(" ")), `compare_models refuses an AMF file and says display-only (got: ${JSON.stringify(compareAmf).slice(0, 240)})`);
-    const loadAmf = await call("load_model", { path: amf });
-    assert(loadAmf.format === "amf" && /AMF is display-only/.test((loadAmf.warnings ?? []).join(" ")), `load_model opens an AMF file with a display-only warning (got: ${JSON.stringify(loadAmf).slice(0, 240)})`);
-    const meshAmf = await callTolerant("generate_mesh", { path: amf });
-    assert(/display-only mesh format/i.test(meshAmf.error ?? ""), `generate_mesh refuses an AMF file by name (got: ${JSON.stringify(meshAmf).slice(0, 240)})`);
   }
 
   // Tier 1 "Auto-decimate under MAX_HEALABLE_TRIANGLES" —
@@ -6327,6 +6326,7 @@ try {
     // Two CPENTA wedges: the native convertSurface keeps only the triangular end caps (volume 8), so this
     // pins the extractSurface + simplexify route taken for any quad-faced volume cell.
     { name: "box-wedge.bdf (hand-authored, two 6-node CPENTA)", file: "box-wedge.bdf", extent: [2, 3, 4], volume: 24 },
+    { name: "solid-bending.bdf (real MSC.Nastran / MSC.Patran 13.1 deck)", file: "solid-bending.bdf", extent: [1, 2, 3], volume: 6 },
   ];
   for (const chk of bdfChecks) {
     const src = path.join(dir, `geom-${chk.file}`);

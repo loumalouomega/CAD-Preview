@@ -1,13 +1,18 @@
 import * as THREE from "three";
+import { evalExpr, extractIdentifiers } from "../paramExpr";
+import { normalizeDecimalComma } from "../localeNumber";
 
 /**
  * On-canvas parameter handles (roadmap "On-canvas parameter handles", 5.5):
- * pure drag math for a one-dimensional handle — a knob on an axis line
- * through the profile anchor. The pointer ray's closest point on the axis
- * gives the parameter value directly (the extrude length); the gizmo-style
- * proxy preview in `main.ts`/`viewer.ts` moves the knob with it, so a drag
- * step costs no kernel round trip (the 5.5 probe's ~100 ms was the hosted
- * replay preview; the value only reaches the kernel at Apply).
+ * pure drag math and binding inspection for a one-dimensional handle — a knob
+ * on an axis line through the form's anchor. The pointer ray's closest point on
+ * the axis gives the parameter value directly (extrude length, hole depth,
+ * linear-pattern spacing); the gizmo-style proxy preview in `main.ts`/`viewer.ts`
+ * moves the knob with it, so a drag step costs no kernel round trip (the probe's
+ * ~100 ms was the hosted replay preview; the value only reaches the kernel at
+ * Apply). A variable-bound field is inspected here so a drag proposes a
+ * variable change and asks for confirmation instead of overwriting the
+ * expression silently.
  */
 
 /**
@@ -48,4 +53,50 @@ export function formatHandleValue(value: number): string {
   if (!Number.isFinite(value)) return "—";
   const rounded = Math.round(value * 1000) / 1000;
   return String(rounded);
+}
+
+export type NumericFieldBindingKind = "literal" | "variable" | "expression";
+
+/**
+ * How a rendered numeric field's text is bound: a literal number, a single
+ * document variable (a drag edits that variable after confirmation), or a
+ * compound expression (a drag asks before replacing it with a literal).
+ * Pure and side-effect free so tests can pin the classification.
+ */
+export interface NumericFieldBinding {
+  rawText: string;
+  value: number | null;
+  kind: NumericFieldBindingKind;
+  /** Set when `kind === "variable"`. */
+  variable?: string;
+  /** Normalized expression text when `kind === "expression"`. */
+  expression?: string;
+}
+
+/** Classify one numeric form field's current text against the variable table. */
+export function inspectNumericField(rawText: string, variables: Record<string, number>): NumericFieldBinding {
+  const raw = rawText.trim();
+  if (raw === "") return { rawText: raw, value: null, kind: "literal" };
+  const comma = normalizeDecimalComma(raw);
+  if (!comma.ok) return { rawText: raw, value: null, kind: "expression", expression: raw };
+  const trimmed = comma.text;
+  const literal = Number(trimmed);
+  if (Number.isFinite(literal)) return { rawText: raw, value: literal, kind: "literal" };
+  const result = evalExpr(trimmed, variables);
+  if (!result.ok) return { rawText: raw, value: null, kind: "expression", expression: trimmed };
+  const identifiers = extractIdentifiers(trimmed);
+  if (identifiers.length === 1 && trimmed === identifiers[0] && Object.prototype.hasOwnProperty.call(variables, identifiers[0])) {
+    return { rawText: raw, value: result.value, kind: "variable", variable: identifiers[0], expression: trimmed };
+  }
+  return { rawText: raw, value: result.value, kind: "expression", expression: trimmed };
+}
+
+/** Value-box text for a drag: field label, proposed value with units, and the
+ * binding being proposed when the field is variable-/expression-bound. */
+export function formatHandleBox(label: string, value: number, unit: string, binding?: Pick<NumericFieldBinding, "rawText" | "kind"> | null): string {
+  const base = `${label ? `${label} ` : ""}${formatHandleValue(value)}${unit ? ` ${unit}` : ""}`;
+  if (binding && (binding.kind === "variable" || binding.kind === "expression") && binding.rawText.trim() !== "") {
+    return `${base} (${binding.rawText.trim()} → apply to confirm)`;
+  }
+  return base;
 }

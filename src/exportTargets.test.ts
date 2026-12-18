@@ -101,7 +101,7 @@ describe("3MF as a display-only mesh format", () => {
   });
 });
 
-describe("Collada as an import-only, display-only mesh format", () => {
+describe("Collada as an import-only mesh format", () => {
   it("offers every mesh export format for a .dae source, with no save-in-place", () => {
     const all = ["stl", "obj", "ply", "gltf", "3mf"];
     expect(exportTargetsFor({ strategy: "three", format: "dae" })).toEqual(all);
@@ -165,7 +165,7 @@ describe("EXPORT_EXTENSION", () => {
   });
 });
 
-describe("AMF as an import-only, display-only mesh format", () => {
+describe("AMF as an import-only mesh format", () => {
   it("offers every mesh export format for an .amf source, with no save-in-place", () => {
     const all = ["stl", "obj", "ply", "gltf", "3mf"];
     expect(exportTargetsFor({ strategy: "three", format: "amf" })).toEqual(all);
@@ -186,7 +186,7 @@ describe("AMF as an import-only, display-only mesh format", () => {
   });
 });
 
-describe("FBX as an import-only, display-only mesh format", () => {
+describe("FBX as an import-only mesh format", () => {
   it("offers every mesh export format for an FBX source, with no save-in-place", () => {
     const all = ["stl", "obj", "ply", "gltf", "3mf"];
     expect(exportTargetsFor({ strategy: "three", format: "fbx" })).toEqual(all);
@@ -206,7 +206,7 @@ describe("FBX as an import-only, display-only mesh format", () => {
   });
 });
 
-describe("VRML as a display-only mesh format and B-rep-only export target", () => {
+describe("VRML as an import-only mesh format and B-rep-only export target", () => {
   it("offers every mesh export format for a VRML source, with no save-in-place", () => {
     const all = ["stl", "obj", "ply", "gltf", "3mf"];
     expect(exportTargetsFor({ strategy: "three", format: "wrl" })).toEqual(all);
@@ -227,7 +227,7 @@ describe("VRML as a display-only mesh format and B-rep-only export target", () =
   });
 });
 
-describe("USD as an import-only, display-only mesh format", () => {
+describe("USD as an import-only mesh format", () => {
   it("offers every mesh export format for a USD source, with no save-in-place", () => {
     const all = ["stl", "obj", "ply", "gltf", "3mf"];
     expect(exportTargetsFor({ strategy: "three", format: "usd" })).toEqual(all);

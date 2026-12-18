@@ -114,6 +114,7 @@ import {
 } from "./mcpTools";
 import { readEdits, readParts, writeParts, readLayers, readAnnotations, readPlanes, writeAnnotations, writeEdits, editsSidecarPath, geoScriptPath, partsSidecarPath, layersSidecarPath, annotationsSidecarPath, planesSidecarPath } from "./mcpSidecars";
 import type { EditOp } from "./editOps";
+import type { MeshParseFormat } from "./fileRouter";
 import type { SketchConstraint } from "./sketchConstraints";
 import { MESH_EXPORT_FORMATS } from "./meshExportFormats";
 import { BREP_ONLY_OPS, TOPOLOGY_CHANGING_OPS } from "./editOps";
@@ -883,16 +884,20 @@ beforeEach(async () => {
   scadModel = path.join(dir, "model.scad");
   threeMfModel = path.join(dir, "model.3mf");
   await fs.writeFile(threeMfModel, new Uint8Array([0x50, 0x4b, 3, 4]));
+  // Host three.js-loader formats: real committed cube fixtures (the host parsers
+  // read them with the viewer's own loaders, so load_model/compare/mass/health
+  // exercise real triangles rather than a placeholder that would fail to parse).
+  const examplesDir = path.join(__dirname, "..", "examples");
   daeModel = path.join(dir, "model.dae");
-  await fs.writeFile(daeModel, "<COLLADA/>", "utf8");
+  await fs.copyFile(path.join(examplesDir, "Collada", "cube.dae"), daeModel);
   amfModel = path.join(dir, "model.amf");
-  await fs.writeFile(amfModel, "<amf/>", "utf8");
+  await fs.copyFile(path.join(examplesDir, "AMF", "cube.amf"), amfModel);
   usdModel = path.join(dir, "model.usda");
-  await fs.writeFile(usdModel, "#usda 1.0\n", "utf8");
+  await fs.copyFile(path.join(examplesDir, "USD", "cube.usda"), usdModel);
   wrlModel = path.join(dir, "model.wrl");
-  await fs.writeFile(wrlModel, "#VRML V2.0 utf8\n", "utf8");
+  await fs.copyFile(path.join(examplesDir, "VRML", "cube.wrl"), wrlModel);
   fbxModel = path.join(dir, "model.fbx");
-  await fs.writeFile(fbxModel, "; FBX 7.4.0 project file\n", "utf8");
+  await fs.copyFile(path.join(examplesDir, "FBX", "cube.fbx"), fbxModel);
   await fs.writeFile(stpModel, "ISO-10303-21;", "utf8");
   await fs.writeFile(stpModel2, "ISO-10303-21;", "utf8");
   await fs.writeFile(stlModel, "solid x\nendsolid x\n", "utf8");
@@ -5907,11 +5912,11 @@ describe("check_printability", () => {
     await expect(checkPrintabilityTool(c, { path: stpModel, plate: { x: 0, y: 1, z: 1 } })).rejects.toThrow(/positive/);
   });
 
-  it("refuses display-only and meshio-only formats with supported:false, never touching the kernel", async () => {
+  it("refuses remaining display-only (3MF) and meshio-only formats with supported:false, never touching the kernel", async () => {
     const c = ctx();
-    const dae = await checkPrintabilityTool(c, { path: daeModel });
-    expect(dae.supported).toBe(false);
-    expect(dae.warnings.join(" ")).toMatch(/display-only/);
+    const threeMf = await checkPrintabilityTool(c, { path: threeMfModel });
+    expect(threeMf.supported).toBe(false);
+    expect(threeMf.warnings.join(" ")).toMatch(/display-only/);
     const vtk = await checkPrintabilityTool(c, { path: vtkModel });
     expect(vtk.supported).toBe(false);
     expect(vtk.warnings.join(" ")).toMatch(/meshio-only/);
@@ -5932,11 +5937,11 @@ describe("check_draft", () => {
     expect(vi.mocked(c.pipeline.checkDraft).mock.lastCall![1]).toMatchObject({ kind: "stl" });
   });
 
-  it("refuses display-only and meshio-only formats with supported:false, never touching the kernel", async () => {
+  it("refuses remaining display-only (3MF) and meshio-only formats with supported:false, never touching the kernel", async () => {
     const c = ctx();
-    const dae = await checkDraftTool(c, { path: daeModel });
-    expect(dae.supported).toBe(false);
-    expect(dae.warnings.join(" ")).toMatch(/display-only/);
+    const threeMf = await checkDraftTool(c, { path: threeMfModel });
+    expect(threeMf.supported).toBe(false);
+    expect(threeMf.warnings.join(" ")).toMatch(/display-only/);
     const vtk = await checkDraftTool(c, { path: vtkModel });
     expect(vtk.supported).toBe(false);
     expect(vtk.warnings.join(" ")).toMatch(/meshio-only/);
@@ -7283,131 +7288,83 @@ describe("OpenSCAD Customizer tools", () => {
   });
 });
 
-describe("Collada is display-only on the host", () => {
-  // The pipeline must never be touched: a .dae is refused BY NAME before any
-  // host-side parser (built for another format) sees it.
-  it("check_mesh_health returns supported:false", async () => {
-    const c = ctx();
-    const r = await checkMeshHealthTool(c, { path: daeModel });
-    expect(r.supported).toBe(false);
-    expect(r.warnings.join(" ")).toMatch(/dae has no host-side triangle-soup parser/i);
-    expect(c.pipeline.checkMeshHealth).not.toHaveBeenCalled();
+describe("host three.js-loader mesh formats are host-readable (Collada/AMF/USD/VRML/FBX)", () => {
+  const cases: Array<[MeshParseFormat, () => string]> = [
+    ["dae", () => daeModel],
+    ["amf", () => amfModel],
+    ["usd", () => usdModel],
+    ["wrl", () => wrlModel],
+    ["fbx", () => fbxModel],
+  ];
+
+  it("check_mesh_health dispatches each to the pipeline with its own format and no refusal", async () => {
+    for (const [format, getPath] of cases) {
+      const c = ctx();
+      const r = await checkMeshHealthTool(c, { path: getPath() });
+      expect(r.supported).toBe(true);
+      expect(r.warnings).toEqual([]);
+      expect(c.pipeline.checkMeshHealth).toHaveBeenLastCalledWith(dir, expect.any(Uint8Array), format, undefined);
+    }
   });
 
-  it("promote_mesh_to_brep and repair_mesh throw", async () => {
-    const c = ctx();
-    await expect(promoteMeshToBrepTool(c, { path: daeModel, outputPath: path.join(dir, "x.step") })).rejects.toThrow(/dae has no host-side triangle-soup parser/i);
-    await expect(repairMeshTool(c, { path: daeModel, outputPath: path.join(dir, "x.stl") })).rejects.toThrow(/dae has no host-side triangle-soup parser/i);
-    expect(c.pipeline.promoteMeshToBrep).not.toHaveBeenCalled();
-    expect(c.pipeline.repairMesh).not.toHaveBeenCalled();
+  it("load_model returns a real triangle inventory and bbox (the 10 mm cube), not a display-only warning", async () => {
+    for (const [format, getPath] of cases) {
+      const c = ctx();
+      const r = await loadModel(c, { path: getPath() });
+      expect(r.format).toBe(format);
+      expect(r.meshEntities?.triangleCount).toBe(12);
+      expect(r.bbox?.min).toEqual([0, 0, 0]);
+      expect(r.bbox?.max).toEqual([10, 10, 10]);
+      expect(r.warnings.join(" ")).not.toMatch(/display-only/);
+    }
   });
 
-  it("compare_models, load_model, save_model and headless meshing refuse it by name", async () => {
-    const c = ctx();
-    const cmp = await compareModelsTool(c, { pathA: daeModel, pathB: stlModel });
-    expect(cmp.supported).toBe(false);
-    expect(cmp.warnings.join(" ")).toMatch(/display-only/i);
-    expect(cmp.warnings.join(" ")).toMatch(/dae/);
-    expect(c.pipeline.compareModels).not.toHaveBeenCalled();
-    const r = await loadModel(c, { path: daeModel });
-    expect(r.format).toBe("dae");
-    expect(r.warnings.join(" ")).toMatch(/DAE is display-only/);
-    await expect(saveModelTool(c, { path: daeModel })).rejects.toThrow(/DAE is display-only/);
-    await expect(generateMeshTool(c, { path: daeModel })).rejects.toThrow(/display-only mesh format/);
-    expect(c.pipeline.generateMesh).not.toHaveBeenCalled();
-  });
-});
-
-describe("AMF is display-only on the host", () => {
-  // The pipeline must never be touched: a .amf is refused BY NAME before any
-  // host-side parser (built for another format) sees it.
-  it("check_mesh_health returns supported:false", async () => {
-    const c = ctx();
-    const r = await checkMeshHealthTool(c, { path: amfModel });
-    expect(r.supported).toBe(false);
-    expect(r.warnings.join(" ")).toMatch(/amf has no host-side triangle-soup parser/i);
-    expect(c.pipeline.checkMeshHealth).not.toHaveBeenCalled();
+  it("get_mass_properties, inspect and measure use the host triangles", async () => {
+    for (const [, getPath] of cases) {
+      const c = ctx();
+      const mass = await getMassProperties(c, { path: getPath() });
+      expect(mass.supported).toBe(true);
+      expect(mass.watertight).toBe(true);
+      expect(mass.volume).toBeCloseTo(1000, 4);
+      expect(mass.area).toBeCloseTo(600, 4);
+      const facts = await inspectEntity(c, { path: getPath(), entityId: "whole-model" });
+      expect(facts.supported).toBe(true);
+      expect(facts.bbox?.min).toEqual([0, 0, 0]);
+      expect(facts.bbox?.max).toEqual([10, 10, 10]);
+      const measured = await measureTool(c, { path: getPath(), from: "mesh-component-0", to: "mesh-component-0" });
+      expect(measured.supported).toBe(true);
+      expect(measured.distance).toBe(0);
+    }
   });
 
-  it("promote_mesh_to_brep and repair_mesh throw", async () => {
-    const c = ctx();
-    await expect(promoteMeshToBrepTool(c, { path: amfModel, outputPath: path.join(dir, "x.step") })).rejects.toThrow(/amf has no host-side triangle-soup parser/i);
-    await expect(repairMeshTool(c, { path: amfModel, outputPath: path.join(dir, "x.stl") })).rejects.toThrow(/amf has no host-side triangle-soup parser/i);
-    expect(c.pipeline.promoteMeshToBrep).not.toHaveBeenCalled();
-    expect(c.pipeline.repairMesh).not.toHaveBeenCalled();
+  it("compare_models, promote_mesh_to_brep, repair_mesh and generate_mesh accept them headlessly", async () => {
+    for (const [format, getPath] of cases) {
+      const c = ctx();
+      const cmp = await compareModelsTool(c, { pathA: stpModel, pathB: getPath() });
+      expect(cmp.supported).toBe(true);
+      expect(c.pipeline.compareModels).toHaveBeenLastCalledWith(
+        dir,
+        { kind: "brep", bytes: expect.any(Uint8Array), format: "step", ops: [] },
+        { kind: format, bytes: expect.any(Uint8Array) }
+      );
+      const promoted = await promoteMeshToBrepTool(c, { path: getPath(), outputPath: path.join(dir, `x-${format}.step`) });
+      expect(promoted.written).toBe(path.join(dir, `x-${format}.step`));
+      expect(c.pipeline.promoteMeshToBrep).toHaveBeenLastCalledWith(dir, expect.any(Uint8Array), format, "step", "mm", undefined);
+      const repaired = await repairMeshTool(c, { path: getPath(), outputPath: path.join(dir, `x-${format}.stl`) });
+      expect(repaired.written).toBe(path.join(dir, `x-${format}.stl`));
+      expect(c.pipeline.repairMesh).toHaveBeenLastCalledWith(dir, expect.any(Uint8Array), format, undefined, DEFAULT_MESH_OPTIONS);
+      const meshed = await generateMeshTool(c, { path: getPath() });
+      expect(meshed.nodeCount).toBe(FAKE_MESH_RESULT.nodeCount);
+      const call = vi.mocked(c.pipeline.generateMesh).mock.lastCall!;
+      expect(call[1]).toMatchObject({ kind: "stl", stlBytes: expect.any(Uint8Array) });
+    }
   });
 
-  it("compare_models, load_model, save_model and headless meshing refuse it by name", async () => {
-    const c = ctx();
-    const cmp = await compareModelsTool(c, { pathA: amfModel, pathB: stlModel });
-    expect(cmp.supported).toBe(false);
-    expect(cmp.warnings.join(" ")).toMatch(/display-only/i);
-    expect(cmp.warnings.join(" ")).toMatch(/amf/);
-    expect(c.pipeline.compareModels).not.toHaveBeenCalled();
-    const r = await loadModel(c, { path: amfModel });
-    expect(r.format).toBe("amf");
-    expect(r.warnings.join(" ")).toMatch(/AMF is display-only/);
-    await expect(saveModelTool(c, { path: amfModel })).rejects.toThrow(/AMF is display-only/);
-    await expect(generateMeshTool(c, { path: amfModel })).rejects.toThrow(/display-only mesh format/);
-    expect(c.pipeline.generateMesh).not.toHaveBeenCalled();
-  });
-});
-
-describe("USD is display-only on the host", () => {
-  it("check_mesh_health returns supported:false without touching the pipeline", async () => {
-    const c = ctx();
-    const r = await checkMeshHealthTool(c, { path: usdModel });
-    expect(r.supported).toBe(false);
-    expect(r.warnings.join(" ")).toMatch(/usd has no host-side triangle-soup parser/i);
-    expect(c.pipeline.checkMeshHealth).not.toHaveBeenCalled();
-  });
-
-  it("promote_mesh_to_brep, compare_models, load_model, save_model and meshing refuse it by name", async () => {
-    const c = ctx();
-    await expect(promoteMeshToBrepTool(c, { path: usdModel, outputPath: path.join(dir, "x.step") })).rejects.toThrow(/usd has no host-side triangle-soup parser/i);
-    const cmp = await compareModelsTool(c, { pathA: usdModel, pathB: stlModel });
-    expect(cmp.supported).toBe(false);
-    expect(cmp.warnings.join(" ")).toMatch(/display-only/i);
-    const r = await loadModel(c, { path: usdModel });
-    expect(r.format).toBe("usd");
-    expect(r.warnings.join(" ")).toMatch(/USD is display-only/);
-    await expect(saveModelTool(c, { path: usdModel })).rejects.toThrow(/USD is display-only/);
-    await expect(generateMeshTool(c, { path: usdModel })).rejects.toThrow(/display-only mesh format/);
-    expect(c.pipeline.promoteMeshToBrep).not.toHaveBeenCalled();
-    expect(c.pipeline.compareModels).not.toHaveBeenCalled();
-    expect(c.pipeline.generateMesh).not.toHaveBeenCalled();
-  });
-});
-
-describe("VRML is display-only on the host", () => {
-  it("check_mesh_health returns supported:false and load_model/save_model/meshing refuse it by name", async () => {
-    const c = ctx();
-    const r = await checkMeshHealthTool(c, { path: wrlModel });
-    expect(r.supported).toBe(false);
-    expect(r.warnings.join(" ")).toMatch(/wrl has no host-side triangle-soup parser/i);
-    const loaded = await loadModel(c, { path: wrlModel });
-    expect(loaded.format).toBe("wrl");
-    expect(loaded.warnings.join(" ")).toMatch(/WRL is display-only/);
-    await expect(saveModelTool(c, { path: wrlModel })).rejects.toThrow(/WRL is display-only/);
-    await expect(generateMeshTool(c, { path: wrlModel })).rejects.toThrow(/display-only mesh format/);
-    expect(c.pipeline.checkMeshHealth).not.toHaveBeenCalled();
-    expect(c.pipeline.generateMesh).not.toHaveBeenCalled();
-  });
-});
-
-describe("FBX is display-only on the host", () => {
-  it("check_mesh_health returns supported:false and load_model/save_model/meshing refuse it by name", async () => {
-    const c = ctx();
-    const r = await checkMeshHealthTool(c, { path: fbxModel });
-    expect(r.supported).toBe(false);
-    expect(r.warnings.join(" ")).toMatch(/fbx has no host-side triangle-soup parser/i);
-    const loaded = await loadModel(c, { path: fbxModel });
-    expect(loaded.format).toBe("fbx");
-    expect(loaded.warnings.join(" ")).toMatch(/FBX is display-only/);
-    await expect(saveModelTool(c, { path: fbxModel })).rejects.toThrow(/FBX is display-only/);
-    await expect(generateMeshTool(c, { path: fbxModel })).rejects.toThrow(/display-only mesh format/);
-    expect(c.pipeline.checkMeshHealth).not.toHaveBeenCalled();
-    expect(c.pipeline.generateMesh).not.toHaveBeenCalled();
+  it("save_model still refuses them (no same-format writer), by name", async () => {
+    for (const [format, getPath] of cases) {
+      const c = ctx();
+      await expect(saveModelTool(c, { path: getPath() })).rejects.toThrow(new RegExp(`${format.toUpperCase()} is import-only`, "i"));
+    }
   });
 });
 

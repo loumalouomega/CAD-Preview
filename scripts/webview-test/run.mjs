@@ -3943,6 +3943,108 @@ test("import SVG downstream: paths become placed sketch polyline ops (Y-flip app
   assert(/Imported 1 path/.test(status), `the import confirms in the status line (got ${JSON.stringify(status)})`);
 });
 
+test("import SVG full flow: transformed text-derived O builds a surface and extrudes from its edges", async (page) => {
+  await populate(page);
+  await page.evaluate(() => (window.__sent.length = 0));
+  // A text-derived "O" (outer boundary + counter) inside a transformed group —
+  // the shape the shipped ancestor-transform composition and multi-loop
+  // Build Surface exist for.
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 20"><g transform="translate(10,10) scale(2)"><path d="M -4,-4 L 4,-4 L 4,4 L -4,4 Z M -2,-2 L -2,2 L 2,2 L 2,-2 Z"/></g></svg>';
+  await page.evaluate((text) => window.postMessage({ type: "importSvgResult", text }, "*"), svg);
+  await sleep(400);
+  const imported = (await sentOf(page, "editsChanged")).pop();
+  const importedOps = (imported?.ops ?? []).slice(-2);
+  assert(
+    importedOps.length === 2 && importedOps.every((o) => o.op === "addPolyline" && o.closed === true),
+    `the transformed O imports as two closed polyline ops (got ${JSON.stringify(imported?.ops?.map((o) => o.op))})`
+  );
+  const outer = importedOps[0]?.points ?? [];
+  const inner = importedOps[1]?.points ?? [];
+  const bounds = (pts) => ({
+    minX: Math.min(...pts.map((p) => p[0])), maxX: Math.max(...pts.map((p) => p[0])),
+    minY: Math.min(...pts.map((p) => p[1])), maxY: Math.max(...pts.map((p) => p[1])),
+  });
+  const ob = bounds(outer), ib = bounds(inner);
+  assert(ob.minX === 2 && ob.maxX === 18 && ob.minY === -18 && ob.maxY === -2 && ib.minX === 6 && ib.maxX === 14 && ib.minY === -14 && ib.maxY === -6,
+    `ancestor translate+scale and Y-flip land both loops correctly (outer ${JSON.stringify(ob)}, inner ${JSON.stringify(ib)})`);
+
+  const b64f = (arr) => Buffer.from(new Float32Array(arr).buffer).toString("base64");
+  const b64u = (arr) => {
+    const a = new Uint32Array(arr);
+    return Buffer.from(a.buffer, a.byteOffset, a.byteLength).toString("base64");
+  };
+  const seg = (i, x0, y0, x1, y1) => ({
+    positions: b64f([x0, y0, 0, x1, y1, 0]),
+    edgeId: `edge-${i}`,
+    smooth: false,
+    detail: false,
+  });
+  // The host replay of the two closed polylines: 8 sketch edges (outer 4 + inner 4).
+  const loops = [
+    [2, -2, 18, -2], [18, -2, 18, -18], [18, -18, 2, -18], [2, -18, 2, -2],
+    [6, -6, 14, -6], [14, -6, 14, -14], [14, -14, 6, -14], [6, -14, 6, -6],
+  ];
+  await post(page, {
+    type: "geometry",
+    meshes: [],
+    edges: loops.map((l, i) => seg(i, ...l)),
+    points: [],
+    tree: { id: "root", label: "STEP", children: [] },
+    opOutcomes: (imported?.ops ?? []).map((o, i) => ({ index: i, kind: o.op, applied: true })),
+    sketchEntities: [],
+    guideIds: [],
+  });
+  await sleep(300);
+  await page.evaluate(() => {
+    document.getElementById("select-ids-input").value = "edge-0..7";
+    document.getElementById("select-ids-replace").click();
+  });
+  await sleep(200);
+  const selStatus = await page.evaluate(() => document.getElementById("status")?.textContent ?? "");
+  assert(/Selected 8 entities\./.test(selStatus), `all 8 imported edges select by id list (got ${JSON.stringify(selStatus)})`);
+  await page.evaluate(() => [...document.querySelectorAll(".op-btn")].find((b) => b.querySelector(".op-name")?.textContent === "Surface")?.click());
+  await sleep(200);
+  await page.evaluate(() => [...document.querySelectorAll("#edits-params .compose-apply")].find((b) => b.textContent === "Build")?.click());
+  await sleep(300);
+  let sent = (await sentOf(page, "editsChanged")).pop();
+  const built = sent?.ops?.at(-1);
+  assert(
+    built?.op === "addSurfaceFromLines" && JSON.stringify(built.edges) === JSON.stringify(Array.from({ length: 8 }, (_, i) => `edge-${i}`)),
+    `Build posts one surface from every edge of both loops (got ${JSON.stringify(built)})`
+  );
+
+  // The host replay produces face-0; select it and Extrude from the built surface.
+  const face = {
+    positions: b64f([2, -2, 0, 18, -2, 0, 18, -18, 0, 2, -18, 0, 6, -6, 0, 6, -14, 0, 14, -14, 0, 14, -6, 0]),
+    indices: b64u([0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]),
+    groupId: "solid-0",
+    faceId: "face-0",
+  };
+  await post(page, {
+    type: "geometry",
+    meshes: [face],
+    edges: [],
+    points: [],
+    tree: { id: "root", label: "STEP", children: [{ id: "solid-0", label: "SOLID", children: [] }] },
+    opOutcomes: (sent?.ops ?? []).map((o, i) => ({ index: i, kind: o.op, applied: true })),
+    sketchEntities: [],
+    guideIds: [],
+  });
+  await sleep(300);
+  await page.evaluate(() => {
+    document.getElementById("select-ids-input").value = "face-0";
+    document.getElementById("select-ids-replace").click();
+  });
+  await sleep(200);
+  await page.evaluate(() => [...document.querySelectorAll(".op-btn")].find((b) => b.querySelector(".op-name")?.textContent === "Extrude")?.click());
+  await sleep(200);
+  await page.evaluate(() => [...document.querySelectorAll("#edits-params .compose-apply")].find((b) => b.textContent === "Apply")?.click());
+  await sleep(300);
+  sent = (await sentOf(page, "editsChanged")).pop();
+  const extruded = sent?.ops?.at(-1);
+  assert(extruded?.op === "extrude" && extruded.profile === "face-0" && extruded.length === 10, `Extrude posts the built surface as its profile (got ${JSON.stringify(extruded)})`);
+});
+
 /** Turns picking on in the given mode and closes the dropdown behind it. */
 async function enablePicking(page, mode) {
   await page.click("#select-menu");
@@ -7473,6 +7575,157 @@ test("parameters table: promoting a model parameter makes the op follow the vari
   await sleep(300);
   sent = (await sentOf(page, "editsChanged")).pop();
   assert(sent.ops[0].size[1] === 9, `the op follows the variable (size ${JSON.stringify(sent.ops[0].size)})`);
+});
+
+test("parameter handles: hole depth drags live on a literal, and variable-bound drag asks before changing the variable", async (page) => {
+  await populate(page);
+  await post(page, {
+    type: "edits",
+    ops: [
+      { op: "addHole", targets: ["solid-0"], position: [0, 0, 0], axis: [0, 0, -1], radius: 2, depth: 10, exprs: { depth: "d" } },
+      { op: "addHole", targets: ["solid-0"], position: [5, 0, 0], axis: [0, 0, -1], radius: 2, depth: 10, exprs: { depth: "d" } },
+    ],
+    variables: [{ name: "d", expr: "10", value: 10 }],
+  });
+  await sleep(250);
+  await page.evaluate(() => {
+    [...document.querySelectorAll(".op-btn")].find((b) => b.querySelector(".op-name")?.textContent === "Hole")?.click();
+  });
+  await sleep(300);
+  const depthInput = '#edits-params input[data-name="depth"]';
+  // The populated fixture is bull.stp (bbox centre ~[79.4, 15.9, 40.5]);
+  // put the hole mouth at its centre so the knob projects near screen centre.
+  await page.evaluate(() => {
+    const set = (name, vals) => {
+      vals.forEach((v, i) => {
+        const el = document.querySelector(`#edits-params input[data-name="${name}"][data-i="${i}"]`);
+        el.value = String(v);
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    };
+    set("position", [79.375, 15.875, 40.513]);
+    set("axis", [1, 0, 0]);
+  });
+  await sleep(200);
+  assert((await page.inputValue(depthInput)) === "10", "the Hole form starts with the literal depth 10");
+  const baseView = { viewDirection: [1, 0.8, 1], cameraUp: [0, 1, 0], orthographic: false, displayMode: "shaded", clip: null };
+  await post(page, { type: "viewState", view: baseView });
+  await sleep(300);
+  const box = await page.locator("#app").boundingBox();
+  const cx = box.x + box.width / 2;
+  const cy = box.y + box.height / 2;
+  const probeDrag = async (dx, dy, variableMode) => {
+    const before = await page.evaluate(() => document.querySelector('#edits-params input[data-name="depth"]').value);
+    await page.mouse.move(cx + dx, cy + dy);
+    await page.mouse.down();
+    await page.mouse.move(cx + dx + 40, cy + dy + 25, { steps: 4 });
+    const snap = await page.evaluate(([varMode, beforeVal]) => {
+      const binding = document.querySelector('.compose-binding[data-binding-for="depth"]')?.textContent ?? "";
+      const val = document.querySelector('#edits-params input[data-name="depth"]')?.value;
+      const boxText = document.getElementById("param-handle-value")?.textContent ?? "";
+      return { found: varMode ? binding.includes("→") : val !== beforeVal, binding, val, boxText };
+    }, [variableMode, before]);
+    if (snap.found) {
+      await sleep(80);
+      return snap;
+    }
+    await page.mouse.up();
+    await sleep(80);
+    await post(page, { type: "viewState", view: baseView });
+    await sleep(180);
+    return null;
+  };
+  let grab = null;
+  let literalSnap = null;
+  outer: for (const dy of [0, 18, -18, 36, -36, 54, -54, 72, -72]) {
+    for (const dx of [0, 18, -18, 36, -36, 54, -54, 72, -72]) {
+      const snap = await probeDrag(dx, dy, false);
+      if (snap) { grab = { dx, dy }; literalSnap = snap; break outer; }
+    }
+  }
+  assert(!!grab && !!literalSnap, "the hole depth handle knob is grabbable around the model centre");
+  if (!grab || !literalSnap) return;
+  await page.mouse.up();
+  await sleep(250);
+  assert(Number(literalSnap.val) !== 10 && Number.isFinite(Number(literalSnap.val)), `dragging a literal depth updates the field live (got ${literalSnap.val})`);
+  assert(/Depth .*mm/.test(literalSnap.boxText), `the value box shows the depth with units (got ${JSON.stringify(literalSnap.boxText)})`);
+  assert(await page.evaluate(() => document.querySelector(".param-handle-confirm") === null), "a literal drag commits no confirmation row");
+
+  // Bind the form's depth field to the shared variable d (value 10, same knob
+  // position as the literal default so the same grab point still finds it).
+  await page.fill(depthInput, "d");
+  await sleep(250);
+  const badge = await page.evaluate(() => {
+    const b = document.querySelector('.compose-binding[data-binding-for="depth"]');
+    return b ? { text: b.textContent, hidden: b.hidden, rects: b.getClientRects().length } : null;
+  });
+  assert(!!badge && !badge.hidden && badge.rects > 0 && badge.text === "= d", `the bound row shows its variable (got ${JSON.stringify(badge)})`);
+  assert((await page.inputValue(depthInput)) === "d", "filling an expression leaves the field as typed");
+  await post(page, { type: "viewState", view: baseView });
+  await sleep(250);
+
+  // Drag → propose variable change; cancel leaves variables, ops and the field text untouched.
+  await page.evaluate(() => (window.__sent.length = 0));
+  await page.mouse.move(cx + grab.dx, cy + grab.dy);
+  await page.mouse.down();
+  await page.mouse.move(cx + grab.dx + 40, cy + grab.dy + 25, { steps: 4 });
+  const varSnap = await page.evaluate(() => ({
+    binding: document.querySelector('.compose-binding[data-binding-for="depth"]')?.textContent ?? "",
+    boxText: document.getElementById("param-handle-value")?.textContent ?? "",
+    val: document.querySelector('#edits-params input[data-name="depth"]')?.value,
+  }));
+  await page.mouse.up();
+  await sleep(300);
+  assert(varSnap.binding.includes("→") && varSnap.val === "d", `a variable-bound drag proposes without overwriting the expression (got ${JSON.stringify(varSnap)})`);
+  assert(/Depth .*mm/.test(varSnap.boxText) && /d/.test(varSnap.boxText), `the value box names the proposed depth and binding (got ${JSON.stringify(varSnap.boxText)})`);
+  const confirm = await page.evaluate(() => {
+    const panel = document.querySelector(".param-handle-confirm");
+    if (!panel) return null;
+    return {
+      title: panel.querySelector(".param-confirm-title")?.textContent ?? "",
+      message: panel.querySelector(".param-confirm-message")?.textContent ?? "",
+      refs: [...panel.querySelectorAll(".param-confirm-ref")].map((r) => r.textContent),
+      focusable: [...panel.querySelectorAll(".param-confirm-ref")].every((r) => r.tabIndex === 0),
+      confirm: panel.querySelector(".param-confirm-confirm")?.textContent ?? "",
+    };
+  });
+  assert(!!confirm && confirm.title === "Change variable d?", `the confirmation names the variable (got ${JSON.stringify(confirm)})`);
+  assert(
+    !!confirm && confirm.refs.length === 2 && confirm.refs[0].includes("#1 addHole") && confirm.refs[1].includes("#2 addHole") && confirm.focusable,
+    `the confirmation lists both referencing ops as focusable rows (got ${JSON.stringify(confirm)})`
+  );
+  // Focusing a reference row only inspects the pending proposal: nothing changes.
+  const pendingBefore = await page.evaluate(() => {
+    const r = document.querySelector(".param-confirm-ref");
+    r?.focus();
+    return { focused: document.activeElement === r, val: document.querySelector('#edits-params input[data-name="depth"]')?.value };
+  });
+  assert(pendingBefore.focused && pendingBefore.val === "d", "focusing a reference row leaves the pending proposal untouched");
+  await page.evaluate(() => document.querySelector(".param-confirm-cancel")?.click());
+  await sleep(250);
+  assert((await sentOf(page, "editsChanged")).length === 0, "Cancel posts no editsChanged (variable and sidecar untouched)");
+  assert((await page.inputValue(depthInput)) === "d", "Cancel leaves the field expression d intact");
+  assert(await page.evaluate(() => document.querySelector(".param-handle-confirm") === null), "Cancel removes the confirmation row");
+
+  // Drag again and confirm: one variable write re-resolves both referencing holes.
+  await page.mouse.move(cx + grab.dx, cy + grab.dy);
+  await page.mouse.down();
+  await page.mouse.move(cx + grab.dx + 55, cy + grab.dy + 30, { steps: 4 });
+  await page.mouse.up();
+  await sleep(300);
+  assert(await page.evaluate(() => document.querySelector(".param-handle-confirm") !== null), "a second variable-bound drag asks again");
+  const confirmLabel = await page.evaluate(() => document.querySelector(".param-confirm-confirm")?.textContent ?? "");
+  await page.evaluate(() => document.querySelector(".param-confirm-confirm")?.click());
+  await sleep(450);
+  const sent = (await sentOf(page, "editsChanged")).pop();
+  const proposed = Number(/=\s*(-?[\d.]+)/.exec(confirmLabel)?.[1] ?? "NaN");
+  const actual = Number(sent?.variables?.[0]?.expr ?? "NaN");
+  assert(!!sent && Number.isFinite(proposed) && proposed !== 10 && Math.abs(actual - proposed) < 0.001, `Confirm changes the variable to the proposed value (label ${JSON.stringify(confirmLabel)}, expr ${sent?.variables?.[0]?.expr})`);
+  assert(
+    !!sent && sent.variables[0].expr !== "10" && sent.ops[0].depth === actual && sent.ops[1].depth === actual && sent.ops[0].exprs?.depth === "d" && sent.ops[1].exprs?.depth === "d",
+    `both referencing hole depths re-resolve while their expression binding stays (got ${JSON.stringify(sent?.ops)})`
+  );
+  assert((await page.inputValue(depthInput)) === "d", "Confirm leaves the field expression d in place");
 });
 
 const CONFIG_OPS = [{ op: "addBox", center: [0, 0, 0], size: [1, 1, 1], exprs: { "size[0]": "D" } }];
@@ -13675,6 +13928,84 @@ test("cad-core wasm: fetched for a 26k-triangle mesh, never for a cube, and the 
  * the suite red (verified by mutating `pushMany`, the hook consumption, and
  * `classifyWingFaces` respectively).
  */
+test("sheet form panel: real standalone webview markup applies templates, filters layers, and saves a template", async (page) => {
+  const fix = fixture("sheet-form");
+  // Inject the VS Code API stub inside the panel's own CSP nonce, before its
+  // generated script runs; the real HTML/script then drives everything.
+  const html = fix.html.replace(
+    "<head>",
+    `<head><script nonce="${fix.nonce}">window.__sent=[];window.acquireVsCodeApi=()=>({postMessage(m){window.__sent.push(m);},getState(){},setState(){}});</script>`
+  );
+  await page.setContent(html, { waitUntil: "load" });
+  await page.waitForFunction(() => window.__sent.some((m) => m.type === "ready"), null, { timeout: 5000 });
+  const templates = [
+    {
+      name: "company-a3",
+      readOnly: true,
+      views: ["front", "top"],
+      projection: "third",
+      paper: "A3",
+      scale: "1:2",
+      format: "dxf",
+      title: "Default title",
+      fields: { author: "A. Drafter", drawingNumber: "D-42" },
+      layers: ["layer-1"],
+      holeCallouts: true,
+    },
+  ];
+  await page.evaluate((t) => window.postMessage({ type: "templates", templates: t }, "*"), templates);
+  await sleep(150);
+  const options = await page.evaluate(() => [...document.querySelectorAll("#template option")].map((o) => o.textContent));
+  assert(options.some((t) => t.startsWith("company-a3") && t.includes("built-in")), `the panel lists host templates (got ${JSON.stringify(options)})`);
+  const layerBoxes = await page.evaluate(() =>
+    [...document.querySelectorAll(".layer")].map((c) => ({ value: c.value, label: c.parentElement.textContent.trim(), checked: c.checked }))
+  );
+  assert(
+    layerBoxes.length === 2 && layerBoxes.every((c) => c.checked) && layerBoxes[0].label.includes("Walls") && layerBoxes[1].label.includes("Bolt holes"),
+    `the standalone Layers fieldset renders both checkboxes checked by default (got ${JSON.stringify(layerBoxes)})`
+  );
+
+  await page.selectOption("#template", "company-a3");
+  await sleep(100);
+  const applied = await page.evaluate(() => ({
+    projection: document.getElementById("projection").value,
+    paper: document.getElementById("paper").value,
+    scale: document.getElementById("scale").value,
+    format: document.getElementById("format").value,
+    author: document.getElementById("author").value,
+    drawingNumber: document.getElementById("drawingNumber").value,
+    holeCallouts: document.getElementById("holeCallouts").checked,
+    views: [...document.querySelectorAll(".view")].filter((c) => c.checked).map((c) => c.value),
+    layers: [...document.querySelectorAll(".layer")].filter((c) => c.checked).map((c) => c.value),
+  }));
+  assert(
+    applied.projection === "third" && applied.paper === "A3" && applied.scale === "1:2" && applied.format === "dxf" &&
+      applied.author === "A. Drafter" && applied.drawingNumber === "D-42" && applied.holeCallouts === true &&
+      JSON.stringify(applied.views) === JSON.stringify(["front", "top"]) && JSON.stringify(applied.layers) === JSON.stringify(["layer-1"]),
+    `applying a template updates views, sheet settings, title block and layer checkboxes (got ${JSON.stringify(applied)})`
+  );
+
+  // Manual layer toggle + Export: all-checked stays minimal (no layers field);
+  // restricting to a subset returns exactly that list.
+  await page.evaluate(() => document.querySelector('.layer[value="layer-2"]').click());
+  await page.evaluate(() => document.getElementById("export").click());
+  let sent = await page.evaluate(() => window.__sent.findLast((m) => m.type === "export") ?? null);
+  assert(!!sent && sent.settings.layers === undefined, `all layers checked stays minimal (got ${JSON.stringify(sent?.settings?.layers)})`);
+  await page.evaluate(() => document.querySelector('.layer[value="layer-1"]').click());
+  await page.evaluate(() => document.getElementById("export").click());
+  sent = await page.evaluate(() => window.__sent.filter((m) => m.type === "export").at(-1));
+  assert(!!sent && JSON.stringify(sent.settings.layers) === JSON.stringify(["layer-2"]), `Export returns the restricted layer list (got ${JSON.stringify(sent?.settings?.layers)})`);
+
+  // Save as template sends the current settings to the host and leaving the
+  // panel posts cancel.
+  await page.fill("#title", "Assembly sheet");
+  await page.evaluate(() => document.getElementById("save").click());
+  const saved = await page.evaluate(() => window.__sent.findLast((m) => m.type === "saveTemplate") ?? null);
+  assert(!!saved && saved.settings.title === "Assembly sheet" && saved.settings.projection === "third", `Save as template posts the current settings (got ${JSON.stringify(saved?.settings)})`);
+  await page.evaluate(() => document.getElementById("cancel").click());
+  assert(await page.evaluate(() => window.__sent.some((m) => m.type === "cancel")), "Cancel posts the cancel message");
+});
+
 const nacaB64F32 = (arr) => Buffer.from(new Float32Array(arr).buffer).toString("base64");
 const nacaB64U32 = (arr) => {
   const a = new Uint32Array(arr);

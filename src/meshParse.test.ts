@@ -3,9 +3,9 @@ import { parseToWeldedMesh } from "./meshParse";
 import { stlBytesForHeal } from "./meshioService";
 import type { MeshParseFormat } from "./fileRouter";
 
-// Defense in depth for the display-only mesh formats: callers gate on
-// COMPARABLE_MESH_FORMATS, but a format with no host-side parser must fail
-// loudly here rather than fall through to a parser built for another format.
+// Defense in depth for formats with no host-side triangle-soup parser (3MF):
+// callers gate on COMPARABLE_MESH_FORMATS, but such a format must fail loudly
+// here rather than fall through to a parser built for another format.
 describe("host triangle parsers refuse a format they do not parse", () => {
   const bogus = "3mf" as unknown as MeshParseFormat;
 

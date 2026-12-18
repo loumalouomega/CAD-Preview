@@ -546,13 +546,13 @@ export function describeCapabilities() {
       "Any numeric field may carry a parametric expression via `exprs`, e.g. {op: \"addBox\", size: [20,10,5], exprs: {\"size[0]\": \"L\"}} — see set_variables.",
       "Design table: set_configuration stores named CONFIGURATIONS (sparse variable name -> expression overrides) in the edits sidecar and can make one active; ops and their exprs never change, the active configuration is overlaid onto the variables before they resolve. Export and meshing tools (export_brep, export_mesh, generate_mesh, get_mass_properties, load_model, render_snapshot, screenshot_shape, export_technical_drawing, export_drawing_sheet, export_tessellated_stl, estimate_mesh_budget) take an optional `configuration` that evaluates a named one WITHOUT changing the stored selection; batch_export takes `configurations`/`allConfigurations` for one file per configuration (<stem>-<config>.<ext>). Variables are the only thing a configuration changes.",
       "Any id-bearing operand field may carry a stored selector via `targetQueries` (plus `targetQueryKinds` tags for bucket queries), e.g. {op: \"boolean\", kind: \"union\", a: [...], b: [...], targetQueries: {a: {version: 1, source: {kind: \"scene\", filter: {kind: \"planar\"}}}}}. Queries resolve against the CURRENT op list at every load (bucket = the producing op's recorded faces re-matched geometrically; scene = a whole-model filter/rank) and overwrite the field's cached ids for that replay; the sidecar is untouched. A scalar slot (profile/face/path/faceA/faceB/upToFace/upTo/edge) needs exactly one resolved id or the field freezes to its cache; every freeze surfaces as a load_model warning. Forward references (producing op not strictly before the consuming one) and queries inside repeat bodies are refused. Mesh sources never resolve queries — they replay on cached ids.",
-      "brepOnly ops are rejected for mesh-format sources (STL/OBJ/PLY/glTF). topologyChanging ops reassign face-N/edge-N ids on replay.",
+      "brepOnly ops are rejected for mesh-format sources (STL/OBJ/PLY/glTF and host-parsed Collada/AMF/USD/VRML/FBX). topologyChanging ops reassign face-N/edge-N ids on replay.",
       "Angles are degrees. Vec3s are [x,y,z] arrays.",
       "extrude/revolve/sweep/loft accept an optional `thin` (total wall thickness) to build a thin-walled body instead of a filled one, plus `thinOuter` for how much of that wall sits outside the profile boundary (0 = all inward, the default; thinOuter === thin = all outward). The profile must not already have holes, and a thin feature does NOT consume its profile sketch, unlike a plain one.",
       "extrude/revolve/sweep/loft take their profile in either of two mutually exclusive forms: a `face-N` (`profile`/`profiles`), or a set of `edge-N` ids assembled into one wire (`profileEdges`/`profileEdgeSets`) — which is how an OPEN sketch (an `addPolyline` with `closed: false`) is consumed. The edges may be listed in any order; a disconnected set is skipped with a diagnostic. A closed edge set behaves exactly like the equivalent face. An OPEN one encloses no area: extrude/revolve without `thin` sweep the wire into a SURFACE (a sheet of faces, no volume, no caps — not a solid), while sweep/loft and any `thin` build REQUIRE `thin`, whose wall is centred on the spine with semicircular ends, so `thinOuter` has no meaning there and is refused unless it is exactly thin/2. Every section of a loft must agree on closedness.",
     ],
     entityIdScheme:
-      "Stable, deterministic ids assigned by the read pipeline: solid-N (volumes), face-N (surfaces), edge-N (lines), point-N (vertices) for B-rep sources; mesh-component-N / mesh-triangle-N / mesh-vertex-N for STL/OBJ/PLY/glTF sources headless (connected-component order and parser order over the raw file — NOT the webview's node-N / node-N/face-K object ids, which are assigned to displayed objects and are not valid here). Topology-changing ops renumber face/edge ids — re-run load_model after applying them. inspect and measure resolve the same ids. resolve_selector re-resolves a recorded op-bucket (op index + role, e.g. an extrude's endCap) to its CURRENT face-N ids with a centre-distance oracle per match — a re-executable query instead of a stale positional id.",
+      "Stable, deterministic ids assigned by the read pipeline: solid-N (volumes), face-N (surfaces), edge-N (lines), point-N (vertices) for B-rep sources; mesh-component-N / mesh-triangle-N / mesh-vertex-N for STL/OBJ/PLY/glTF/Collada/AMF/USD/VRML/FBX sources headless (connected-component order and parser order over the raw file — NOT the webview's node-N / node-N/face-K object ids, which are assigned to displayed objects and are not valid here). Topology-changing ops renumber face/edge ids — re-run load_model after applying them. inspect and measure resolve the same ids. resolve_selector re-resolves a recorded op-bucket (op index + role, e.g. an extrude's endCap) to its CURRENT face-N ids with a centre-distance oracle per match — a re-executable query instead of a stale positional id.",
     verdictConventions: [
       "Tools report facts (numbers, images, structured warnings) — you render the verdict, not the tool.",
       "A tool/network failure or a `supported: false` response is need-more-info, never a silent pass or fail.",
@@ -597,36 +597,36 @@ export function describeCapabilities() {
       ],
     },
     headlessLimitations: [
-      "3MF (.3mf), Collada (.dae), AMF (.amf), USD (.usd/.usda/.usdc/.usdz), VRML (.wrl) and FBX (.fbx) are DISPLAY-ONLY mesh formats: they open and edit in the viewer (3MF: three's 3MFLoader plus a hand-rolled zip+XML writer; Collada: three's ColladaLoader, import-only, flat colours kept and textures ignored; AMF: three's AMFLoader, import-only, plain or zipped, flat colours kept; USD: three's USDLoader, import-only, ASCII/crate/zipped, flat colours kept and textures ignored; VRML: three's VRMLLoader, import-only, VRML97 text, diffuse colours kept, textures ignored, no unit assumed; FBX: three's FBXLoader, import-only, ASCII or binary, UnitScaleFactor applied, flat colours kept, textures/lights/animation ignored), but the host has no triangle parser for them, so load_model reports them without an inventory and get_mass_properties, inspect, measure, compare_models, check_mesh_health, promote_mesh_to_brep, repair_mesh, the drawing/silhouette tools, generate_mesh/export_mesh and edit baking all refuse them by name. Export to STL/OBJ/PLY/glTF from the viewer first.",
+      "Collada (.dae), AMF (.amf), USD (.usd/.usda/.usdc/.usdz), VRML (.wrl) and FBX (.fbx) are host-parsed import-only mesh formats: the viewer loads them through three's ColladaLoader/AMFLoader/USDLoader/VRMLLoader/FBXLoader (flat colours kept, textures ignored; AMF plain or zipped; USD ASCII/crate/zipped; FBX ASCII or binary with UnitScaleFactor applied; VRML97 text with no unit assumed) and the host parses the same loaders under Node with the viewer's unit/axis normalization (`src/hostMeshLoaders.ts`), so load_model returns a real meshEntities inventory and get_mass_properties, inspect, measure, compare_models, check_mesh_health, promote_mesh_to_brep, repair_mesh, the drawing/silhouette tools, generate_mesh/export_mesh and headless edit baking all work on them. They have no same-format writer (never saved in place; save_model refuses, export_mesh writes other mesh formats). 3MF (.3mf) is the one DISPLAY-ONLY mesh format left on the triangle-soup path: it opens and edits in the viewer plus a hand-rolled zip+XML writer, and meshio++ reads it host-side for headless meshing/compare/mass/measure, but load_model reports route info only and health/promote/repair/drawings/printability/headless edit baking refuse it by name.",
       "screenshot_shape isolates the target entity by default: a face framed at its own scale usually puts the camera inside the parent solid, so an un-isolated shot shows interior geometry or an occluded face. Pass context:true to opt out.",
-      "get_mass_properties is B-rep sources via OCCT BRepGProp (volume/area/length, center of mass, moments of inertia) and STL/OBJ/PLY/glTF sources via headless triangle integration (volume/area, centroid, watertight flag; no length, no moments of inertia). Other mesh formats compute the equivalent client-side in the webview.",
-      "inspect (per-entity bbox/bbox-center/area/length/normal/surfaceType, plus surfaceParams: the analytic radius/axis/half-angle behind that classification) and measure (distance between two entities' bbox centers) are B-rep sources plus STL/OBJ/PLY/glTF sources headless (triangle-based facts in raw file coordinates with mesh-component-N / mesh-triangle-N / mesh-vertex-N ids from load_model; no analytic parameters). Note inspect's `center` is the bbox center, NOT get_mass_properties' mass-weighted centroid — they can differ for an asymmetric shape.",
+      "get_mass_properties is B-rep sources via OCCT BRepGProp (volume/area/length, center of mass, moments of inertia) and STL/OBJ/PLY/glTF/Collada/AMF/USD/VRML/FBX sources via headless triangle integration (volume/area, centroid, watertight flag; no length, no moments of inertia). 3MF and meshio-only formats read the boundary surface meshio++ extracts (marked surfaceDerived); the viewer also computes mesh properties client-side.",
+      "inspect (per-entity bbox/bbox-center/area/length/normal/surfaceType, plus surfaceParams: the analytic radius/axis/half-angle behind that classification) and measure (distance between two entities' bbox centers) are B-rep sources plus STL/OBJ/PLY/glTF/Collada/AMF/USD/VRML/FBX sources headless (triangle-based facts in raw file coordinates with mesh-component-N / mesh-triangle-N / mesh-vertex-N ids from load_model; no analytic parameters). Note inspect's `center` is the bbox center, NOT get_mass_properties' mass-weighted centroid — they can differ for an asymmetric shape.",
       "render_snapshot is B-rep sources only, and additionally requires Playwright + a Chromium binary in this environment (`npx playwright install chromium`) — call it and check `supported` rather than assuming availability; not guaranteed present for an installed .vsix (see doc/mcp-server.md).",
       "render_snapshot/screenshot_shape/render_ops_prefix take tessellationQuality (draft|standard|fine) for the PICTURE only, and report the `tessellation` block actually used (quality + deflections + triangleCount) — nothing else about a render is tessellation-derived. Omitting it is indistinguishable from passing `standard`; it deliberately does NOT follow the cadPreview.tessellationQuality VS Code setting, which is an interactive-viewer default, so an agent's render is reproducible regardless of a user's editor preferences. It is most visible in wireframe, where the tessellation IS the picture; under shading, faceting is partly hidden either way. compare_models' includeSnapshots takes it too (both sides render at the same quality) and reports a per-side `tessellation` block.",
       "search_standard_parts/download_standard_part are network calls to the hosted step.parts API (api.step.parts) — the extension's only external network dependency. A network/API failure returns supported:false and is INCONCLUSIVE, never \"no matching parts\"/\"part unavailable\" — retry or report uncertainty, don't treat it as a negative result.",
       "run_parametric_script compiles {variables?, steps} (each step is one op, or one flat `repeat: {times, indexVar, body}` loop expanding a template op-list) into ops appended via the exact same path as apply_edit_ops — not a general scripting language, no code execution. Repeat-generated ops are fully baked (concrete numbers, exprs stripped) — for a value that should stay live/editable later, use a plain op step with exprs referencing a real document variable (set_variables) instead of the repeat construct.",
-      "compare_models (bounding-box-centroid + volume solid matching between two files) supports B-rep (STEP/IGES/BREP, edits baked in), STL/OBJ/PLY/glTF (host-side parsers; pending mesh edits baked in first by the kernel worker's headless mesh-edit replay — the same three.js engine the viewer uses — compared as an STL side), and meshio-only formats (compared as the boundary surface meshio++ extracts; the response marks that side surfaceDerived and reports its region count and watertight flag), in any combination on either side; display-only mesh formats (3MF, Collada, AMF, USD, VRML, FBX) have no host-side geometry to derive centroids/volumes from without a webview. Its optional includeSnapshots (default false) additionally renders each B-rep side's before/after PNGs via the same engine as render_snapshot — opt in only when you want to look at the geometry, not just the numeric diff; mesh-format sides never get a snapshot (render_snapshot is B-rep sources only) and degrade to a warning, never a failure.",
-      "check_mesh_health (STL/OBJ/PLY/glTF sources only) is a READ-ONLY diagnostic — it reports per-connected-component free/non-manifold edge counts, degenerate face count, the sewing tolerance actually required to close the shape (or null if it never closed), and the healed area/volume delta, but it does NOT promote anything to a B-rep: there is still no path from a triangle mesh back into fillet/chamfer/measure_exact/get_mass_properties/export_brep (BREP_ONLY_OPS is unchanged). A null requiredTolerance or a large volumeDeltaPct/areaDeltaPct is a fact for you to judge, not a computed pass/fail.",
+      "compare_models (bounding-box-centroid + volume solid matching between two files) supports B-rep (STEP/IGES/BREP, edits baked in), STL/OBJ/PLY/glTF/Collada/AMF/USD/VRML/FBX (host-side parsers — three's own loaders with the viewer's unit/axis normalization for the five loader formats; pending mesh edits baked in first by the kernel worker's headless mesh-edit replay — the same three.js engine the viewer uses — compared as an STL side), 3MF, and meshio-only formats (compared as the boundary surface meshio++ extracts; the response marks that side surfaceDerived and reports its region count and watertight flag), in any combination on either side. Its optional includeSnapshots (default false) additionally renders each B-rep side's before/after PNGs via the same engine as render_snapshot — opt in only when you want to look at the geometry, not just the numeric diff; mesh-format sides never get a snapshot (render_snapshot is B-rep sources only) and degrade to a warning, never a failure.",
+      "check_mesh_health (host-parseable mesh formats only) is a READ-ONLY diagnostic — it reports per-connected-component free/non-manifold edge counts, degenerate face count, the sewing tolerance actually required to close the shape (or null if it never closed), and the healed area/volume delta, but it does NOT promote anything to a B-rep: there is still no path from a triangle mesh back into fillet/chamfer/measure_exact/get_mass_properties/export_brep (BREP_ONLY_OPS is unchanged). A null requiredTolerance or a large volumeDeltaPct/areaDeltaPct is a fact for you to judge, not a computed pass/fail.",
       "check_brep_health (B-rep/csg/scad sources only) is a READ-ONLY validity report over OCCT's BRepCheck_Analyzer — named per-subshape statuses, open-boundary edges, content counters. It repairs nothing, and a valid verdict does not guarantee Gmsh can mesh the model.",
-      "promote_mesh_to_brep (STL/OBJ/PLY/glTF sources only) closes the gap check_mesh_health leaves open — but as a ONE-SHOT EXPORT to a NEW file (outputPath), not an in-place reclassification of the source document: the original mesh is untouched, and the ORIGINAL document still has no B-rep capabilities. The written file is an ordinary B-rep document from the moment it exists (load_model/measure_exact/get_mass_properties/further export_brep all work on it). A component that never closes is skipped (skippedComponents/warnings), never silently dropped; if none close, the call fails.",
+      "promote_mesh_to_brep (host-parseable mesh formats only) closes the gap check_mesh_health leaves open — but as a ONE-SHOT EXPORT to a NEW file (outputPath), not an in-place reclassification of the source document: the original mesh is untouched, and the ORIGINAL document still has no B-rep capabilities. The written file is an ordinary B-rep document from the moment it exists (load_model/measure_exact/get_mass_properties/further export_brep all work on it). A component that never closes is skipped (skippedComponents/warnings), never silently dropped; if none close, the call fails.",
       "decompose_to_primitives (B-rep sources only) recognizes each solid as a box/sphere/cylinder/cone/torus when its face inventory matches exactly and emits a creation op per recognized solid with each dimension bound to a named variable via exprs — the first programmatic producer of expression strings — plus a parametric script document; optionally writes a new B-rep file (export model, like promote_mesh_to_brep) and/or saves the script to the macro library. Unrecognized solids are reported in perSolid with a reason, never a guess. This is a one-shot emit/export, not an in-place replacement — the source file is never modified.",
       "check_mesh_health/promote_mesh_to_brep build one OCCT face per triangle and sew them, so both refuse a mesh above 50000 triangles with an actionable error rather than exhausting the WASM heap — most relevant for glTF, a rendering-oriented format whose real-world files are routinely far larger than hand-authored STL/OBJ/PLY. Pass autoDecimate:true to run over an mmgs-coarsened mesh instead (target ~1000 triangles; the response reports the triangle counts, Hausdorff bound and volume change actually applied and warns that it describes the coarsened mesh, never silently) — the sewing cost scales steeply with triangle count, which is why the target is ~2% of the ceiling rather than just under it. mmgs keeps the surface closed and manifold, so the coarsened mesh heals to a positive volume near the original (the bound is reported as `decimated.hausd`); the report's own healedVolume/volumeDeltaPct/nonManifoldEdgeCount remain the check, and promote refuses to write a degenerate solid rather than emitting a wrong file.",
-      "repair_mesh (STL/OBJ/PLY/glTF sources only) writes a NEW watertight STL file at outputPath by tetrahedralizing the mesh with fTetWild and taking the resulting volume mesh's own boundary — watertight/manifold by construction regardless of how broken the input was, since fTetWild survives holes/self-intersections/non-manifold edges Gmsh's own classifySurfaces path rejects. A one-shot export (the source is untouched); the natural next step is re-running check_mesh_health/promote_mesh_to_brep on the repaired output. Unlike those two, it has no triangle-count ceiling (a different cost profile than the per-triangle OCCT sewing pipeline) — a very large/slow mesh may instead hit this server's own per-call timeout.",
+      "repair_mesh (host-parseable mesh formats only) writes a NEW watertight STL file at outputPath by tetrahedralizing the mesh with fTetWild and taking the resulting volume mesh's own boundary — watertight/manifold by construction regardless of how broken the input was, since fTetWild survives holes/self-intersections/non-manifold edges Gmsh's own classifySurfaces path rejects. A one-shot export (the source is untouched); the natural next step is re-running check_mesh_health/promote_mesh_to_brep on the repaired output. Unlike those two, it has no triangle-count ceiling (a different cost profile than the per-triangle OCCT sewing pipeline) — a very large/slow mesh may instead hit this server's own per-call timeout.",
       "remesh_mesh uses MMG on linear triangle/tetra meshes, writing a NEW MED file and rebound Parts sidecar. source=file reads a meshio source; source=generated uses generate_mesh's edited geometry/options. hausd defaults to 0.5% of the bbox diagonal; hmin/hmax use model units. MMG's allocation target is 128 MiB, not an OS RSS cap. Named cell regions survive through integer references; point/cell fields are dropped with a warning. Unsupported hex/quad/quadratic cells are refused, never silently linearised. This is not a repair operation or an unconditional quality-improvement guarantee.",
       "inspect_meshio_fields (meshio++ sources only) lists a file's scalar result fields headlessly — per-array name, point|cell location, component width, finite-only min/max, NaN count — summaries only, never raw values. A multi-component array is reported with its width, not an error. Read-only, never mutates or persists anything.",
       "check_interference resolves a Part name OR raw solid ids per operand, single pair per call; its assembly-wide sibling check_interference_all runs every PAIR of Parts in one call instead — cost is O(n²) boolean evaluations worst case, cut to only geometrically-plausible pairs by a bounding-box pre-filter (rows carry screenedByBbox:true when the AABB test alone decided, which is a fact about how the answer was derived, not a different answer). Bound it with maxPairs/maxBooleans (deterministic i<j order; screened pairs are free); pairs past the budget return unchecked:true and are NOT clash-free (totalPairs/checkedPairs/screenedPairs/uncheckedCount/partial describe the outcome). On documents with many Parts, pass an explicit parts subset.",
       "measure_exact's kind:'distance' returns the exact MINIMUM plus where it lands (fromPoint/toPoint), centreDistance (what measure reports), axisDistance for two cylindrical faces (shortest infinite-axis separation — hole-to-hole spacing independent of the finite surfaces' clearance), and — for two planar faces — angleDeg and the perpendicular parallelDistance with primary:'parallel'. There is deliberately NO maximum-distance field: both OCCT paths for it were probed against the live WASM and are genuinely unavailable in this build.",
       "render_ops_prefix replays ops[0..throughIndex] purely to LOOK at an earlier model state and persists nothing — each prefix length pays a full replay (no incremental reuse across differing prefix lengths), so treat it as a click-to-jump bisection tool, not a scrubber.",
       "list_workspace_models is pure on-disk discovery over the same routing rules load_model uses — depth-capped walk, .git/node_modules never scanned, caps reported via truncated/warnings rather than a quietly-partial list. This server holds no open-document/session state anywhere, so there is nothing else to discover.",
-      "export_svg_silhouette writes an OUTLINE only — no hidden-line removal, so it is NOT a dimensioned 2D technical drawing: back-facing geometry isn't drawn, but neither are interior feature edges off the silhouette. OCCT's HLRBRep_* hidden-line classes are entirely unavailable in this WASM build, and HLRAppli_ReflectLines (the one green alternative) was probed and produced a strictly worse drawing, so the outline is derived from triangle adjacency instead — which is also why it works for STL/OBJ/PLY/glTF sources, not just B-rep. Treat the result as a review/illustration artifact; use measure/measure_exact for any dimension you need to be sure of. For a drawing WITH hidden-line removal — interior feature edges, occluded runs dashed — use export_technical_drawing, which gets there on the same triangle adjacency rather than through the unavailable kernel API.",
+      "export_svg_silhouette writes an OUTLINE only — no hidden-line removal, so it is NOT a dimensioned 2D technical drawing: back-facing geometry isn't drawn, but neither are interior feature edges off the silhouette. OCCT's HLRBRep_* hidden-line classes are entirely unavailable in this WASM build, and HLRAppli_ReflectLines (the one green alternative) was probed and produced a strictly worse drawing, so the outline is derived from triangle adjacency instead — which is also why it works for STL/OBJ/PLY/glTF/Collada/AMF/USD/VRML/FBX sources, not just B-rep. Treat the result as a review/illustration artifact; use measure/measure_exact for any dimension you need to be sure of. For a drawing WITH hidden-line removal — interior feature edges, occluded runs dashed — use export_technical_drawing, which gets there on the same triangle adjacency rather than through the unavailable kernel API.",
       "export_drawing_sheet places several views (default front/top/right/iso) on ONE sheet at a shared scale with a title block, orthographically aligned per first-angle (default) or third-angle projection. It is the one drawing tool with dimension logic beyond baking a pin verbatim: each pinned annotation is drawn exactly once, in the orthographic view where its measured line reads at true length (never foreshortened, never repeated). paper:'fit' (default) sizes the sheet to the content at 1:1 or an explicit scale; a named ISO paper size picks the largest ISO 5455 standard scale that fits and reports if none does, rather than silently clipping. No unit conversion — a sheet's scale ratio is only meaningful against the model's native millimetres. Optional sections add full section views cut from the same tessellation: each names its parent view, is drawn looking along the plane normal with 45°-hatched cut loops on a SECTION layer/group, and marks the cutting plane with arrows and the label in the parent; viewSections cuts a view in place instead. A section whose plane misses the model is refused by name.",
       "B-rep sources (.step/.stp/.iges/.igs/.brep/.csg): full pipeline — load, edit, mesh, export. `.scad` converts to `.csg` first via a user-installed openscad binary (see below); without one every .scad tool returns supported:false.",
       ".scad sources: identical to .csg once converted — which needs the openscad binary (cadPreview.openscadBinary setting, OPENSCAD_BINARY env override, else PATH). Absent binary → supported:false with an install hint on every .scad call, never a throw. Conversion runs `openscad -o <tmp>/model.csg <real path>` with cwd = the source directory (relative use/include/import keep working), capped at a 2-minute kill; openscad's own stderr chatter surfaces as warnings. OPENSCAD_BACKEND (cgal|manifold; manifold needs a 2025+ OpenSCAD) selects the engine and OPENSCADPATH (or cadPreview.openscadLibraryPaths interactively) supplies library folders such as BOSL2. list_scad_parameters reads a file's Customizer parameters from its text (no binary needed); convert_scad re-evaluates it with `-D` overrides and writes a new .csg, leaving the .scad untouched.",
       ".stl sources: meshable headless; pending edit ops ARE baked into the meshed geometry by the kernel worker's headless mesh-edit replay (the same three.js engine and ids the viewer uses; a skipped op is reported by index), and parts cannot become physical groups.",
-      ".obj/.ply/.gltf/.glb sources: meshable headless (host-side parsed into a welded triangle mesh via the same dedicated parsers compare_models/check_mesh_health/promote_mesh_to_brep already use, then re-serialized as STL for the meshing pipeline — no webview needed); pending edit ops are baked in by the headless mesh-edit replay (loaded with the viewer's own three.js loaders so node-N ids match), and parts cannot become physical groups, same as .stl. save_model bakes an STL/OBJ/PLY source in place in its own format; glTF has no same-format writer (its exporter emits only .glb).",
+      ".obj/.ply/.gltf/.glb and the host three.js-loader formats (.dae/.amf/.usd/.usda/.usdc/.usdz/.wrl/.fbx) sources: meshable headless (host-side parsed into a welded triangle mesh via the same dedicated parsers compare_models/check_mesh_health/promote_mesh_to_brep already use, then re-serialized as STL for the meshing pipeline — no webview needed); pending edit ops are baked in by the headless mesh-edit replay (loaded with the viewer's own three.js loaders so node-N ids match), and parts cannot become physical groups, same as .stl. save_model bakes an STL/OBJ/PLY source in place in its own format; glTF and the host three.js-loader formats have no same-format writer.",
       ".vtk/.vtu/.med/.cgns/.exo(.e)/.xdmf/.mdpa/.foam/.msh(.msh2)/.inp/.unv/.su2/.mesh/.post.msh sources (meshio++): meshable headless from the raw file bytes (converted host-side to an STL boundary surface, no webview needed — more capable than .obj/.ply/.gltf here); pending edit ops are baked over that converted boundary (the node-0 mesh the viewer edits), same as .stl. Not exportable headless (export_mesh targets a source-agnostic generated FE mesh, not the source document itself).",
       "Nastran .bdf is routed as a meshio source with an ambiguity caveat, but the bundled meshio++ reader currently rejects this extension's Gmsh-written deck (even after BEGIN BULK normalization); do not claim it can open or mesh these files. See the Nastran import roadmap item.",
-      "The CAD source file is never written except by the explicit opt-in save_model tool (STEP→STEP, IGES→IGES, BREP→BREP, STL→STL, OBJ→OBJ, PLY→PLY — glTF/meshio/CAD-text sources are refused); every other writer refuses the source path. Edits/parts/layers/annotations/construction planes/mesh options otherwise persist to <model>.edits.json / .parts.json / .layers.json / .annotations.json / .planes.json / .mesh.json sidecars the extension reads on open. save_model cannot see whether the file is open in VS Code — save (or close) the editor session first so its autosave does not race the write.",
+      "The CAD source file is never written except by the explicit opt-in save_model tool (STEP→STEP, IGES→IGES, BREP→BREP, STL→STL, OBJ→OBJ, PLY→PLY — glTF, Collada/AMF/USD/VRML/FBX, 3MF/meshio and CAD-text sources are refused); every other writer refuses the source path. Edits/parts/layers/annotations/construction planes/mesh options otherwise persist to <model>.edits.json / .parts.json / .layers.json / .annotations.json / .planes.json / .mesh.json sidecars the extension reads on open. save_model cannot see whether the file is open in VS Code — save (or close) the editor session first so its autosave does not race the write.",
       "get_state's annotations are pinned interactively (Measure tool) or headlessly (pin_annotation) — apply_edit_ops/run_parametric_script/remove_edit_op still rebind their anchor ids across topology-changing ops via the same best-effort geometric match parts get, reported in warnings when it happens.",
       "resolve_selector (B-rep sources only) re-resolves a whole-bucket query {version: 1, source: {kind: 'bucket', op, role}} against the current op list — the first three rungs of the Selector-synthesis ladder. An optional induced filter (planar, surfaceType, normal dir, area thresholds over exact current-shape facts; one leaf or an AND-list) plus rank ({by:'area',order:'max'|'min',n}) narrows the bucket without baking in coordinates (e.g. the largest endCap face) — or {version: 1, source: {kind: 'scene', filter?, rank?}} drops the bucket anchor entirely (at least one of filter/rank required), e.g. the largest planar face in the model, in a single replay. Each returned bucket id carries its centre-distance/measure-delta oracle (trustworthy only at ~0 distance; the scene path returns no matches — the exact facts are the oracle); unresolved names reference ids with no confident match, an induced selection of zero is an honest empty (never a fallback), and bindable:false means the producing op was a pattern instance (use a scene query to match across all copies instead).",
       "synthesize_selector (B-rep sources only) is resolve_selector's inverse: given a picked entityId plus its producing op/role, it induces the constant-free-first query naming exactly that entity (qualitative leaves before the exact normal, area literals last) and verifies it live (exact re-execution plus centreDistance ~ 0) before returning — query:null with a reason means nothing exact exists, never a guess.",
@@ -1515,7 +1515,7 @@ export async function findSmallFeaturesTool(
  * Per-entity geometric facts — B-rep ids (`solid-N`/`face-N`/`edge-N`/
  * `point-N`) via `entityFacts.ts`'s `getEntityFacts`, or headless mesh ids
  * (`mesh-component-N`/`mesh-triangle-N`/`mesh-vertex-N` from `load_model`'s
- * `meshEntities`, triangle-based bbox/center/area only) for STL/OBJ/PLY/glTF.
+ * `meshEntities`, triangle-based bbox/center/area only) for STL/OBJ/PLY/glTF/Collada/AMF/USD/VRML/FBX.
  * Deliberately does not duplicate `get_mass_properties`' volume/centroid/
  * inertia numbers — call that tool when the mass-weighted centroid or
  * inertia is the actual thing being asked about (see `EntityFacts.center`'s
@@ -1555,7 +1555,7 @@ export async function inspectEntity(
 /**
  * Straight-line distance between two entities' bbox centres (+ an optional
  * signed axis component) via `entityFacts.ts`'s `measureEntities` for B-rep
- * sources, or the shared headless triangle inspection for STL/OBJ/PLY/glTF
+ * sources, or the shared headless triangle inspection for STL/OBJ/PLY/glTF/Collada/AMF/USD/VRML/FBX
  * (same bbox-centre convention, raw file coordinates).
  */
 export async function measureTool(
@@ -2384,7 +2384,7 @@ export async function renderSnapshotTool(
       return {
         supported: false,
         images: [],
-        warnings: [`${route.format} is a mesh-format source with no host-side triangle parser: render_snapshot renders B-rep sources and stl/obj/ply/gltf only.`],
+        warnings: [`${route.format} is a mesh-format source with no host-side triangle parser: render_snapshot renders B-rep sources and host-parseable mesh formats only.`],
       };
     }
     // Mesh sources take meshio++'s software rasterizer — a different engine from
@@ -2684,10 +2684,10 @@ async function resolveGltfBuffers(ctx: ToolContext, modelPath: string, bytes: Ui
  * Diffs two models solid-by-solid via `modelDiffHost.ts`'s `compareModels()`
  * — bounding-box-centroid + volume matching, the same heuristic
  * `explodeSolids`/`gmshPartsMap.ts` already use elsewhere. STEP/IGES/BREP
- * (edits baked in via the live OCCT shape), STL/OBJ/PLY/glTF (raw file
+ * (edits baked in via the live OCCT shape), STL/OBJ/PLY/glTF/Collada/AMF/USD/VRML/FBX (raw file
  * bytes), and meshio-only formats (their meshio++ boundary surface, marked
  * `surfaceDerived` and only volume-bearing when watertight) are supported, in
- * any combination. Only the display-only formats that never reach the host
+ * any combination. Only 3MF (meshio boundary) and the meshio-only formats that never reach the host
  * (3MF/Collada/AMF/USD/VRML/FBX) return `supported: false`.
  *
  * **`params.includeSnapshots` (roadmap "Visual diff for Compare Models",
@@ -2699,7 +2699,7 @@ async function resolveGltfBuffers(ctx: ToolContext, modelPath: string, bytes: Ui
  * 8 image content blocks in the response, real token cost an agent should
  * choose, not have imposed on every call. `isRenderAvailable()` is probed
  * ONCE (not per side) and only when at least one side is a B-rep source;
- * mesh (STL/OBJ/PLY/glTF or meshio-boundary) sides degrade to a `warnings`
+ * mesh (STL/OBJ/PLY/glTF/Collada/AMF/USD/VRML/FBX or meshio-boundary) sides degrade to a `warnings`
  * entry, same as every other `supported: false`-shaped gap in this tool — a
  * skipped/failed snapshot never blocks or fails the numeric diff.
  */
@@ -2738,7 +2738,7 @@ export async function compareModelsTool(
       formatB: routeB.format,
       supported: false,
       warnings: [
-        `compare_models supports STEP/IGES/BREP/CSG/SCAD, STL/OBJ/PLY/glTF, meshio-only formats and 3MF (compared as their meshio++ boundary surface). Display-only mesh formats (dae/amf/usd/wrl/fbx) open in the viewer but have no host-side parser — export them to STL/OBJ/PLY/glTF first.`,
+        `compare_models supports STEP/IGES/BREP/CSG/SCAD, STL/OBJ/PLY/glTF/Collada/AMF/USD/VRML/FBX, meshio-only formats and 3MF (the last compared as their meshio++ boundary surface).`,
       ],
     };
   }
@@ -2857,7 +2857,7 @@ export async function compareModelsTool(
  * There is deliberately no promotion here — `BREP_ONLY_OPS`/
  * `exportTargets.ts`'s "no path from a triangle mesh back to a B-rep" is
  * unchanged by this tool. B-rep sources (already exact B-rep geometry) and
- * glTF/meshio-only formats (no host-side triangle-soup parser) return
+ * 3MF/meshio-only formats (no host-side triangle-soup parser) return
  * `supported: false`.
  */
 /**
@@ -2871,7 +2871,7 @@ export async function compareModelsTool(
  *
  * meshio-readable sources only — the ops act on meshio++'s own mesh model. A
  * B-rep source has exact geometry and should be edited through `apply_edit_ops`
- * instead; the mesh-parser formats (stl/obj/ply/gltf) are not staged into
+ * instead; the mesh-parser formats (stl/obj/ply/gltf/dae/amf/usd/wrl/fbx) are not staged into
  * meshio++'s filesystem by this path.
  */
 export async function transformMeshTool(
@@ -3441,7 +3441,7 @@ export async function checkMeshHealthTool(
     return {
       format: route.format,
       supported: false,
-      warnings: [`${route.format} has no host-side triangle-soup parser (only stl/obj/ply/gltf are supported) — cannot compute a heal-quality report headless.`],
+      warnings: [`${route.format} has no host-side triangle-soup parser (only host-parseable mesh formats are supported) — cannot compute a heal-quality report headless.`],
     };
   }
 
@@ -3517,7 +3517,7 @@ export async function fitMeshRegionTool(
       format: route.format,
       supported: false,
       warnings: [
-        `${route.format} has no host-side triangle-soup parser (only stl/obj/ply/gltf are supported) — cannot fit a region headless.`,
+        `${route.format} has no host-side triangle-soup parser (only host-parseable mesh formats are supported) — cannot fit a region headless.`,
       ],
     };
   }
@@ -3589,7 +3589,7 @@ export async function segmentMeshSurfaceTool(
     return {
       format: route.format,
       supported: false,
-      warnings: [`${route.format} has no host-side triangle-soup parser (only stl/obj/ply/gltf are supported) — cannot segment it headless.`],
+      warnings: [`${route.format} has no host-side triangle-soup parser (only host-parseable mesh formats are supported) — cannot segment it headless.`],
     };
   }
   const bytes = await readModelBytes(modelPath);
@@ -3635,7 +3635,7 @@ export async function fitMeshToCadTool(
     return {
       format: route.format,
       supported: false,
-      warnings: [`${route.format} has no host-side triangle-soup parser (only stl/obj/ply/gltf are supported) — cannot fit it headless.`],
+      warnings: [`${route.format} has no host-side triangle-soup parser (only host-parseable mesh formats are supported) — cannot fit it headless.`],
     };
   }
 
@@ -3876,7 +3876,7 @@ function igaSourceGate(route: FileRoute, tool: string): { format: string; suppor
   return {
     format: route.format,
     supported: false,
-    warnings: [`${route.format} is display-only and carries no NURBS side channel — ${tool} needs a .cad.json or STEP/IGES source.`],
+    warnings: [`${route.format} is a mesh source and carries no NURBS side channel — ${tool} needs a .cad.json or STEP/IGES source.`],
   };
 }
 
@@ -4351,7 +4351,7 @@ export async function promoteMeshToBrepTool(
     throw new Error(`${route.format} is already a B-rep source — nothing to promote.`);
   }
   if (!COMPARABLE_MESH_FORMATS.has(route.format)) {
-    throw new Error(`${route.format} has no host-side triangle-soup parser (only stl/obj/ply/gltf are supported) — cannot promote headless.`);
+    throw new Error(`${route.format} has no host-side triangle-soup parser (only host-parseable mesh formats are supported) — cannot promote headless.`);
   }
 
   const targetFormat = (params.targetFormat as BRepFormat | undefined) ?? "step";
@@ -4427,7 +4427,7 @@ export async function promoteMeshToBrepTool(
 // repair_mesh
 
 /**
- * Repairs a dirty STL/OBJ/PLY/glTF mesh (holes, self-intersections,
+ * Repairs a dirty host-parseable mesh (STL/OBJ/PLY/glTF/Collada/AMF/USD/VRML/FBX; holes, self-intersections,
  * non-manifold edges — exactly what `check_mesh_health` diagnoses and
  * `promote_mesh_to_brep` then fails to close) into a new, watertight STL
  * file via fTetWild — see `gmshService.ts`'s `repairMesh` doc comment for
@@ -4449,7 +4449,7 @@ export async function repairMeshTool(
     throw new Error(`${route.format} is already a B-rep source — nothing to repair.`);
   }
   if (!COMPARABLE_MESH_FORMATS.has(route.format)) {
-    throw new Error(`${route.format} has no host-side triangle-soup parser (only stl/obj/ply/gltf are supported) — cannot repair headless.`);
+    throw new Error(`${route.format} has no host-side triangle-soup parser (only host-parseable mesh formats are supported) — cannot repair headless.`);
   }
 
   const outputPath = path.resolve(params.outputPath);
@@ -8901,9 +8901,11 @@ export async function saveModelTool(ctx: ToolContext, params: { path: string }) 
       `${route.format} sources cannot be saved in place headless — save_model is STEP→STEP, IGES→IGES, BREP→BREP, STL→STL, OBJ→OBJ and PLY→PLY only. ` +
         (route.format === "gltf"
           ? `glTF has no same-format writer (its exporter emits only binary .glb) — use export_mesh or the extension's Export instead.`
-          : DISPLAY_ONLY_MESH_FORMATS.has(route.format)
-            ? `${route.format.toUpperCase()} is display-only: the viewer exports it but the host has no triangle parser or same-format writer for it.`
-            : `meshio-only and CAD-text sources have no writer for their own representation.`)
+          : COMPARABLE_MESH_FORMATS.has(route.format)
+            ? `${route.format.toUpperCase()} is import-only (the host parses its triangles but has no same-format writer) — use export_mesh or the extension's Export instead.`
+            : DISPLAY_ONLY_MESH_FORMATS.has(route.format)
+              ? `${route.format.toUpperCase()} is display-only: the viewer exports it but the host has no triangle parser or same-format writer for it.`
+              : `meshio-only and CAD-text sources have no writer for their own representation.`)
     );
   }
   const warnings: string[] = [];
@@ -9116,7 +9118,7 @@ async function saveMeshModel(ctx: ToolContext, modelPath: string, format: "stl" 
  * strictly worse drawing — see `svgSilhouetteHost.ts`'s doc comment.
  *
  * Works for every source with host-side geometry: B-rep (edits baked in, via
- * the tessellation) and STL/OBJ/PLY/glTF (pending edits baked in by the
+ * the tessellation) and STL/OBJ/PLY/glTF/Collada/AMF/USD/VRML/FBX (pending edits baked in by the
  * headless mesh-edit replay; raw file bytes when that bake fails).
  */
 /**
@@ -9133,7 +9135,7 @@ function requireDrawableRoute(modelPath: string): FileRoute {
   const route = requireRoute(modelPath);
   if (route.strategy !== "occt" && !COMPARABLE_MESH_FORMATS.has(route.format)) {
     throw new Error(
-      `${route.format} has no host-side geometry to derive an outline from (supported: STEP/IGES/BREP/STL/OBJ/PLY/glTF) — ${DISPLAY_ONLY_MESH_FORMATS.has(route.format) ? "display-only formats are shown by the viewer's loader but" : "meshio-only formats"} never expose a triangle array to the host.`
+      `${route.format} has no host-side geometry to derive an outline from (supported: B-rep and host-parseable mesh formats) — ${DISPLAY_ONLY_MESH_FORMATS.has(route.format) ? "display-only formats (3MF) are read only through a meshio boundary, which" : "meshio-only formats"} never expose a triangle array to the host.`
     );
   }
   return route;
@@ -9160,7 +9162,7 @@ async function meshCompareSource(
   warnings: string[],
   rawLabel: string
 ): Promise<CompareSource> {
-  const format = route.format as "stl" | "obj" | "ply" | "gltf";
+  const format = route.format as MeshParseFormat;
   const externalBuffers = format === "gltf" ? await resolveGltfBuffers(ctx, modelPath, bytes) : undefined;
   const local: string[] = [];
   const baked = await bakeMeshSourceEdits(
@@ -10067,7 +10069,7 @@ export async function generatePrepReportTool(
   });
 
   await run("meshHealth", async () => {
-    if (!isMeshFile) return { status: "unavailable", reason: isBrep ? "A B-rep source is already exact geometry — nothing to heal." : "Mesh health reads STL/OBJ/PLY/glTF files only." };
+    if (!isMeshFile) return { status: "unavailable", reason: isBrep ? "A B-rep source is already exact geometry — nothing to heal." : "Mesh health reads host-parseable mesh files only." };
     const r = await checkMeshHealthTool(ctx, { path: modelPath });
     const { format: _f, supported: _s, warnings: _w, ...facts } = r;
     return fromTool(r, facts);

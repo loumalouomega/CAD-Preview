@@ -71,10 +71,9 @@ import { summarizeQuality, type QualitySummary } from "./meshQuality";
 import { parseStl } from "./stlParser";
 import { ensureNastranBulkHeader } from "./nastranDeck";
 import { stripMdpaConstraints } from "./mdpaConstraints";
-import { parseObj } from "./objParser";
-import { parsePly } from "./plyParser";
-import { parseGltf, type GltfExternalBuffers } from "./gltfParser";
-import { weldTriangleSoup, weldedMeshToStlBytes } from "./meshComponents";
+import type { GltfExternalBuffers } from "./gltfParser";
+import { parseToWeldedMesh } from "./meshParse";
+import { weldedMeshToStlBytes } from "./meshComponents";
 import type { MeshParseFormat } from "./fileRouter";
 import { SCAN_OP_IDS, applyScanOp } from "./meshioScanOps";
 
@@ -1077,11 +1076,11 @@ export function isHealableSizeError(err: unknown): boolean {
 }
 
 /**
- * Funnels any of the four healable mesh formats into STL bytes plus a
- * triangle count, for the `autoDecimate` opt-in — STL passes through
- * untouched (no pointless re-serialization); OBJ/PLY/glTF go through the
- * same pure parse+weld+serialize the repair path already uses. Pure JS, no
- * WASM: the actual resampling happens in `coarsenStlBoundary` (mmgs).
+ * Funnels any host-parseable mesh format into STL bytes plus a triangle count,
+ * for the `autoDecimate` opt-in — STL passes through untouched (no pointless
+ * re-serialization); every other format goes through the same shared
+ * parse+weld+serialize path the repair/drawing consumers use. The resampling
+ * itself happens in `coarsenStlBoundary` (mmgs).
  */
 export function stlBytesForHeal(
   bytes: Uint8Array,
@@ -1089,22 +1088,10 @@ export function stlBytesForHeal(
   external?: GltfExternalBuffers
 ): { stlBytes: Uint8Array; fromTriangles: number } {
   if (format === "stl") {
-    const mesh = weldTriangleSoup(parseStl(bytes));
+    const mesh = parseToWeldedMesh(bytes, "stl");
     return { stlBytes: bytes, fromTriangles: Math.floor(mesh.indices.length / 3) };
   }
-  // Same dispatch as `meshHeal.ts`'s `parseToWeldedMesh` (duplicated, not
-  // shared: that function lives in the OCCT-touching module this file must
-  // not import — see `AUTO_DECIMATE_TARGET_TRIANGLES` above).
-  const mesh =
-    format === "obj"
-      ? parseObj(bytes)
-      : format === "ply"
-        ? parsePly(bytes)
-        : format === "gltf"
-          ? parseGltf(bytes, external)
-          : (() => {
-              throw new Error(`${String(format)} has no host-side triangle parser`);
-            })();
+  const mesh = parseToWeldedMesh(bytes, format, external);
   return { stlBytes: weldedMeshToStlBytes(mesh), fromTriangles: Math.floor(mesh.indices.length / 3) };
 }
 

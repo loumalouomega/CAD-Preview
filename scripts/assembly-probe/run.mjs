@@ -5,6 +5,7 @@
  * and structural draw-call counts (one fill + one wireframe per solid today).
  *
  * Run: node scripts/assembly-probe/run.mjs
+ *      CAD_PREVIEW_GPU=1 node scripts/assembly-probe/run.mjs   (headed hardware GL; needs a display)
  */
 import { chromium } from "playwright";
 import * as fs from "fs";
@@ -12,6 +13,18 @@ import * as path from "path";
 import { ROOT, LAUNCH_ARGS, startServer, openHarness, post, sleep } from "../screenshots/harness.mjs";
 
 const N = 5000;
+const USE_GPU = process.env.CAD_PREVIEW_GPU === "1";
+const GPU_ARGS = ["--use-gl=angle", "--use-angle=gl", "--ignore-gpu-blocklist", "--enable-gpu"];
+
+async function rendererName(page) {
+  return page.evaluate(() => {
+    const c = document.createElement("canvas");
+    const gl = c.getContext("webgl2") || c.getContext("webgl");
+    if (!gl) return null;
+    const ext = gl.getExtension("WEBGL_debug_renderer_info");
+    return ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+  });
+}
 
 function boxMesh(i) {
   // 10mm box on a 71x71 grid (100mm pitch), 12 triangles, local coords.
@@ -41,10 +54,11 @@ function boxMesh(i) {
 async function main() {
   const server = await startServer();
   const base = `http://127.0.0.1:${server.address().port}`;
-  const browser = await chromium.launch({ args: LAUNCH_ARGS });
+  const browser = await chromium.launch({ headless: !USE_GPU, args: USE_GPU ? GPU_ARGS : LAUNCH_ARGS });
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   try {
     await openHarness(page, base);
+    const renderer = await rendererName(page);
     // Post the assembly as one geometry message (the same shape the host sends).
     const meshes = [];
     for (let i = 0; i < N; i++) meshes.push(boxMesh(i));
@@ -76,7 +90,7 @@ async function main() {
       const elapsed = performance.now() - t0;
       return { frames, elapsedMs: Math.round(elapsed), fps: Math.round(frames / (elapsed / 1000)) };
     });
-    console.log(JSON.stringify({ solids: N, loadMs: tLoad, orbit: fps, drawCallsStructural: N * 2, note: "headless SwiftShader; per-solid fill+wire draws" }, null, 1));
+    console.log(JSON.stringify({ solids: N, renderer, loadMs: tLoad, orbit: fps, drawCallsStructural: N * 2, note: USE_GPU ? "headed hardware GL; per-solid fill+wire draws" : "headless SwiftShader; per-solid fill+wire draws" }, null, 1));
   } finally {
     await browser.close();
     server.close();

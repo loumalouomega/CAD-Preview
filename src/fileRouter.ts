@@ -88,10 +88,25 @@ export const AMBIGUOUS_MESHIO_EXTENSIONS: ReadonlyMap<string, string> = new Map(
   ["rst", "Assumed to be an Ansys MAPDL results file — a ReStructuredText document will not open as a mesh."],
 ]);
 
-/** The mesh formats with a pure host-side triangle parser (`stlParser.ts`,
- * `objParser.ts`, `plyParser.ts`, `gltfParser.ts`) — i.e. the ones whose
- * geometry the host can derive on its own, with no webview and no OCCT. */
-export type MeshParseFormat = "stl" | "obj" | "ply" | "gltf";
+/**
+ * The five three.js-loader formats that are host-parseable through
+ * `hostMeshLoaders.ts` (same loaders and unit/axis normalization as the
+ * viewer) — roadmap "Triangles for display-only formats".
+ */
+export type HostThreeMeshFormat = "dae" | "amf" | "usd" | "wrl" | "fbx";
+export const HOST_THREE_MESH_FORMATS: readonly HostThreeMeshFormat[] = ["dae", "amf", "usd", "wrl", "fbx"];
+
+/** True for the five formats `hostMeshLoaders.ts` parses in Node. */
+export function isHostThreeMeshFormat(format: string): format is HostThreeMeshFormat {
+  return (HOST_THREE_MESH_FORMATS as readonly string[]).includes(format);
+}
+
+/** The mesh formats with a pure host-side triangle parser — STL/OBJ/PLY/glTF
+ * (`stlParser.ts`, `objParser.ts`, `plyParser.ts`, `gltfParser.ts`) plus the
+ * five three.js-loader formats (`hostMeshLoaders.ts`: Collada, AMF, USD, VRML
+ * and FBX) — i.e. the ones whose geometry the host can derive on its own, with
+ * no webview and no OCCT. */
+export type MeshParseFormat = "stl" | "obj" | "ply" | "gltf" | HostThreeMeshFormat;
 
 /**
  * The mesh formats every host-side geometry consumer accepts: `compare_models`
@@ -106,19 +121,19 @@ export type MeshParseFormat = "stl" | "obj" | "ply" | "gltf";
  * comparisons TypeScript could not have flagged. One declaration here, with
  * `MeshParseFormat` as the matching type, removes both problems.
  */
-export const COMPARABLE_MESH_FORMATS: ReadonlySet<CadFormat> = new Set<CadFormat>(["stl", "obj", "ply", "gltf"]);
+export const COMPARABLE_MESH_FORMATS: ReadonlySet<CadFormat> = new Set<CadFormat>(["stl", "obj", "ply", "gltf", ...HOST_THREE_MESH_FORMATS]);
 
 /**
- * `strategy: "three"` formats that only the WEBVIEW can read (three's own
- * loader, DOM-dependent) and the exporters can write — no host-side triangle
- * parser exists, so every host-side geometry consumer (Compare Models, Mesh
- * Health, Promote, Repair, silhouette/drawings, headless meshing and edit
- * baking) refuses them by name instead of falling through to a parser built
- * for a different format. Together with {@link COMPARABLE_MESH_FORMATS} this
- * must cover every `strategy: "three"` entry in `EXTENSION_MAP` (pinned by a
- * drift-guard test).
+ * `strategy: "three"` formats the host has no triangle-soup parser for. 3MF is
+ * the sole remaining entry: the viewer loads it through three's `3MFLoader`,
+ * and meshio++ reads it host-side for meshing, compare and boundary mass /
+ * measure (declared-unit scaled, marked `surfaceDerived`), but the triangle-
+ * soup consumers (Mesh Health, Promote, Repair, drawings, printability,
+ * headless edit baking) still refuse it by name. Together with
+ * {@link COMPARABLE_MESH_FORMATS} this must cover every `strategy: "three"`
+ * entry in `EXTENSION_MAP` (pinned by a drift-guard test).
  */
-export const DISPLAY_ONLY_MESH_FORMATS: ReadonlySet<CadFormat> = new Set<CadFormat>(["3mf", "dae", "amf", "usd", "wrl", "fbx"]);
+export const DISPLAY_ONLY_MESH_FORMATS: ReadonlySet<CadFormat> = new Set<CadFormat>(["3mf"]);
 
 /** Plain-language refusal naming a display-only format, for `what` the caller
  * cannot do with it. One builder so the host-side gates cannot drift. */
@@ -159,21 +174,24 @@ const EXTENSION_MAP: Record<string, FileRoute> = {
   // declared-unit scaling, while display-only refusals (health, drawings,
   // printability) still refuse it by name via DISPLAY_ONLY_MESH_FORMATS.
   "3mf": { strategy: "three", format: "3mf" },
-  // Collada: loaded by three's `ColladaLoader` in the webview only (DOM-
-  // dependent); display-only on the host, import-only (no writer).
+  // Collada: loaded by three's `ColladaLoader` in the webview (colours/units)
+  // and host-side by `hostMeshLoaders.ts` with the same normalization for
+  // headless tools; import-only (no writer).
   dae: { strategy: "three", format: "dae" },
-  // AMF: loaded by three's `AMFLoader` in the webview only (DOM-dependent);
-  // display-only on the host, import-only (no writer).
+  // AMF: loaded by three's `AMFLoader` in the webview (plain/zipped) and
+  // host-side by `hostMeshLoaders.ts`; import-only (no writer).
   amf: { strategy: "three", format: "amf" },
-  // USD (`.usd/.usda/.usdc/.usdz`): loaded by three's `USDLoader` in the webview
-  // only; display-only on the host, import-only (no writer).
+  // USD (`.usd/.usda/.usdc/.usdz`): loaded by three's `USDLoader` in the
+  // webview and host-side by `hostMeshLoaders.ts`; import-only (no writer).
   usd: { strategy: "three", format: "usd" },
   usda: { strategy: "three", format: "usd" },
   usdc: { strategy: "three", format: "usd" },
   usdz: { strategy: "three", format: "usd" },
-  // VRML97 (`.wrl`): loaded by three's `VRMLLoader` in the webview; import-only, display-only on the host.
+  // VRML97 (`.wrl`): loaded by three's `VRMLLoader` in the webview and
+  // host-side by `hostMeshLoaders.ts`; import-only (no writer).
   wrl: { strategy: "three", format: "wrl" },
-  // FBX (`.fbx`, ASCII or binary): loaded by three's `FBXLoader` in the webview; import-only, display-only on the host.
+  // FBX (`.fbx`, ASCII or binary): loaded by three's `FBXLoader` in the
+  // webview and host-side by `hostMeshLoaders.ts`; import-only (no writer).
   fbx: { strategy: "three", format: "fbx" },
   vtk: { strategy: "meshio", format: "vtk" },
   vtu: { strategy: "meshio", format: "vtu" },

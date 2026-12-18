@@ -4,19 +4,22 @@ import { volumePropertiesAdaptive } from "./brepGProp";
 import type { BRepFormat } from "./massProperties";
 import type { EditOp } from "./editOps";
 import { diffSolids, type ModelDiff, type SolidSignature } from "./modelDiff";
-import { extractStlSolidSignatures } from "./stlSolidSignatures";
+import { extractStlSolidSignatures, extractWeldedSolidSignatures } from "./stlSolidSignatures";
 import { extractObjSolidSignatures } from "./objSolidSignatures";
 import { extractPlySolidSignatures } from "./plySolidSignatures";
 import { extractGltfSolidSignatures } from "./gltfSolidSignatures";
 import type { GltfExternalBuffers } from "./gltfParser";
+import type { MeshParseFormat } from "./fileRouter";
+import { parseToWeldedMesh } from "./meshParse";
 
 /** One side of a `compareModels()` call — B-rep (baked through the live
- * OCCT shape, edits included) or raw mesh bytes (STL/OBJ/PLY/glTF; edits NOT
- * baked — mesh documents have no host-side edit engine, same accepted
- * limitation `generate_mesh`'s STL path already documents). A meshio-only
- * source never appears here directly: `mcpTools.ts` converts its meshio++
- * boundary surface to STL bytes first, so this half sees an ordinary STL
- * side and the caller reports it as `surfaceDerived`.
+ * OCCT shape, edits included) or raw mesh bytes (any host-parseable mesh
+ * format: STL/OBJ/PLY/glTF plus the host three.js-loader formats Collada, AMF,
+ * USD, VRML and FBX; edits NOT baked — mesh documents have no host-side edit
+ * engine, same accepted limitation `generate_mesh`'s STL path already
+ * documents). A meshio-only source never appears here directly: `mcpTools.ts`
+ * converts its meshio++ boundary surface to STL bytes first, so this half sees
+ * an ordinary STL side and the caller reports it as `surfaceDerived`.
  *
  * `externalBuffers` is glTF-only: a `.gltf` may reference sibling `.bin`
  * files, which `gltfParser.ts` deliberately cannot read itself (it stays
@@ -25,10 +28,7 @@ import type { GltfExternalBuffers } from "./gltfParser";
  * buffers, needs none. */
 export type CompareSource =
   | { kind: "brep"; bytes: Uint8Array; format: BRepFormat; ops: EditOp[] }
-  | { kind: "stl"; bytes: Uint8Array }
-  | { kind: "obj"; bytes: Uint8Array }
-  | { kind: "ply"; bytes: Uint8Array }
-  | { kind: "gltf"; bytes: Uint8Array; externalBuffers?: GltfExternalBuffers };
+  | { kind: MeshParseFormat; bytes: Uint8Array; externalBuffers?: GltfExternalBuffers };
 
 /**
  * OCCT-side half of "Compare Models" — resolves each solid's `bboxCenter`/
@@ -85,6 +85,10 @@ async function extractSignatures(
   if (source.kind === "obj") return extractObjSolidSignatures(source.bytes);
   if (source.kind === "ply") return extractPlySolidSignatures(source.bytes);
   if (source.kind === "gltf") return extractGltfSolidSignatures(source.bytes, source.externalBuffers);
+  if (source.kind !== "brep") {
+    const { positions, indices } = parseToWeldedMesh(source.bytes, source.kind, source.externalBuffers);
+    return extractWeldedSolidSignatures(positions, indices);
+  }
   return extractBrepSolidSignatures(extensionPath, source.bytes, source.format, source.ops);
 }
 

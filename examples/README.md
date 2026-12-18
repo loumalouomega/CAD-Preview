@@ -9,12 +9,12 @@ Fixtures used for manual verification (see the "Verify a change" section of the 
 | [`OBJ/`](OBJ/) | OBJ | `.obj` | Three.js `OBJLoader` (mesh) |
 | [`PLY/`](PLY/) | PLY | `.ply` | Three.js `PLYLoader` (mesh) |
 | [`GLTF/`](GLTF/) | glTF | `.gltf` | Three.js `GLTFLoader` (mesh) |
-| [`3MF/`](3MF/) | 3MF | `.3mf` | Three.js `3MFLoader` (mesh; display-only on the host) |
-| [`Collada/`](Collada/) | Collada | `.dae` | Three.js `ColladaLoader` (mesh; import-only, display-only on the host) |
-| [`AMF/`](AMF/) | AMF | `.amf` | Three.js `AMFLoader` (mesh; import-only, display-only on the host) |
-| [`USD/`](USD/) | USD | `.usd` `.usda` `.usdc` `.usdz` | Three.js `USDLoader` (mesh; import-only, display-only on the host) |
-| [`VRML/`](VRML/) | VRML | `.wrl` | Three.js `VRMLLoader` (mesh; import-only, display-only on the host) |
-| [`FBX/`](FBX/) | FBX | `.fbx` | Three.js `FBXLoader` (mesh; import-only, display-only on the host) |
+| [`3MF/`](3MF/) | 3MF | `.3mf` | Three.js `3MFLoader` (mesh; meshio++ boundary on the host for meshing/compare/mass; display-only on the triangle-soup path) |
+| [`Collada/`](Collada/) | Collada | `.dae` | Three.js `ColladaLoader` (mesh; viewer + host, import-only) |
+| [`AMF/`](AMF/) | AMF | `.amf` | Three.js `AMFLoader` (mesh; viewer + host, import-only) |
+| [`USD/`](USD/) | USD | `.usd` `.usda` `.usdc` `.usdz` | Three.js `USDLoader` (mesh; viewer + host, import-only) |
+| [`VRML/`](VRML/) | VRML | `.wrl` | Three.js `VRMLLoader` (mesh; viewer + host, import-only) |
+| [`FBX/`](FBX/) | FBX | `.fbx` | Three.js `FBXLoader` (mesh; viewer + host, import-only) |
 | [`MED/`](MED/) | MED | `.med` | meshio++ bridge (host-side, geometry + region/data-array-name visibility) |
 | [`VTKXML/`](VTKXML/) | VTK XML | `.vtu` | meshio++ bridge (host-side, geometry; exercises the zstd/lz4 block codecs) |
 | [`libMesh/`](libMesh/) | libMesh | `.xda`/`.xdr` (+`.gz`/`.bz2`) | meshio++ bridge (host-side, geometry) |
@@ -51,9 +51,11 @@ Each mesh directory contains a single `cube.*` fixture — a minimal triangulate
 
 `block-tets.bdf` is this extension's own FE Mesh export of `STP/block.stp` (Gmsh writer, `sizeMin` 2.5 / `sizeMax` 4 — 32 nodes, 60 elements: `CTETRA` + `CTRIA3` + `CBAR`). Gmsh writes a bare bulk-data section with no `BEGIN BULK` line, which meshio++ requires — the fixture deliberately keeps that shape so `npm run compat`/`mcp:smoke` pin the read-side normalization in `src/nastranDeck.ts`.
 
-`box-fixed-field.bdf`, `box-free-field.bdf` and `box-large-field.bdf` are **hand-authored** to the MSC Nastran Quick Reference Guide card layout — they were **not emitted by a Nastran tool** (none is available to this project), so they are evidence that meshio++'s reader copes with the standard card shapes, not that it copes with every real tool's output. All three describe the same 2 × 3 × 4 box (volume 24) as six 10-node `CTETRA` with `+` continuation lines, in the three Nastran field formats: fixed (8-column), free (comma-separated) and large-field `GRID*` (16-column). All three also carry a full executive section, case control, `BEGIN BULK`, and solver cards (`MAT1`, `PSOLID`, `FORCE`, `SPC1`) that this extension ignores. Because every number is derivable from the geometry, `scripts/probe/examples/nastran-deck.ts` and `mcp:smoke` pin the extent and the summed tetrahedron volume against 2 × 3 × 4 / 24 rather than a count.
+`box-fixed-field.bdf`, `box-free-field.bdf` and `box-large-field.bdf` are **hand-authored** to the MSC Nastran Quick Reference Guide card layout — they were **not emitted by a Nastran tool**, so they are evidence that meshio++'s reader copes with the standard card shapes; `solid-bending.bdf` below is the real tool-emitted deck. All three describe the same 2 × 3 × 4 box (volume 24) as six 10-node `CTETRA` with `+` continuation lines, in the three Nastran field formats: fixed (8-column), free (comma-separated) and large-field `GRID*` (16-column). All three also carry a full executive section, case control, `BEGIN BULK`, and solver cards (`MAT1`, `PSOLID`, `FORCE`, `SPC1`) that this extension ignores. Because every number is derivable from the geometry, `scripts/probe/examples/nastran-deck.ts` and `mcp:smoke` pin the extent and the summed tetrahedron volume against 2 × 3 × 4 / 24 rather than a count.
 
-`box-hex.bdf` (two 8-node `CHEXA`), `box-wedge.bdf` (two 6-node `CPENTA`) and `plate-shell.bdf` (two `CQUAD4` and a `CTRIA3`, area 15, no volume) are hand-authored the same way and cover the other element cards. Both found real defects in the import path, fixed in the same change: the native surface converter keeps only the *triangular* boundary faces, so the wedge box read as volume 8 instead of 24 (the extent check could not see it — the end caps touch every vertex); and a shell-only deck's boundary extraction returned its free edges, so the plate was refused as "lost part of the geometry". `CBAR`/`CROD` remain unexercised, and no deck from a real Nastran tool is committed.
+`box-hex.bdf` (two 8-node `CHEXA`), `box-wedge.bdf` (two 6-node `CPENTA`) and `plate-shell.bdf` (two `CQUAD4` and a `CTRIA3`, area 15, no volume) are hand-authored the same way and cover the other element cards. Both found real defects in the import path, fixed in the same change: the native surface converter keeps only the *triangular* boundary faces, so the wedge box read as volume 8 instead of 24 (the extent check could not see it — the end caps touch every vertex); and a shell-only deck's boundary extraction returned its free edges, so the plate was refused as "lost part of the geometry".
+
+`solid-bending.bdf` is a **real MSC.Nastran / MSC.Patran 13.1.116-emitted deck** (an unmodified BSD-licensed pyNastran fixture; provenance and licence text in `Nastran/README.md`). It holds 72 `GRID` nodes and 186 `CTETRA` elements forming a 1 × 2 × 3 solid whose volume is exactly 6 (verified independently from its tets and by the 1 × 2 × 3 bounding box); it converts to 124 boundary facets and re-meshes to the same extent and volume.
 
 ## OpenSCAD
 
@@ -124,24 +126,24 @@ Real-world STEP AP203 models, mostly drawn from the public [NIST/STEP Tools AP20
 
 ## 3MF
 
-`3MF/cube.3mf` is a 10 mm cube (`unit="millimeter"`, 12 triangles) and `3MF/cube-inch.3mf` a 1 inch cube (`unit="inch"`; it must measure 25.4 mm after loading — three's loader ignores the unit, so the viewer applies it). Both are generated by `node scripts/3mf-fixtures/make-3mf.mjs` using the same writer as the viewer's Export, so the bytes are reproducible. A 3MF is display-only on the host: Compare Models, Mesh Health, drawings and headless meshing refuse it by name.
+`3MF/cube.3mf` is a 10 mm cube (`unit="millimeter"`, 12 triangles) and `3MF/cube-inch.3mf` a 1 inch cube (`unit="inch"`; it must measure 25.4 mm after loading — three's loader ignores the unit, so the viewer applies it). Both are generated by `node scripts/3mf-fixtures/make-3mf.mjs` using the same writer as the viewer's Export, so the bytes are reproducible. A 3MF is display-only on the host's triangle-soup path: Mesh Health, Promote, Repair, drawings, printability and headless edit baking refuse it by name (meshio++ reads it for headless meshing/compare/mass).
 
 ## Collada
 
-`Collada/cube.dae` is a 10 mm cube (`<unit meter="0.001">`, `Z_UP`, 12 triangles, no material), `Collada/cube-metre.dae` the same cube authored in metres (`<unit meter="1">`, `Y_UP`, 0.01-unit edges), `Collada/cube-inch.dae` a 1 inch cube (it must measure 25.4 mm after loading — three's loader scales by metres, so the viewer replaces that with millimetres) and `Collada/cube-colour.dae` the 10 mm cube with a red Phong material. All are generated by `node scripts/dae-fixtures/make-dae.mjs`. A `.dae` is import-only and display-only on the host: Compare Models, Mesh Health, drawings and headless meshing refuse it by name.
+`Collada/cube.dae` is a 10 mm cube (`<unit meter="0.001">`, `Z_UP`, 12 triangles, no material), `Collada/cube-metre.dae` the same cube authored in metres (`<unit meter="1">`, `Y_UP`, 0.01-unit edges), `Collada/cube-inch.dae` a 1 inch cube (it must measure 25.4 mm after loading — three's loader scales by metres, so the viewer replaces that with millimetres) and `Collada/cube-colour.dae` the 10 mm cube with a red Phong material. All are generated by `node scripts/dae-fixtures/make-dae.mjs`. A `.dae` is import-only and host-parsed by `src/hostMeshLoaders.ts` with the viewer's unit/axis normalization.
 
 ## FBX
 
-`FBX/cube.fbx` is a 10 mm cube (`UnitScaleFactor` 0.1, Y-up, 12 triangles), `FBX/cube-cm.fbx` a 1-unit cube at the default factor (centimetres; it must measure 10 mm — the loader does not apply the factor, the viewer does, exactly once), `FBX/cube-zup.fbx` a 10 × 10 × 30 mm Z-up box and `FBX/cube-colour.fbx` the cube with a red Lambert material. All are ASCII FBX 7.4 generated by `node scripts/fbx-fixtures/make-fbx.mjs`. An FBX file is import-only and display-only on the host.
+`FBX/cube.fbx` is a 10 mm cube (`UnitScaleFactor` 0.1, Y-up, 12 triangles), `FBX/cube-cm.fbx` a 1-unit cube at the default factor (centimetres; it must measure 10 mm — the loader does not apply the factor, the viewer does, exactly once), `FBX/cube-zup.fbx` a 10 × 10 × 30 mm Z-up box and `FBX/cube-colour.fbx` the cube with a red Lambert material. All are ASCII FBX 7.4 generated by `node scripts/fbx-fixtures/make-fbx.mjs`. An FBX file is import-only and host-parsed by `src/hostMeshLoaders.ts` with the viewer's unit/axis normalization.
 
 ## VRML
 
-`VRML/cube.wrl` is a 10 mm cube (one `IndexedFaceSet` of 6 quads, 12 triangles; VRML declares no unit so it is shown as authored), `VRML/cube-colour.wrl` the cube with a red `diffuseColor` and `VRML/cube-twice.wrl` a `DEF`/`USE` pair placed 20 mm apart (24 triangles). All are generated by `node scripts/vrml-fixtures/make-wrl.mjs`. A VRML file is import-only and display-only on the host.
+`VRML/cube.wrl` is a 10 mm cube (one `IndexedFaceSet` of 6 quads, 12 triangles; VRML declares no unit so it is shown as authored), `VRML/cube-colour.wrl` the cube with a red `diffuseColor` and `VRML/cube-twice.wrl` a `DEF`/`USE` pair placed 20 mm apart (24 triangles). All are generated by `node scripts/vrml-fixtures/make-wrl.mjs`. A VRML file is import-only and host-parsed by `src/hostMeshLoaders.ts` with the viewer's unit/axis normalization.
 
 ## USD
 
-`USD/cube.usda` is a 10 mm cube (`metersPerUnit = 0.001`, Y-up, 12 triangles), `USD/cube-cm.usda` a 1 cm cube (`metersPerUnit = 0.01`; it must measure 10 mm — the loader scales by `metersPerUnit` itself and the viewer resets that scale, so it must be applied exactly once), `USD/cube-zup.usda` a 10 × 10 × 30 mm Z-up box, `USD/cube-colour.usda` the cube with a red `primvars:displayColor` and `USD/cube.usdz` the 10 mm cube in a USDZ package. All are generated by `node scripts/usd-fixtures/make-usd.mjs`. A USD file is import-only and display-only on the host: Compare Models, Mesh Health, drawings and headless meshing refuse it by name.
+`USD/cube.usda` is a 10 mm cube (`metersPerUnit = 0.001`, Y-up, 12 triangles), `USD/cube-cm.usda` a 1 cm cube (`metersPerUnit = 0.01`; it must measure 10 mm — the loader scales by `metersPerUnit` itself and the viewer resets that scale, so it must be applied exactly once), `USD/cube-zup.usda` a 10 × 10 × 30 mm Z-up box, `USD/cube-colour.usda` the cube with a red `primvars:displayColor` and `USD/cube.usdz` the 10 mm cube in a USDZ package. All are generated by `node scripts/usd-fixtures/make-usd.mjs`. A USD file is import-only and host-parsed by `src/hostMeshLoaders.ts` with the viewer's unit/axis normalization.
 
 ## AMF
 
-`AMF/cube.amf` is a 10 mm cube (`unit="millimeter"`, 12 triangles, no material), `AMF/cube-inch.amf` a 1 inch cube (`unit="inch"`; it must measure 25.4 mm — three's loader already scales to millimetres, so the viewer must not scale again), `AMF/cube-colour.amf` the 10 mm cube with a red material and `AMF/cube-zip.amf` the 10 mm cube in the compressed ZIP container. All are generated by `node scripts/amf-fixtures/make-amf.mjs`. An `.amf` is import-only and display-only on the host: Compare Models, Mesh Health, drawings and headless meshing refuse it by name.
+`AMF/cube.amf` is a 10 mm cube (`unit="millimeter"`, 12 triangles, no material), `AMF/cube-inch.amf` a 1 inch cube (`unit="inch"`; it must measure 25.4 mm — three's loader already scales to millimetres, so the viewer must not scale again), `AMF/cube-colour.amf` the 10 mm cube with a red material and `AMF/cube-zip.amf` the 10 mm cube in the compressed ZIP container. All are generated by `node scripts/amf-fixtures/make-amf.mjs`. An `.amf` is import-only and host-parsed by `src/hostMeshLoaders.ts` with the viewer's unit/axis normalization.

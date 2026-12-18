@@ -103,7 +103,7 @@ Two agent-oriented projects were read for this extension: [ReOpenSCAD](https://g
 | Sheet metal: unfold and flat pattern | Shipped (`unfold_sheet_metal` + Advanced ▸ Analysis panel) — framing kept: unfolding an *imported* part, not authoring flanges |
 | Curvature map, isocurves, minimum radius | Shipped (Advanced ▸ Analysis Curvature panel + `check_curvature`); continuity is out of that scope |
 | Weldments: frame members along a skeleton | Shipped as the `frameMembers` op; caller profile-library *files* are parseable/mergeable but host file loading is not wired (profiles are the bundled constants for now) |
-| On-canvas drag handles with value boxes | [On-canvas parameter handles](#on-canvas-parameter-handles) (5.4) — shipped for the extrude length; the per-op follow-ups remain |
+| On-canvas drag handles with value boxes | Shipped for extrude length, hole depth and linear-pattern spacing; fillet radius, shell thickness and circular-pattern angle stay form-only (see `AGENTS.md`) |
 | Joints, motion studies, contact sets | [Kinematic mates and pose-swept clearance](#kinematic-mates-and-pose-sweeps) (6.2) |
 | Sketch with geometric constraints; render workspace; URDF export | [Rejected](#rejected-scope), unchanged after re-reading |
 
@@ -114,7 +114,6 @@ Read this repository at 3.41.0 beside VSCode-MDPA-Preview 5.38.0 and KKSS 2.36.0
 | Evidence | Opportunity and owner |
 | --- | --- |
 | `media/viewer.css` had duplicated redesign sections; `ui-drift-check` only informs | [One design layer shared with VSCode-MDPA-Preview and KKSS](#shared-design-layer) (5.5) — mechanism decided (generated copies), adoption is cross-repo |
-| No measured limits for large assemblies in the guide | [Large-assembly rendering](#large-assembly-rendering) (5.6) — integration decision waits on a GPU measurement |
 
 Solver-side meaning (which condition a role maps to, which element a section property feeds) stays with VSCode-MDPA-Preview: nothing here authors a boundary condition, a load or a solver setting.
 
@@ -136,11 +135,11 @@ CAD-Preview moved from `GPL-2.0-or-later` to `GPL-3.0-or-later` on 2026-09-24. B
 
 | Wave | Outcome | Start with | Exit signal |
 | --- | --- | --- | --- |
-| Upkeep | The base stays current and trustworthy | Verification-debt burn-down (1.1, 21 open claims); the Nastran deck (1.2, needs one external file) | The verification debt count keeps falling by closure; a real-tool deck loads at the right volume |
+| Upkeep | The base stays current and trustworthy | Verification-debt burn-down (1.1, 18 open claims) | The verification debt count keeps falling by closure |
 | Ready product work | Close the remaining item with no kernel unknown | The canonical example's cross-repo check (2.1, needs VSCode-MDPA-Preview) | Both SubModelParts populate in the sibling |
 | Geometry probes | Decide which narrowed hypotheses ship | B-rep refit rebuild (3.2) is the maintainer's call; facts through meshio++'s OpenCASCADE (3.7) needs a meshio++ release | Each probe filed with measured results and a decision |
 | Meshing remainders | Finish what partial shipments left | The physics ladder + `recommendedSize` contract (4.1, needs the MDPA/KKSS embedder half) | Ladder sizes match the tutorials' hand-picked ones |
-| Platform remainders | Close the environment-gated checks | One `--locale=es` CI run (5.1); one MCP-App host check (5.2); one integrated-GPU measurement (5.6) | Each gate decided on a real environment |
+| Platform remainders | Close the environment-gated checks | One `--locale=es` CI run (5.1); one MCP-App host check (5.2) | Each gate decided on a real environment |
 | Strategic | Remove the kernel ceiling; widen the modelling scope deliberately | Self-built OCCT WASM (6.1, unscheduled: no OCCT checkout exists); kinematic-mates scope decision (6.2); constrained-sketch Phase 2 (6.3) | The existing test suites pass unchanged against the new build; Phase 2's drag latency measured |
 
 These are outcome groupings, not release numbers. Independent small items can ship between waves; a failed probe must not block unrelated work.
@@ -153,24 +152,15 @@ These are outcome groupings, not release numbers. Independent small items can sh
 
 *Area: Platform.*
 
-- **Done so far:** the gate shipped — `src/verificationGaps.ts`, run by `npm test`, over `scripts/verification-gaps/registry.json` and a checked-in baseline (`{"open": 21}`). The registry is the single list of unverified claims, and its baseline ratchets the unresolved count so debt cannot grow silently; an entry closes only by naming harness test titles that literally exist, so rewording cannot close it and renaming the test re-opens it. Eight increments (2026-10-19…2026-12-16) took it from 71 to 21: host halves of the panels into `test:integration` (modal stubs, Test seams), panel-form claims into `test:webview`, every assertion bug-injected before it was trusted. The increment-by-increment account is in git history.
-- **Still open (21 entries):**
+- **Done so far:** the gate shipped — `src/verificationGaps.ts`, run by `npm test`, over `scripts/verification-gaps/registry.json` and a checked-in baseline (`{"open": 18}`). The registry is the single list of unverified claims, and its baseline ratchets the unresolved count so debt cannot grow silently; an entry closes only by naming harness test titles that literally exist, so rewording cannot close it and renaming the test re-opens it. Nine increments (2026-10-19…2026-12-18) took it from 71 to 18: host halves of the panels into `test:integration` (modal stubs, Test seams), panel-form claims into `test:webview`, every assertion bug-injected before it was trusted. The increment-by-increment account is in git history.
+- **Still open (18 entries):**
   - **The host halves** of nearly every panel — quick-picks, save dialogs, `provider.ts` handlers — are what `test:webview` structurally cannot reach. They belong in `test:integration`, using the modal stubs and Test seams already there. What remains is the *feel* of a panel and the parts of a flow the stubs still cannot reach.
   - **The remainder is mostly look-and-feel.** What is left in the registry is dominated by claims no harness can assert — how a panel reads in the light and high-contrast themes, how a toast feels, how a render looks after a recovery. Those are the F5 checklist, and each one says so in its own text.
-  - Three entries assessed and deliberately left open for want of a seam: `import-svg` (its Build-to-Surface→Extrude click-through needs host geometry the harness cannot supply) and `layers-sheet-form` (the Export Drawing Sheet panel's checkboxes, which neither harness can drive), both 2026-12-14; and `drawing-sheet-settings-and-reusable-templa` (template apply/save lives in that same standalone panel; assessed 2026-12-16 — its settings half is already decided by the sheet integration cases).
 - **Seventh increment: done (2026-12-16).** **Six entries closed, baseline 29 → 23.** Three by naming existing cases after a clause-by-clause audit against the original claims: `saved-view-bookmarks` (six webview cases decide save/restore/rename/delete/hydrate-silence; the rename-collision guard spot bug-injected), `clash-panel` (the two clauses no case asserted — the empty-side short-circuit and the `<2`-usable-Parts refusal — added to the existing clearance and Check-all integration cases, each bug-injected red; bypassing the short-circuit alone is not observable, the kernel path returning the identical clean result) and `recoverable-mesh-save-in-place` (the integration recovery cases including the double-apply sensitivity control). Three by new `test:webview` cases: `unify-same-domain-faces` (a nothing-to-merge apply's ⚠ marking with diagnostic+hint tooltip; suppressed/applied exclusions), `build-time-classification-buckets` (chip rendering and tooltip, click-pin pixel-decided with no timeline jump, unpin restore; the hover tint pre-existed) and `explain-the-geometry-under-the-cursor` (tooltip edge-flip measured against its host rect — and a harness trap found: `showHoverTip` places from the previous `pointermove`, the canvas handler running before the `#app` listener updates `lastHoverPointer`, so cases must move twice per target). `drawing-sheet-settings-and-reusable-templa` was assessed and left open with its note recording the settings-half coverage (see the seam bullet above).
 - **Eighth increment: done (2026-12-16).** **Two entries closed, baseline 23 → 21.** `split-view` through one new `test:webview` case: select in pane 0, then drag the Move gizmo's X arrow in pane 3 of a 2×2 layout — the pane gate focuses pane 3 and `syncTransformControlsToFocus` retargets the viewport, the form previews an X-only delta with no op or `viewChanged` posted, and Apply commits it (`gizmoHandle` gained a pane-region scan; Apply is evaluate-clicked because the sticky compose footer sits under a neighbouring section in 2×2). Bug-injected by pinning the viewport sync to pane 0 (the pane-3 drag wrote `[0,0,0]`) and restored. `author-profiles-on-a-named-construction-pl` through one new `test:integration` case with sidecars staged directly on disk — land on the plane, follow a move over a stale persisted cache, freeze on delete, each phase pinned to its analytic bbox — plus the three pre-existing webview picker cases. Two staging facts were found by sidecar dump after red runs: seam-fed `editsChanged` state does not survive editor close in the harness (`closeAllEditors` flushes `ops: []`), so integration staging writes `.edits.json`/`.planes.json` directly; and the frozen-cache phase is unaffected by a resolution injection, correctly (no plane left to resolve). Bug-injected by ignoring `plane.point[0]` in `profilePlacementFromPlane` and restored.
-- **Next increment (9):** the panel-seam trio if a seam for the standalone sheet-form panel is worth building (`import-svg`, `layers-sheet-form`, `drawing-sheet-settings-and-reusable-templa` — the last's settings half is already decided). The rest of the 21 are F5 feel, external-blocked (Kratos ×3, the AP242 fixture, live network, GitHub render, a real trackpad, a third-party MCP client), or pure look-and-feel umbrellas — do not force closures from those by rewording. The rule the increments followed stays the one to keep: **rewrite an entry's claim to the part a harness can decide, then close it by a test that decides exactly that part, and leave the residual in the note.**
+- **Ninth increment: done (2026-12-18).** **Three entries closed, baseline 21 → 18.** `import-svg` through one new `test:webview` case driving a transformed, text-derived "O": the `importSvgResult` message becomes two closed `addPolyline` ops with the ancestor translate+scale and Y-flip applied (outer `[2,18]×[-18,-2]`, counter `[6,14]×[-14,-6]`), selecting all eight sketch edges by id list, Build Surface posting one `addSurfaceFromLines` over them, and Extrude posting the built `face-0` as its profile. `layers-sheet-form` and `drawing-sheet-settings-and-reusable-templa` by extracting the standalone Export Drawing Sheet panel's markup/client script into vscode-free `drawingSheetFormHtml.ts` (shared by `drawingSheetForm.ts` and the screenshot fixtures) and driving it in a new `test:webview` case: template listing and apply (projection, paper, scale, format, title-block fields, views, layers, hole callouts), the Layers fieldset's default-checked checkboxes, restricted-subset vs minimal all-checked Export payloads, and Save as template.
+- **Next increment (10):** the remaining 18 are F5 feel, external-blocked (Kratos ×3, the AP242 fixture, live network, GitHub render, a real trackpad, a third-party MCP client), or pure look-and-feel umbrellas — do not force closures from those by rewording. The rule the increments followed stays the one to keep: **rewrite an entry's claim to the part a harness can decide, then close it by a test that decides exactly that part, and leave the residual in the note.**
 - **Done when:** the unresolved count keeps falling **by closure** (not by rewording).
-
-#### 1.2 Nastran bulk-deck import {#nastran-bulk-deck-import}
-
-*Area: Formats. Effort: S (needs one external file).*
-
-- **Done so far:** meshio++'s Nastran reader accepts this extension's own Gmsh-written deck, and the geometry is pinned rather than inferred from counts: `examples/Nastran/block-tets.bdf` reads to 60 boundary facets spanning exactly 3×4×5 at volume 60, and hand-authored decks (`box-fixed-field.bdf`, `box-free-field.bdf`, `box-large-field.bdf`, `box-hex.bdf`, `box-wedge.bdf`, `plate-shell.bdf`) all read to their known volumes/areas. `scripts/probe/examples/nastran-deck.ts` pins the reader-level extent and volume; `mcp:smoke` exports each as `.msh` and pins the extent and summed tetrahedron volume from the mesh itself; `npm run compat` has a `load` row per deck. Two real defects in the shared meshio import path were found and fixed this way (the native surface converter dropping quad boundary faces, and shell-only extraction returning free edges).
-- **What is left:** the decks follow the Nastran reference's card layout but were **not emitted by a Nastran tool** (none is available to this project). Still unexercised: `CBAR`/`CROD`, higher-order `CHEXA`/`CPENTA`, and anything a real tool writes that a hand-authored deck does not.
-- **First useful increment (S):** commit one real tool-emitted deck (a user-contributed or openly licensed one, with its provenance recorded) and add it to the probe, the smoke volume pins and the corpus. If meshio++ reads it with the right extent and volume, this item closes with no product code; if not, the gap is a genuine reader limitation and moves to the probe-gated section, scoped to the card coverage meshio++ actually has.
-- **Done when:** a deck emitted by a real Nastran-family tool loads, meshes and matches an independently known volume. Do not infer solver cards or follow `INCLUDE` files.
 
 ### 2. Ready product work {#tier-1-—-ready-product-work}
 
@@ -250,7 +240,6 @@ None of these depends on another's result.
 | ID | Item | Needs | Why here |
 | --- | --- | --- | --- |
 | 4.1 | Physics-calibrated size presets | mesh problemtype handoff | Decides whether a physics-derived size is worth a preset; cross-repo |
-| 4.3 | Triangles for display-only formats | meshio++ readers | Five formats can be viewed and nothing else |
 
 ##### 4.1 Physics-calibrated size presets {#physics-calibrated-size-presets}
 
@@ -272,18 +261,6 @@ None of these depends on another's result.
 - **If admitted (M):** a "Size from physics…" preset source in the FE Mesh panel reading a `recommendedSize` the embedder (KKSS) hands in, the ladder as starter presets, and graded (non-uniform) `meshStructured` divisions.
 - **Out of scope:** any automatic re-meshing loop; adaptation stays explicit (Adapt to field).
 
-##### 4.3 Triangles for display-only formats {#triangles-for-display-only-formats}
-
-*Area: Formats, Parity.*
-
-- **Hypothesis:** the formats that open through three.js loaders only can also be reduced to triangles on the host, either by a meshio++ reader where one exists or by serialising the already-loaded scene from the webview, so measurement, mesh health, meshing and drawings stop refusing them.
-- **Evidence today:** `DISPLAY_ONLY_MESH_FORMATS` exists precisely to refuse those operations by name. The viewer already serialises an edited STL back to the host for other mesh sources.
-- **Probe result (2026-12-15, `scripts/probe/examples/meshio-display-formats.ts`): PARTIAL.** meshio++ 21.0 reads **3MF** (12 tris, dims 10 for the mm fixture; the inch fixture reads raw 1 with `field_data["meshio:length_unit"]` = 0.0254 m). The other five have **no reader** (`unknown or unsupported format 'dae'/'amf'/'usda'/'wrl'/'fbx'`), so the webview-serialisation fallback remains the only route for them — and it cannot serve headless tools (no webview exists there), so it stays unbuilt without a consumer.
-- **Shipped 2026-12-15 (3MF scope):** `convertToStlBoundary`/`convertToStlBoundaryWithRegions` scale a 3MF read by its declared unit to mm; headless meshing, `compare_models` and boundary `get_mass_properties`/`measure` read it marked `surfaceDerived` (inch cube volume = 25.4³ within Float32 noise). Mesh Health, Promote, Repair, drawings, printability and headless edit baking still refuse 3MF by name, and the panel Compare Models still refuses it (like every meshio-only source). The remaining five stay display-only.
-- **What is left:** a consumer for one of the five reader-less formats (Collada, AMF, USD, VRML, FBX) that justifies the webview-serialisation route for the panel tools, knowing headless tools still cannot read them; or a meshio++ reader landing upstream, at which point that format leaves the display-only list the way 3MF did.
-- **Done when:** a format's host result matches its displayed triangle count and bounding box — per format.
-- **Out of scope:** materials, textures and animation.
-
 #### 5. Platform probes {#platform-probes}
 
 | ID | Item | Needs | Why here |
@@ -291,9 +268,7 @@ None of these depends on another's result.
 | 5.1 | Multilingual user interface | CI with VS Code download | Partial; step 2 is the remaining gate |
 | 5.2 | Inline 3D preview as an MCP App resource | two MCP-App hosts | Host support is the unknown |
 | 5.3 | Part rename and delete events for embedders | KKSS's check | This repo's half shipped; the carry-over check is the sibling's |
-| 5.4 | On-canvas parameter handles | — | Per-op anchors are the remaining design |
 | 5.5 | One design layer shared with VSCode-MDPA-Preview and KKSS | sibling PRs | Three copies of the tokens exist; adoption is cross-repo |
-| 5.6 | Large-assembly rendering | an integrated GPU | The fps gate cannot be measured under software rendering |
 
 ##### 5.1 Multilingual user interface {#multilingual-user-interface}
 
@@ -357,23 +332,6 @@ None of these depends on another's result.
 - **Done when:** KKSS confirms rename/delete are distinguishable end to end against the shipped ids.
 - **Out of scope:** any knowledge of the embedder's case format here.
 
-##### 5.4 On-canvas parameter handles {#on-canvas-parameter-handles}
-
-*Area: Interface.*
-
-- **Hypothesis:** a drag handle on the model edits *an existing op field or variable* (an extrude's length, a fillet's radius, a shell's thickness, a hole's depth, a pattern's spacing), with a value box beside it. It can stay responsive without becoming a sketcher.
-- **Evidence today:**
-  - The transform gizmo is the precedent. It is a live preview on a geometry-free proxy, it stays in sync with the form fields, and only Apply commits.
-  - The op preview is a speculative replay with its own `::oppreview` cache key, debounced about 250 ms.
-  - SolidCraft ships handles with automatic join or cut for extrude, fillet, shell, hole depth, move, pattern spacing and revolve.
-- **Probe result (2026-12-15, `scripts/probe/examples/kernel-oppreview55.ts`): the kernel-replay route is borderline.** Preview round trips (`loadBRepCachedForDocument` with the preview key): warm medians 97–111 ms regardless of the edited op's position (first call per key ~350–400 ms) — the 100 ms budget is met only marginally and position-independently (tessellation + transfer dominate, not replay length). With the existing coalescing scheduler that is a ~10 Hz following handle: usable, not "follows the mouse".
-- **Handles shipped for the extrude length (2026-12-15) via the gizmo route, superseding the kernel-preview assumption above.** The drag never replays: like the transform gizmo, the knob is a proxy preview (shaft + knob at the selected profile centre + `dir`×length, scene-resident, outside the pickable model), the pointer ray's closest-point parameter on the axis (`src/webview/handleDrag.ts`) writes the form's `length` field per step, grid snap rounds the shared value once, a value box tracks the knob during the drag, and Apply commits through the existing form path. Measured in the real viewer (`scripts/probe/examples/handle55.mjs`, CDP mouse on the bull fixture): a continuous drag produced 26 field updates tracking the mouse (max gap 21 ms at CDP cadence, 4 ms poll — the handler is synchronous O(1) math), the value box showed/hid with the drag, and Apply posted `extrude` with exactly the final field value; picking exactness is pinned by unit tests (axis parameter exact to 1e-9, parallel-ray refusal) and the knob only grabs within its radius (discovery drags elsewhere orbited).
-- **What is left:** handles for the remaining length-along-axis fields — fillet radius, hole depth, shell thickness, pattern spacing. Their anchors/axes are per-op design, not one shared line, so each is its own small decision against the shipped extrude contract (proxy preview, field write per step, Apply commits, Escape cancels, a variable-bound field edits the variable with a confirmation, snap to the grid step).
-- **Show what a drag will change.** Borrow the [FElupe Studio model browser’s](https://github.com/adtzlr/felupe-studio/blob/main/docs/guide.md) right-aligned detail for the active operation. For a hole driven by a depth variable, show the variable name in the row and the proposed depth with units beside the handle. Before confirming a shared variable change, list the other operations that reference it. Let the user focus a row to inspect the full binding without changing the pending value. Keep the same information available from the keyboard through the form.
-- **Check a shared edit:** bind two hole depths to one variable. Drag one handle and cancel. Both depths and the sidecar must remain unchanged. Repeat and confirm, then verify both depths after replay and restore both with one undo. This uses the existing variable edit path.
-- **Done when:** each remaining field either has a handle on the shipped contract or a recorded reason it stays form-only.
-- **Out of scope:** handles that create geometry, which would be sketching (see [Rejected scope](#rejected-scope)), and handles on ops below the save point.
-
 ##### 5.5 One design layer shared with VSCode-MDPA-Preview and KKSS {#shared-design-layer}
 
 *Area: Interface, Platform, Ecosystem. Cross-repository: the sibling's roadmap carries the same item; KKSS consumes the result in `kkss-ui.css`.*
@@ -388,21 +346,6 @@ None of these depends on another's result.
 - **First visual comparison:** use the [FElupe Studio tree and viewport toolbar](https://github.com/adtzlr/felupe-studio/blob/main/docs/images/engine-mount.png) as a reference. In the cantilever example, align Part names on the left and muted entity counts on the right. Give the active row a tinted surface and a visible focus outline. Group view tools on a compact strip with a fine border and keep the accent for the active tool. Compare light, dark and high-contrast captures with the mesh viewer. At narrow widths truncate secondary detail first and expose the full text on focus and hover. Verify that FixedEnd and LoadFace remain distinguishable without colour.
 - **Done when:** a token change lands in all three products with one pull request each and no manual copying, and the drift gate fails on a local divergence.
 - **Out of scope:** the scene palette (`--cad-*`), which is this viewer's own, and any change to what a control does.
-
-##### 5.6 Large-assembly rendering {#large-assembly-rendering}
-
-*Area: Platform.*
-
-- **Hypothesis:** an assembly with thousands of bodies, many of them repeated instances, can stay interactive by drawing repeated components as instances, drawing small and distant bodies at reduced detail while the camera moves, and uploading geometry progressively.
-- **Evidence today:**
-  - `doc/getting-started.md` states that large assemblies are slow and nothing is streamed, with the measured ceiling recorded there.
-  - The XCAF structure is read, so which bodies are instances of one prototype is known, but each is tessellated and uploaded separately.
-- **Probe results (2026-12-15): baseline and prototype measured; the fps gate is unmeasurable here.**
-  - Baseline (`scripts/assembly-probe/run.mjs`): 5,000 synthetic box solids through the real geometry path — load-to-first-frame 537 ms; orbiting at 18 fps under headless SwiftShader; structural draw calls ~10,000 (fill + wireframe per solid, before edges/points).
-  - Instancing prototype (`scripts/assembly-probe/instancing.mjs` + `instancing-page.html`): same 5,000 boxes, one page, SwiftShader — per-mesh (shared geometry) 10,000 draws at 17–19 fps vs one `InstancedMesh` pair **2 draws** at 17–18 fps, with both the standard material (the viewer's) and a basic material, so the software ceiling is vertex/raster-bound (60k tris/frame), not submission-bound, and instancing cannot move it here. Picking is exact: raycasts return the correct `instanceId` (0/1234/2500/4999) and intersection points identical to a lone `Mesh` at the same transform (cross-check point equal to 0.001 mm).
-- **What is left:** one integrated-GPU measurement (orbit fps on real hardware, per-mesh vs instanced), then the M-sized viewer change if it pays: instanced drawing with per-instance colour and visibility, motion-time proxies, progressive upload with the first frame shown early, and the measured limits in the guide. Per-face materials/colours (Part + file face colours), explode offsets, clip planes and display-mode swaps are all keyed on per-face `Mesh` objects today, and identical-buffer grouping only helps repeated prototypes — the host currently posts each solid's tessellation separately.
-- **Decision gate:** *pass* — the synthetic assembly orbits above 30 frames per second on integrated graphics with picking still exact. *Partial* — ship instancing only for repeated prototypes. *Fail* — recorded with the measured ceiling, which goes in the guide (already there).
-- **Out of scope:** out-of-core geometry.
 
 ### 6. Strategic — multi-phase bets {#strategic-—-multi-phase-bets}
 
@@ -467,7 +410,7 @@ None of these depends on another's result.
 - **Framing that must hold:** a sketch is a named group of the existing 2-D ops on one construction plane plus a list of constraints between their points and segments (coincident, horizontal, vertical, parallel, perpendicular, tangent, equal, distance, angle, radius). Solving writes numbers back into the ops' own fields; a field that holds an expression is treated as fixed, and a constraint that would change it is reported as a conflict. The replay kernel never sees a constraint: it replays the same ops as today, so a document with constraints opens identically in a build without the solver.
 - **Phase 1 shipped (2026-12-15).** Constraints (coincident, horizontal/vertical, horizontal/vertical points, Δx/Δy/distance, equal length, fixed) live additively in the edits sidecar (`sketchConstraints`, indices into the FULL op list, tolerant parse; preserved by both `writeEdits` when omitted, `[]` clears). `solve_sketch` (revision-guarded like other edits writes) solves over `addLine`/`addPoint` points via `@salusoft89/planegcs` in the kernel worker (`src/sketchSolver.ts`, `Pipeline.solveSketch`): reports status/DOF/fully-constrained + conflicting/redundant indices by name; a clean solve writes numbers back into the ops (expression-bound components fixed, never overwritten) and persists; a conflicted solve writes nothing. `apply_edit_ops` carries the list. The Sketch constraints panel (Advanced, hidden with no constraints) lists constraints with last-solve state + a Solve button. Live-verified (`scripts/probe/examples/sketch-solve64.ts` + `mcp:smoke`): the off-geometry 10×6 rectangle solves DOF 0 anchored at its fixed corner (op0.end → [10.4, 0.3]); the 10-vs-12 Δx variant reports conflicts with ops byte-unchanged. Traps recorded in `AGENTS.md` (`difference` is param2−param1; `l_id`/`distance` field names). Phase 1 limits: one shared Z (XY-planar; plane-local solving later), line/point geometry only (arcs/circles/tangents/radius/angle are Phase 2 kinds), no dragging.
 - **What is left:**
-  - **Phase 2 (L):** click-to-place entity creation on the plane with inferred constraints, dragging (step 4 of the original probe: drag latency against the [on-canvas parameter handles](#on-canvas-parameter-handles) budget — the probe's native drag-step median was 0.22 ms, but the WASM-in-worker loop is unmeasured), trim and extend, a dimension tool that writes a variable, plane-local (non-XY) solving, and the remaining constraint kinds (arcs/circles, tangent, radius, angle).
+  - **Phase 2 (L):** click-to-place entity creation on the plane with inferred constraints, dragging (step 4 of the original probe: drag latency against the on-canvas parameter-handle budget — the probe's native drag-step median was 0.22 ms, but the WASM-in-worker loop is unmeasured), trim and extend, a dimension tool that writes a variable, plane-local (non-XY) solving, and the remaining constraint kinds (arcs/circles, tangent, radius, angle).
   - **Phase 3:** the reference-image underlay, which the Rejected scope entry tied to the existence of a sketch workflow.
 - **Decision gate for Phase 2:** *pass* — dragging stays inside the handles budget and conflicts are named as in Phase 1. *Partial* — solving works but dragging is too slow; constraints stay a table without direct manipulation. *Fail* — recorded; Phase 1 stands alone.
 - **Out of scope:** 3-D sketches and constraints between sketches and model edges beyond projected reference geometry.

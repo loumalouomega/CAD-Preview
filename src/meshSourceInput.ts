@@ -1,6 +1,7 @@
 /**
- * Host-side FE-meshing input for MESH-format sources (STL/OBJ/PLY/glTF and
- * the meshio++ formats), shared by the MCP server and the extension host.
+ * Host-side FE-meshing input for MESH-format sources (STL/OBJ/PLY/glTF, the
+ * host three.js-loader formats and the meshio++ formats), shared by the MCP
+ * server and the extension host.
  *
  * This used to be the non-B-rep half of `mcpTools.ts`'s
  * `resolveMeshInputHeadless`, reachable only headlessly. The
@@ -23,7 +24,8 @@
  * raw-file mesh.
  */
 
-import { DISPLAY_ONLY_MESH_FORMATS, displayOnlyMeshMessage, type FileRoute, type MeshParseFormat } from "./fileRouter";
+import { COMPARABLE_MESH_FORMATS, DISPLAY_ONLY_MESH_FORMATS, displayOnlyMeshMessage, type FileRoute, type MeshParseFormat } from "./fileRouter";
+import type { BakeSourceFormat } from "./meshEditBake";
 import type { MeshGenerationInput } from "./gmshService";
 import type { MeshioCompanion } from "./meshioService";
 import type { GltfExternalBuffers } from "./gltfParser";
@@ -49,7 +51,7 @@ export interface MeshSourceInputDeps {
    */
   bakeEdits?: (
     bytes: Uint8Array,
-    format: "stl" | "obj" | "ply" | "gltf",
+    format: BakeSourceFormat,
     ops: EditOp[],
     externalBuffers?: GltfExternalBuffers
   ) => Promise<{ bytes: Uint8Array; outcomes: OpOutcome[]; messages: string[] }>;
@@ -63,7 +65,7 @@ export interface MeshSourceInputDeps {
  */
 export async function bakeMeshSourceEdits(
   bytes: Uint8Array,
-  format: "stl" | "obj" | "ply" | "gltf",
+  format: BakeSourceFormat,
   ops: EditOp[],
   deps: Pick<MeshSourceInputDeps, "bakeEdits">,
   warnings: string[],
@@ -100,7 +102,7 @@ export function bakeWarnings(outcomes: OpOutcome[], messages: string[], total: n
 
 /** True for a route this module can resolve (everything but a B-rep source). */
 export function isMeshSourceRoute(route: FileRoute): boolean {
-  return route.strategy === "meshio" || route.format === "stl" || route.format === "obj" || route.format === "ply" || route.format === "gltf" || route.format === "3mf";
+  return route.strategy === "meshio" || COMPARABLE_MESH_FORMATS.has(route.format) || route.format === "3mf";
 }
 
 /**

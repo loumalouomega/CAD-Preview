@@ -20,12 +20,14 @@
 import type * as THREE from "three";
 import type { EditOp, OpOutcome } from "./editOps";
 import type { GltfExternalBuffers } from "./gltfParser";
+import { isHostThreeMeshFormat, type MeshParseFormat } from "./fileRouter";
+import { loadHostMeshObject } from "./hostMeshLoaders";
 import { applyEditsMesh } from "./webview/meshEdits";
 import { initManifoldNode } from "./webview/manifoldNode";
 import { parseMeshObject, parseGltfObject, tagMeshEntities } from "./webview/meshObject";
 import { exportModel } from "./webview/meshExporters";
 
-export type BakeSourceFormat = "stl" | "obj" | "ply" | "gltf";
+export type BakeSourceFormat = MeshParseFormat;
 export type BakeTargetFormat = "stl" | "obj" | "ply";
 
 export interface MeshEditBakeResult {
@@ -64,7 +66,11 @@ export async function bakeMeshEdits(
     await initManifoldNode();
   }
   const root: THREE.Object3D =
-    format === "gltf" ? await parseGltfObject(bytes, externalBuffers) : parseMeshObject(bytes, format);
+    format === "gltf"
+      ? await parseGltfObject(bytes, externalBuffers)
+      : isHostThreeMeshFormat(format)
+        ? loadHostMeshObject(format, bytes)
+        : parseMeshObject(bytes, format);
   tagMeshEntities(root);
   const outcomes: OpOutcome[] = [];
   const messages: string[] = [];
