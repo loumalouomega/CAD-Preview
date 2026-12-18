@@ -114,7 +114,6 @@ Read this repository at 3.41.0 beside VSCode-MDPA-Preview 5.38.0 and KKSS 2.36.0
 | Evidence | Opportunity and owner |
 | --- | --- |
 | `media/viewer.css` had duplicated redesign sections; `ui-drift-check` only informs | [One design layer shared with VSCode-MDPA-Preview and KKSS](#shared-design-layer) (5.5) — mechanism decided (generated copies), adoption is cross-repo |
-| No measured limits for large assemblies in the guide | [Large-assembly rendering](#large-assembly-rendering) (5.6) — integration decision waits on a GPU measurement |
 
 Solver-side meaning (which condition a role maps to, which element a section property feeds) stays with VSCode-MDPA-Preview: nothing here authors a boundary condition, a load or a solver setting.
 
@@ -140,7 +139,7 @@ CAD-Preview moved from `GPL-2.0-or-later` to `GPL-3.0-or-later` on 2026-09-24. B
 | Ready product work | Close the remaining item with no kernel unknown | The canonical example's cross-repo check (2.1, needs VSCode-MDPA-Preview) | Both SubModelParts populate in the sibling |
 | Geometry probes | Decide which narrowed hypotheses ship | B-rep refit rebuild (3.2) is the maintainer's call; facts through meshio++'s OpenCASCADE (3.7) needs a meshio++ release | Each probe filed with measured results and a decision |
 | Meshing remainders | Finish what partial shipments left | The physics ladder + `recommendedSize` contract (4.1, needs the MDPA/KKSS embedder half) | Ladder sizes match the tutorials' hand-picked ones |
-| Platform remainders | Close the environment-gated checks | One `--locale=es` CI run (5.1); one MCP-App host check (5.2); one integrated-GPU measurement (5.6) | Each gate decided on a real environment |
+| Platform remainders | Close the environment-gated checks | One `--locale=es` CI run (5.1); one MCP-App host check (5.2) | Each gate decided on a real environment |
 | Strategic | Remove the kernel ceiling; widen the modelling scope deliberately | Self-built OCCT WASM (6.1, unscheduled: no OCCT checkout exists); kinematic-mates scope decision (6.2); constrained-sketch Phase 2 (6.3) | The existing test suites pass unchanged against the new build; Phase 2's drag latency measured |
 
 These are outcome groupings, not release numbers. Independent small items can ship between waves; a failed probe must not block unrelated work.
@@ -241,7 +240,6 @@ None of these depends on another's result.
 | ID | Item | Needs | Why here |
 | --- | --- | --- | --- |
 | 4.1 | Physics-calibrated size presets | mesh problemtype handoff | Decides whether a physics-derived size is worth a preset; cross-repo |
-| 4.3 | Triangles for display-only formats | meshio++ readers | Five formats can be viewed and nothing else |
 
 ##### 4.1 Physics-calibrated size presets {#physics-calibrated-size-presets}
 
@@ -263,18 +261,6 @@ None of these depends on another's result.
 - **If admitted (M):** a "Size from physics…" preset source in the FE Mesh panel reading a `recommendedSize` the embedder (KKSS) hands in, the ladder as starter presets, and graded (non-uniform) `meshStructured` divisions.
 - **Out of scope:** any automatic re-meshing loop; adaptation stays explicit (Adapt to field).
 
-##### 4.3 Triangles for display-only formats {#triangles-for-display-only-formats}
-
-*Area: Formats, Parity.*
-
-- **Hypothesis:** the formats that open through three.js loaders only can also be reduced to triangles on the host, either by a meshio++ reader where one exists or by serialising the already-loaded scene from the webview, so measurement, mesh health, meshing and drawings stop refusing them.
-- **Evidence today:** `DISPLAY_ONLY_MESH_FORMATS` exists precisely to refuse those operations by name. The viewer already serialises an edited STL back to the host for other mesh sources.
-- **Probe result (2026-12-15, `scripts/probe/examples/meshio-display-formats.ts`): PARTIAL.** meshio++ 21.0 reads **3MF** (12 tris, dims 10 for the mm fixture; the inch fixture reads raw 1 with `field_data["meshio:length_unit"]` = 0.0254 m). The other five have **no reader** (`unknown or unsupported format 'dae'/'amf'/'usda'/'wrl'/'fbx'`), so the webview-serialisation fallback remains the only route for them — and it cannot serve headless tools (no webview exists there), so it stays unbuilt without a consumer.
-- **Shipped 2026-12-15 (3MF scope):** `convertToStlBoundary`/`convertToStlBoundaryWithRegions` scale a 3MF read by its declared unit to mm; headless meshing, `compare_models` and boundary `get_mass_properties`/`measure` read it marked `surfaceDerived` (inch cube volume = 25.4³ within Float32 noise). Mesh Health, Promote, Repair, drawings, printability and headless edit baking still refuse 3MF by name, and the panel Compare Models still refuses it (like every meshio-only source). The remaining five stay display-only.
-- **What is left:** a consumer for one of the five reader-less formats (Collada, AMF, USD, VRML, FBX) that justifies the webview-serialisation route for the panel tools, knowing headless tools still cannot read them; or a meshio++ reader landing upstream, at which point that format leaves the display-only list the way 3MF did.
-- **Done when:** a format's host result matches its displayed triangle count and bounding box — per format.
-- **Out of scope:** materials, textures and animation.
-
 #### 5. Platform probes {#platform-probes}
 
 | ID | Item | Needs | Why here |
@@ -283,7 +269,6 @@ None of these depends on another's result.
 | 5.2 | Inline 3D preview as an MCP App resource | two MCP-App hosts | Host support is the unknown |
 | 5.3 | Part rename and delete events for embedders | KKSS's check | This repo's half shipped; the carry-over check is the sibling's |
 | 5.5 | One design layer shared with VSCode-MDPA-Preview and KKSS | sibling PRs | Three copies of the tokens exist; adoption is cross-repo |
-| 5.6 | Large-assembly rendering | an integrated GPU | The fps gate cannot be measured under software rendering |
 
 ##### 5.1 Multilingual user interface {#multilingual-user-interface}
 
@@ -361,21 +346,6 @@ None of these depends on another's result.
 - **First visual comparison:** use the [FElupe Studio tree and viewport toolbar](https://github.com/adtzlr/felupe-studio/blob/main/docs/images/engine-mount.png) as a reference. In the cantilever example, align Part names on the left and muted entity counts on the right. Give the active row a tinted surface and a visible focus outline. Group view tools on a compact strip with a fine border and keep the accent for the active tool. Compare light, dark and high-contrast captures with the mesh viewer. At narrow widths truncate secondary detail first and expose the full text on focus and hover. Verify that FixedEnd and LoadFace remain distinguishable without colour.
 - **Done when:** a token change lands in all three products with one pull request each and no manual copying, and the drift gate fails on a local divergence.
 - **Out of scope:** the scene palette (`--cad-*`), which is this viewer's own, and any change to what a control does.
-
-##### 5.6 Large-assembly rendering {#large-assembly-rendering}
-
-*Area: Platform.*
-
-- **Hypothesis:** an assembly with thousands of bodies, many of them repeated instances, can stay interactive by drawing repeated components as instances, drawing small and distant bodies at reduced detail while the camera moves, and uploading geometry progressively.
-- **Evidence today:**
-  - `doc/getting-started.md` states that large assemblies are slow and nothing is streamed, with the measured ceiling recorded there.
-  - The XCAF structure is read, so which bodies are instances of one prototype is known, but each is tessellated and uploaded separately.
-- **Probe results (2026-12-15): baseline and prototype measured; the fps gate is unmeasurable here.**
-  - Baseline (`scripts/assembly-probe/run.mjs`): 5,000 synthetic box solids through the real geometry path — load-to-first-frame 537 ms; orbiting at 18 fps under headless SwiftShader; structural draw calls ~10,000 (fill + wireframe per solid, before edges/points).
-  - Instancing prototype (`scripts/assembly-probe/instancing.mjs` + `instancing-page.html`): same 5,000 boxes, one page, SwiftShader — per-mesh (shared geometry) 10,000 draws at 17–19 fps vs one `InstancedMesh` pair **2 draws** at 17–18 fps, with both the standard material (the viewer's) and a basic material, so the software ceiling is vertex/raster-bound (60k tris/frame), not submission-bound, and instancing cannot move it here. Picking is exact: raycasts return the correct `instanceId` (0/1234/2500/4999) and intersection points identical to a lone `Mesh` at the same transform (cross-check point equal to 0.001 mm).
-- **What is left:** one integrated-GPU measurement (orbit fps on real hardware, per-mesh vs instanced), then the M-sized viewer change if it pays: instanced drawing with per-instance colour and visibility, motion-time proxies, progressive upload with the first frame shown early, and the measured limits in the guide. Per-face materials/colours (Part + file face colours), explode offsets, clip planes and display-mode swaps are all keyed on per-face `Mesh` objects today, and identical-buffer grouping only helps repeated prototypes — the host currently posts each solid's tessellation separately.
-- **Decision gate:** *pass* — the synthetic assembly orbits above 30 frames per second on integrated graphics with picking still exact. *Partial* — ship instancing only for repeated prototypes. *Fail* — recorded with the measured ceiling, which goes in the guide (already there).
-- **Out of scope:** out-of-core geometry.
 
 ### 6. Strategic — multi-phase bets {#strategic-—-multi-phase-bets}
 

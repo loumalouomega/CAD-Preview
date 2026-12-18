@@ -31,10 +31,7 @@ import { enumerateEdges } from "./edgeEnumeration";
 import { tessellateByGroup } from "./meshExtract";
 import { tessellationParamsFor, type TessellationQuality } from "./tessellationQuality";
 import { weldTriangleSoup, type WeldedMesh } from "./meshComponents";
-import { parseStl } from "./stlParser";
-import { parseObj } from "./objParser";
-import { parsePly } from "./plyParser";
-import { parseGltf } from "./gltfParser";
+import { parseToWeldedMesh } from "./meshParse";
 import { silhouetteEdges } from "./silhouetteEdges";
 import { silhouetteSvg, layeredSilhouetteSvg, scalePositions, type Vec3, type DimensionSource } from "./svgSilhouette";
 import { silhouetteDxf, polylinesDxf, layeredDxf } from "./dxfSilhouette";
@@ -193,18 +190,8 @@ export function weldedMeshFromTessellation(
 }
 
 function meshFromSource(source: CompareSource): WeldedMesh {
-  switch (source.kind) {
-    case "stl":
-      return weldTriangleSoup(parseStl(source.bytes));
-    case "obj":
-      return parseObj(source.bytes);
-    case "ply":
-      return parsePly(source.bytes);
-    case "gltf":
-      return parseGltf(source.bytes, source.externalBuffers);
-    default:
-      throw new Error(`Unsupported source kind for SVG silhouette export: ${(source as { kind: string }).kind}`);
-  }
+  if (source.kind === "brep") throw new Error("meshFromSource expects a mesh-format CompareSource.");
+  return parseToWeldedMesh(source.bytes, source.kind, source.externalBuffers);
 }
 
 /** Bbox diagonal of a flat position soup — the glyph-sizing reference. */

@@ -12,7 +12,10 @@ import { DEFAULT_VIEWS, type RenderImage } from "./renderService";
 import type { KernelClient } from "./kernelClient";
 
 const COMPARE_FILTER = {
-  "STEP / IGES / BREP / CSG / SCAD / STL / OBJ / PLY / glTF": ["step", "stp", "iges", "igs", "brep", "csg", "scad", "stl", "obj", "ply", "gltf", "glb"],
+  "STEP / IGES / BREP / CSG / SCAD / STL / OBJ / PLY / glTF / Collada / AMF / USD / VRML / FBX": [
+    "step", "stp", "iges", "igs", "brep", "csg", "scad", "stl", "obj", "ply", "gltf", "glb",
+    "dae", "amf", "usd", "usda", "usdc", "usdz", "wrl", "fbx",
+  ],
 };
 
 async function pickCompareFile(title: string): Promise<vscode.Uri | undefined> {
@@ -29,7 +32,7 @@ async function pickCompareFile(title: string): Promise<vscode.Uri | undefined> {
  * when the file's format isn't compare-able at all (only the meshio-only
  * formats now: they never expose a triangle array to JS, so there is no
  * host-side geometry to independently derive centroids/volumes from without a
- * webview; STEP/IGES/BREP/CSG/SCAD/STL/OBJ/PLY/glTF are all supported — SCAD
+ * webview; STEP/IGES/BREP/CSG/SCAD/STL/OBJ/PLY/glTF/Collada/AMF/USD/VRML/FBX are all supported — SCAD
  * converts via the user-installed openscad binary first, and a missing
  * binary degrades to the same `{source: undefined}` shape with the install
  * hint as its warning). */
@@ -42,7 +45,7 @@ async function resolveCompareSource(uri: vscode.Uri, decodeGltf: (bytes: Uint8Ar
       source: undefined,
       warning: DISPLAY_ONLY_MESH_FORMATS.has(route?.format as CadFormat)
         ? `${name}: ${displayOnlyMeshMessage(route!.format, "Compare Models")}`
-        : `${name}: unsupported format for Compare Models (STEP/IGES/BREP/CSG/SCAD/STL/OBJ/PLY/glTF only).`,
+        : `${name}: unsupported format for Compare Models (STEP/IGES/BREP/CSG/SCAD and host-parseable mesh formats only).`,
     };
   }
   const rawBytes = await vscode.workspace.fs.readFile(uri);
@@ -95,7 +98,7 @@ async function resolveCompareSource(uri: vscode.Uri, decodeGltf: (bytes: Uint8Ar
     );
     return { source: { kind: "gltf", bytes, externalBuffers }, warning };
   }
-  return { source: { kind: meshFormat as "stl" | "obj" | "ply", bytes }, warning };
+  return { source: { kind: meshFormat as MeshParseFormat, bytes }, warning };
 }
 
 /**
@@ -105,7 +108,7 @@ async function resolveCompareSource(uri: vscode.Uri, decodeGltf: (bytes: Uint8Ar
  * skipping straight to picking B), diffs them via `modelDiffHost.ts`'s
  * `compareModels()`, and renders the result in a standalone webview panel
  * mirroring `whatsNew.ts`'s precedent. STEP/IGES/BREP/CSG (edits baked in) and
- * STL/OBJ/PLY/glTF (raw file bytes — no host-side mesh edit engine to bake
+ * STL/OBJ/PLY/glTF/Collada/AMF/USD/VRML/FBX (raw file bytes — the panel does not bake mesh edits
  * edits with) are supported, in any combination; meshio-only formats are
  * rejected with a clear message rather than crashing, matching this
  * feature's original B-rep-only graceful-skip convention (see AGENTS.md's

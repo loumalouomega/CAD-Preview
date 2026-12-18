@@ -3908,7 +3908,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
             throw new Error(
               route && route.strategy === "three"
                 ? displayOnlyMeshMessage(route.format, "a mesh healability check")
-                : "Mesh healability check requires an STL/OBJ/PLY/glTF source."
+                : "Mesh healability check requires a host-parseable mesh source (STL/OBJ/PLY/glTF/Collada/AMF/USD/VRML/FBX)."
             );
           }
           const bytes = await vscode.workspace.fs.readFile(document.uri);
@@ -4038,7 +4038,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
             throw new Error(
               route && route.strategy === "three"
                 ? displayOnlyMeshMessage(route.format, "region fitting")
-                : "Region fitting requires an STL/OBJ/PLY/glTF source."
+                : "Region fitting requires a host-parseable mesh source (STL/OBJ/PLY/glTF/Collada/AMF/USD/VRML/FBX)."
             );
           }
           const bytes = await vscode.workspace.fs.readFile(document.uri);
@@ -5386,7 +5386,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
         message:
           route.strategy === "three"
             ? displayOnlyMeshMessage(route.format, "Promote to B-rep")
-            : "Promote to B-rep requires an STL/OBJ/PLY/glTF source.",
+            : "Promote to B-rep requires a host-parseable mesh source (STL/OBJ/PLY/glTF/Collada/AMF/USD/VRML/FBX).",
       });
       return;
     }
@@ -5446,7 +5446,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
         message:
           route.strategy === "three"
             ? displayOnlyMeshMessage(route.format, "Fit to CAD")
-            : "Fit to CAD requires an STL/OBJ/PLY/glTF source.",
+            : "Fit to CAD requires a host-parseable mesh source (STL/OBJ/PLY/glTF/Collada/AMF/USD/VRML/FBX).",
       });
       return;
     }
@@ -5614,7 +5614,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
         message:
           route.strategy === "three"
             ? displayOnlyMeshMessage(route.format, "Repair (robust)")
-            : "Repair (robust) requires an STL/OBJ/PLY/glTF source.",
+            : "Repair (robust) requires a host-parseable mesh source (STL/OBJ/PLY/glTF/Collada/AMF/USD/VRML/FBX).",
       });
       return;
     }
@@ -5873,7 +5873,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
         message:
           route.strategy === "three"
             ? displayOnlyMeshMessage(route.format, `a ${label} silhouette export`)
-            : `Silhouette ${label} export requires a STEP/IGES/BREP/CSG/SCAD or STL/OBJ/PLY/glTF source.`,
+            : `Silhouette ${label} export requires a STEP/IGES/BREP/CSG/SCAD or host-parseable mesh source.`,
       });
       return;
     }
@@ -5915,7 +5915,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
             ? { kind: "brep", bytes, format: src.format as Extract<CadFormat, "step" | "iges" | "brep" | "csg">, ops: replayTail(ops, bakedThrough) }
             : route.format === "gltf"
               ? { kind: "gltf", bytes, externalBuffers: await resolveGltfBuffersFor(uri, route.format, bytes, this.decodeGltf) }
-              : { kind: route.format as "stl" | "obj" | "ply", bytes };
+              : { kind: route.format as MeshParseFormat, bytes };
         const result = await this.docPipeline(uri).exportSvgSilhouette(this.context.extensionPath, source, {
           direction: picked.direction,
           up: picked.up,
@@ -5959,7 +5959,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
         message:
           route.strategy === "three"
             ? displayOnlyMeshMessage(route.format, "a drawing sheet export")
-            : "Drawing sheet export requires a STEP/IGES/BREP/CSG/SCAD or STL/OBJ/PLY/glTF source.",
+            : "Drawing sheet export requires a STEP/IGES/BREP/CSG/SCAD or host-parseable mesh source.",
       });
       return;
     }
@@ -6031,7 +6031,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
             ? { kind: "brep", bytes, format: src.format as Extract<CadFormat, "step" | "iges" | "brep" | "csg">, ops: replayTail(ops, bakedThrough) }
             : route.format === "gltf"
               ? { kind: "gltf", bytes, externalBuffers: await resolveGltfBuffersFor(uri, route.format, bytes, this.decodeGltf) }
-              : { kind: route.format as "stl" | "obj" | "ply", bytes };
+              : { kind: route.format as MeshParseFormat, bytes };
         const result = await this.docPipeline(uri).exportDrawingSheet(this.context.extensionPath, source, {
           views: settings.views.map((view) => {
             const cut = settings.viewSections.find((s) => s.view === view.name);

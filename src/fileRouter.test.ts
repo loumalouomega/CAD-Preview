@@ -197,34 +197,16 @@ describe("display-only mesh formats", () => {
     }
   });
 
-  it("3MF is display-only and never host-comparable", () => {
-    expect(DISPLAY_ONLY_MESH_FORMATS.has("3mf")).toBe(true);
+  it("3MF is the only remaining display-only format and never host-comparable", () => {
+    expect([...DISPLAY_ONLY_MESH_FORMATS]).toEqual(["3mf"]);
     expect(COMPARABLE_MESH_FORMATS.has("3mf")).toBe(false);
   });
 
-  it("Collada is display-only and never host-comparable", () => {
-    expect(DISPLAY_ONLY_MESH_FORMATS.has("dae")).toBe(true);
-    expect(COMPARABLE_MESH_FORMATS.has("dae")).toBe(false);
-  });
-
-  it("AMF is display-only and never host-comparable", () => {
-    expect(DISPLAY_ONLY_MESH_FORMATS.has("amf")).toBe(true);
-    expect(COMPARABLE_MESH_FORMATS.has("amf")).toBe(false);
-  });
-
-  it("USD is display-only and never host-comparable", () => {
-    expect(DISPLAY_ONLY_MESH_FORMATS.has("usd")).toBe(true);
-    expect(COMPARABLE_MESH_FORMATS.has("usd")).toBe(false);
-  });
-
-  it("VRML is display-only and never host-comparable", () => {
-    expect(DISPLAY_ONLY_MESH_FORMATS.has("wrl")).toBe(true);
-    expect(COMPARABLE_MESH_FORMATS.has("wrl")).toBe(false);
-  });
-
-  it("FBX is display-only and never host-comparable", () => {
-    expect(DISPLAY_ONLY_MESH_FORMATS.has("fbx")).toBe(true);
-    expect(COMPARABLE_MESH_FORMATS.has("fbx")).toBe(false);
+  it("the host three.js-loader formats are host-comparable and no longer display-only", () => {
+    for (const format of ["dae", "amf", "usd", "wrl", "fbx"] as const) {
+      expect(COMPARABLE_MESH_FORMATS.has(format), format).toBe(true);
+      expect(DISPLAY_ONLY_MESH_FORMATS.has(format), format).toBe(false);
+    }
   });
 
   it("the refusal names the format and the action", () => {

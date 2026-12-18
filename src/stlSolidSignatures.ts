@@ -15,6 +15,16 @@ import type { SolidSignature } from "./modelDiff";
 export function extractStlSolidSignatures(bytes: Uint8Array): { signatures: SolidSignature[]; diagonal: number } {
   const soup = parseStl(bytes);
   const { positions, indices } = weldTriangleSoup(soup);
+  return extractWeldedSolidSignatures(positions, indices);
+}
+
+/** The shared signature extraction over an already-welded `{positions,
+ * indices}` mesh. Used by the STL path and by the host three.js-loader formats
+ * (Collada/AMF/USD/VRML/FBX), whose `parseToWeldedMesh` already welded. */
+export function extractWeldedSolidSignatures(
+  positions: Float32Array,
+  indices: Uint32Array
+): { signatures: SolidSignature[]; diagonal: number } {
   const components = connectedComponents(indices);
 
   const wholeTriangles = Array.from({ length: Math.floor(indices.length / 3) }, (_, i) => i);
