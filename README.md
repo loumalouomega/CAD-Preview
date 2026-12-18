@@ -2,10 +2,9 @@
 
 [![CI](https://github.com/loumalouomega/CAD-Preview/actions/workflows/ci.yml/badge.svg)](https://github.com/loumalouomega/CAD-Preview/actions/workflows/ci.yml) [![Docs](https://img.shields.io/badge/docs-online-blue)](https://loumalouomega.github.io/CAD-Preview/) [![VS Code Engine](https://img.shields.io/badge/VS%20Code-%5E1.80-blue?logo=visualstudiocode)](https://code.visualstudio.com/) [![Three.js](https://img.shields.io/badge/Three.js-r160-black?logo=threedotjs)](https://threejs.org/) [![OpenCascade.js](https://img.shields.io/badge/OpenCascade.js-1.x-orange)](https://ocjs.org/) [![License](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](LICENSE) [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-blue?logo=typescript)](https://www.typescriptlang.org/) [![Rust](https://img.shields.io/badge/Rust-WASM-orange?logo=rust)](https://www.rust-lang.org/)
 
-<div style="display: flex; justify-content: space-around; align-items: flex-start;">
-  <img src="https://raw.githubusercontent.com/loumalouomega/CAD-Preview/master/images/cad_preview.png" alt="CAD Preview" style="width: 48%;">
-  <img src="https://raw.githubusercontent.com/loumalouomega/CAD-Preview/master/images/mesh_generation.png" alt="Mesh Generation" style="width: 48%;">
-</div>
+[![Sketch a rectangle, extrude it into a solid, and shell it to form an enclosure in CAD-Preview.](images/workflow.gif)](https://loumalouomega.github.io/CAD-Preview/tutorials/enclosure)
+
+[Follow the enclosure tutorial](https://loumalouomega.github.io/CAD-Preview/tutorials/enclosure) · [CAD preview](images/cad_preview.png) · [Mesh generation](images/mesh_generation.png)
 
 A Visual Studio Code extension that previews and edits 3D CAD and mesh files directly in the editor. Open a supported file and CAD-Preview renders an interactive 3D view (orbit / pan / zoom); every edit persists to sidecars beside the source, and the source itself is written only by an explicit, confirmed save (Ctrl+S on a dirty tab, or an Export/Save-in-place pick).
 
