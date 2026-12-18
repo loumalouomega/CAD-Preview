@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import * as THREE from "three";
-import { axisParamForRay, snapHandleLength, formatHandleValue } from "./handleDrag";
+import { axisParamForRay, snapHandleLength, formatHandleValue, formatHandleBox, inspectNumericField } from "./handleDrag";
 
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
@@ -57,5 +57,36 @@ describe("formatHandleValue", () => {
     expect(formatHandleValue(12.34567)).toBe("12.346");
     expect(formatHandleValue(-4)).toBe("-4");
     expect(formatHandleValue(Infinity)).toBe("—");
+  });
+});
+
+describe("inspectNumericField", () => {
+  const vars = { depth: 12, width: 4 };
+  it("classifies literals, including decimal comma normalization", () => {
+    expect(inspectNumericField("10", vars)).toEqual({ rawText: "10", value: 10, kind: "literal" });
+    expect(inspectNumericField("1,5", vars)).toEqual({ rawText: "1,5", value: 1.5, kind: "literal" });
+    expect(inspectNumericField("", vars)).toEqual({ rawText: "", value: null, kind: "literal" });
+  });
+  it("recognizes a single variable reference as variable-bound", () => {
+    expect(inspectNumericField("depth", vars)).toEqual({
+      rawText: "depth", value: 12, kind: "variable", variable: "depth", expression: "depth",
+    });
+    // Whitespace is trimmed for the rawText snapshot and classification.
+    expect(inspectNumericField("  depth ", vars).variable).toBe("depth");
+  });
+  it("keeps compound expressions as expression-bound and reports invalid ones with a null value", () => {
+    expect(inspectNumericField("2*depth", vars)).toMatchObject({
+      value: 24, kind: "expression", expression: "2*depth",
+    });
+    expect(inspectNumericField("unknownVar", vars)).toMatchObject({ value: null, kind: "expression" });
+    expect(inspectNumericField("1,5+2", vars)).toMatchObject({ value: null, kind: "expression" });
+  });
+});
+
+describe("formatHandleBox", () => {
+  it("shows label, value, unit and a pending binding proposal", () => {
+    expect(formatHandleBox("Depth", 12.5, "mm")).toBe("Depth 12.5 mm");
+    expect(formatHandleBox("Depth", 12, "mm", { rawText: "d", kind: "variable" })).toBe("Depth 12 mm (d → apply to confirm)");
+    expect(formatHandleBox("", 3, "")).toBe("3");
   });
 });

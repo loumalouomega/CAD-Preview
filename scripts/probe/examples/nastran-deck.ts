@@ -22,6 +22,10 @@
  *   - `box-wedge.bdf`       — the same box as two 6-node CPENTA (volume 24).
  *   - `plate-shell.bdf`     — a flat shell of two CQUAD4 and one CTRIA3: extent 6 x 3 x 0,
  *                             surface area 15, no volume.
+ *   - `solid-bending.bdf`   — a real MSC.Nastran/MSC.Patran 13.1.116 deck (pyNastran
+ *                             BSD fixture): 1 x 2 x 3 tetrahedral solid, volume 6,
+ *                             124 boundary facets; independent volume is the
+ *                             analytic box 1*2*3 (and the 186-tet sum).
  *
  * Exits 1 on any mismatch. (A count-only check would pass a unit box.)
  */
@@ -50,6 +54,7 @@ const EXPECTED: Expectation[] = [
   { file: "box-hex.bdf", extent: [2, 3, 4], volume: 24 },
   { file: "box-wedge.bdf", extent: [2, 3, 4], volume: 24 },
   { file: "plate-shell.bdf", extent: [6, 3, 0], volume: 0, area: 15 },
+  { file: "solid-bending.bdf", extent: [1, 2, 3], volume: 6, facets: 124 },
 ];
 
 const TOL = 1e-6;

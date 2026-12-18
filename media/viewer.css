@@ -3599,6 +3599,66 @@ label.mass-marker-toggle { justify-content: flex-start; align-items: center; gap
   margin-top: 2px;
 }
 
+/* Variable-/expression-bound numeric field: focusable "= expr" badge (a handle
+ * drag shows its pending proposal here without overwriting the expression). */
+.compose-binding {
+  flex-shrink: 0;
+  max-width: 48%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0 2px;
+  font-size: var(--ui-fs-label);
+  font-style: italic;
+  opacity: 0.72;
+  border-radius: var(--ui-r-xs);
+}
+.compose-binding[hidden] { display: none; }
+.compose-binding:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder, #007fd4);
+  opacity: 1;
+}
+
+/* Inline confirmation for a handle drag that would change a variable or
+ * replace a bound expression; rendered beneath the field row. */
+.param-handle-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 2px 0 4px;
+  padding: 5px 6px;
+  border: 1px solid var(--vscode-widget-border, #454545);
+  border-radius: var(--ui-r-xs);
+  background: var(--vscode-editorWidget-background, #252526);
+  color: var(--vscode-editorWidget-foreground, #ccc);
+  font-size: var(--ui-fs-label);
+}
+.param-confirm-title { font-weight: 600; }
+.param-confirm-message { opacity: 0.86; line-height: 1.3; }
+.param-confirm-caption { opacity: 0.7; }
+.param-confirm-refs { display: flex; flex-direction: column; gap: 1px; }
+.param-confirm-ref {
+  padding: 0 3px;
+  border-radius: var(--ui-r-xs);
+  font-family: var(--vscode-editor-font-family, monospace);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.param-confirm-ref:focus-visible,
+.param-confirm-ref:focus {
+  outline: 1px solid var(--vscode-focusBorder, #007fd4);
+  background: var(--vscode-list-hoverBackground, rgba(255, 255, 255, 0.06));
+}
+.param-confirm-actions { margin-bottom: 0; flex-wrap: wrap; }
+.param-handle-confirm .param-confirm-cancel {
+  color: var(--vscode-button-secondaryForeground, #fff);
+  background: var(--vscode-button-secondaryBackground, #3a3d41);
+}
+.param-handle-confirm .param-confirm-cancel:hover {
+  background: var(--vscode-button-secondaryHoverBackground, #45494e);
+}
+
 .compose-hint {
   font-size: var(--ui-fs-label);
   opacity: 0.6;

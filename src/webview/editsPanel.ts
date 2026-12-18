@@ -5,6 +5,7 @@ import type { OpBucket } from "../opBuckets";
 import { bucketSummary } from "../opBuckets";
 import { evalExpr } from "../paramExpr";
 import { normalizeDecimalComma } from "../localeNumber";
+import { inspectNumericField, type NumericFieldBinding } from "./handleDrag";
 import { profilePlacementFromPlane } from "../planeFrame";
 import { OP_CATALOG, describeOp, type CatalogCategory, type PanelOpId } from "./opCatalog";
 import { QUERYABLE_PANEL_FORMS, catalogLocation, allCatalogEntries } from "./opCatalog";
@@ -345,6 +346,9 @@ export class EditsPanel {
   private pendingExprs: ExprMap = {};
   /** Evaluation failures collected during the current apply click (abort the apply). */
   private pendingErrors: string[] = [];
+  /** Proposed handle values shown beside a variable-/expression-bound field
+   * while a drag is pending confirmation; cleared on confirm/cancel. */
+  private bindingProposals = new Map<string, string>();
 
   private readonly cb: EditsPanelCallbacks;
 
@@ -397,6 +401,7 @@ export class EditsPanel {
    * The wiring calls this on load and after every variable change. */
   setVariables(values: Record<string, number>): void {
     this.variableValues = values;
+    this.refreshFieldBindings();
   }
 
   private planesList: ConstructionPlane[] = [];
@@ -1272,6 +1277,7 @@ export class EditsPanel {
     // form (never per-field wiring). Point-list add/remove buttons change the
     // draft without an `input` event, so they get a click hook too.
     this.paramsEl.addEventListener("input", () => {
+      this.refreshFieldBindings();
       if (this.draftReader) this.cb.onPreviewDraftChanged();
     });
     this.paramsEl.addEventListener("click", (e) => {
@@ -1344,6 +1350,8 @@ export class EditsPanel {
     const f = this.paramsEl;
     f.innerHTML = "";
     this.pendingApplyRow = null;
+    this.bindingProposals.clear();
+    this.clearHandleConfirm();
     const id = this.activeOp;
     if (!id) return;
 
@@ -2035,6 +2043,7 @@ export class EditsPanel {
       this.pendingApplyRow = null;
     }
     this.wrapFormInHeader(id, f);
+    this.refreshFieldBindings();
     // A freshly-opened form previews immediately from its default field
     // values — opening "Box" shows the default box before anything is typed.
     if (this.draftReader) this.cb.onPreviewDraftChanged();
@@ -2622,9 +2631,172 @@ export class EditsPanel {
     row.appendChild(span);
     const input = this.numericInput();
     input.dataset.name = name;
+    input.dataset.fieldLabel = label;
     input.value = String(def);
     row.appendChild(input);
+    // Binding readout for a variable-/expression-bound field: focusable without
+    // editing anything, so a pending drag proposal can be inspected from the
+    // keyboard (roadmap "On-canvas parameter handles"). Hidden for literals.
+    const binding = document.createElement("span");
+    binding.className = "compose-binding";
+    binding.dataset.bindingFor = name;
+    binding.tabIndex = 0;
+    binding.hidden = true;
+    row.appendChild(binding);
     return row;
+  }
+
+  /** Refreshes every numeric field's `= expr` binding badge from its CURRENT
+   * text and the variable table (plus any pending handle proposal). */
+  private refreshFieldBindings(): void {
+    for (const el of this.paramsEl.querySelectorAll<HTMLElement>(".compose-binding[data-binding-for]")) {
+      const name = el.dataset.bindingFor;
+      if (!name) continue;
+      const input = this.paramsEl.querySelector<HTMLInputElement>(`input[data-name="${name}"]`);
+      if (!input) continue;
+      const info = inspectNumericField(input.value, this.variableValues);
+      const proposal = this.bindingProposals.get(name);
+      const label = input.dataset.fieldLabel ?? name;
+      if (info.kind === "literal") {
+        el.hidden = true;
+        el.textContent = "";
+        el.removeAttribute("title");
+        el.removeAttribute("aria-label");
+        delete el.dataset.bindingKind;
+        delete el.dataset.variable;
+        continue;
+      }
+      el.hidden = false;
+      el.dataset.bindingKind = info.kind;
+      if (info.kind === "variable" && info.variable) el.dataset.variable = info.variable;
+      else delete el.dataset.variable;
+      el.textContent = proposal
+        ? `= ${info.rawText} → ${proposal}`
+        : `= ${info.rawText}`;
+      el.title =
+        info.kind === "variable"
+          ? `Bound to variable ${info.variable ?? info.rawText}${proposal ? ` — proposed ${proposal}` : ""} (current value ${info.value ?? "—"} mm). A handle drag proposes changing the variable and asks for confirmation; focus here to inspect without changing anything.`
+          : `Bound to expression ${info.rawText}${proposal ? ` — proposed ${proposal}` : ""} (current value ${info.value ?? "—"} mm). A handle drag asks before replacing the expression with a literal.`;
+      el.setAttribute("aria-label", `${label} binding ${el.textContent}`);
+    }
+  }
+
+  /** Shows a proposed drag value beside a bound field without changing the
+   * field's expression text. */
+  setBindingProposal(name: string, text: string): void {
+    this.bindingProposals.set(name, text);
+    this.refreshFieldBindings();
+  }
+
+  /** Drops one field's pending proposal (confirm or cancel). */
+  clearBindingProposal(name: string): void {
+    if (!this.bindingProposals.delete(name)) return;
+    this.refreshFieldBindings();
+  }
+
+  /** Drops every pending proposal (form switch / cancel). */
+  clearBindingProposals(): void {
+    if (this.bindingProposals.size === 0) return;
+    this.bindingProposals.clear();
+    this.refreshFieldBindings();
+  }
+
+  /** Side-effect-free binding classification for a numeric field (handle attach
+   * / drag): literal, single variable, or compound expression. */
+  inspectNumField(name: string): NumericFieldBinding | null {
+    const input = this.paramsEl.querySelector<HTMLInputElement>(`input[data-name="${name}"]`);
+    if (!input) return null;
+    return inspectNumericField(input.value, this.variableValues);
+  }
+
+  /** True while a captured face terminator makes the form's typed length unused
+   * (Extrude / Drill) — callers hide the length handle instead of showing a
+   * knob whose field Apply ignores. */
+  isTerminatorCaptured(): boolean {
+    return this.terminator !== null;
+  }
+
+  /**
+   * Inline confirmation row for a drag that would change a variable or replace
+   * an expression. Rendered right under the field row; the list of referencing
+   * operations is keyboard-focusable (inspect only) and Escape cancels.
+   */
+  showHandleConfirm(opts: {
+    field: string;
+    title: string;
+    message: string;
+    refs: Array<{ text: string; title?: string }>;
+    confirmLabel: string;
+    onConfirm: () => void;
+    onCancel: () => void;
+  }): void {
+    this.clearHandleConfirm();
+    const input = this.paramsEl.querySelector<HTMLInputElement>(`input[data-name="${opts.field}"]`);
+    const panel = document.createElement("div");
+    panel.className = "param-handle-confirm";
+    panel.dataset.field = opts.field;
+    panel.setAttribute("role", "group");
+    panel.setAttribute("aria-label", opts.title);
+    const title = document.createElement("div");
+    title.className = "param-confirm-title";
+    title.textContent = opts.title;
+    const message = document.createElement("div");
+    message.className = "param-confirm-message";
+    message.textContent = opts.message;
+    panel.append(title, message);
+    if (opts.refs.length > 0) {
+      const caption = document.createElement("div");
+      caption.className = "param-confirm-caption";
+      caption.textContent = "Referenced by:";
+      const list = document.createElement("div");
+      list.className = "param-confirm-refs";
+      list.setAttribute("role", "list");
+      for (const ref of opts.refs) {
+        const row = document.createElement("div");
+        row.className = "param-confirm-ref";
+        row.tabIndex = 0;
+        row.setAttribute("role", "listitem");
+        row.textContent = ref.text;
+        if (ref.title) row.title = ref.title;
+        list.appendChild(row);
+      }
+      panel.append(caption, list);
+    }
+    const actions = document.createElement("div");
+    actions.className = "compose-row param-confirm-actions";
+    const confirm = document.createElement("button");
+    confirm.type = "button";
+    confirm.className = "compose-apply param-confirm-confirm";
+    confirm.textContent = opts.confirmLabel;
+    const cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.className = "compose-apply param-confirm-cancel";
+    cancel.textContent = "Cancel";
+    const settle = (ok: boolean) => {
+      panel.remove();
+      if (ok) opts.onConfirm();
+      else opts.onCancel();
+      input?.focus();
+    };
+    confirm.addEventListener("click", () => settle(true));
+    cancel.addEventListener("click", () => settle(false));
+    panel.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        settle(false);
+      }
+    });
+    actions.append(confirm, cancel);
+    panel.appendChild(actions);
+    const anchor = input?.closest(".ui-field") ?? this.paramsEl;
+    anchor.insertAdjacentElement("afterend", panel);
+    confirm.focus();
+  }
+
+  /** Removes any open handle-confirmation row (form re-render / caller cancel). */
+  clearHandleConfirm(): void {
+    this.paramsEl.querySelectorAll(".param-handle-confirm").forEach((el) => el.remove());
   }
 
   /**
@@ -2706,7 +2878,10 @@ export class EditsPanel {
   /** See {@link setVecField}. */
   setNumField(name: string, value: number): void {
     const input = this.paramsEl.querySelector<HTMLInputElement>(`input[data-name="${name}"]`);
-    if (input) input.value = String(round6(value));
+    if (input) {
+      input.value = String(round6(value));
+      this.refreshFieldBindings();
+    }
   }
 
   /**

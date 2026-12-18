@@ -6327,6 +6327,7 @@ try {
     // Two CPENTA wedges: the native convertSurface keeps only the triangular end caps (volume 8), so this
     // pins the extractSurface + simplexify route taken for any quad-faced volume cell.
     { name: "box-wedge.bdf (hand-authored, two 6-node CPENTA)", file: "box-wedge.bdf", extent: [2, 3, 4], volume: 24 },
+    { name: "solid-bending.bdf (real MSC.Nastran / MSC.Patran 13.1 deck)", file: "solid-bending.bdf", extent: [1, 2, 3], volume: 6 },
   ];
   for (const chk of bdfChecks) {
     const src = path.join(dir, `geom-${chk.file}`);

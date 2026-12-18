@@ -51,6 +51,7 @@
     { "id": "load-bdf-nastran-hexahedra", "check": "load", "fixture": "Nastran/box-hex.bdf", "expect": { "format": "nastran", "warningIncludes": "Nastran bulk-data", "remesh": true } },
     { "id": "load-bdf-nastran-wedges", "check": "load", "fixture": "Nastran/box-wedge.bdf", "expect": { "format": "nastran", "warningIncludes": "Nastran bulk-data", "remesh": true } },
     { "id": "load-bdf-nastran-shell", "check": "load", "fixture": "Nastran/plate-shell.bdf", "expect": { "format": "nastran", "warningIncludes": "Nastran bulk-data" } },
+    { "id": "load-bdf-nastran-real-tool-deck", "check": "load", "fixture": "Nastran/solid-bending.bdf", "expect": { "format": "nastran", "warningIncludes": "Nastran bulk-data", "remesh": true } },
     { "id": "load-tecplot-fixture", "check": "load", "fixture": "Tecplot/two-tets.plt", "expect": { "format": "tecplot", "remesh": true } },
     { "id": "load-xplt-fixture", "check": "load", "fixture": "FEBio/two-tets.xplt", "expect": { "format": "xplt", "remesh": true } },
     { "id": "load-meshb-fixture", "check": "load", "fixture": "Medit/two-tets.meshb", "expect": { "format": "medit", "remesh": true } },

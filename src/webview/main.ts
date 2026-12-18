@@ -125,7 +125,7 @@ import { MAX_REFINEMENT_REGIONS } from "../meshOptions";
 import { modelSpaceBounds, unionSelectionBounds } from "./selectionBounds";
 import { captureExplodeBase, applyExplodePreview, resetExplodePreview, type ExplodeBase } from "./explodePreview";
 import { applyTranslateDelta, applyRotateDelta, applyScaleDelta, quaternionToAxisAngle, snapTranslateDelta, nearestSnapPoint, gizmoDeltaToModelSpace, type TransformBase } from "./gizmoTransform";
-import { axisParamForRay, snapHandleLength, formatHandleValue } from "./handleDrag";
+import { axisParamForRay, snapHandleLength, formatHandleValue, formatHandleBox, type NumericFieldBinding } from "./handleDrag";
 import {
   planeForClip,
   planesForClipBox,
@@ -1300,24 +1300,48 @@ let gizmoMode: GizmoMode | null = null;
 /** The Edits panel's currently-open form (any op), for the parameter handle
  * (roadmap 5.5) — set alongside `gizmoMode` in `updateGizmoForForm`. */
 let activePanelForm: PanelOpId | null = null;
-/** Live parameter-handle state (extrude length): anchor + axis in BOTH model
- * space (drag math + field semantics) and world space (the viewer's handle
- * meshes). `null` when no handle is attached. */
-let extrudeHandle: {
+/** Live parameter-handle state: anchor + axis in BOTH model space (drag math +
+ * field semantics) and world space (the viewer's handle meshes), plus which
+ * open-form field it edits (extrude length, hole depth, linear-pattern
+ * spacing). `null` when no handle is attached. */
+interface ParamHandleState {
+  form: PanelOpId;
+  field: string;
+  label: string;
+  unit: string;
   anchorModel: THREE.Vector3;
   dirModelUnit: THREE.Vector3;
   anchorWorld: THREE.Vector3;
   dirWorldUnit: THREE.Vector3;
   knobRadius: number;
+}
+let paramHandle: ParamHandleState | null = null;
+/** A handle drag that landed on a variable-/expression-bound field and is
+ * waiting for the inline confirmation row; the form field text stays untouched
+ * until Confirm. */
+let pendingHandleConfirm: {
+  field: string;
+  label: string;
+  unit: string;
+  value: number;
+  binding: NumericFieldBinding;
+  originalValue: number;
 } | null = null;
+/** Captured once at the first move of a drag so the initial binding and value
+ * survive every move (and a pending proposal can be cancelled back to them). */
+let handleDragBaseline: { field: string; info: NumericFieldBinding; startValue: number } | null = null;
 let handleValueBox: HTMLDivElement | null = null;
 
 function hideHandleValueBox(): void {
   if (handleValueBox) handleValueBox.style.display = "none";
 }
 
-function clearExtrudeHandleState(): void {
-  extrudeHandle = null;
+function clearParamHandleState(): void {
+  if (pendingHandleConfirm) {
+    editsPanel.clearBindingProposal(pendingHandleConfirm.field);
+    pendingHandleConfirm = null;
+  }
+  paramHandle = null;
   viewer.clearExtrudeHandle();
   hideHandleValueBox();
 }
@@ -1334,61 +1358,133 @@ function resolveSurfaceObject(id: string): THREE.Object3D | null {
   return found;
 }
 
-/** (Re)attaches the extrude parameter handle (roadmap 5.5) from the open
- * form's CURRENT `dir`/`length` fields and the selected profile faces'
- * combined centre. Any missing piece (no form, no face selected, a field
- * that doesn't resolve — e.g. the up-to-face capture form has no length
- * field) clears the handle. Never yanks the handle mid-drag. */
-function refreshExtrudeHandle(): void {
-  if (viewer.isHandleDragging()) return;
-  if (activePanelForm !== "extrude") {
-    clearExtrudeHandleState();
-    return;
-  }
-  const dir = editsPanel.getVecField("dir");
-  const length = editsPanel.getNumField("length");
-  const faceIds = selection.list().filter((e) => e.entityType === "surface").map((e) => e.entityId);
-  if (!dir || length === null || faceIds.length === 0) {
-    clearExtrudeHandleState();
-    return;
-  }
-  const dirModel = new THREE.Vector3(dir[0], dir[1], dir[2]);
-  if (dirModel.lengthSq() < 1e-18) {
-    clearExtrudeHandleState();
-    return;
-  }
+function combinedSelectionCenter(ids: string[], kind: "surface" | "volume"): THREE.Vector3 | null {
   const box = new THREE.Box3();
   let any = false;
-  for (const id of faceIds) {
-    const obj = resolveSurfaceObject(id);
+  for (const id of ids) {
+    const obj = kind === "surface" ? resolveSurfaceObject(id) : resolveVolumeObject(id);
     if (obj) {
       box.union(new THREE.Box3().setFromObject(obj));
       any = true;
     }
   }
-  if (!any || box.isEmpty()) {
-    clearExtrudeHandleState();
+  return any && !box.isEmpty() ? box.getCenter(new THREE.Vector3()) : null;
+}
+
+/** (Re)attaches the open form's parameter handle. Per-op anchors/axes:
+ * Extrude = profile-face centre + `dir`×`length`; holes = mouth `position` +
+ * `axis`×`depth`; linear pattern = selected-volumes centre + `direction`×
+ * `spacing`. Any missing piece (no form, no selection, a field that doesn't
+ * resolve, a captured terminator) clears the handle. Never yanks it mid-drag
+ * or while a confirmation row awaits an answer. */
+function refreshParamHandle(): void {
+  if (viewer.isHandleDragging()) return;
+  if (pendingHandleConfirm) {
+    const field = pendingHandleConfirm.field;
+    pendingHandleConfirm = null;
+    editsPanel.clearHandleConfirm();
+    editsPanel.clearBindingProposal(field);
+  }
+  const form = activePanelForm;
+  if (!form) {
+    clearParamHandleState();
     return;
   }
   const upAxis = viewer.getUpAxis();
-  const centreWorld = box.getCenter(new THREE.Vector3());
-  const anchorModelTuple = worldToModelVector([centreWorld.x, centreWorld.y, centreWorld.z], upAxis);
-  const dirModelUnit = dirModel.clone().normalize();
-  const dirWorldTuple = modelToWorldVector([dirModelUnit.x, dirModelUnit.y, dirModelUnit.z], upAxis);
-  const dirWorldUnit = new THREE.Vector3(dirWorldTuple[0], dirWorldTuple[1], dirWorldTuple[2]).normalize();
   const knobRadius = Math.max((viewer.getModelExtents()?.diagonal ?? 100) * 0.02, 1e-6);
-  extrudeHandle = {
-    anchorModel: new THREE.Vector3(anchorModelTuple[0], anchorModelTuple[1], anchorModelTuple[2]),
+  const vecDirModel = (dir: Vec3 | null): THREE.Vector3 | null => {
+    if (!dir) return null;
+    const v = new THREE.Vector3(dir[0], dir[1], dir[2]);
+    return v.lengthSq() < 1e-18 ? null : v.normalize();
+  };
+  const worldDirOf = (dir: THREE.Vector3): THREE.Vector3 => {
+    const t = modelToWorldVector([dir.x, dir.y, dir.z], upAxis);
+    return new THREE.Vector3(t[0], t[1], t[2]).normalize();
+  };
+  const worldPointOf = (p: Vec3): THREE.Vector3 => {
+    const t = modelToWorldVector([p[0], p[1], p[2]], upAxis);
+    return new THREE.Vector3(t[0], t[1], t[2]);
+  };
+  let field = "";
+  let label = "";
+  let anchorModel: THREE.Vector3 | null = null;
+  let dirModelUnit: THREE.Vector3 | null = null;
+  let anchorWorld: THREE.Vector3 | null = null;
+  let dirWorldUnit: THREE.Vector3 | null = null;
+
+  if (form === "extrude") {
+    if (editsPanel.isTerminatorCaptured()) {
+      clearParamHandleState();
+      return;
+    }
+    field = "length";
+    label = "Length";
+    const dir = vecDirModel(editsPanel.getVecField("dir"));
+    const faceIds = selection.list().filter((e) => e.entityType === "surface").map((e) => e.entityId);
+    const centreWorld = faceIds.length > 0 ? combinedSelectionCenter(faceIds, "surface") : null;
+    if (!dir || !centreWorld) {
+      clearParamHandleState();
+      return;
+    }
+    anchorWorld = centreWorld;
+    const anchorTuple = worldToModelVector([centreWorld.x, centreWorld.y, centreWorld.z], upAxis);
+    anchorModel = new THREE.Vector3(anchorTuple[0], anchorTuple[1], anchorTuple[2]);
+    dirModelUnit = dir;
+    dirWorldUnit = worldDirOf(dir);
+  } else if (form === "addHole" || form === "addCounterboreHole" || form === "addCountersinkHole") {
+    field = "depth";
+    label = "Depth";
+    const pos = editsPanel.getVecField("position");
+    const dir = vecDirModel(editsPanel.getVecField("axis"));
+    if (!pos || !dir) {
+      clearParamHandleState();
+      return;
+    }
+    anchorModel = new THREE.Vector3(pos[0], pos[1], pos[2]);
+    anchorWorld = worldPointOf(pos);
+    dirModelUnit = dir;
+    dirWorldUnit = worldDirOf(dir);
+  } else if (form === "patternLinear") {
+    field = "spacing";
+    label = "Spacing";
+    const dir = vecDirModel(editsPanel.getVecField("direction"));
+    const volumeIds = selectedVolumes();
+    const centreWorld = volumeIds.length > 0 ? combinedSelectionCenter(volumeIds, "volume") : null;
+    if (!dir || !centreWorld) {
+      clearParamHandleState();
+      return;
+    }
+    anchorWorld = centreWorld;
+    const anchorTuple = worldToModelVector([centreWorld.x, centreWorld.y, centreWorld.z], upAxis);
+    anchorModel = new THREE.Vector3(anchorTuple[0], anchorTuple[1], anchorTuple[2]);
+    dirModelUnit = dir;
+    dirWorldUnit = worldDirOf(dir);
+  } else {
+    clearParamHandleState();
+    return;
+  }
+
+  const info = editsPanel.inspectNumField(field);
+  if (!info || info.value === null || !anchorModel || !dirModelUnit || !anchorWorld || !dirWorldUnit) {
+    clearParamHandleState();
+    return;
+  }
+  paramHandle = {
+    form,
+    field,
+    label,
+    unit: "mm",
+    anchorModel,
     dirModelUnit,
-    anchorWorld: centreWorld,
+    anchorWorld,
     dirWorldUnit,
     knobRadius,
   };
-  viewer.setExtrudeHandle(centreWorld, dirWorldUnit, length, knobRadius);
+  viewer.setExtrudeHandle(anchorWorld, dirWorldUnit, info.value, knobRadius);
 }
 
 /** Positions/shows the drag value box at the handle knob (canvas-fixed). */
-function showHandleValueBox(value: number): void {
+function showHandleValueBox(value: number, binding?: NumericFieldBinding | null, state: ParamHandleState | null = paramHandle): void {
   if (!handleValueBox) {
     handleValueBox = document.createElement("div");
     handleValueBox.id = "param-handle-value";
@@ -1396,7 +1492,7 @@ function showHandleValueBox(value: number): void {
       "position:fixed;z-index:60;pointer-events:none;display:none;padding:2px 7px;font-size:12px;font-family:var(--vscode-editor-font-family,monospace);background:var(--vscode-editorWidget-background,#252526);color:var(--vscode-editorWidget-foreground,#ccc);border:1px solid var(--vscode-widget-border,#454545);border-radius:3px;white-space:nowrap;";
     document.body.appendChild(handleValueBox);
   }
-  handleValueBox.textContent = formatHandleValue(value);
+  handleValueBox.textContent = formatHandleBox(state?.label ?? "", value, state?.unit ?? "mm", binding);
   const point = viewer.handleScreenPoint();
   const canvas = viewer.getCanvasElement();
   if (!point || !canvas) {
@@ -1531,8 +1627,8 @@ function resolveVolumeObject(id: string): THREE.Object3D | null {
 function refreshGizmoAttachment(): void {
   cancelGizmoPreview();
   // Selection changes also re-aim the parameter handle (5.5) — its refresh
-  // is a no-op clear on non-extrude forms and never yanks mid-drag.
-  refreshExtrudeHandle();
+  // clears on forms without one and never yanks mid-drag.
+  refreshParamHandle();
   if (!gizmoMode || viewer.isGizmoDragging()) return;
   const selected = selectedVolumes();
   // Layer lock: a locked entity refuses as a Transform Gizmo target, in the
@@ -1592,13 +1688,10 @@ function updateGizmoForForm(id: PanelOpId | null): void {
   if (!gizmoMode) {
     cancelGizmoPreview();
     viewer.detachTransformGizmo();
-    // Parameter handle (5.5): the extrude form gets a length handle; every
-    // other form clears it.
-    if (id === "extrude") refreshExtrudeHandle();
-    else clearExtrudeHandleState();
+    refreshParamHandle();
     return;
   }
-  clearExtrudeHandleState();
+  clearParamHandleState();
   refreshGizmoAttachment(); // also discards any preview from the PREVIOUS form/mode
 }
 
@@ -1619,11 +1712,14 @@ function syncRefinementRegionOverlay(): void {
 }
 
 // Parameter-handle drag (roadmap 5.5): world ray → model-space axis
-// parameter → the extrude form's `length` field (the knob is the proxy
-// preview; Apply commits through the existing form path). Grid snap rounds
-// the shared value once, like the gizmo's grid snap.
+// parameter → the open form's scalar field (the knob is the proxy preview;
+// Apply commits through the existing form path). Grid snap rounds the shared
+// value once, like the gizmo's grid snap. A variable-/expression-bound field
+// is never overwritten mid-drag: the proposal is shown beside the field and a
+// confirmation row applies the variable change (or literal replacement) only
+// on Confirm; Cancel leaves the field, variable and sidecar untouched.
 viewer.setHandleHandlers((ray, phase) => {
-  const state = extrudeHandle;
+  const state = paramHandle;
   if (!state) return;
   const upAxis = viewer.getUpAxis();
   const originTuple = worldToModelVector([ray.origin.x, ray.origin.y, ray.origin.z], upAxis);
@@ -1636,10 +1732,129 @@ viewer.setHandleHandlers((ray, phase) => {
   );
   if (t === null) return;
   const value = snapHandleLength(t, snapToGridEnabled ? gridSnapSize : 0);
-  editsPanel.setNumField("length", value);
-  viewer.setExtrudeHandle(state.anchorWorld, state.dirWorldUnit, value, state.knobRadius);
-  if (phase === "move") showHandleValueBox(value);
-  else hideHandleValueBox();
+  if (phase === "move") {
+    if (!handleDragBaseline) {
+      const initial = editsPanel.inspectNumField(state.field);
+      if (!initial) return;
+      if (pendingHandleConfirm) {
+        const oldField = pendingHandleConfirm.field;
+        pendingHandleConfirm = null;
+        editsPanel.clearHandleConfirm();
+        editsPanel.clearBindingProposal(oldField);
+      }
+      handleDragBaseline = { field: state.field, info: initial, startValue: initial.value ?? 0 };
+    }
+    const base = handleDragBaseline;
+    if (base.info.kind === "literal") {
+      editsPanel.setNumField(state.field, value);
+      viewer.setExtrudeHandle(state.anchorWorld, state.dirWorldUnit, value, state.knobRadius);
+      showHandleValueBox(value, base.info, state);
+    } else {
+      pendingHandleConfirm = {
+        field: state.field,
+        label: state.label,
+        unit: state.unit,
+        value,
+        binding: base.info,
+        originalValue: base.startValue,
+      };
+      editsPanel.setBindingProposal(state.field, `${formatHandleValue(value)} ${state.unit}`);
+      viewer.setExtrudeHandle(state.anchorWorld, state.dirWorldUnit, value, state.knobRadius);
+      showHandleValueBox(value, base.info, state);
+    }
+    return;
+  }
+  const base = handleDragBaseline;
+  handleDragBaseline = null;
+  if (!base) return;
+  if (base.info.kind === "literal") {
+    editsPanel.setNumField(state.field, value);
+    viewer.setExtrudeHandle(state.anchorWorld, state.dirWorldUnit, value, state.knobRadius);
+    hideHandleValueBox();
+    return;
+  }
+  const proposed = value;
+  pendingHandleConfirm = {
+    field: state.field,
+    label: state.label,
+    unit: state.unit,
+    value: proposed,
+    binding: base.info,
+    originalValue: base.startValue,
+  };
+  viewer.setExtrudeHandle(state.anchorWorld, state.dirWorldUnit, proposed, state.knobRadius);
+  hideHandleValueBox();
+  const binding = base.info;
+  const cancelPending = () => {
+    pendingHandleConfirm = null;
+    editsPanel.clearBindingProposal(state.field);
+    viewer.setExtrudeHandle(state.anchorWorld, state.dirWorldUnit, base.startValue, state.knobRadius);
+    hideHandleValueBox();
+  };
+  if (binding.kind === "variable" && binding.variable) {
+    const variable = binding.variable;
+    const current = variablesModel.list().find((v) => v.name === variable);
+    if (!current) {
+      cancelPending();
+      return;
+    }
+    const usage = variableUsage().get(variable);
+    const refs = [
+      ...(usage?.ops ?? []).map((o) => ({
+        text: `#${o.opIndex + 1} ${o.op} — ${o.fields.join(", ")}`,
+        title: `Operation ${o.op} references ${variable} in ${o.fields.join(", ")}`,
+      })),
+      ...(usage?.variables ?? []).map((n) => ({
+        text: `variable ${n}`,
+        title: `Variable ${n} references ${variable}`,
+      })),
+    ];
+    editsPanel.showHandleConfirm({
+      field: state.field,
+      title: `Change variable ${variable}?`,
+      message:
+        `Dragging ${state.label} proposes ${formatHandleValue(proposed)} ${state.unit}. Confirm sets variable ${variable} to ${formatHandleValue(proposed)} ` +
+        `(currently ${current.expr}); every operation or variable referencing ${variable} re-resolves on the next replay.` +
+        (refs.length === 0 ? " No other operation currently references it." : ""),
+      refs,
+      confirmLabel: `Set ${variable} = ${formatHandleValue(proposed)}`,
+      onConfirm: () => {
+        pendingHandleConfirm = null;
+        editsPanel.clearBindingProposal(state.field);
+        const idx = variablesModel.list().findIndex((v) => v.name === variable);
+        if (idx < 0) {
+          setStatus(`Variable ${variable} no longer exists — nothing changed.`, true);
+          viewer.setExtrudeHandle(state.anchorWorld, state.dirWorldUnit, base.startValue, state.knobRadius);
+          return;
+        }
+        variablesModel.setExpr(idx, String(Math.round(proposed * 1e6) / 1e6));
+        if (variablesModel.isDeferred) {
+          variablesModel.commit();
+          variablesPanel.setDeferState(variablesModel.isDeferred, variablesModel.hasPendingChanges);
+        }
+        setStatus(`Updated variable ${variable} = ${formatHandleValue(proposed)}; referencing operations re-resolve on replay.`);
+        refreshParamHandle();
+      },
+      onCancel: cancelPending,
+    });
+  } else {
+    editsPanel.showHandleConfirm({
+      field: state.field,
+      title: "Replace expression?",
+      message: `Dragging ${state.label} proposes ${formatHandleValue(proposed)} ${state.unit}. The field is bound to "${binding.rawText}" ` +
+        `(currently ${formatHandleValue(binding.value ?? base.startValue)} ${state.unit}); confirming replaces the expression with the literal ${formatHandleValue(proposed)}.`,
+      refs: [],
+      confirmLabel: `Replace with ${formatHandleValue(proposed)} ${state.unit}`,
+      onConfirm: () => {
+        pendingHandleConfirm = null;
+        editsPanel.clearBindingProposal(state.field);
+        editsPanel.setNumField(state.field, proposed);
+        setStatus(`Replaced ${state.label} expression with ${formatHandleValue(proposed)} ${state.unit}.`);
+        refreshParamHandle();
+      },
+      onCancel: cancelPending,
+    });
+  }
 });
 
 viewer.setGizmoHandlers(
@@ -2092,7 +2307,10 @@ const editsPanel = new EditsPanel(document.getElementById("edits-panel")!, {
   },
   onFormChanged: updateGizmoForForm,
   opTint: (id) => tintForPanelOp(id, id === "wrap" ? lastWrapPreviewVariant : undefined),
-  onPreviewDraftChanged: () => scheduleOpPreview(),
+  onPreviewDraftChanged: () => {
+    refreshParamHandle();
+    scheduleOpPreview();
+  },
   onPreviewCancel: () => cancelOpPreview(),
   onSynthesizeQuery: (bucketOp, role) => {
     const form = editsPanel.openOpId();
