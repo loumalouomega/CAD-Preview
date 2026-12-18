@@ -59,7 +59,8 @@ export interface DocumentPipeline extends Pipeline {
     bytes: LoadBRepCachedParams[1],
     format: LoadBRepCachedParams[2],
     ops: LoadBRepCachedParams[3],
-    quality?: LoadBRepCachedParams[5]
+    quality?: LoadBRepCachedParams[5],
+    detailEdgeAreaRatio?: number
   ): Promise<BRepResult>;
   /** Frees `documentKey`'s cached OCCT handles inside the child (a no-op if
    * none exist there) — call once when a document's tab closes. Fire-and-

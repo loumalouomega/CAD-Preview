@@ -266,9 +266,11 @@ export function classifyEdgeSmoothness(
   oc: any,
   shape: any,
   edges: EnumeratedEdge[],
-  cleanup: Array<{ delete(): void }>
+  cleanup: Array<{ delete(): void }>,
+  /** Optional prebuilt adjacency so callers that also need the face/edge walk can share one build. */
+  adjacency?: EdgeFaceAdjacency
 ): boolean[] {
-  const { faces, edgeFaces } = buildEdgeFaceAdjacency(oc, shape, cleanup);
+  const { faces, edgeFaces } = adjacency ?? buildEdgeFaceAdjacency(oc, shape, cleanup);
   return edges.map(({ edge }) => {
     const bucket = edgeFaces.get(edge.HashCode(HASH_UPPER));
     const entry = bucket?.find((b) => b.edge.IsSame(edge));

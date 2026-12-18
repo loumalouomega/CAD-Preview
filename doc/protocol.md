@@ -41,10 +41,11 @@ interface EncodedEdge {
   positions: string   // base64-encoded Float32Array — consecutive points form a polyline
   edgeId: string      // stable per-edge entity id (e.g. "edge-12")
   smooth: boolean      // tangent patch-seam continuation, not a real feature edge
+  detail: boolean      // straight edge between two small faces (display-only classification)
 }
 ```
 
-One per **unique edge** (B-rep), discretized to a polyline. Shared edges are de-duplicated host-side; `edgeId` is stable across reopen of an unchanged file. `smooth` (roadmap "Display-edge classification, as a flag", closed) flags a tangent continuation between two faces — e.g. a NURBS-patch seam on what's conceptually one curved surface — via a dihedral-angle test between the two adjacent faces' surface normals at the shared edge (`src/edgeEnumeration.ts`'s `classifyEdgeSmoothness`); it is pure display metadata, never a filter — dropping an edge server-side would renumber every later `edge-N` id. The webview's "Hide smooth edges" toggle (View ▾ menu) is the only consumer.
+One per **unique edge** (B-rep), discretized to a polyline. Shared edges are de-duplicated host-side; `edgeId` is stable across reopen of an unchanged file. `smooth` (roadmap "Display-edge classification, as a flag", closed) flags a tangent continuation between two faces — e.g. a NURBS-patch seam on what's conceptually one curved surface — via a dihedral-angle test between the two adjacent faces' surface normals at the shared edge (`src/edgeEnumeration.ts`'s `classifyEdgeSmoothness`); it is pure display metadata, never a filter — dropping an edge server-side would renumber every later `edge-N` id. The webview's "Hide smooth edges" toggle (View ▾ menu) is the only consumer. `detail` is the matching opt-in classification for straight edges between two small faces (both adjacent face bbox diagonals ≤ 10 % of the model diagonal and `min(area) / modelDiag² < cadPreview.detailEdgeAreaRatio`, default 0.01; `src/detailEdges.ts` / `meshExtract.ts`'s `classifyEdgeDetails`) — also pure display metadata, never a filter; the webview's "Hide detail edges" toggle consumes it.
 
 ### `EncodedPoint`
 
@@ -467,6 +468,19 @@ type HostToWebview =
   | { type: 'editError'; message: string }
   | { type: 'exportMesh'; requestId: string; format: CadFormat; unit?: DisplayUnit }
   | { type: 'meshingOptions'; options: MeshOptions }
+  | {
+      type: 'sizeMapFileResult';
+      requestId: string;
+      ok: true;
+      path: string;
+      field: string;
+      samples: number;
+      totalPoints: number;
+      sha256: string;
+      sizeField: { point: [number, number, number]; size: number }[];
+      warnings: string[];
+    }
+  | { type: 'sizeMapFileResult'; requestId: string; ok: false; cancelled?: boolean; message: string }
   | { type: 'meshingPresets'; presets: MeshPresetSummary[] }
   | { type: 'scadParams'; params: ScadParameter[] }
   | { type: 'scadOverrides'; overrides: Record<string, ScadValue> }
@@ -560,7 +574,7 @@ The optional `opBuckets` array (roadmap "Selector synthesis" Phase 1) carries on
     { "positions": "BBBB...", "indices": "BBBB...", "groupId": "solid-0", "faceId": "face-1" }
   ],
   "edges": [
-    { "positions": "CCCC...", "edgeId": "edge-0", "smooth": false }
+    { "positions": "CCCC...", "edgeId": "edge-0", "smooth": false, "detail": false }
   ],
   "points": [
     { "position": "DDDD...", "pointId": "point-0" }
@@ -754,6 +768,10 @@ Sent once, right after `parts`, once the host has read the mesh-options sidecar 
   "options": { "dimension": 3, "sizeMin": 0, "sizeMax": 1e22, "algorithm2D": 6, "algorithm3D": 1, "elementOrder": 1, "elementShape": "simplex", "optimize": true, "stlAngle": 40 }
 }
 ```
+
+### `sizeMapFileRequest` / `sizeMapFileResult`
+
+Sent by the FE Mesh panel's **Size map file ▸ Choose size map…** button (roadmap "Size field from a previous solution"). The request carries the current `sizeMin`/`sizeMax`; the host opens a size-map mesh file (a meshio++-readable mesh carrying one scalar `point_data` array), resolves it through the shared `resolveSizeFieldFile` path (`src/sizeFieldFile.ts`, same logic as MCP `sizeFieldFile`), clamps sizes to those bounds and replies `sizeMapFileResult`. On `ok: true`, `sizeField` is the resolved sample list ready for `MeshOptions.sizeField` — the webview stores it via `meshingChanged` (so `.mesh.json` persists the samples and the handoff manifest's `{samples, hash}` describes them), while `path`/`field`/`sha256`/`warnings` are display-only provenance. A stale `requestId` is ignored; `ok: false, cancelled: true` is a dismissed dialog (no status error), any other failure posts a message shown under the row.
 
 ### `viewState`
 
@@ -1189,6 +1207,7 @@ type WebviewToHost =
   | { type: 'exportResult'; requestId: string; data: string; binary: boolean }
   | { type: 'exportError'; requestId: string; message: string }
   | { type: 'meshingChanged'; options: MeshOptions }
+  | { type: 'sizeMapFileRequest'; requestId: string; sizeMin: number; sizeMax: number }
   | { type: 'meshingGenerate'; requestId: string; options: MeshOptions; stl?: string }
   | { type: 'meshSweepRequest'; requestId: string; sizes: number[]; options: MeshOptions; stl?: string; writeOutputs?: boolean }
   | { type: 'meshingExport'; requestId: string; target: MeshExportFormatId; options: MeshOptions; stl?: string; unit?: DisplayUnit; manifest?: boolean }
@@ -1197,6 +1216,7 @@ type WebviewToHost =
   | { type: 'meshPresetSaveCurrent' }
   | { type: 'meshPresetDelete'; name: string }
   | { type: 'screenshotButtonClicked' }
+  | { type: 'recordTurntable'; dataB64: string; mime: string; kind?: 'turntable' | 'explode' | 'configuration-sweep' }
   | { type: 'promoteToBrepButtonClicked'; mergeFacets?: boolean }
   | { type: 'repairMeshButtonClicked' }
   | { type: 'screenshotResult'; requestId: string; data: string }
@@ -1508,6 +1528,10 @@ Sent when the toolbar's **📷 Screenshot** button is clicked — the webview-in
 ```json
 { "type": "screenshotButtonClicked" }
 ```
+
+### `recordTurntable`
+
+Sent by the View ▾ presentation-recording menu items (**Record turntable…**, **Record explode…**, **Record configuration sweep…**) — roadmap "Presentation captures". The webview captures the WebGL canvas via `canvas.captureStream(30)` + `MediaRecorder` (VP9 WebM, MP4 fallback), base64-encodes the movie and posts it with `kind` (optional; defaults to `"turntable"`). The host only opens a Save dialog (default `<model>-turntable.webm` / `<model>-explode.webm` / `<model>-config-sweep.webm`), refuses to overwrite the source and writes the bytes; success/failure come back through the generic `status` message. Explode recordings animate the existing preview and reset it afterwards (no edit op); configuration sweeps step through Base + each named configuration (waiting for the host's `geometry` after each `editsChanged`) and restore the originally active configuration when finished or stopped early.
 
 ### `screenshotResult` / `screenshotError`
 

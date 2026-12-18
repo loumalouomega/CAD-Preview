@@ -1,4 +1,6 @@
-import { enumerateEdges, classifyEdgeSmoothness, polylineFromDiscretizer } from "./edgeEnumeration";
+import { enumerateEdges, buildEdgeFaceAdjacency, classifyEdgeSmoothness, polylineFromDiscretizer, type EdgeFaceAdjacency, type EnumeratedEdge } from "./edgeEnumeration";
+import { surfacePropertiesAdaptive } from "./brepGProp";
+import { DEFAULT_DETAIL_EDGE_AREA_RATIO, isDetailEdgeFacts } from "./detailEdges";
 import { TESSELLATION_PRESETS, type TessellationParams } from "./tessellationQuality";
 
 // Re-exported for backward compatibility — `polylineFromDiscretizer` moved to
@@ -32,6 +34,11 @@ export interface EdgeLine {
    * metadata: never affects whether an edge is kept as an entity at all, or
    * its `edge-N` id. */
   smooth: boolean;
+  /** `true` for a straight edge between two small faces (fillet-band seams /
+   * cosmetic chamfer clutter on analytic bodies) — the opt-in "Hide detail
+   * edges" toggle's display-only classification (roadmap "Optional small-detail
+   * edge suppression", Phase 1). Computed host-side; never affects `edge-N`. */
+  detail: boolean;
 }
 
 export interface SolidGroup {
@@ -351,6 +358,105 @@ export function tessellateByGroup(oc: any, shape: any, quality: TessellationPara
   }
 }
 
+/** Bounding-box centre + diagonal via `Bnd_Box` corners (the bound `CornerMin`/
+ * `CornerMax` shape — `Get()` is unbound in this build). */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function bboxCentreAndDiag(oc: any, s: any, cleanup: Array<{ delete(): void }>): { centre: [number, number, number]; diag: number } {
+  const box = new oc.Bnd_Box_1();
+  cleanup.push(box);
+  oc.BRepBndLib.Add(s, box, false);
+  const mn = box.CornerMin();
+  cleanup.push(mn);
+  const mx = box.CornerMax();
+  cleanup.push(mx);
+  const dx = mx.X() - mn.X(), dy = mx.Y() - mn.Y(), dz = mx.Z() - mn.Z();
+  return {
+    centre: [(mn.X() + mx.X()) / 2, (mn.Y() + mx.Y()) / 2, (mn.Z() + mx.Z()) / 2],
+    diag: Math.hypot(dx, dy, dz),
+  };
+}
+
+/**
+ * Classifies every enumerated edge as a small `detail` edge — see
+ * `detailEdges.ts` for the pure criterion. Edges are correlated to adjacent
+ * faces by a centre+extent signature grouping (the probe's workaround for
+ * pattern-copied solids where `buildEdgeFaceAdjacency`'s `IsSame` lookup can
+ * merge repeated instances). Face measures are computed lazily, only for
+ * straight 2-face candidates.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function classifyEdgeDetails(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  oc: any,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  shape: any,
+  edges: EnumeratedEdge[],
+  cleanup: Array<{ delete(): void }>,
+  adjacency: EdgeFaceAdjacency,
+  areaRatio: number = DEFAULT_DETAIL_EDGE_AREA_RATIO
+): boolean[] {
+  const none = edges.map(() => false);
+  if (!(areaRatio > 0) || edges.length === 0) return none;
+  const modelDiag = bboxCentreAndDiag(oc, shape, cleanup).diag;
+  if (!(modelDiag > 0)) return none;
+
+  const sigKeyOf = (edge: unknown): string => {
+    const b = bboxCentreAndDiag(oc, edge, cleanup);
+    const g = Math.max(modelDiag * 1e-3, 1e-9);
+    return (
+      `${Math.round(b.centre[0] / g)},${Math.round(b.centre[1] / g)},${Math.round(b.centre[2] / g)}|` +
+      `${Math.round(b.diag / g)}`
+    );
+  };
+  const groupsBySig = new Map<string, number[]>();
+  for (const bucket of adjacency.edgeFaces.values()) {
+    for (const entry of bucket) {
+      const k = sigKeyOf(entry.edge);
+      let arr = groupsBySig.get(k);
+      if (!arr) {
+        arr = [];
+        groupsBySig.set(k, arr);
+      }
+      for (const fi of entry.faceIdxs) arr.push(fi);
+    }
+  }
+
+  const LINE = oc.GeomAbs_CurveType.GeomAbs_Line.value;
+  const faceCache = new Map<number, { diag: number; area: number }>();
+  const faceMeasure = (fi: number): { diag: number; area: number } => {
+    const cached = faceCache.get(fi);
+    if (cached) return cached;
+    const face = adjacency.faces[fi];
+    const { diag } = bboxCentreAndDiag(oc, face, cleanup);
+    const props = new oc.GProp_GProps_1();
+    cleanup.push(props);
+    surfacePropertiesAdaptive(oc, face, props);
+    const measured = { diag, area: props.Mass() };
+    faceCache.set(fi, measured);
+    return measured;
+  };
+
+  return edges.map(({ edge }) => {
+    const idxs = groupsBySig.get(sigKeyOf(edge));
+    if (!idxs || idxs.length !== 2 || idxs[0] === idxs[1]) return false;
+    let straight = false;
+    try {
+      const curve = new oc.BRepAdaptor_Curve_2(edge);
+      cleanup.push(curve);
+      straight = curve.GetType().value === LINE;
+    } catch {
+      return false;
+    }
+    if (!straight) return false;
+    const a = faceMeasure(idxs[0]);
+    const b = faceMeasure(idxs[1]);
+    return isDetailEdgeFacts(
+      { straight: true, faceAreaA: a.area, faceAreaB: b.area, faceDiagA: a.diag, faceDiagB: b.diag, modelDiag },
+      areaRatio
+    );
+  });
+}
+
 /**
  * Discretizes every unique edge of `shape` to a polyline, tagged `edge-N` by
  * position in `enumerateEdges`' deterministic order — a thin wrapper around
@@ -360,12 +466,14 @@ export function tessellateByGroup(oc: any, shape: any, quality: TessellationPara
  * never again maintain independent copies of this loop.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export function extractEdges(oc: any, shape: any): EdgeLine[] {
+export function extractEdges(oc: any, shape: any, detailEdgeAreaRatio: number = DEFAULT_DETAIL_EDGE_AREA_RATIO): EdgeLine[] {
   const cleanup: Array<{ delete(): void }> = [];
   try {
     const enumerated = enumerateEdges(oc, shape, cleanup);
-    const smooth = classifyEdgeSmoothness(oc, shape, enumerated, cleanup);
-    return enumerated.map((e, i) => ({ edgeId: `edge-${i}`, positions: e.positions, smooth: smooth[i] }));
+    const adjacency = buildEdgeFaceAdjacency(oc, shape, cleanup);
+    const smooth = classifyEdgeSmoothness(oc, shape, enumerated, cleanup, adjacency);
+    const detail = classifyEdgeDetails(oc, shape, enumerated, cleanup, adjacency, detailEdgeAreaRatio);
+    return enumerated.map((e, i) => ({ edgeId: `edge-${i}`, positions: e.positions, smooth: smooth[i], detail: detail[i] }));
   } finally {
     for (let i = cleanup.length - 1; i >= 0; i--) {
       try { cleanup[i].delete(); } catch { /* ignore */ }

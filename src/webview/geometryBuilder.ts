@@ -106,6 +106,10 @@ function buildEdgeLine(ee: EncodedEdge): THREE.Line {
   // reads this to implement the "Hide smooth edges" toggle; never filtered
   // out here or host-side (that would renumber `edge-N`).
   line.userData.smooth = ee.smooth;
+  // Roadmap "Optional small-detail edge suppression" Phase 1 — straight edges
+  // between small faces; `Viewer.setDetailEdgesVisible()` reads this. Never
+  // filtered out here or host-side (that would renumber `edge-N`).
+  line.userData.detail = ee.detail === true;
   return line;
 }
 

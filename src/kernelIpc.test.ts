@@ -42,7 +42,7 @@ describe("marshal/unmarshal", () => {
       groups: [
         { id: "solid-0", faces: [{ buffers: { positions: new Float32Array([1, 2, 3]), indices: new Uint32Array([0, 1, 2]) } }] },
       ],
-      edges: [{ edgeId: "edge-0", positions: new Float32Array([0, 0, 0, 1, 1, 1]), smooth: false }],
+      edges: [{ edgeId: "edge-0", positions: new Float32Array([0, 0, 0, 1, 1, 1]), smooth: false, detail: false }],
     };
     const out = unmarshal(marshal(src)) as typeof src;
     expect(out.groups[0].faces[0].buffers.positions).toBeInstanceOf(Float32Array);

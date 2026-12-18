@@ -4764,6 +4764,40 @@ try {
     `export_brep's IGES inch export round-trips to the SAME real-world volume: reopening both through get_mass_properties gives ratio ${(igesVolumeIn / igesVolumeMm).toFixed(9)} ≈ 1 (mm=${igesVolumeMm.toFixed(3)}, in=${igesVolumeIn.toFixed(3)})`
   );
 
+  // VRML export (roadmap 2.2): OCCT's VrmlAPI_Writer writes VRML 2.0 for a
+  // B-rep source, scaled by the same unit mechanism as the other B-rep
+  // targets (VRML declares no unit, so the written coordinates carry the
+  // conversion). Own pristine fixture copy: `model` above has accumulated edits
+  // (its face count is no longer bull.stp's 36). The face-set count matches the
+  // probe and the inch-vs-mm coordinate ratio is exactly 1/25.4.
+  const wrlModel = path.join(dir, "bull-for-vrml-test.stp");
+  fs.copyFileSync(FIXTURE, wrlModel);
+  const wrlOutMm = path.join(dir, "out-mm.wrl");
+  const wrlOutIn = path.join(dir, "out-in.wrl");
+  const wrlResult = await call("export_brep", { path: wrlModel, targetFormat: "wrl", outputPath: wrlOutMm });
+  assert(wrlResult.extension === "wrl" && wrlResult.warnings.length === 0, "export_brep writes a .wrl for a wrl target with no warnings");
+  const wrlTextMm = fs.readFileSync(wrlOutMm, "utf8");
+  assert(wrlTextMm.startsWith("#VRML V2.0 utf8"), "the exported .wrl starts with the VRML 2.0 header");
+  assert((wrlTextMm.match(/IndexedFaceSet/g) ?? []).length === 36, "bull.stp's 36 faces export as 36 IndexedFaceSets");
+  const wrlInResult = await call("export_brep", { path: wrlModel, targetFormat: "wrl", outputPath: wrlOutIn, unit: "in" });
+  assert(wrlInResult.unit === "in" && wrlInResult.warnings.length === 0, "export_brep converts to inches for a wrl target, no warnings");
+  const wrlSpan = (text) => {
+    let min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+    for (const block of text.matchAll(/point\s*\[([^\]]*)\]/g)) {
+      const nums = block[1].trim().split(/[\s,]+/).map(Number);
+      for (let i = 0; i + 2 < nums.length; i += 3) for (let a = 0; a < 3; a++) {
+        min[a] = Math.min(min[a], nums[i + a]); max[a] = Math.max(max[a], nums[i + a]);
+      }
+    }
+    return max.map((v, i) => v - min[i]);
+  };
+  const spanMm = wrlSpan(wrlTextMm);
+  const spanIn = wrlSpan(fs.readFileSync(wrlOutIn, "utf8"));
+  assert(
+    spanMm.every((v, i) => v > 0 && Math.abs(spanIn[i] * 25.4 / v - 1) < 1e-4),
+    `wrl inch export scales the coordinates by 1/25.4 (mm=${JSON.stringify(spanMm.map((v) => +v.toFixed(3)))}, in=${JSON.stringify(spanIn.map((v) => +v.toFixed(6)))})`
+  );
+
   // XCAF write — assembly structure + per-part names on STEP export
   // (roadmap "XCAF write — assembly structure and per-part colors", closed
   // as names+structure only; per-part COLOR export was investigated and

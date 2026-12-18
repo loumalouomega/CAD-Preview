@@ -163,6 +163,10 @@ export interface MeshingPanelCallbacks {
   ) => void;
   /** Attach/detach the viewport transform gizmo on a refinement region (`null` = detach). */
   onEditRegionGizmo?: (index: number | null, mode: "translate" | "scale" | null) => void;
+  /** FE Mesh panel's "Choose size map…" button: the host opens a size-map mesh
+   * file, reads its scalar point_data through meshio++ and answers
+   * `sizeMapFileResult`; the panel shows the resolved provenance/status. */
+  onPickSizeMap?: () => void;
 }
 
 /** Curated, well-known GMSH 2D algorithm ids (`Mesh.Algorithm`) — not exhaustive. */
@@ -295,6 +299,19 @@ export class MeshingPanel {
   private readonly prismHeightInput: HTMLInputElement;
   private readonly prismLayersInput: HTMLInputElement;
   private readonly prismGrowthInput: HTMLInputElement;
+  private readonly sizeMapBtn: HTMLButtonElement;
+  private readonly sizeMapClearBtn: HTMLButtonElement;
+  private readonly sizeMapStatus: HTMLElement;
+  private sizeMapBusy = false;
+  private sizeMapError: string | null = null;
+  private sizeMapProvenance: {
+    path: string;
+    field: string;
+    samples: number;
+    totalPoints: number;
+    sha256: string;
+    warnings: string[];
+  } | null = null;
 
   /** Mesh-ops section (meshio++ sources only) — one operation per Run. */
   private readonly meshOpsSection: HTMLElement;
@@ -1091,6 +1108,51 @@ export class MeshingPanel {
     this.regionHandlesRow.append(this.regionHandleSelect, this.regionMoveBtn, this.regionResizeBtn, this.regionDoneBtn);
     form.appendChild(this.regionHandlesRow);
 
+    // Size map file (roadmap "Size field from a previous solution"): a mesh
+    // file's scalar point_data becomes the sizeField samples, clamped to Size
+    // min/Size max. The host reads and resolves it; the samples (not a path)
+    // persist in .mesh.json, so the handoff manifest's {samples, hash} names
+    // the effective field.
+    const sizeMapRow = document.createElement("div");
+    sizeMapRow.id = "meshing-size-map-row";
+    sizeMapRow.className = "meshing-size-map-row";
+    const sizeMapLabel = document.createElement("span");
+    sizeMapLabel.className = "meshing-label";
+    sizeMapLabel.textContent = "Size map file";
+    sizeMapRow.appendChild(sizeMapLabel);
+    const sizeMapControls = document.createElement("div");
+    sizeMapControls.className = "meshing-size-map-controls";
+    this.sizeMapBtn = document.createElement("button");
+    this.sizeMapBtn.id = "meshing-size-map-pick";
+    this.sizeMapBtn.type = "button";
+    this.sizeMapBtn.className = "meshing-reset";
+    this.sizeMapBtn.textContent = "Choose size map…";
+    this.sizeMapBtn.title =
+      "Pick a mesh file carrying one scalar point_data array (e.g. a previous solution's size map): its points and sizes become MeshOptions.sizeField, clamped to Size min/Size max. The resolved samples persist in .mesh.json and the handoff manifest hashes them.";
+    this.sizeMapBtn.addEventListener("click", () => {
+      if (this.sizeMapBtn.disabled) return;
+      this.sizeMapError = null;
+      this.cb.onPickSizeMap?.();
+    });
+    this.sizeMapClearBtn = document.createElement("button");
+    this.sizeMapClearBtn.id = "meshing-size-map-clear";
+    this.sizeMapClearBtn.type = "button";
+    this.sizeMapClearBtn.className = "meshing-reset";
+    this.sizeMapClearBtn.textContent = "Clear";
+    this.sizeMapClearBtn.title = "Clear the stored size-field samples and return to uniform Size min/Size max sizing";
+    this.sizeMapClearBtn.addEventListener("click", () => {
+      this.sizeMapError = null;
+      this.sizeMapProvenance = null;
+      this.cb.onOptionsChange({ sizeField: undefined });
+    });
+    sizeMapControls.append(this.sizeMapBtn, this.sizeMapClearBtn);
+    sizeMapRow.appendChild(sizeMapControls);
+    this.sizeMapStatus = document.createElement("div");
+    this.sizeMapStatus.id = "meshing-size-map-status";
+    this.sizeMapStatus.className = "meshing-size-map-status";
+    sizeMapRow.appendChild(this.sizeMapStatus);
+    form.appendChild(sizeMapRow);
+
     this.regionsInput.addEventListener("change", () => {
       const { regions, problems } = parseRefinementRegionText(this.regionsInput.value);
       this.showRegionsNote(problems.length > 0 ? problems.join(" ") : "", true);
@@ -1852,6 +1914,7 @@ export class MeshingPanel {
     this.prismHeightInput.disabled = !prismOn;
     this.prismLayersInput.disabled = !prismOn;
     this.prismGrowthInput.disabled = !prismOn;
+    this.refreshSizeMapStatus();
 
     this.syncSlider();
 
@@ -2869,6 +2932,72 @@ export class MeshingPanel {
    * shows the indeterminate `#meshing-progress` bar, since GMSH's `generate()`
    * is a single opaque call with no fractional progress to report.
    */
+  /** Host is reading a picked size-map file (button busy text). */
+  setSizeMapBusy(busy: boolean): void {
+    this.sizeMapBusy = busy;
+    if (!busy) this.sizeMapError = null;
+    this.refreshSizeMapStatus();
+  }
+
+  /** Stores the picked file's provenance (cleared whenever samples change or options reload). */
+  setSizeMapProvenance(info: {
+    path: string;
+    field: string;
+    samples: number;
+    totalPoints: number;
+    sha256: string;
+    warnings: string[];
+  } | null): void {
+    this.sizeMapProvenance = info;
+    this.sizeMapError = null;
+    this.refreshSizeMapStatus();
+  }
+
+  /** Shows an error under the Size map row without touching the stored samples. */
+  setSizeMapError(message: string): void {
+    this.sizeMapBusy = false;
+    this.sizeMapError = message;
+    this.refreshSizeMapStatus();
+  }
+
+  private refreshSizeMapStatus(): void {
+    const options = this.lastOptions;
+    const count = options?.sizeField?.length ?? 0;
+    if (this.sizeMapProvenance && (this.sizeMapProvenance.samples !== count || count === 0)) {
+      this.sizeMapProvenance = null;
+    }
+    const eligible = options != null && options.engine === "gmsh" && this.sourceKind !== "mesh";
+    this.sizeMapBtn.disabled = !eligible || this.sizeMapBusy;
+    this.sizeMapBtn.textContent = this.sizeMapBusy ? "Reading size map…" : "Choose size map…";
+    this.sizeMapClearBtn.disabled = this.sizeMapBusy || count === 0 || !eligible;
+    this.sizeMapStatus.classList.toggle("meshing-status-error", this.sizeMapError !== null);
+    if (this.sizeMapError) {
+      this.sizeMapStatus.textContent = this.sizeMapError;
+      this.sizeMapStatus.title = this.sizeMapError;
+      return;
+    }
+    if (!eligible) {
+      this.sizeMapStatus.textContent = "Size map needs a B-rep source and the Gmsh engine.";
+      this.sizeMapStatus.title = this.sizeMapStatus.textContent;
+      return;
+    }
+    if (this.sizeMapBusy) {
+      this.sizeMapStatus.textContent = "Reading size map…";
+      this.sizeMapStatus.title = "";
+      return;
+    }
+    const p = this.sizeMapProvenance;
+    if (p && count > 0) {
+      const base = p.path.replace(/\\/g, "/").split("/").pop() || p.path;
+      const notes = p.warnings.length > 0 ? ` · ${p.warnings.length} note(s)` : "";
+      this.sizeMapStatus.textContent = `${base} · field ${p.field} · ${count} sample(s)${notes}`;
+      this.sizeMapStatus.title = `Size map: ${p.path}\nField: ${p.field} (${count} of ${p.totalPoints} points)\nFile SHA-256: ${p.sha256}${p.warnings.length > 0 ? `\n${p.warnings.join("\n")}` : ""}`;
+      return;
+    }
+    this.sizeMapStatus.textContent = count > 0 ? `${count} sample(s) loaded from .mesh.json` : "None — uniform Size min/Size max sizing.";
+    this.sizeMapStatus.title = count > 0 ? "Size-field samples are stored in the .mesh.json sidecar; pick a size-map file to replace them with fresh provenance." : "";
+  }
+
   setBusy(busy: boolean, requestId?: string, message = "Generating…"): void {
     this.generateBtn.disabled = busy;
     this.remeshRun.disabled = busy;

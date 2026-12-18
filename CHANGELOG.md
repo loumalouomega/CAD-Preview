@@ -6,6 +6,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 
 ## [Unreleased]
 
+### Added
+
+- **VRML export for B-rep sources (roadmap 2.2).** File ▸ Export… and the headless `export_brep` tool gain a `wrl` target: OCCT's `VrmlAPI_Writer` tessellates the edited shape (0.1 mm linear / 0.5 rad angular deflection) and writes VRML 2.0 (`#VRML V2.0 utf8`), with the same real export-unit scaling as the other B-rep targets (VRML declares no unit). It carries triangles only — no Parts/assembly names — and stays B-rep-only; a `.wrl` mesh source remains display/import-only. Verified live: `bull.stp` exports as 36 `IndexedFaceSet`s, the inch export scales coordinates by 1/25.4, and a block exported at inch scale reopens through the viewer's own `VRMLLoader` at the converted size.
+- **Hide detail edges (roadmap 3.1, Phase 1).** Edges gain a host-classified `detail` flag for straight edges between two small faces (both adjacent face bbox diagonals ≤ 10 % of the model diagonal and `min(area) / modelDiag² < cadPreview.detailEdgeAreaRatio`, default 0.01), and View ▸ **Hide detail edges** toggles them through the shared edge-visibility writer alongside Hide smooth edges and Edges. Off by default; circular hole rims and large-face edges are never classified detail. Edge visibility toggles now survive model rebuilds. Threshold is read on each load/edit; `0` disables flagging.
+- **FE Mesh panel size-map pick (roadmap 4.2).** Advanced settings gains **Size map file ▸ Choose size map…**: the host opens a mesh file carrying one scalar `point_data` array (same shared `resolveSizeFieldFile` resolver and meshio++ reader as MCP `sizeFieldFile`), clamps the sizes to the current Size min/Size max and stores the resolved samples in `MeshOptions.sizeField`. The row shows the file, field, sample count and notes (path, point count and file SHA-256 in the tooltip); **Clear** drops the samples. Samples persist in `.mesh.json`, so the handoff manifest's `{samples, hash}` identifies the effective field; the picker is disabled for mesh sources and non-Gmsh engines.
+- **Explode-opening and configuration-sweep recordings (roadmap 5.7).** View ▸ **Record explode…** animates the explode preview from assembled to factor 1.0 and View ▸ **Record configuration sweep…** steps through Base + each named configuration (waiting for each reloaded geometry), both on the turntable's capture route and posting a WebM/MP4 the host saves as `<model>-explode.*` / `<model>-config-sweep.*`. The explode recording commits no edit op and resets the preview; the sweep restores the originally active configuration at the end or on cancel. The ambient-occlusion stills mode remains declined as recorded in the roadmap.
+
 ## [4.1.1] - 2026-12-18
 
 ### Changed

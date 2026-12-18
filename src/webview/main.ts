@@ -2128,6 +2128,7 @@ const meshingModel = new MeshingModel(() => {
 });
 let activeMeshingRequestId: string | null = null;
 let remeshRequestId: string | null = null;
+let sizeMapRequestId: string | null = null;
 
 /** Snapshot of the displayed model as base64 STL, for mesh-source documents only. */
 async function currentStlIfMeshSource(): Promise<string | undefined> {
@@ -2242,6 +2243,13 @@ const meshingPanel = new MeshingPanel(document.getElementById("meshing-panel")!,
   // `promoteToBrepButtonClicked` precedent, not the `meshioOpsRequest` one.
   onPresetApply: (name) => post({ type: "meshPresetApply", name }),
   onPresetSaveCurrent: () => post({ type: "meshPresetSaveCurrent" }),
+  onPickSizeMap: () => {
+    const requestId = `${Date.now()}-${Math.random()}`;
+    sizeMapRequestId = requestId;
+    meshingPanel.setSizeMapBusy(true);
+    const options = meshingModel.get();
+    post({ type: "sizeMapFileRequest", requestId, sizeMin: options.sizeMin, sizeMax: options.sizeMax });
+  },
   onPresetDelete: (name) => post({ type: "meshPresetDelete", name }),
   onCrinkleToggle: (checked) => {
     crinkleEnabled = checked;
@@ -6082,65 +6090,224 @@ document.getElementById("fit")?.addEventListener("click", () => viewer.fitView()
 // the menu item's `aria-checked` tick in sync with the real grid state.
 document.getElementById("screenshot")?.addEventListener("click", () => post({ type: "screenshotButtonClicked" }));
 
-// Turntable recording (roadmap 5.11): capture the WebGL canvas for one full
-// 360° orbit (120 steps) and post the WebM to the host for saving. Clicking
-// the menu item again stops early. The probe measured 120 frames encoding
-// in ~4 s at ~1 MB in this harness.
-let turntableRec: MediaRecorder | null = null;
-let turntableChunks: Blob[] = [];
-let turntableRaf = 0;
-let turntableFrames = 0;
-function stopTurntable(): void {
-  cancelAnimationFrame(turntableRaf);
-  turntableRaf = 0;
-  const rec = turntableRec;
-  turntableRec = null;
-  document.getElementById("record-turntable")?.setAttribute("aria-checked", "false");
-  if (rec && rec.state !== "inactive") rec.stop();
-  else setStatus("Turntable recording stopped.");
+// Presentation recordings (roadmap "Presentation captures"): capture the
+// WebGL canvas via canvas.captureStream + MediaRecorder for a turntable orbit,
+// an explode-opening animation, or a sweep through the document's
+// configurations, then post the movie to the host for saving. Clicking an
+// item again stops early. The probe measured 120 frames encoding in ~4 s at
+// ~1 MB in this harness.
+type RecordingKind = "turntable" | "explode" | "configuration-sweep";
+interface ActiveRecording {
+  kind: RecordingKind;
+  rec: MediaRecorder;
+  chunks: Blob[];
+  mime: string;
+  raf: number;
+  cleanup?: () => void;
 }
-async function toggleTurntable(): Promise<void> {
-  if (turntableRec) { stopTurntable(); return; }
+let activeRecording: ActiveRecording | null = null;
+let recordingEncoding = false;
+/** A configuration-sweep recording waiting for the host's reloaded `geometry`;
+ * resolved by the `geometry` handler below, and immediately on stop so a
+ * cancelled sweep never leaves the async loop pending. */
+let geometryWaiter: { resolve: (ok: boolean) => void } | null = null;
+
+function recordingButtonId(kind: RecordingKind): string {
+  return kind === "turntable" ? "record-turntable" : kind === "explode" ? "record-explode" : "record-config-sweep";
+}
+function recordingLabel(kind: RecordingKind): string {
+  return kind === "turntable" ? "Turntable" : kind === "explode" ? "Explode" : "Configuration sweep";
+}
+
+function stopRecording(kind?: RecordingKind): void {
+  const active = activeRecording;
+  if (!active || (kind && active.kind !== kind)) return;
+  activeRecording = null;
+  document.getElementById(recordingButtonId(active.kind))?.setAttribute("aria-checked", "false");
+  const waiter = geometryWaiter;
+  geometryWaiter = null;
+  waiter?.resolve(false);
+  try {
+    active.cleanup?.();
+  } finally {
+    if (active.rec.state !== "inactive") {
+      active.rec.stop();
+    } else {
+      recordingEncoding = false;
+      setStatus(`${recordingLabel(active.kind)} recording stopped.`);
+    }
+  }
+}
+
+function startRecording(kind: RecordingKind, cleanup?: () => void): ActiveRecording | null {
+  if (recordingEncoding) {
+    setStatus("A recording is still finishing — wait a moment and try again.", true);
+    return null;
+  }
   let canvas: HTMLCanvasElement | null = null;
   for (const cnv of document.querySelectorAll<HTMLCanvasElement>("#app canvas")) {
     if (cnv.getContext("webgl2")) { canvas = cnv; break; }
   }
   if (!canvas || typeof MediaRecorder === "undefined") {
-    setStatus("Turntable recording is not available in this webview (no WebGL canvas or MediaRecorder).", true);
-    return;
+    setStatus("Recording is not available in this webview (no WebGL canvas or MediaRecorder).", true);
+    return null;
   }
   const mime = ["video/webm;codecs=vp9", "video/webm", "video/mp4"].find((m) => MediaRecorder.isTypeSupported(m));
   if (!mime) {
-    setStatus("Turntable recording is not available: no supported video mime type.", true);
+    setStatus("Recording is not available: no supported video mime type.", true);
+    return null;
+  }
+  const rec = new MediaRecorder(canvas.captureStream(30), { mimeType: mime, videoBitsPerSecond: 5_000_000 });
+  const active: ActiveRecording = { kind, rec, chunks: [], mime, raf: 0, cleanup };
+  activeRecording = active;
+  recordingEncoding = true;
+  rec.ondataavailable = (e) => { if (e.data.size) active.chunks.push(e.data); };
+  rec.onstop = async () => {
+    try {
+      const blob = new Blob(active.chunks, { type: mime });
+      active.chunks = [];
+      const bytes = new Uint8Array(await blob.arrayBuffer());
+      let bin = "";
+      for (let i = 0; i < bytes.length; i += 65536) bin += String.fromCharCode(...bytes.subarray(i, i + 65536));
+      post({ type: "recordTurntable", dataB64: btoa(bin), mime, kind });
+      setStatus(`${recordingLabel(kind)} recording stopped (${bytes.length} bytes) — choose where to save it…`);
+    } finally {
+      recordingEncoding = false;
+    }
+  };
+  document.getElementById(recordingButtonId(kind))?.setAttribute("aria-checked", "true");
+  try {
+    rec.start(200);
+    // Draw at least one frame after the recorder starts: a static canvas can
+    // otherwise yield an empty movie when a configuration sweep is stopped
+    // while still waiting for its first reloaded geometry.
+    viewer.requestRender();
+  } catch (err) {
+    activeRecording = null;
+    recordingEncoding = false;
+    document.getElementById(recordingButtonId(kind))?.setAttribute("aria-checked", "false");
+    try { cleanup?.(); } catch { /* ignore */ }
+    setStatus(`Recording failed to start: ${(err as Error).message}`, true);
+    return null;
+  }
+  return active;
+}
+
+async function toggleTurntable(): Promise<void> {
+  if (activeRecording?.kind === "turntable") { stopRecording("turntable"); return; }
+  if (activeRecording) { setStatus("Stop the active recording first.", true); return; }
+  const active = startRecording("turntable");
+  if (!active) return;
+  setStatus("Recording turntable… (click Record turntable again to stop)");
+  let frames = 0;
+  const step = (): void => {
+    if (activeRecording !== active) return;
+    viewer.rotateView(360 / 120, 0);
+    frames++;
+    if (frames >= 120) { stopRecording("turntable"); return; }
+    active.raf = requestAnimationFrame(step);
+  };
+  active.raf = requestAnimationFrame(step);
+}
+
+async function toggleExplodeRecording(): Promise<void> {
+  if (activeRecording?.kind === "explode") { stopRecording("explode"); return; }
+  if (activeRecording) { setStatus("Stop the active recording first.", true); return; }
+  const model = viewer.getModel();
+  if (!model) { setStatus("Open a model before recording an exploded view.", true); return; }
+  const bases = captureExplodeBase(model);
+  if (bases.length === 0) { setStatus("Nothing to explode — the model has no solid groups.", true); return; }
+  const active = startRecording("explode", () => {
+    resetExplodePreview(bases);
+    viewer.requestRender();
+  });
+  if (!active) return;
+  applyExplodePreview(bases, 0);
+  viewer.requestRender();
+  setStatus("Recording exploded view opening… (click Record explode again to stop)");
+  const FRAMES = 90;
+  let frame = 0;
+  const step = (): void => {
+    if (activeRecording !== active) return;
+    frame++;
+    applyExplodePreview(bases, Math.min(1, frame / FRAMES));
+    viewer.requestRender();
+    if (frame >= FRAMES) { stopRecording("explode"); return; }
+    active.raf = requestAnimationFrame(step);
+  };
+  active.raf = requestAnimationFrame(step);
+}
+
+async function toggleConfigSweepRecording(): Promise<void> {
+  if (activeRecording?.kind === "configuration-sweep") { stopRecording("configuration-sweep"); return; }
+  if (activeRecording) { setStatus("Stop the active recording first.", true); return; }
+  const state = configurationsModel.state;
+  if (state.configurations.length === 0) {
+    setStatus("No configurations to sweep — add at least one configuration first.", true);
     return;
   }
-  turntableChunks = [];
-  turntableFrames = 0;
-  const rec = new MediaRecorder(canvas.captureStream(30), { mimeType: mime, videoBitsPerSecond: 5_000_000 });
-  turntableRec = rec;
-  rec.ondataavailable = (e) => { if (e.data.size) turntableChunks.push(e.data); };
-  rec.onstop = async () => {
-    const blob = new Blob(turntableChunks, { type: mime });
-    turntableChunks = [];
-    const bytes = new Uint8Array(await blob.arrayBuffer());
-    let bin = "";
-    for (let i = 0; i < bytes.length; i += 65536) bin += String.fromCharCode(...bytes.subarray(i, i + 65536));
-    post({ type: "recordTurntable", dataB64: btoa(bin), mime });
-    setStatus(`Turntable recording stopped (${bytes.length} bytes) — choose where to save it…`);
-  };
-  document.getElementById("record-turntable")?.setAttribute("aria-checked", "true");
-  setStatus("Recording turntable… (click Record turntable again to stop)");
-  rec.start(200);
-  const step = (): void => {
-    if (!turntableRec) return;
-    viewer.rotateView(360 / 120, 0);
-    turntableFrames++;
-    if (turntableFrames >= 120) { stopTurntable(); return; }
-    turntableRaf = requestAnimationFrame(step);
-  };
-  turntableRaf = requestAnimationFrame(step);
+  const originalActive = state.activeConfiguration ?? null;
+  const states: Array<string | null> = [null, ...state.configurations.map((c) => c.name)];
+  const active = startRecording("configuration-sweep", () => {
+    if ((configurationsModel.active ?? null) !== originalActive) configurationsModel.activate(originalActive);
+  });
+  if (!active) return;
+  setStatus("Recording configuration sweep… (click Record configuration sweep again to stop)");
+
+  const dwell = (frames = 30): Promise<void> =>
+    new Promise((resolve) => {
+      let n = 0;
+      const tick = (): void => {
+        if (activeRecording !== active) { resolve(); return; }
+        viewer.requestRender();
+        n++;
+        if (n >= frames) { resolve(); return; }
+        active.raf = requestAnimationFrame(tick);
+      };
+      active.raf = requestAnimationFrame(tick);
+    });
+  const waitGeometry = (): Promise<boolean> =>
+    new Promise((resolve) => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const waiter = {
+        resolve: (ok: boolean) => {
+          if (timer !== undefined) clearTimeout(timer);
+          if (geometryWaiter === waiter) geometryWaiter = null;
+          resolve(ok);
+        },
+      };
+      timer = setTimeout(() => waiter.resolve(false), 60_000);
+      geometryWaiter = waiter;
+    });
+
+  void (async () => {
+    for (const name of states) {
+      if (activeRecording !== active) return;
+      const label = name ?? "Base";
+      if ((configurationsModel.active ?? null) !== name) {
+        if (pristineMesh) {
+          const err = configurationsModel.activate(name);
+          if (err) { setStatus(`Configuration sweep: ${err}`, true); stopRecording("configuration-sweep"); return; }
+          await dwell(2);
+        } else {
+          const wait = waitGeometry();
+          const err = configurationsModel.activate(name);
+          if (err) { setStatus(`Configuration sweep: ${err}`, true); stopRecording("configuration-sweep"); return; }
+          const ok = await wait;
+          if (activeRecording !== active) return;
+          if (!ok) { setStatus(`Configuration sweep: timed out waiting for ${label} geometry.`, true); stopRecording("configuration-sweep"); return; }
+        }
+      }
+      await dwell();
+      if (activeRecording !== active) return;
+    }
+    stopRecording("configuration-sweep");
+  })();
 }
+
 document.getElementById("record-turntable")?.addEventListener("click", () => { void toggleTurntable(); });
+document.getElementById("record-explode")?.addEventListener("click", () => { void toggleExplodeRecording(); });
+document.getElementById("record-config-sweep")?.addEventListener("click", () => { void toggleConfigSweepRecording(); });
 document.getElementById("tree-close")?.addEventListener("click", () => {
   treePanel.hide();
   window.dispatchEvent(new Event("resize"));
@@ -6519,6 +6686,17 @@ function setupAppearanceControls(): AppearanceControlsHandle {
     smoothEdgesShown = !smoothEdgesShown;
     viewer.setSmoothEdgesVisible(smoothEdgesShown);
     hideSmoothEdgesBtn.setAttribute("aria-checked", String(!smoothEdgesShown));
+  });
+
+  // Roadmap "Optional small-detail edge suppression" Phase 1 — hides straight
+  // edges between small faces (fillet-band seams on analytic bodies), opt-in
+  // and host-classified (`EncodedEdge.detail`). Defaults to unchecked/shown.
+  let detailEdgesShown = true;
+  const hideDetailEdgesBtn = document.getElementById("hide-detail-edges");
+  hideDetailEdgesBtn?.addEventListener("click", () => {
+    detailEdgesShown = !detailEdgesShown;
+    viewer.setDetailEdgesVisible(detailEdgesShown);
+    hideDetailEdgesBtn.setAttribute("aria-checked", String(!detailEdgesShown));
   });
 
   const roleGlyphsBtn = document.getElementById("role-glyphs");
@@ -7890,6 +8068,11 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
       } catch (err) {
         setStatus(`Failed to build geometry: ${(err as Error).message}`, true);
       }
+      {
+        const waiter = geometryWaiter;
+        geometryWaiter = null;
+        waiter?.resolve(true);
+      }
       break;
 
     case "faceColours":
@@ -8136,11 +8319,40 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
 
     case "meshingOptions":
       // Initial hydration from the host (or the reloaded sidecar) — does not echo back as a write.
+      meshingPanel.setSizeMapProvenance(null);
       meshingModel.load(msg.options);
       syncMeshSizeSeed();
       meshingPanel.render(meshingModel.get());
       syncRefinementRegionOverlay();
       break;
+
+    case "sizeMapFileResult": {
+      if (msg.requestId !== sizeMapRequestId) break; // stale/dismissed answer
+      sizeMapRequestId = null;
+      if (!msg.ok) {
+        if (msg.cancelled) {
+          meshingPanel.setSizeMapBusy(false);
+        } else {
+          meshingPanel.setSizeMapError(msg.message);
+        }
+        break;
+      }
+      meshingPanel.setSizeMapBusy(false);
+      meshingModel.update({ sizeField: msg.sizeField });
+      meshingPanel.setSizeMapProvenance({
+        path: msg.path,
+        field: msg.field,
+        samples: msg.samples,
+        totalPoints: msg.totalPoints,
+        sha256: msg.sha256,
+        warnings: msg.warnings,
+      });
+      {
+        const base = msg.path.replace(/\\/g, "/").split("/").pop() || msg.path;
+        setStatus(`Size map: ${msg.samples} sample(s) from field ${msg.field} (${base}) — saved with the mesh options.`);
+      }
+      break;
+    }
 
     case "meshingPresets":
       // The saved-preset library for this document's folder — silent load,

@@ -61,7 +61,9 @@ import { validateMeshioOpSpec } from "./meshioOps";
 import { SVG_VIEWS } from "./svgSilhouette";
 import type { CompareSource } from "./modelDiffHost";
 import { resolveExternalBuffers, type GltfExternalBuffers } from "./gltfParser";
-import { exportTargetsFor, EXPORT_EXTENSION, EXPORT_LABEL, UNIT_CONVERTIBLE_FORMATS, MESH_SAVE_IN_PLACE_FORMATS, SAVE_IN_PLACE_FORMATS } from "./exportTargets";
+import { exportTargetsFor, isBRepExportTarget, EXPORT_EXTENSION, EXPORT_LABEL, UNIT_CONVERTIBLE_FORMATS, MESH_SAVE_IN_PLACE_FORMATS, SAVE_IN_PLACE_FORMATS } from "./exportTargets";
+import { normalizeDetailEdgeAreaRatio } from "./detailEdges";
+import { resolveSizeFieldFile } from "./sizeFieldFile";
 import { readParts, writeParts, sidecarUri } from "./partsStore";
 import { readLayers, writeLayers, layersSidecarUri } from "./layersStore";
 import { readAnnotations, writeAnnotations, annotationsSidecarUri } from "./annotationsStore";
@@ -2720,6 +2722,65 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
         return;
       }
 
+      if (msg.type === "sizeMapFileRequest") {
+        // FE Mesh panel's "Choose size map…" (roadmap "Size field from a
+        // previous solution"): the host owns the dialog and reads the mesh
+        // through the shared meshio++ resolver; the resolved samples go back
+        // for the webview to store in options.sizeField (persisted in .mesh.json).
+        void (async () => {
+          try {
+            const picked = await vscode.window.showOpenDialog({
+              canSelectMany: false,
+              openLabel: "Use size map",
+              title: "Choose a size-map mesh file (one scalar point_data array)",
+              filters: {
+                "Mesh files": [
+                  "vtk", "vtu", "med", "cgns", "exo", "e", "xdmf", "mdpa",
+                  "msh", "msh2", "inp", "unv", "su2", "mesh", "bdf",
+                  "xda", "xdr", "plt", "xplt", "meshb", "t19", "fil", "rst", "d3plot", "op2",
+                ],
+                "All files": ["*"],
+              },
+            });
+            const fileUri = picked?.[0];
+            if (!fileUri) {
+              post({ type: "sizeMapFileResult", requestId: msg.requestId, ok: false, cancelled: true, message: "No size map file chosen." });
+              return;
+            }
+            const warnings: string[] = [];
+            const sizeMin = Number.isFinite(msg.sizeMin) && msg.sizeMin > 0 ? msg.sizeMin : 0;
+            const sizeMax = Number.isFinite(msg.sizeMax) && msg.sizeMax > 0 ? msg.sizeMax : SIZE_MAX_SENTINEL;
+            const bounds = {
+              sizeMin,
+              sizeMax,
+              ...(currentMeshOptions?.sizeField && currentMeshOptions.sizeField.length > 0 ? { sizeField: currentMeshOptions.sizeField } : {}),
+            };
+            const resolved = await resolveSizeFieldFile(
+              {
+                readBytes: async (filePath) => new Uint8Array(await vscode.workspace.fs.readFile(vscode.Uri.file(filePath))),
+                resolveCompanions: (filePath, format, bytes) =>
+                  resolveMeshioCompanionsFor(vscode.Uri.file(filePath), path.basename(filePath), format, bytes),
+                readSizeFieldSamples: (...args) => this.docPipeline(document.uri).readSizeFieldSamples(...args),
+              },
+              { path: fileUri.fsPath },
+              bounds,
+              warnings
+            );
+            post({
+              type: "sizeMapFileResult",
+              requestId: msg.requestId,
+              ok: true,
+              ...resolved.facts,
+              sizeField: resolved.samples,
+              warnings,
+            });
+          } catch (err) {
+            post({ type: "sizeMapFileResult", requestId: msg.requestId, ok: false, message: (err as Error).message });
+          }
+        })();
+        return;
+      }
+
       if (msg.type === "meshingChanged") {
         const options = msg.options;
         currentMeshOptions = options;
@@ -3009,18 +3070,22 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
       }
 
       if (msg.type === "recordTurntable") {
-        // Turntable recording (roadmap: presentation captures): the webview encoded the orbit;
-        // the host only picks the path and writes the bytes. Source untouched.
+        // Presentation captures (roadmap "Presentation captures"): the webview
+        // encoded an orbit / explode opening / configuration sweep; the host
+        // only picks the path and writes the bytes. Source untouched.
+        const kind = msg.kind ?? "turntable";
+        const title = kind === "explode" ? "Explode" : kind === "configuration-sweep" ? "Configuration sweep" : "Turntable";
+        const slug = kind === "explode" ? "explode" : kind === "configuration-sweep" ? "config-sweep" : "turntable";
         void (async () => {
           try {
             const baseName = document.uri.path.slice(document.uri.path.lastIndexOf("/") + 1).replace(/\.[^.]+$/, "");
             const ext = msg.mime.includes("mp4") ? "mp4" : "webm";
             const saveUri = await vscode.window.showSaveDialog({
-              defaultUri: vscode.Uri.joinPath(document.uri, "..", `${baseName}-turntable.${ext}`),
+              defaultUri: vscode.Uri.joinPath(document.uri, "..", `${baseName}-${slug}.${ext}`),
               filters: { Movies: [ext] },
             });
             if (!saveUri) {
-              post({ type: "status", text: "Turntable recording discarded (no save path chosen)." });
+              post({ type: "status", text: `${title} recording discarded (no save path chosen).` });
               return;
             }
             if (saveUri.fsPath === document.uri.fsPath) {
@@ -3028,9 +3093,9 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
               return;
             }
             await vscode.workspace.fs.writeFile(saveUri, Buffer.from(msg.dataB64, "base64"));
-            post({ type: "status", text: `Turntable saved to ${saveUri.fsPath}` });
+            post({ type: "status", text: `${title} saved to ${saveUri.fsPath}` });
           } catch (err) {
-            post({ type: "status", text: `Turntable save failed: ${(err as Error).message}` });
+            post({ type: "status", text: `${title} save failed: ${(err as Error).message}` });
           }
         })();
         return;
@@ -4390,13 +4455,17 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
       const quality = normalizeTessellationQuality(
         vscode.workspace.getConfiguration("cadPreview").get("tessellationQuality")
       );
+      const detailEdgeAreaRatio = normalizeDetailEdgeAreaRatio(
+        vscode.workspace.getConfiguration("cadPreview").get("detailEdgeAreaRatio")
+      );
       const result = await this.docPipeline(uri).loadBRepCachedForDocument(
         documentKey,
         this.context.extensionPath,
         bytes,
         effectiveFormat as Extract<CadFormat, "step" | "iges" | "brep" | "csg">,
         ops,
-        tessellationParamsFor(quality)
+        tessellationParamsFor(quality),
+        detailEdgeAreaRatio
       );
       if (generation !== genHolder.current) return; // superseded or cancelled — see doc comment above
       post({ type: "status", text: "Rendering…" });
@@ -4442,6 +4511,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
           positions: encodeBuffer(e.positions),
           edgeId: e.edgeId,
           smooth: e.smooth,
+          detail: e.detail,
         })),
         points: points.map((p) => ({
           position: encodeBuffer(new Float32Array(p.position)),
@@ -4591,13 +4661,17 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
       const quality = normalizeTessellationQuality(
         vscode.workspace.getConfiguration("cadPreview").get("tessellationQuality")
       );
+      const detailEdgeAreaRatio = normalizeDetailEdgeAreaRatio(
+        vscode.workspace.getConfiguration("cadPreview").get("detailEdgeAreaRatio")
+      );
       const result = await this.docPipeline(uri).loadBRepCachedForDocument(
         `${documentKey}::oppreview`,
         this.context.extensionPath,
         bytes,
         format as Extract<CadFormat, "step" | "iges" | "brep" | "csg">,
         [...resolvedOps, resolvedDraft],
-        tessellationParamsFor(quality)
+        tessellationParamsFor(quality),
+        detailEdgeAreaRatio
       );
       post({
         type: "opPreviewResult",
@@ -4614,6 +4688,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
           positions: encodeBuffer(e.positions),
           edgeId: e.edgeId,
           smooth: e.smooth,
+          detail: e.detail,
         })),
         points: result.points.map((p) => ({
           position: encodeBuffer(new Float32Array(p.position)),
@@ -5033,7 +5108,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
     }
 
     await this.promptSaveAndWrite(uri, EXPORT_EXTENSION[targetFormat], EXPORT_LABEL[targetFormat], async (_saveUri) => {
-      if (BREP_FORMATS.has(targetFormat)) {
+      if (isBRepExportTarget(targetFormat)) {
         const scadWarnings: string[] = [];
         const src = await this.readOcctSource(uri, route.format, scadWarnings);
         for (const w of scadWarnings) post({ type: "status", text: w });
@@ -5042,7 +5117,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
           this.context.extensionPath,
           sourceBytes,
           src.format as Extract<CadFormat, "step" | "iges" | "brep" | "csg">,
-          targetFormat as Extract<CadFormat, "step" | "iges" | "brep">,
+          targetFormat,
           replayTail(ops, bakedThrough),
           unit,
           true,

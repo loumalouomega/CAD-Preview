@@ -126,7 +126,7 @@ import {
 import { compileParametricScript } from "./parametricScript";
 import { routeFile, COMPARABLE_MESH_FORMATS, DISPLAY_ONLY_MESH_FORMATS, displayOnlyMeshMessage, MESHIO_FORMATS, ambiguityCaveatFor, type CadFormat, type FileRoute, type MeshParseFormat } from "./fileRouter";
 import { resolveExternalBuffers, type GltfExternalBuffers } from "./gltfParser";
-import { exportTargetsFor, EXPORT_EXTENSION, MESH_SAVE_IN_PLACE_FORMATS, SAVE_IN_PLACE_FORMATS } from "./exportTargets";
+import { exportTargetsFor, isBRepExportTarget, EXPORT_EXTENSION, MESH_SAVE_IN_PLACE_FORMATS, SAVE_IN_PLACE_FORMATS } from "./exportTargets";
 import {
   DEFAULT_MESH_OPTIONS,
   MAX_REFINEMENT_REGIONS,
@@ -346,6 +346,8 @@ import { parseAnnotationsJson, ANNOTATION_TOOLS, MAX_NOTE_LENGTH } from "./annot
 import { parsePlanesJson, nextPlaneId } from "./planesSidecar";
 import { parseEditsJson, replayTail } from "./editsSidecar";
 import { parseMeshJson } from "./meshOptionsSidecar";
+import { resolveSizeFieldFile } from "./sizeFieldFile";
+export type { SizeFieldFileFacts } from "./sizeFieldFile";
 import {
   effectivePresetOptions,
   mergePresetLibraries,
@@ -559,11 +561,11 @@ export function describeCapabilities() {
     ],
     brepExportTargets: {
       description: "export_brep targets per source format (the source's own format is excluded — use save_model for a confirmed headless save-in-place; the interactive Export menu additionally offers it for confirmed save-in-place). Mesh targets (stl/obj/ply/gltf) are webview-only and not available headless.",
-      step: exportTargetsFor({ strategy: "occt", format: "step" }).filter(isBRepFormat),
-      iges: exportTargetsFor({ strategy: "occt", format: "iges" }).filter(isBRepFormat),
-      brep: exportTargetsFor({ strategy: "occt", format: "brep" }).filter(isBRepFormat),
-      csg: exportTargetsFor({ strategy: "occt", format: "csg" }).filter(isBRepFormat),
-      scad: exportTargetsFor({ strategy: "occt", format: "scad" }).filter(isBRepFormat),
+      step: exportTargetsFor({ strategy: "occt", format: "step" }).filter(isBRepExportTarget),
+      iges: exportTargetsFor({ strategy: "occt", format: "iges" }).filter(isBRepExportTarget),
+      brep: exportTargetsFor({ strategy: "occt", format: "brep" }).filter(isBRepExportTarget),
+      csg: exportTargetsFor({ strategy: "occt", format: "csg" }).filter(isBRepExportTarget),
+      scad: exportTargetsFor({ strategy: "occt", format: "scad" }).filter(isBRepExportTarget),
     },
     meshExportFormats: MESH_EXPORT_FORMATS.map((f) => ({ id: f.id, label: f.label, extension: f.extension })),
     meshOptions: {
@@ -626,7 +628,7 @@ export function describeCapabilities() {
   };
 }
 
-function isBRepFormat(f: CadFormat): f is BRepFormat {
+function isBRepFormat(f: CadFormat): f is "step" | "iges" | "brep" {
   return f === "step" || f === "iges" || f === "brep";
 }
 
@@ -7465,67 +7467,18 @@ async function effectiveMeshOptions(modelPath: string, override: Partial<MeshOpt
  * function type (not an SDK type) so this file stays MCP-SDK-free. */
 export type ProgressCallback = (p: { progress: number; total?: number; message?: string }) => void;
 
-export interface SizeFieldFileFacts {
-  path: string;
-  field: string;
-  samples: number;
-  totalPoints: number;
-  sha256: string;
-}
-
-/**
- * Reads a size-map file (roadmap "Size field from a previous solution") into
- * `options.sizeField`: the file's points paired with one scalar point_data
- * array, sizes clamped to the run's sizeMin/sizeMax bounds. The file wins
- * over inline `options.sizeField` samples (with a warning) — two competing
- * fields in one Min list would silently average the caller's intent away.
- */
-async function resolveSizeFieldFile(
-  ctx: ToolContext,
-  file: { path: string; field?: string },
-  options: MeshOptions,
-  warnings: string[]
-): Promise<SizeFieldFileFacts> {
-  const filePath = path.resolve(file.path);
-  const route = routeFile(filePath);
-  if (!route || route.strategy !== "meshio") {
-    throw new Error(
-      `sizeFieldFile "${file.path}" does not route as a meshio++ mesh format — a size map is a mesh file carrying one scalar point_data array (e.g. .vtk/.med/.msh).`
-    );
-  }
-  if (route.format === "openfoam") {
-    throw new Error(`sizeFieldFile "${file.path}" is an OpenFOAM case — meshio++ surfaces no point data for it; export the field to a plain mesh file first.`);
-  }
-  const bytes = await readModelBytes(filePath);
-  const companions = await resolveMeshioCompanions(filePath, route.format, bytes);
-  let result: Awaited<ReturnType<typeof ctx.pipeline.readSizeFieldSamples>>;
-  try {
-    result = await ctx.pipeline.readSizeFieldSamples(bytes, route.format, file.field, path.basename(filePath), companions);
-  } catch (err) {
-    throw new Error(`sizeFieldFile "${file.path}": ${(err as Error).message ?? String(err)}`);
-  }
-  if (options.sizeField && options.sizeField.length > 0) {
-    warnings.push("sizeFieldFile replaces the inline options.sizeField samples for this run (the file's field wins).");
-  }
-  const lo = options.sizeMin > 0 ? options.sizeMin : 0;
-  const hi = options.sizeMax !== SIZE_MAX_SENTINEL ? options.sizeMax : Infinity;
-  let clamped = 0;
-  const samples = result.samples.map((s) => {
-    const size = Math.min(Math.max(s.size, lo), hi);
-    if (size !== s.size) clamped++;
-    return { point: s.point, size };
-  });
-  if (clamped > 0) warnings.push(`sizeFieldFile: ${clamped} sample size(s) clamped to [${lo || "0"}, ${hi === Infinity ? "sizeMax" : hi}].`);
-  if (result.samples.length < result.totalPoints) {
-    warnings.push(`sizeFieldFile: ${result.samples.length} of ${result.totalPoints} points carry a usable size (downsampled/skipped non-finite).`);
-  }
-  options.sizeField = samples;
+/** Reads the file's companions for the shared size-map resolver (node-fs side; provider has its vscode-fs twin). */
+function sizeFieldFileDeps(ctx: ToolContext) {
   return {
-    path: filePath,
-    field: result.fieldName,
-    samples: samples.length,
-    totalPoints: result.totalPoints,
-    sha256: createHash("sha256").update(bytes).digest("hex"),
+    readBytes: (filePath: string) => readModelBytes(filePath),
+    resolveCompanions: (filePath: string, format: string, bytes: Uint8Array) => resolveMeshioCompanions(filePath, format, bytes),
+    readSizeFieldSamples: (
+      bytes: Uint8Array,
+      format: string,
+      fieldName?: string,
+      sourceName?: string,
+      companions?: readonly MeshioCompanion[]
+    ) => ctx.pipeline.readSizeFieldSamples(bytes, format, fieldName, sourceName, companions as MeshioCompanion[] | undefined),
   };
 }
 
@@ -7547,7 +7500,7 @@ export async function generateMeshTool(
   const base = await effectiveMeshOptions(modelPath, params.options);
   const { parts, options } = await resolveMeshPartsAndOptionsHeadless(modelPath, input, base, warnings);
   const sizeFieldFileFacts = params.sizeFieldFile
-    ? await resolveSizeFieldFile(ctx, params.sizeFieldFile, options, warnings)
+    ? (await resolveSizeFieldFile(sizeFieldFileDeps(ctx), params.sizeFieldFile, options, warnings)).facts
     : undefined;
   if (options.sizeMax === SIZE_MAX_SENTINEL) {
     warnings.push(
@@ -7867,7 +7820,7 @@ export async function exportMeshTool(
   const input = await resolveMeshInputHeadless(ctx, modelPath, route, warnings, unit);
   const base = await effectiveMeshOptions(modelPath, params.options);
   const { parts, options } = await resolveMeshPartsAndOptionsHeadless(modelPath, input, base, warnings, unit);
-  if (params.sizeFieldFile) await resolveSizeFieldFile(ctx, params.sizeFieldFile, options, warnings);
+  if (params.sizeFieldFile) await resolveSizeFieldFile(sizeFieldFileDeps(ctx), params.sizeFieldFile, options, warnings);
   await persistResolvedOptions?.(options);
 
   // Same start/done-only scoping as generate_mesh — no mid-call hook exists.
@@ -8509,15 +8462,16 @@ export async function exportBRepTool(
       `${route.format} sources have no B-rep to export. Mesh→mesh export (STL/OBJ/PLY/glTF) is webview-only — use the extension's Export.`
     );
   }
-  const target = params.targetFormat as CadFormat;
+  const targetParam = params.targetFormat;
   const targets = exportTargetsFor(route);
-  if (!isBRepFormat(target) || !targets.includes(target)) {
-    const valid = targets.filter(isBRepFormat);
+  if (!isBRepExportTarget(targetParam) || !targets.includes(targetParam)) {
+    const valid = targets.filter(isBRepExportTarget);
     throw new Error(
       `Invalid target "${params.targetFormat}" for a ${route.format} source — valid: ${valid.join(", ")}. ` +
         "(Mesh targets are webview-only; the source's own format is excluded — use save_model for a headless save-in-place.)"
     );
   }
+  const target = targetParam;
   const outputPath = path.resolve(params.outputPath);
   assertNotSourcePath(modelPath, outputPath);
   const warnings: string[] = [];
