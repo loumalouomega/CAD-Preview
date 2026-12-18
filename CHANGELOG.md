@@ -6,11 +6,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 
 ## [Unreleased]
 
+## [4.1.1] - 2026-12-18
+
 ### Changed
 
 - **`@meshioplusplus/wasm` upgraded from 21.1.0 to 21.2.0.** Runtime-only bump: `index.d.ts`, the JS wrapper, `README.md` and `THIRD_PARTY_NOTICES.md` are byte-identical, format lists and `has*` flags are unchanged (read 100 / write 98), and the FULL artifact grows from 44,319,460 to 44,358,792 bytes with upstream's speed/memory work on the volume and interpolation kernels (the separate `meshioplusplus-gui` Python package is not part of the wasm). No API surface to adopt; the compat corpus and `mcp:smoke` pins are unchanged.
 - **`crates/cad-core` Rust/WASM is rebuilt in CI.** `rust-toolchain.toml` pins Rust 1.100.1 (the toolchain that produced the committed artifacts, shared with KKSS) and `scripts/build-cad-wasm.mjs` sets the reproducibility `RUSTFLAGS="--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=cargo"`, builds with `--locked`, and checks the `wasm-bindgen` CLI version against the `Cargo.toml` pin (0.2.130; the official prebuilt release CLI, which carries the producers git hash). `.github/actions/build-cad-core` downloads the official CLI and runs the build in both `build-and-test` and `release`, failing unless the committed `src/wasm/` output is byte-identical. The release job therefore packages a freshly compiled kernel rather than trusting the committed copy.
 - **Dev-tooling security updates.** `vite` 6.4.5 → 6.4.6 (GHSA-p4f5-76q4-ffq7) and `semver` 7.8.5 → 7.8.6 (GHSA-rfgr-cjwv-66j6) via the existing override/dependency ranges, clearing the open Dependabot alerts; `npm audit` reports 0 vulnerabilities. Neither ships in the VSIX.
+- **Dependency updates.** `manifold-3d` 3.5.5 → 4.0.0, `three-mesh-bvh` 0.10.0 → 0.10.1, `playwright` 1.65.2 → 1.66.0 and `@types/node` 26.6.11 → 26.6.12; `@types/vscode` stays at ^1.144.0 to match `engines.vscode` (the Dependabot bump to 1.150.0 is reverted).
+- **Verification debt (1.1).** Two increments close eight open claims in `scripts/verification-gaps/registry.json` (baseline 29 → 21): saved-view-bookmarks, clash-panel, recoverable-mesh-save-in-place, unify-same-domain-faces, build-time-classification-buckets, explain-the-geometry-under-the-cursor, split-view and author-profiles. `test:webview` grew to 2 034 checks and `test:integration` to 677, with every new assertion bug-injected before trusting it.
 
 ## [4.1.0] - 2026-12-15
 
@@ -1337,7 +1341,8 @@ This release republishes v1.9.0's full changelog (below) unchanged; v1.9.0 itsel
 
 - Initial release: read-only 3D preview for CAD and mesh files (STEP, IGES, BREP, STL, OBJ, PLY, glTF) inside a VS Code custom editor, using OpenCascade.js (OCCT WASM) in the extension host for B-rep formats and Three.js in the webview for rendering.
 
-[Unreleased]: https://github.com/loumalouomega/CAD-Preview/compare/v4.1.0...HEAD
+[Unreleased]: https://github.com/loumalouomega/CAD-Preview/compare/v4.1.1...HEAD
+[4.1.1]: https://github.com/loumalouomega/CAD-Preview/compare/v4.1.0...v4.1.1
 [4.1.0]: https://github.com/loumalouomega/CAD-Preview/compare/v4.0.0...v4.1.0
 [4.0.0]: https://github.com/loumalouomega/CAD-Preview/compare/v3.47.0...v4.0.0
 [3.47.0]: https://github.com/loumalouomega/CAD-Preview/compare/v3.46.0...v3.47.0
