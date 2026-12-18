@@ -24,6 +24,7 @@ import { generateMesh, type MeshGenerationInput } from "../../src/gmshService";
 import { encodeBuffer, type Part } from "../../src/protocol";
 import { DEFAULT_MESH_OPTIONS } from "../../src/meshOptions";
 import { viewerBodyHtml } from "../../src/viewerDom";
+import { drawingSheetFormHtml } from "../../src/drawingSheetFormHtml";
 import { MESH_EXPORT_FORMATS } from "../../src/meshExportFormats";
 import { remeshMesh, convertToStlBoundaryWithRegions } from "../../src/meshioService";
 import { buildPartsFromMeshioRegions } from "../../src/meshioRegionParts";
@@ -58,6 +59,23 @@ async function main(): Promise<void> {
   // registry instead of a hand-copied list that would drift from it.
   writeJson("registry.json", {
     meshExportFormats: MESH_EXPORT_FORMATS.map((f) => ({ id: f.id, label: f.label, via: f.via })),
+  });
+
+  // The real standalone Export Drawing Sheet panel markup + client script
+  // (drawingSheetFormHtml.ts, no vscode import) so test:webview can drive the
+  // panel webview the integration Test seam replaces wholesale.
+  writeJson("sheet-form.json", {
+    nonce: "testnonce",
+    html: drawingSheetFormHtml(
+      {
+        defaultTitle: "block.stp",
+        layers: [
+          { id: "layer-1", name: "Walls" },
+          { id: "layer-2", name: "Bolt holes" },
+        ],
+      },
+      "testnonce"
+    ),
   });
 
   const bytes = new Uint8Array(fs.readFileSync(MODEL));

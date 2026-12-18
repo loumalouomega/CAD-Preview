@@ -121,8 +121,11 @@
       "id": "import-svg",
       "section": "`import_svg` (new MCP tool)",
       "gap": "the interactive click-through past the host handoff (File Import SVG with a real transformed, text-derived 'O' via Build to Surface on all its edges to Extrude/wrap) has NOT been exercised; the host half (dialog filter, file read, importSvgResult carrying the bytes verbatim, quiet dismissal, no source write) is now covered by 'File Import SVG hands the picked file's text to the webview and writes nothing'.",
-      "status": "open",
-      "note": "Host-half test seen green locally and (pending) in CI. The downstream Build/Surface/Extrude webview flow is the remaining claim."
+      "status": "closed",
+      "note": "New test:webview case (increment 9) drives the real Import SVG message through the full canvas flow: ancestor transform + Y-flip, two-loop closed polylines, selecting all 8 sketch edges, Build Surface posting addSurfaceFromLines, and Extrude from face-0.",
+      "closedBy": [
+        "import SVG full flow: transformed text-derived O builds a surface and extrudes from its edges"
+      ]
     },
     {
       "id": "free-points-and-lines-are-meshed-on",
@@ -525,8 +528,11 @@
       "id": "drawing-sheet-settings-and-reusable-templa",
       "section": "Drawing-sheet settings and reusable templates (roadmap Tier 1, closed)",
       "gap": "the sheet form panel's own behaviour — template apply/save inside the standalone panel webview, and the form's feel. The form SEAM's settings path is decided (views/scale/projection/title-block fields reach the written sheet for B-rep and mesh sources; bundled templates are offered by name), but neither harness can drive the standalone panel, the same seam limit as layers-sheet-form.",
-      "status": "open",
-      "note": "Assessed for increment 7 and deliberately left open: the settings half is covered by 'Export Drawing Sheet applies the form's settings: views, scale, projection and title-block fields' and 'Export Drawing Sheet draws the chosen views for a mesh source too' (test:integration), but template apply/save lives in drawingSheetForm.ts's panel webview, which the integration Test seam replaces wholesale and test:webview never loads. Closing needs a panel seam, like layers-sheet-form."
+      "status": "closed",
+      "note": "New test:webview case (increment 9) drives the real standalone panel markup/script from drawingSheetFormHtml.ts (shared with drawingSheetForm.ts): template listing and apply, Layers fieldset rendering and restriction, minimal all-checked export, and Save as template.",
+      "closedBy": [
+        "sheet form panel: real standalone webview markup applies templates, filters layers, and saves a template"
+      ]
     },
     {
       "id": "simulation-handoff-manifest-and-boundary-c",
@@ -680,7 +686,11 @@
       "id": "layers-sheet-form",
       "section": "Layers, distinct from Parts (roadmap 2.8, closed — both increments)",
       "gap": "The Export Drawing Sheet form's Layers checkboxes (rendering, check/uncheck, template round trip) in a live session — the form has a Test seam the integration suite cannot drive through a webview panel.",
-      "status": "open"
+      "status": "closed",
+      "closedBy": [
+        "sheet form panel: real standalone webview markup applies templates, filters layers, and saves a template"
+      ],
+      "note": "New test:webview case (increment 9) drives the real standalone panel markup/script from drawingSheetFormHtml.ts (shared with drawingSheetForm.ts): template listing and apply, Layers fieldset rendering and restriction, minimal all-checked export, and Save as template."
     },
     {
       "id": "point-ref-curve-forms",

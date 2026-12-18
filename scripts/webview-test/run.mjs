@@ -3943,6 +3943,108 @@ test("import SVG downstream: paths become placed sketch polyline ops (Y-flip app
   assert(/Imported 1 path/.test(status), `the import confirms in the status line (got ${JSON.stringify(status)})`);
 });
 
+test("import SVG full flow: transformed text-derived O builds a surface and extrudes from its edges", async (page) => {
+  await populate(page);
+  await page.evaluate(() => (window.__sent.length = 0));
+  // A text-derived "O" (outer boundary + counter) inside a transformed group —
+  // the shape the shipped ancestor-transform composition and multi-loop
+  // Build Surface exist for.
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 20"><g transform="translate(10,10) scale(2)"><path d="M -4,-4 L 4,-4 L 4,4 L -4,4 Z M -2,-2 L -2,2 L 2,2 L 2,-2 Z"/></g></svg>';
+  await page.evaluate((text) => window.postMessage({ type: "importSvgResult", text }, "*"), svg);
+  await sleep(400);
+  const imported = (await sentOf(page, "editsChanged")).pop();
+  const importedOps = (imported?.ops ?? []).slice(-2);
+  assert(
+    importedOps.length === 2 && importedOps.every((o) => o.op === "addPolyline" && o.closed === true),
+    `the transformed O imports as two closed polyline ops (got ${JSON.stringify(imported?.ops?.map((o) => o.op))})`
+  );
+  const outer = importedOps[0]?.points ?? [];
+  const inner = importedOps[1]?.points ?? [];
+  const bounds = (pts) => ({
+    minX: Math.min(...pts.map((p) => p[0])), maxX: Math.max(...pts.map((p) => p[0])),
+    minY: Math.min(...pts.map((p) => p[1])), maxY: Math.max(...pts.map((p) => p[1])),
+  });
+  const ob = bounds(outer), ib = bounds(inner);
+  assert(ob.minX === 2 && ob.maxX === 18 && ob.minY === -18 && ob.maxY === -2 && ib.minX === 6 && ib.maxX === 14 && ib.minY === -14 && ib.maxY === -6,
+    `ancestor translate+scale and Y-flip land both loops correctly (outer ${JSON.stringify(ob)}, inner ${JSON.stringify(ib)})`);
+
+  const b64f = (arr) => Buffer.from(new Float32Array(arr).buffer).toString("base64");
+  const b64u = (arr) => {
+    const a = new Uint32Array(arr);
+    return Buffer.from(a.buffer, a.byteOffset, a.byteLength).toString("base64");
+  };
+  const seg = (i, x0, y0, x1, y1) => ({
+    positions: b64f([x0, y0, 0, x1, y1, 0]),
+    edgeId: `edge-${i}`,
+    smooth: false,
+    detail: false,
+  });
+  // The host replay of the two closed polylines: 8 sketch edges (outer 4 + inner 4).
+  const loops = [
+    [2, -2, 18, -2], [18, -2, 18, -18], [18, -18, 2, -18], [2, -18, 2, -2],
+    [6, -6, 14, -6], [14, -6, 14, -14], [14, -14, 6, -14], [6, -14, 6, -6],
+  ];
+  await post(page, {
+    type: "geometry",
+    meshes: [],
+    edges: loops.map((l, i) => seg(i, ...l)),
+    points: [],
+    tree: { id: "root", label: "STEP", children: [] },
+    opOutcomes: (imported?.ops ?? []).map((o, i) => ({ index: i, kind: o.op, applied: true })),
+    sketchEntities: [],
+    guideIds: [],
+  });
+  await sleep(300);
+  await page.evaluate(() => {
+    document.getElementById("select-ids-input").value = "edge-0..7";
+    document.getElementById("select-ids-replace").click();
+  });
+  await sleep(200);
+  const selStatus = await page.evaluate(() => document.getElementById("status")?.textContent ?? "");
+  assert(/Selected 8 entities\./.test(selStatus), `all 8 imported edges select by id list (got ${JSON.stringify(selStatus)})`);
+  await page.evaluate(() => [...document.querySelectorAll(".op-btn")].find((b) => b.querySelector(".op-name")?.textContent === "Surface")?.click());
+  await sleep(200);
+  await page.evaluate(() => [...document.querySelectorAll("#edits-params .compose-apply")].find((b) => b.textContent === "Build")?.click());
+  await sleep(300);
+  let sent = (await sentOf(page, "editsChanged")).pop();
+  const built = sent?.ops?.at(-1);
+  assert(
+    built?.op === "addSurfaceFromLines" && JSON.stringify(built.edges) === JSON.stringify(Array.from({ length: 8 }, (_, i) => `edge-${i}`)),
+    `Build posts one surface from every edge of both loops (got ${JSON.stringify(built)})`
+  );
+
+  // The host replay produces face-0; select it and Extrude from the built surface.
+  const face = {
+    positions: b64f([2, -2, 0, 18, -2, 0, 18, -18, 0, 2, -18, 0, 6, -6, 0, 6, -14, 0, 14, -14, 0, 14, -6, 0]),
+    indices: b64u([0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]),
+    groupId: "solid-0",
+    faceId: "face-0",
+  };
+  await post(page, {
+    type: "geometry",
+    meshes: [face],
+    edges: [],
+    points: [],
+    tree: { id: "root", label: "STEP", children: [{ id: "solid-0", label: "SOLID", children: [] }] },
+    opOutcomes: (sent?.ops ?? []).map((o, i) => ({ index: i, kind: o.op, applied: true })),
+    sketchEntities: [],
+    guideIds: [],
+  });
+  await sleep(300);
+  await page.evaluate(() => {
+    document.getElementById("select-ids-input").value = "face-0";
+    document.getElementById("select-ids-replace").click();
+  });
+  await sleep(200);
+  await page.evaluate(() => [...document.querySelectorAll(".op-btn")].find((b) => b.querySelector(".op-name")?.textContent === "Extrude")?.click());
+  await sleep(200);
+  await page.evaluate(() => [...document.querySelectorAll("#edits-params .compose-apply")].find((b) => b.textContent === "Apply")?.click());
+  await sleep(300);
+  sent = (await sentOf(page, "editsChanged")).pop();
+  const extruded = sent?.ops?.at(-1);
+  assert(extruded?.op === "extrude" && extruded.profile === "face-0" && extruded.length === 10, `Extrude posts the built surface as its profile (got ${JSON.stringify(extruded)})`);
+});
+
 /** Turns picking on in the given mode and closes the dropdown behind it. */
 async function enablePicking(page, mode) {
   await page.click("#select-menu");
@@ -13826,6 +13928,84 @@ test("cad-core wasm: fetched for a 26k-triangle mesh, never for a cube, and the 
  * the suite red (verified by mutating `pushMany`, the hook consumption, and
  * `classifyWingFaces` respectively).
  */
+test("sheet form panel: real standalone webview markup applies templates, filters layers, and saves a template", async (page) => {
+  const fix = fixture("sheet-form");
+  // Inject the VS Code API stub inside the panel's own CSP nonce, before its
+  // generated script runs; the real HTML/script then drives everything.
+  const html = fix.html.replace(
+    "<head>",
+    `<head><script nonce="${fix.nonce}">window.__sent=[];window.acquireVsCodeApi=()=>({postMessage(m){window.__sent.push(m);},getState(){},setState(){}});</script>`
+  );
+  await page.setContent(html, { waitUntil: "load" });
+  await page.waitForFunction(() => window.__sent.some((m) => m.type === "ready"), null, { timeout: 5000 });
+  const templates = [
+    {
+      name: "company-a3",
+      readOnly: true,
+      views: ["front", "top"],
+      projection: "third",
+      paper: "A3",
+      scale: "1:2",
+      format: "dxf",
+      title: "Default title",
+      fields: { author: "A. Drafter", drawingNumber: "D-42" },
+      layers: ["layer-1"],
+      holeCallouts: true,
+    },
+  ];
+  await page.evaluate((t) => window.postMessage({ type: "templates", templates: t }, "*"), templates);
+  await sleep(150);
+  const options = await page.evaluate(() => [...document.querySelectorAll("#template option")].map((o) => o.textContent));
+  assert(options.some((t) => t.startsWith("company-a3") && t.includes("built-in")), `the panel lists host templates (got ${JSON.stringify(options)})`);
+  const layerBoxes = await page.evaluate(() =>
+    [...document.querySelectorAll(".layer")].map((c) => ({ value: c.value, label: c.parentElement.textContent.trim(), checked: c.checked }))
+  );
+  assert(
+    layerBoxes.length === 2 && layerBoxes.every((c) => c.checked) && layerBoxes[0].label.includes("Walls") && layerBoxes[1].label.includes("Bolt holes"),
+    `the standalone Layers fieldset renders both checkboxes checked by default (got ${JSON.stringify(layerBoxes)})`
+  );
+
+  await page.selectOption("#template", "company-a3");
+  await sleep(100);
+  const applied = await page.evaluate(() => ({
+    projection: document.getElementById("projection").value,
+    paper: document.getElementById("paper").value,
+    scale: document.getElementById("scale").value,
+    format: document.getElementById("format").value,
+    author: document.getElementById("author").value,
+    drawingNumber: document.getElementById("drawingNumber").value,
+    holeCallouts: document.getElementById("holeCallouts").checked,
+    views: [...document.querySelectorAll(".view")].filter((c) => c.checked).map((c) => c.value),
+    layers: [...document.querySelectorAll(".layer")].filter((c) => c.checked).map((c) => c.value),
+  }));
+  assert(
+    applied.projection === "third" && applied.paper === "A3" && applied.scale === "1:2" && applied.format === "dxf" &&
+      applied.author === "A. Drafter" && applied.drawingNumber === "D-42" && applied.holeCallouts === true &&
+      JSON.stringify(applied.views) === JSON.stringify(["front", "top"]) && JSON.stringify(applied.layers) === JSON.stringify(["layer-1"]),
+    `applying a template updates views, sheet settings, title block and layer checkboxes (got ${JSON.stringify(applied)})`
+  );
+
+  // Manual layer toggle + Export: all-checked stays minimal (no layers field);
+  // restricting to a subset returns exactly that list.
+  await page.evaluate(() => document.querySelector('.layer[value="layer-2"]').click());
+  await page.evaluate(() => document.getElementById("export").click());
+  let sent = await page.evaluate(() => window.__sent.findLast((m) => m.type === "export") ?? null);
+  assert(!!sent && sent.settings.layers === undefined, `all layers checked stays minimal (got ${JSON.stringify(sent?.settings?.layers)})`);
+  await page.evaluate(() => document.querySelector('.layer[value="layer-1"]').click());
+  await page.evaluate(() => document.getElementById("export").click());
+  sent = await page.evaluate(() => window.__sent.filter((m) => m.type === "export").at(-1));
+  assert(!!sent && JSON.stringify(sent.settings.layers) === JSON.stringify(["layer-2"]), `Export returns the restricted layer list (got ${JSON.stringify(sent?.settings?.layers)})`);
+
+  // Save as template sends the current settings to the host and leaving the
+  // panel posts cancel.
+  await page.fill("#title", "Assembly sheet");
+  await page.evaluate(() => document.getElementById("save").click());
+  const saved = await page.evaluate(() => window.__sent.findLast((m) => m.type === "saveTemplate") ?? null);
+  assert(!!saved && saved.settings.title === "Assembly sheet" && saved.settings.projection === "third", `Save as template posts the current settings (got ${JSON.stringify(saved?.settings)})`);
+  await page.evaluate(() => document.getElementById("cancel").click());
+  assert(await page.evaluate(() => window.__sent.some((m) => m.type === "cancel")), "Cancel posts the cancel message");
+});
+
 const nacaB64F32 = (arr) => Buffer.from(new Float32Array(arr).buffer).toString("base64");
 const nacaB64U32 = (arr) => {
   const a = new Uint32Array(arr);
