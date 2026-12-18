@@ -1,8 +1,12 @@
+import type { InterfaceKind } from "../interfaces";
+
 export interface ClashPanelCallbacks {
   /** `minClearance` is in mm (the panel's field is labelled so) or `undefined`
    * when the field is empty. */
   onCheck: (partA: string, partB: string, minClearance: number | undefined) => void;
   onCheckAll: (minClearance: number | undefined) => void;
+  onFindInterfaces: (tolerance: number) => void;
+  onCreateInterfaceParts: (pair: InterfacePairDisplay) => void;
 }
 
 /** Parses the clearance field. Empty ⇒ `undefined` (overlap-only, exactly the
@@ -41,6 +45,26 @@ export interface ClashPairDisplay {
 
 export type ClashAllDisplay = ClashPairDisplay[];
 
+/** One classified contact/interface pair, lengths/areas already converted to
+ * the display unit by main.ts (same split as ClashPairDisplay). */
+export interface InterfacePairDisplay {
+  partA: string;
+  partB: string;
+  faceA: string;
+  faceB: string;
+  gap: number;
+  kind: InterfaceKind;
+  contactArea: number | null;
+  normalDot: number | null;
+}
+
+export function parseInterfaceToleranceInput(text: string): number | null {
+  const t = text.trim().replace(",", ".");
+  if (t === "") return null;
+  const n = Number(t);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
 function formatNum(n: number): string {
   if (!Number.isFinite(n)) return "—";
   const abs = Math.abs(n);
@@ -61,20 +85,36 @@ function formatNum(n: number): string {
 export class ClashPanel {
   private readonly panel: HTMLElement;
   private readonly results: HTMLElement;
+  private readonly interfaces: HTMLElement;
   private readonly selectA: HTMLSelectElement;
   private readonly selectB: HTMLSelectElement;
   private readonly checkBtn: HTMLButtonElement;
   private readonly checkAllBtn: HTMLButtonElement;
   private readonly clearanceInput: HTMLInputElement;
+  private readonly interfaceToleranceInput: HTMLInputElement | null;
+  private readonly findInterfacesBtn: HTMLButtonElement | null;
+  private readonly onCreateInterfaceParts: (pair: InterfacePairDisplay) => void;
 
   constructor(panel: HTMLElement, cb: ClashPanelCallbacks) {
     this.panel = panel;
+    this.onCreateInterfaceParts = cb.onCreateInterfaceParts;
     this.results = panel.querySelector("#clash-results")!;
+    this.interfaces = panel.querySelector("#clash-interfaces")!;
     this.selectA = panel.querySelector("#clash-a")!;
     this.selectB = panel.querySelector("#clash-b")!;
     this.checkBtn = panel.querySelector("#clash-check")!;
     this.checkAllBtn = panel.querySelector("#clash-check-all")!;
     this.clearanceInput = panel.querySelector("#clash-clearance")!;
+    this.interfaceToleranceInput = panel.querySelector("#clash-interface-tolerance");
+    this.findInterfacesBtn = panel.querySelector("#clash-find-interfaces");
+    this.findInterfacesBtn?.addEventListener("click", () => {
+      const tolerance = parseInterfaceToleranceInput(this.interfaceToleranceInput?.value ?? "");
+      if (tolerance === null) {
+        this.renderInterfacesMessage("Interface tolerance must be a number ≥ 0 (mm).", true);
+        return;
+      }
+      cb.onFindInterfaces(tolerance);
+    });
     // A bad clearance is refused with guidance, never sent and never ignored
     // (ignoring it would silently turn a near-miss check into an overlap-only one).
     const clearance = (): number | undefined | null => {
@@ -134,6 +174,7 @@ export class ClashPanel {
   setBusy(busy: boolean): void {
     this.checkBtn.disabled = busy || this.selectA.options.length < 2;
     this.checkAllBtn.disabled = busy;
+    if (this.findInterfacesBtn) this.findInterfacesBtn.disabled = busy;
   }
 
   /** Shows a plain status line — "Checking…", guidance, or an error. */
@@ -149,6 +190,73 @@ export class ClashPanel {
   /** Clears results without a message (model rebuild — ids may be stale). */
   clear(): void {
     this.results.innerHTML = "";
+    this.interfaces.innerHTML = "";
+  }
+
+  renderInterfacesMessage(text: string, isError = false): void {
+    this.interfaces.innerHTML = "";
+    if (text === "") return;
+    const p = document.createElement("div");
+    p.className = isError ? "mass-message mass-message-error" : "mass-message";
+    p.textContent = text;
+    this.interfaces.appendChild(p);
+  }
+
+  /** Renders the classified Interfaces table below the clash results.
+   * `counts`/`summary` are facts; each row has a "Create Parts" action. */
+  renderInterfaces(
+    pairs: InterfacePairDisplay[],
+    summary: {
+      tolerance: number;
+      counts: Record<InterfaceKind, number>;
+      ignoredNonOpposing: number;
+      testedFacePairs: number;
+      truncated: boolean;
+    },
+    unitLabel?: string
+  ): void {
+    this.interfaces.innerHTML = "";
+    const lengthSuffix = unitLabel ? ` ${unitLabel}` : "";
+    const areaSuffix = unitLabel ? ` ${unitLabel}²` : "";
+    const head = document.createElement("div");
+    head.className = "mass-message clash-interface-summary";
+    head.textContent =
+      `Interfaces ≤ ${formatNum(summary.tolerance)}${lengthSuffix}: ` +
+      `${summary.counts["coincident-area"]} area · ${summary.counts.line} line · ` +
+      `${summary.counts["point-graze"]} point graze · ${summary.counts.near} near` +
+      ` (${summary.testedFacePairs} face pair(s) tested, ${summary.ignoredNonOpposing} non-opposing ignored${summary.truncated ? ", PARTIAL" : ""})`;
+    this.interfaces.appendChild(head);
+    if (pairs.length === 0) {
+      this.renderInterfacesMessage("No interfaces within tolerance.");
+      this.interfaces.insertBefore(head, this.interfaces.firstChild);
+      return;
+    }
+    for (const pair of pairs) {
+      const row = document.createElement("div");
+      row.className = "mass-row clash-interface-row";
+      row.dataset.kind = pair.kind;
+      row.dataset.partA = pair.partA;
+      row.dataset.partB = pair.partB;
+      const label = document.createElement("span");
+      label.className = "mass-label";
+      label.textContent = `${pair.partA} × ${pair.partB} · ${pair.faceA} ↔ ${pair.faceB}`;
+      const value = document.createElement("span");
+      value.className = "mass-value";
+      value.textContent =
+        `${pair.kind} · gap ${formatNum(pair.gap)}${lengthSuffix}` +
+        (pair.kind === "coincident-area" && pair.contactArea != null ? ` · area ${formatNum(pair.contactArea)}${areaSuffix}` : "");
+      const create = document.createElement("button");
+      create.className = "clash-interface-create";
+      create.textContent = "Create Parts";
+      create.title = `Create contact-primary/contact-secondary Parts on ${pair.faceA} and ${pair.faceB}`;
+      create.addEventListener("click", () => {
+        create.disabled = true;
+        create.textContent = "Parts created";
+        this.onCreateInterfaceParts(pair);
+      });
+      row.append(label, value, create);
+      this.interfaces.appendChild(row);
+    }
   }
 
   renderPair(pair: ClashPairDisplay, unitLabel?: string): void {

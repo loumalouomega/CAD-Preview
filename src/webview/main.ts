@@ -67,7 +67,7 @@ import { annotatedLabelText, evaluateToleranceBand, type AnnotatedTolerance } fr
 import { MeshingModel } from "./meshingModel";
 import { MeshingPanel } from "./meshingPanel";
 import { MassPropertiesPanel, type MassPropertiesDisplay } from "./massPropertiesPanel";
-import { ClashPanel, type ClashPairDisplay } from "./clashPanel";
+import { ClashPanel, type ClashPairDisplay, type InterfacePairDisplay } from "./clashPanel";
 import { MeshHealthPanel } from "./meshHealthPanel";
 import { BrepHealthPanel } from "./brepHealthPanel";
 import { SurfaceToolsPanel } from "./surfaceToolsPanel";
@@ -76,6 +76,7 @@ import { PrimitivePanel } from "./primitivePanel";
 import { ScadCustomizerPanel } from "./scadCustomizerPanel";
 import type { ScadParameter, ScadValue } from "../scadParams";
 import { PassagesPanel } from "./passagesPanel";
+import { SmallFeaturesPanel } from "./smallFeaturesPanel";
 import { PrintabilityPanel } from "./printabilityPanel";
 import { DraftPanel } from "./draftPanel";
 import { CurvaturePanel, type CurvatureFaceFact, type CurvatureField } from "./curvaturePanel";
@@ -138,7 +139,7 @@ import {
 } from "./clipping";
 import { MeasurementState, type MeasureTool, type MeasurementPick } from "./measurementState";
 import { pointDistance, polylineLength, angleBetweenVectors, circleRadiusFromArcPoints, type Vec3 } from "./measurement";
-import { convertLength, convertLengthBasedProperties, convertVolume, displayUnitFromUnitName, type DisplayUnit, type LengthBasedProperties } from "./units";
+import { convertArea, convertLength, convertLengthBasedProperties, convertVolume, displayUnitFromUnitName, type DisplayUnit, type LengthBasedProperties } from "./units";
 import type { EntityFacts, ExactMeasureKind } from "../entityFacts";
 import { isDisplayMode, parseZebra, ZEBRA_DEFAULT, type DisplayMode, type ZebraSettings } from "./displayMode";
 import { COLLAPSIBLE_PANELS, setupCollapsiblePanels, setupAdvancedGroupCount, type CollapsiblePanelsHandle } from "./collapsiblePanels";
@@ -2633,6 +2634,7 @@ const massPropertiesPanel = new MassPropertiesPanel(document.getElementById("mas
 // (re-tessellation may renumber the ids the results name).
 let clashCheckRequestId: string | null = null;
 let clashCheckAllRequestId: string | null = null;
+let interfacesRequestId: string | null = null;
 /** Operand names of the in-flight pairwise check — the result carries only
  * geometry, so these are remembered to label the rendered row. */
 let clashLastPair: { partA: string; partB: string } | null = null;
@@ -2676,6 +2678,7 @@ function clearClashResults(): void {
   lastClashResults = null;
   clashCheckRequestId = null;
   clashCheckAllRequestId = null;
+  interfacesRequestId = null;
   clashLastPair = null;
   clashPanel.setBusy(false);
   clashPanel.clear();
@@ -2710,6 +2713,38 @@ const clashPanel = new ClashPanel(document.getElementById("clash-panel")!, {
     clashPanel.setBusy(true);
     clashPanel.renderMessage("Checking all Parts…");
     post({ type: "clashCheckAllRequest", requestId, ...(minClearance !== undefined ? { minClearance } : {}) });
+  },
+  onFindInterfaces: (tolerance) => {
+    if (sourceKind !== "brep") {
+      clashPanel.renderInterfacesMessage("Contact/interface detection needs a B-rep source.", true);
+      return;
+    }
+    const requestId = `${Date.now()}-${Math.random()}`;
+    interfacesRequestId = requestId;
+    clashPanel.setBusy(true);
+    clashPanel.renderInterfacesMessage("Finding interfaces…");
+    post({ type: "interfacesRequest", requestId, tolerance });
+  },
+  onCreateInterfaceParts: (pair) => {
+    if (sourceKind !== "brep") return;
+    const existing = new Set(partsModel.list().map((p) => p.name));
+    let n = 1;
+    while (existing.has(`Interface ${n} · ${pair.partA} ${pair.faceA}`) || existing.has(`Interface ${n} · ${pair.partB} ${pair.faceB}`)) n++;
+    const nameA = `Interface ${n} · ${pair.partA} ${pair.faceA}`;
+    const nameB = `Interface ${n} · ${pair.partB} ${pair.faceB}`;
+    const colors = partsModel.list().map((p) => p.color);
+    const pick = (i: number): string => {
+      for (let k = 0; k < PALETTE.length; k++) {
+        const c = PALETTE[(i + k) % PALETTE.length];
+        if (!colors.includes(c)) return c;
+      }
+      return PALETTE[i % PALETTE.length];
+    };
+    partsModel.createMany([
+      { name: nameA, color: pick(partsModel.size), surfaces: [pair.faceA], role: "contact-primary" },
+      { name: nameB, color: pick(partsModel.size + 1), surfaces: [pair.faceB], role: "contact-secondary" },
+    ]);
+    setStatus(`Created contact Parts "${nameA}" and "${nameB}".`);
   },
 });
 
@@ -3021,6 +3056,25 @@ const passagesPanel = new PassagesPanel(document.getElementById("passages-panel"
   },
 });
 
+// Small-features panel (roadmap "Small-feature detection feeding defeature"):
+// read-only ranking of small holes/cylinders, torus fillets, small faces and
+// short edges; hover highlights without touching selection.
+let smallFeaturesRequestId: string | null = null;
+const smallFeaturesPanel = new SmallFeaturesPanel(document.getElementById("small-features-panel")!, {
+  onFind: (sizeMax) => {
+    if (sourceKind !== "brep") return;
+    const requestId = `${Date.now()}-${Math.random()}`;
+    smallFeaturesRequestId = requestId;
+    smallFeaturesPanel.setBusy(true);
+    smallFeaturesPanel.renderMessage("Finding…");
+    post({ type: "smallFeaturesRequest", requestId, ...(sizeMax !== undefined ? { sizeMax } : {}) });
+  },
+  onHighlight: (entities) => {
+    if (entities && entities.length > 0) viewer.renderSelection(entities);
+    else renderHighlight();
+  },
+});
+
 // Printability panel (roadmap "Printability facts report"): facts-only host
 // report; the overhang flags colour the view through the colour-field overlay
 // slot (the deviation map's precedent), so Clear / a new field pick release it.
@@ -3234,6 +3288,8 @@ function setDraftEligible(eligible: boolean): void {
 function setPassagesEligible(eligible: boolean): void {
   passagesPanel.setEligible(eligible);
   if (!eligible) passagesRequestId = null;
+  smallFeaturesPanel.setEligible(eligible);
+  if (!eligible) smallFeaturesRequestId = null;
 }
 
 // B-rep Health panel (roadmap "B-rep validity report"): read-only host
@@ -8638,6 +8694,41 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
       clashPanel.renderMessage(msg.message, true);
       break;
 
+    case "interfacesResult": {
+      if (msg.requestId !== interfacesRequestId) break; // stale — a newer run/load superseded it
+      interfacesRequestId = null;
+      clashPanel.setBusy(false);
+      const pairs: InterfacePairDisplay[] = msg.report.pairs.map((p) => ({
+        partA: msg.parts[p.groupA] ?? `group-${p.groupA}`,
+        partB: msg.parts[p.groupB] ?? `group-${p.groupB}`,
+        faceA: p.faceA,
+        faceB: p.faceB,
+        gap: convertLength(p.gap, currentDisplayUnit),
+        kind: p.kind,
+        contactArea: p.contactArea == null ? null : convertArea(p.contactArea, currentDisplayUnit),
+        normalDot: p.normalDot,
+      }));
+      clashPanel.renderInterfaces(
+        pairs,
+        {
+          tolerance: convertLength(msg.report.tolerance, currentDisplayUnit),
+          counts: msg.report.counts,
+          ignoredNonOpposing: msg.report.ignoredNonOpposing,
+          testedFacePairs: msg.report.facePairsTested,
+          truncated: msg.report.truncated,
+        },
+        currentDisplayUnit
+      );
+      break;
+    }
+
+    case "interfacesError":
+      if (msg.requestId !== interfacesRequestId) break;
+      interfacesRequestId = null;
+      clashPanel.setBusy(false);
+      clashPanel.renderInterfacesMessage(msg.message, true);
+      break;
+
     case "macros":
       macrosPanel.render(msg.macros);
       break;
@@ -9022,6 +9113,18 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
       passagesRequestId = null;
       passagesPanel.setBusy(false);
       passagesPanel.renderMessage(msg.message, true);
+      break;
+    case "smallFeaturesResult":
+      if (msg.requestId !== smallFeaturesRequestId) break; // stale — a newer find/load superseded it
+      smallFeaturesRequestId = null;
+      smallFeaturesPanel.setBusy(false);
+      smallFeaturesPanel.render(msg.report);
+      break;
+    case "smallFeaturesError":
+      if (msg.requestId !== smallFeaturesRequestId) break;
+      smallFeaturesRequestId = null;
+      smallFeaturesPanel.setBusy(false);
+      smallFeaturesPanel.renderMessage(msg.message, true);
       break;
     case "brepHealthResult":
       if (msg.requestId !== brepHealthRequestId) break; // stale — a newer check/load superseded it

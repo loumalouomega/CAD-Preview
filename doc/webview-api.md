@@ -38,7 +38,8 @@ The webview runs in a Chromium browser context. These modules are bundled into `
 | `src/webview/dimensionGlyph.ts` | Pure dimension-glyph math — arrowheads, witness/extension lines, value formatting (shared with the SVG/DXF export path) |
 | `src/webview/annotationsModel.ts` | Persisted, topology-anchored annotations (pinned measurements) data model, DOM-free (unit-tested) |
 | `src/webview/massPropertiesPanel.ts` | Mass Properties panel DOM — label/value readout, error/status messages |
-| `src/webview/clashPanel.ts` | Clash panel DOM — Part-vs-Part and check-all interference readout (roadmap Tier 1 "Clash panel") |
+| `src/webview/clashPanel.ts` | Clash panel DOM — Part-vs-Part/check-all interference readout plus the classified Interfaces table (Find interfaces, per-kind counts/rows, Create Parts) |
+| `src/webview/smallFeaturesPanel.ts` | Small features panel DOM — requested-size input, Find, ranked small-feature rows with hover highlight; pure size parser `parseSmallFeatureSizeInput` |
 | `src/webview/brepHealthPanel.ts` | B-rep Health panel DOM — Check button, OCCT verdict summary, per-solid shell/open-boundary rows, and one row per flagged subshape with its named statuses; hovering a face/edge/solid row highlights it through `renderSelection` without touching the working selection (roadmap "B-rep validity report") |
 | `src/webview/surfaceToolsPanel.ts` | Surface Tools panel DOM (STEP/IGES sources): the `project_to_cad` and `grow_prism_layers` actions and their label/value result card; the request/result round trip and `requestId` guard live in `main.ts` (`surfaceToolRequest` / `surfaceToolResult`) |
 | `src/webview/meshHealthPanel.ts` | Mesh Health panel DOM (roadmap "Mesh → B-rep promotion, diagnostic-first", Phase 1 — read-only report, no promotion) |
@@ -53,7 +54,7 @@ The webview runs in a Chromium browser context. These modules are bundled into `
 | `src/webview/scadCustomizerPanel.ts` | OpenSCAD Customizer panel DOM — per-parameter number/checkbox/select/text fields grouped by `[Group]`, Apply/Reset actions (roadmap "OpenSCAD Customizer panel in the viewer") |
 | `src/webview/units.ts` | Display-unit conversion for Mass Properties/Measurement (mm/cm/m/in/ft), presentation-layer only (vscode/DOM-free, unit-tested) |
 | `src/webview/meshMassProperties.ts` | Client-side volume/area/centroid for mesh sources (Three.js triangle math, unit-tested) |
-| `src/webview/partsModel.ts` | Parts data model + operations, colour resolution (unit-testable); `createMany` inserts a batch with one `onChange` (one sidecar write) |
+| `src/webview/partsModel.ts` | Parts data model + operations, colour resolution (unit-testable); `createMany` inserts a batch with one `onChange` (one sidecar write), optionally carrying a `PartRole` |
 | `src/webview/partsPanel.ts` | Editable Parts panel DOM management, including the per-row Material picker (`onPickMaterial` → `PartsModel.setMaterial`: density only, palette-colour-guarded colour offer; the shown name is session-only) |
 | `src/webview/layersModel.ts` | Layers data model + operations (visibility/lock/assign/move semantics, never-reused id counter adopted from the sidecar; unit-tested) |
 | `src/webview/layersPanel.ts` | Layers panel DOM management (reuses the Parts row classes; eye = persisted visibility, lock = operand refusal) |
@@ -1515,19 +1516,32 @@ interface ClashPairDisplay {
   unresolvedA: string[]; unresolvedB: string[]
 }
 
+interface InterfacePairDisplay {
+  partA: string; partB: string; faceA: string; faceB: string
+  gap: number; kind: "coincident-area" | "line" | "point-graze" | "near"
+  contactArea: number | null; normalDot: number | null
+}
+
 class ClashPanel {
-  constructor(panel: HTMLElement, cb: { onCheck: (partA: string, partB: string, minClearance: number | undefined) => void; onCheckAll: (minClearance: number | undefined) => void })
+  constructor(panel: HTMLElement, cb: {
+    onCheck: (partA: string, partB: string, minClearance: number | undefined) => void
+    onCheckAll: (minClearance: number | undefined) => void
+    onFindInterfaces: (tolerance: number) => void
+    onCreateInterfaceParts: (pair: InterfacePairDisplay) => void
+  })
   setEligible(eligible: boolean): void   // B-rep only — hides the section otherwise
   renderParts(names: string[]): void     // repopulates both dropdowns, preserving selections
   setBusy(busy: boolean): void
   renderMessage(text: string, isError?: boolean): void
+  renderInterfacesMessage(text: string, isError?: boolean): void
   clear(): void
   renderPair(pair: ClashPairDisplay, unitLabel?: string): void
   renderAll(pairs: ClashPairDisplay[], unitLabel?: string): void
+  renderInterfaces(pairs: InterfacePairDisplay[], summary: { tolerance: number; counts: Record<string, number>; ignoredNonOpposing: number; testedFacePairs: number; truncated: boolean }, unitLabel?: string): void
 }
 ```
 
-`main.ts` drives it with two `requestId` latches (`clashCheckRequestId` / `clashCheckAllRequestId`, same stale-response-guard idiom as `massPropertiesRequestId`) plus a remembered `clashLastPair` (the pair result carries geometry only, so the requested names are remembered to label the row). Raw mm volumes cache in `lastClashResults` so `setDisplayUnit()` re-renders via the existing `convertVolume()` without a new host round trip (the `lastRawMassProperties` precedent); everything clears on model rebuild (re-tessellation may renumber the ids results name). The section hides itself for non-B-rep sources (`setEligible`), with the `#clash-panel[hidden]` CSS override the `[hidden]` hazard demands. Rows reuse the `mass-row`/`mass-message` styles: `A × B` → `overlap <volume>` or `no overlap`, with an `AABB-screened` / unresolved-id note line where applicable. Bounded results render a partial banner (checked of total) plus per-row "not checked — not clash-free" notes for unchecked pairs, never as "no overlap". The **Clearance** field (`#clash-clearance`, mm) is parsed by the exported `parseClearanceInput` (empty ⇒ `undefined`, a number ≥ 0 ⇒ the value, anything else ⇒ `null` and a refusal message instead of a request); `ClashPairDisplay` gains `clearance` (display unit) and `withinClearance`, `main.ts` caches the raw `clearanceMm` beside `overlapVolumeMm3` and rescales with `convertLength` on a Units change, and a within-limit near-miss row carries the `clash-near` class.
+`main.ts` drives it with requestId latches (`clashCheckRequestId` / `clashCheckAllRequestId` / `interfacesRequestId`, same stale-response-guard idiom as `massPropertiesRequestId`) plus a remembered `clashLastPair` (the pair result carries geometry only, so the requested names are remembered to label the row). Raw mm volumes cache in `lastClashResults` so `setDisplayUnit()` re-renders via the existing `convertVolume()` without a new host round trip (the `lastRawMassProperties` precedent); everything clears on model rebuild (re-tessellation may renumber the ids results name). The section hides itself for non-B-rep sources (`setEligible`), with the `#clash-panel[hidden]` CSS override the `[hidden]` hazard demands. Rows reuse the `mass-row`/`mass-message` styles: `A × B` → `overlap <volume>` or `no overlap`, with an `AABB-screened` / unresolved-id note line where applicable. Bounded results render a partial banner (checked of total) plus per-row "not checked — not clash-free" notes for unchecked pairs, never as "no overlap". The **Clearance** field (`#clash-clearance`, mm) is parsed by the exported `parseClearanceInput` (empty ⇒ `undefined`, a number ≥ 0 ⇒ the value, anything else ⇒ `null` and a refusal message instead of a request); `ClashPairDisplay` gains `clearance` (display unit) and `withinClearance`, `main.ts` caches the raw `clearanceMm` beside `overlapVolumeMm3` and rescales with `convertLength` on a Units change, and a within-limit near-miss row carries the `clash-near` class. The **Interfaces** row (`#clash-interface-tolerance`, parsed by the exported `parseInterfaceToleranceInput`) and **Find interfaces** button post `interfacesRequest`; `renderInterfaces` appends a summary line plus classified rows (`data-kind`, `data-part-a`/`data-part-b`) with display-unit gap/area and a per-row **Create Parts** button that calls back into `main.ts`, which adds two `PartsModel.createMany` entries with `contact-primary` / `contact-secondary` roles. `clear()` clears both the clash and interfaces containers on rebuild.
 
 ---
 

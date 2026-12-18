@@ -29,6 +29,8 @@ import { loadBRep, exportBRep, loadBRepCached, disposeBRepCache, resolveAssembly
 import type { TreeNode } from "./protocol";
 import { generateMesh, exportMeshFormat, exportMdpa, exportMdpaPartitioned, computeHandoffFacts, exportGeoUnrolled, repairMesh } from "./gmshService";
 import { computeMassProperties, computeBom, computeHoleTable } from "./massProperties";
+import { findSmallFeatures } from "./smallFeatureHost";
+import { findInterfaces } from "./interfaceDetection";
 import { getEntityFacts, measureEntities, measureExact, checkInterference, checkInterferenceAll, rebindPartsAcrossOps, rebindPartsAcrossSave, resolveBucketSelector, selectEntitiesBRep, synthesizeSelector, resolvePartSelectors } from "./entityFacts";
 import { renderSnapshot, isRenderAvailable } from "./renderService";
 import { searchStandardParts, downloadStandardPart } from "./stepPartsService";
@@ -83,7 +85,7 @@ import { checkDraft } from "./draftAnalysisHost";
 import { measureMeshDeviation } from "./meshDeviationHost";
 import { bakeMeshEdits } from "./meshEditBake";
 import { decodeGltfGeometry } from "./gltfDecode";
-import { convertScadViaWasm } from "./scadWasmService";
+import { convertScadViaWasm, renderScadTextSvg } from "./scadWasmService";
 import { marshal, unmarshal, type KernelRequest, type KernelResponse } from "./kernelIpc";
 import type { DocumentPipeline } from "./kernelClient";
 import { hitTest } from "./hitTestService";
@@ -170,12 +172,14 @@ const handlers: Record<keyof DocumentPipeline, Handler> = {
   computeMassProperties: computeMassProperties as Handler,
   computeBom: computeBom as Handler,
   computeHoleTable: computeHoleTable as Handler,
+  findSmallFeatures: findSmallFeatures as Handler,
   getEntityFacts: getEntityFacts as Handler,
   hitTest: hitTest as Handler,
   measureEntities: measureEntities as Handler,
   measureExact: measureExact as Handler,
   checkInterference: checkInterference as Handler,
   checkInterferenceAll: checkInterferenceAll as Handler,
+  findInterfaces: findInterfaces as Handler,
   rebindPartsAcrossOps: rebindPartsAcrossOps as Handler,
   rebindPartsAcrossSave: rebindPartsAcrossSave as Handler,
   resolveBucketSelector: resolveBucketSelector as Handler,
@@ -249,6 +253,7 @@ const handlers: Record<keyof DocumentPipeline, Handler> = {
   bakeMeshEdits: bakeMeshEdits as Handler,
   decodeGltfGeometry: decodeGltfGeometry as Handler,
   convertScadViaWasm: convertScadViaWasm as Handler,
+  renderScadTextSvg: renderScadTextSvg as Handler,
 };
 
 function isOcctReset(err: unknown): boolean {

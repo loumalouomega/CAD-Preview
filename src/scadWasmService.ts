@@ -130,9 +130,96 @@ export interface ScadWasmConvertResult {
   dependencies: string[];
 }
 
+/** The one font bundled for 3D text (SIL OFL 1.1; licence text in fonts/OFL.txt). */
+export const BUNDLED_SCAD_TEXT_FONT = "Barlow-Regular.ttf";
+
+export interface ScadTextSvgOptions {
+  /** Text height in model units (default 10). */
+  size?: number;
+}
+
+export interface ScadTextSvgResult {
+  svg: string;
+  warnings: string[];
+  diagnostics: ScadDiagnostic[];
+  droppedCount: number;
+  font: string;
+}
+
 const MAX_WASM_FILES = 20;
 const MAX_WASM_TOTAL_BYTES = 1024 * 1024;
+// Declared library folders (cadPreview.openscadLibraryPaths / OPENSCADPATH
+// entries) have their own per-folder budgets: a real library is much larger
+// than local includes (BOSL2 std + gears is 34 files / 3.83 MB) and one
+// folder must not starve another or the source's local staging allowance.
+// The caps stay bounded so a runaway/corrupt library still falls back to the
+// binary instead of exhausting the worker.
+export const MAX_WASM_LIBRARY_FILES = 256;
+export const MAX_WASM_LIBRARY_TOTAL_BYTES = 16 * 1024 * 1024;
 const LOCALIZATION_NOISE = "Could not initialize localization";
+
+/** True for a `surface(...)` CALL, ignoring a library's own wrapper
+ * definition (`module surface(...)` in BOSL2/shapes3d.scad) — the latter is
+ * ordinary OpenSCAD the CSG path handles when nothing calls it. */
+function hasScadSurfaceCall(code: string): boolean {
+  return /\bsurface\s*\(/.test(code.replace(/\b(?:module|function)\s+surface\s*\(/g, ""));
+}
+
+/** Drop `//` and `/* … *\/` comments while keeping string literals intact, so
+ * a `surface()` mention in documentation comments does not decline a model
+ * that never calls it (BOSL2/attachments.scad has such a comment). */
+function stripScadComments(text: string): string {
+  let out = "";
+  let i = 0;
+  let quoted = false;
+  while (i < text.length) {
+    const ch = text[i];
+    const next = text[i + 1];
+    if (quoted) {
+      out += ch;
+      if (ch === "\\" && i + 1 < text.length) {
+        out += text[i + 1];
+        i += 2;
+        continue;
+      }
+      if (ch === '"') quoted = false;
+      i++;
+      continue;
+    }
+    if (ch === '"') {
+      quoted = true;
+      out += ch;
+      i++;
+      continue;
+    }
+    if (ch === "/" && next === "/") {
+      while (i < text.length && text[i] !== "\n") i++;
+      continue;
+    }
+    if (ch === "/" && next === "*") {
+      i += 2;
+      while (i < text.length && !(text[i] === "*" && text[i + 1] === "/")) i++;
+      if (i < text.length) i += 2;
+      continue;
+    }
+    out += ch;
+    i++;
+  }
+  return out;
+}
+
+/** The declared library root that owns `abs`, or `null` for a source/local
+ * file. Longest prefix wins when library paths nest. */
+export function libraryFolderFor(abs: string, libraryRoots: readonly string[]): string | null {
+  let best: string | null = null;
+  for (const root of libraryRoots) {
+    const rel = path.relative(root, abs);
+    if (rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel))) {
+      if (best === null || root.length > best.length) best = root;
+    }
+  }
+  return best;
+}
 
 function normalizeMemfsKey(rel: string): string {
   return rel.split(path.sep).join("/");
@@ -170,12 +257,14 @@ export async function convertScadViaWasm(
     throw new ScadWasmFallbackError(`OpenSCAD WASM: unsupported backend "${opts.backend}"`);
   }
   const libraryPaths = (opts.libraryPaths ?? []).map((p) => p.trim()).filter((p) => p !== "");
+  const libraryRoots = libraryPaths.map((p) => path.resolve(p));
   const defines = opts.defines ?? {};
 
   // A mesh/data import is a binary-stage construct the CSG path does not
   // evaluate here (the binary path keeps the `import()` node for `csgImport`
   // to resolve later). Decline so the binary handles it.
-  if (/\bimport\s*\(\s*"/.test(sourceText) || /\bsurface\s*\(/.test(sourceText)) {
+  const sourceCode = stripScadComments(sourceText);
+  if (/\bimport\s*\(\s*"/.test(sourceCode) || hasScadSurfaceCall(sourceCode)) {
     throw new ScadWasmFallbackError("OpenSCAD WASM: import()/surface() falls back to the binary path");
   }
 
@@ -183,16 +272,45 @@ export async function convertScadViaWasm(
   const extraFiles: Record<string, string> = {};
   const dependencies: string[] = [];
   const seen = new Set<string>([absSource]);
-  let totalBytes = Buffer.byteLength(sourceText, "utf8");
+  // Source + local includes keep the small original budget; each declared
+  // library folder gets its own larger, independent budget.
+  let localBytes = Buffer.byteLength(sourceText, "utf8");
+  let localFiles = 0;
+  const libraryFiles = new Map<string, number>();
+  const libraryBytes = new Map<string, number>();
 
   const readText = async (abs: string): Promise<string> => {
     const st = await fsp.stat(abs);
     if (!st.isFile()) throw new ScadWasmFallbackError(`OpenSCAD WASM: not a file: ${abs}`);
-    if (st.size + totalBytes > MAX_WASM_TOTAL_BYTES) {
+    const folder = libraryFolderFor(abs, libraryRoots);
+    if (folder) {
+      const nextFiles = (libraryFiles.get(folder) ?? 0) + 1;
+      if (nextFiles > MAX_WASM_LIBRARY_FILES) {
+        throw new ScadWasmFallbackError(
+          `OpenSCAD WASM: more than ${MAX_WASM_LIBRARY_FILES} include files from library folder "${folder}"`
+        );
+      }
+      const used = libraryBytes.get(folder) ?? 0;
+      if (st.size + used > MAX_WASM_LIBRARY_TOTAL_BYTES) {
+        throw new ScadWasmFallbackError(
+          `OpenSCAD WASM: includes from library folder "${folder}" exceed the ${MAX_WASM_LIBRARY_TOTAL_BYTES / (1024 * 1024)} MB staging cap`
+        );
+      }
+      const text = await fsp.readFile(abs, "utf8");
+      libraryFiles.set(folder, nextFiles);
+      libraryBytes.set(folder, used + Buffer.byteLength(text, "utf8"));
+      return text;
+    }
+    const nextFiles = localFiles + 1;
+    if (nextFiles > MAX_WASM_FILES) {
+      throw new ScadWasmFallbackError(`OpenSCAD WASM: more than ${MAX_WASM_FILES} include files`);
+    }
+    if (st.size + localBytes > MAX_WASM_TOTAL_BYTES) {
       throw new ScadWasmFallbackError("OpenSCAD WASM: includes exceed the 1 MB staging cap");
     }
     const text = await fsp.readFile(abs, "utf8");
-    totalBytes += Buffer.byteLength(text, "utf8");
+    localFiles = nextFiles;
+    localBytes += Buffer.byteLength(text, "utf8");
     return text;
   };
 
@@ -218,12 +336,16 @@ export async function convertScadViaWasm(
   const meshImportRe = /\bimport\s*\(\s*"/;
 
   while (queue.length > 0) {
-    if (seen.size > MAX_WASM_FILES + 1) {
-      throw new ScadWasmFallbackError(`OpenSCAD WASM: more than ${MAX_WASM_FILES} include files`);
-    }
     const cur = queue.shift()!;
-    if (meshImportRe.test(cur.text) || /\bsurface\s*\(/.test(cur.text)) {
-      throw new ScadWasmFallbackError(`OpenSCAD WASM: import()/surface() in ${path.basename(cur.abs)} falls back to the binary path`);
+    // A declared library may define its own surface()/import() wrappers
+    // (BOSL2's builtins.scad defines _surface around the built-in); only
+    // source/local files get the conservative construct scan. If the model
+    // actually invokes a library wrapper the render itself reports the error.
+    if (libraryFolderFor(cur.abs, libraryRoots) === null) {
+      const curCode = stripScadComments(cur.text);
+      if (meshImportRe.test(curCode) || hasScadSurfaceCall(curCode)) {
+        throw new ScadWasmFallbackError(`OpenSCAD WASM: import()/surface() in ${path.basename(cur.abs)} falls back to the binary path`);
+      }
     }
     angleRe.lastIndex = 0;
     quotedRe.lastIndex = 0;
@@ -321,5 +443,70 @@ export async function convertScadViaWasm(
     diagnostics,
     droppedCount,
     dependencies,
+  };
+}
+
+/**
+ * Renders `text(...)` to an SVG outline document with the bundled OFL font
+ * (roadmap "3D text through OpenSCAD"). Worker-side because the WASM render
+ * and the staged font live beside the kernel; the host `add_text` tool parses
+ * the SVG through the shared `svgImport.ts` path and imports it as sketch
+ * polylines/surfaces. The text travels as a `-D` define, never string
+ * interpolation into SCAD source.
+ */
+export async function renderScadTextSvg(
+  extensionPath: string,
+  text: string,
+  opts: ScadTextSvgOptions = {}
+): Promise<ScadTextSvgResult> {
+  if (typeof text !== "string" || text.trim() === "") throw new Error("Text must be a non-empty string.");
+  const size = opts.size ?? 10;
+  if (!(Number.isFinite(size) && size > 0)) throw new Error(`Text size must be a positive number (got ${opts.size}).`);
+  const fontPath = path.join(extensionPath, "dist", "fonts", BUNDLED_SCAD_TEXT_FONT);
+  let fontBytes: Uint8Array;
+  try {
+    fontBytes = new Uint8Array(await fsp.readFile(fontPath));
+  } catch (err) {
+    throw new Error(`Bundled text font missing (${BUNDLED_SCAD_TEXT_FONT}) — run the build to stage dist/fonts/ (${(err as Error).message}).`);
+  }
+  let api: ScadWasmApi;
+  try {
+    api = await getScadWasmApi();
+  } catch (err) {
+    throw new Error(`OpenSCAD WASM unavailable for text rendering (${(err as Error).message}).`);
+  }
+  let wasmBinary: Uint8Array;
+  try {
+    wasmBinary = getScadWasmBinary(extensionPath);
+  } catch (err) {
+    throw new Error(`OpenSCAD WASM binary missing for text rendering (${(err as Error).message}).`);
+  }
+  let output: string;
+  let stderr: string[];
+  try {
+    const result = await api.render('text(t_text, size=t_size, halign="left", valign="baseline");\n', {
+      format: "svg",
+      backend: "manifold",
+      defines: { t_text: text, t_size: size },
+      fonts: { [BUNDLED_SCAD_TEXT_FONT]: fontBytes },
+      wasmBinary,
+    });
+    output = String(result.output ?? "");
+    stderr = Array.isArray(result.stderr) ? result.stderr.map(String) : [];
+  } catch (err) {
+    throw wrapScadWasmFault(err);
+  }
+  if (!output || !/<svg\b/i.test(output)) throw new Error("OpenSCAD text render produced no SVG output.");
+  // SVG renders append OpenSCAD's own cache/render summary lines with no
+  // severity prefix; they are build chatter, not model diagnostics.
+  const SVG_SUMMARY_RE = /^(Geometries in cache:|Geometry cache size in bytes:|CGAL Polyhedrons in cache:|CGAL cache size in bytes:|Total rendering time:|Top level object is a .*object:|Contours:)/;
+  const filtered = stderr.filter((line) => !line.includes(LOCALIZATION_NOISE) && !SVG_SUMMARY_RE.test(line.trim()));
+  const { diagnostics, droppedCount } = parseScadStderr(filtered.join("\n"));
+  return {
+    svg: output,
+    warnings: scadWarningLines(diagnostics, droppedCount),
+    diagnostics,
+    droppedCount,
+    font: BUNDLED_SCAD_TEXT_FONT,
   };
 }

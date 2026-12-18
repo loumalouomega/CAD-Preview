@@ -36,6 +36,9 @@ third-party/**
 !dist/draco/LICENSE
 !dist/manifold/manifold.wasm
 !dist/manifold/LICENSE
+# Bundled OFL font for add_text / OpenSCAD text() (staged from fonts/ by copyFonts()).
+!dist/fonts/Barlow-Regular.ttf
+!dist/fonts/OFL.txt
 # Rust/WASM compute kernels (roadmap 6.5), staged by esbuild.mjs's copyCadCore().
 !dist/cad-core/cad_core.js
 !dist/cad-core/cad_core_bg.wasm
@@ -130,6 +133,9 @@ mesh-presets/**
 process-limits/**
 # And `sheet-templates/` → `dist/sheet-templates/` (bundledSheetTemplatesPath).
 sheet-templates/**
+# `fonts/` → `dist/fonts/` (Barlow Regular + OFL licence text, read by the
+# OpenSCAD text renderer in the kernel worker).
+fonts/**
 # Rust/WASM crate sources and Cargo build tree — the runtime ships only the
 # compiled artifact under `dist/cad-core/` (staged from `src/wasm/`).
 crates/**

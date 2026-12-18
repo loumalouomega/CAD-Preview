@@ -4,6 +4,8 @@ import * as os from "os";
 import * as path from "path";
 import { createHash } from "node:crypto";
 import { hashBytes, parseSaveJournal, serializeSaveJournal } from "./saveJournal";
+import { buildSmallFeatureReport } from "./smallFeatures";
+import { summarizeInterfaceReport } from "./interfaces";
 import {
   describeCapabilities,
   allOpKinds,
@@ -13,6 +15,8 @@ import {
   checkBrepHealthTool,
   generateBomTool,
   generateHoleTableTool,
+  findSmallFeaturesTool,
+  findInterfacesTool,
   listWorkspaceModels,
   compareModelsTool,
   checkMeshHealthTool,
@@ -70,6 +74,7 @@ import {
   getState,
   applyEditOps,
   importSvgTool,
+  addTextTool,
   nacaSectionTool,
   wingFromSectionsTool,
   runParametricScriptTool,
@@ -587,6 +592,10 @@ function fakePipeline(overrides: Partial<Pipeline> = {}): Pipeline {
       ],
       warnings: [],
     })),
+    findSmallFeatures: vi.fn(async () => ({
+      report: buildSmallFeatureReport([], [], 100, { sizeMax: 5 }),
+      warnings: [] as string[],
+    })),
     getEntityFacts: vi.fn(async () => FAKE_ENTITY_FACTS),
     hitTest: vi.fn(async () => ({ hits: [], tolerance: 0, tessellation: FAKE_HIT_TESSELLATION })),
     measureEntities: vi.fn(async () => FAKE_MEASURE_RESULT),
@@ -607,6 +616,45 @@ function fakePipeline(overrides: Partial<Pipeline> = {}): Pipeline {
         }
       }
       return { pairs, warnings: [], totalPairs: pairs.length, checkedPairs: pairs.length, screenedPairs: 0, uncheckedCount: 0 };
+    }),
+    findInterfaces: vi.fn(async (_ext: string, _bytes: Uint8Array, _format: string, _ops: unknown[], groups: string[][]) => {
+      if (groups.length < 2) {
+        return summarizeInterfaceReport([], {
+          tolerance: 0.5,
+          groupPairsConsidered: 0,
+          facePairsScreened: 0,
+          facePairsTested: 0,
+          maxFacePairs: 20000,
+          truncated: false,
+          ignoredNonOpposing: 0,
+        });
+      }
+      return summarizeInterfaceReport(
+        [
+          {
+            groupA: 0,
+            groupB: 1,
+            faceA: "face-0",
+            faceB: "face-1",
+            gap: 0,
+            kind: "line",
+            contactArea: null,
+            witnessA: [0, 0, 0],
+            witnessB: [0, 0, 0],
+            normalDot: -1,
+            opposing: true,
+          },
+        ],
+        {
+          tolerance: 0.5,
+          groupPairsConsidered: 1,
+          facePairsScreened: 0,
+          facePairsTested: 1,
+          maxFacePairs: 20000,
+          truncated: false,
+          ignoredNonOpposing: 0,
+        }
+      );
     }),
     renderSnapshot: vi.fn(async () => FAKE_RENDER_RESULT),
     exportDrawingSheet: vi.fn(async (_ext: string, _source: unknown, opts: { views: Array<{ name: string }>; paper?: string; projection?: string; format?: string }) => ({
@@ -796,6 +844,13 @@ function fakePipeline(overrides: Partial<Pipeline> = {}): Pipeline {
       err.name = "ScadWasmFallbackError";
       throw err;
     }),
+    renderScadTextSvg: vi.fn(async () => ({
+      svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><path d="M 0 0 L 2 0 L 2 2 L 0 2 Z"/></svg>',
+      warnings: [],
+      diagnostics: [],
+      droppedCount: 0,
+      font: "Barlow-Regular.ttf",
+    })),
     readStepLayerFacts: vi.fn(async () => null),
     readStepPmiFacts: vi.fn(async () => null),
     extractFlowVolumeModel: vi.fn(async () => FAKE_FLOW_VOLUME_RESULT),
@@ -3264,6 +3319,31 @@ describe("import_svg", () => {
     expect(result.polylines).toBe(0);
     expect(result.surfaces).toBe(0);
     expect(result.warnings[0]).toMatch(/No usable paths found/);
+  });
+});
+
+describe("add_text", () => {
+  it("rejects mesh sources without rendering and validates text/size", async () => {
+    const c = ctx();
+    const mesh = await addTextTool(c, { path: stlModel, text: "A" });
+    expect(mesh.supported).toBe(false);
+    expect(mesh.polylines).toBe(0);
+    expect(c.pipeline.renderScadTextSvg).not.toHaveBeenCalled();
+    await expect(addTextTool(c, { path: stpModel, text: "   " })).rejects.toThrow(/non-empty/);
+    await expect(addTextTool(c, { path: stpModel, text: "A", size: 0 })).rejects.toThrow(/positive/);
+    expect(c.pipeline.renderScadTextSvg).not.toHaveBeenCalled();
+  });
+
+  it("renders through the worker with the bundled font, forwards size, and imports the SVG as polylines", async () => {
+    const c = ctx();
+    const result = await addTextTool(c, { path: stpModel, text: "O", size: 12, dryRun: true, buildSurfaces: false });
+    expect(result.supported).toBe(true);
+    expect(result.font).toBe("Barlow-Regular.ttf");
+    expect(result.polylines).toBe(1);
+    expect(result.svgBytes).toBeGreaterThan(10);
+    expect(result.warnings).toEqual([]);
+    expect(c.pipeline.renderScadTextSvg).toHaveBeenCalledWith(dir, "O", { size: 12 });
+    expect(c.pipeline.loadBRep).toHaveBeenCalled();
   });
 });
 
@@ -5973,7 +6053,7 @@ describe("generate_prep_report", () => {
     expect(r.written).toEqual([path.join(outDir, "report.json"), path.join(outDir, "report.html")]);
     const report = JSON.parse(await fs.readFile(r.written[0], "utf8"));
     expect(report.sections.map((s: { id: string }) => s.id)).toEqual([
-      "identity", "options", "replay", "mass", "bom", "holes", "meshHealth", "passages", "budget", "mesh", "deviation", "manifest", "snapshots",
+      "identity", "options", "replay", "mass", "bom", "holes", "smallFeatures", "meshHealth", "passages", "budget", "mesh", "deviation", "manifest", "snapshots",
     ]);
     const byId = Object.fromEntries(report.sections.map((s: { id: string }) => [s.id, s]));
     expect(byId.identity.status).toBe("ok");
@@ -6443,6 +6523,41 @@ describe("generate_hole_table", () => {
 });
 
 // ---------------------------------------------------------------------------
+// find_small_features
+
+describe("find_small_features", () => {
+  it("rejects mesh-format sources without touching the pipeline and validates sizeMax", async () => {
+    const c = ctx();
+    const result = await findSmallFeaturesTool(c, { path: vtkModel });
+    expect(result.supported).toBe(false);
+    expect(c.pipeline.findSmallFeatures).not.toHaveBeenCalled();
+    await expect(findSmallFeaturesTool(c, { path: stpModel, sizeMax: 0 })).rejects.toThrow(/sizeMax/);
+    await expect(findSmallFeaturesTool(c, { path: stpModel, sizeMax: Number.NaN })).rejects.toThrow(/sizeMax/);
+  });
+
+  it("returns the ranked report flat with an explicit proxy note and forwards sizeMax", async () => {
+    const c = ctx();
+    const report = buildSmallFeatureReport(
+      [{ id: "face-0", solidIds: ["solid-0"], kind: "torus", radius: 1, area: 8, bboxDiagonal: 2 }],
+      [],
+      100,
+      { sizeMax: 5 }
+    );
+    c.pipeline.findSmallFeatures = vi.fn(async () => ({ report, warnings: [] }));
+    const result = await findSmallFeaturesTool(c, { path: stpModel, sizeMax: 5 });
+    expect(result).toMatchObject({
+      supported: true,
+      requestedSizeMode: "explicit",
+      requestedSize: 5,
+      counts: { hole: 0, fillet: 1, smallFace: 0, shortEdge: 0 },
+    });
+    expect((result as { candidates?: unknown[] }).candidates).toHaveLength(1);
+    expect((result as { note?: string }).note).toMatch(/geometric proxy/);
+    expect(c.pipeline.findSmallFeatures).toHaveBeenCalledWith(dir, expect.any(Uint8Array), "step", [], { sizeMax: 5 });
+  });
+});
+
+// ---------------------------------------------------------------------------
 // check_interference_all
 
 describe("check_interference_all", () => {
@@ -6550,6 +6665,37 @@ describe("check_interference_all", () => {
     expect(result.uncheckedCount).toBe(2);
     expect(result.pairs![1]).toMatchObject({ partA: "A", partB: "C", unchecked: true, hasOverlap: false });
     expect(result.warnings.join("\n")).toMatch(/NOT clash-free/);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// find_interfaces
+
+describe("find_interfaces", () => {
+  it("rejects mesh-format sources without touching the pipeline and validates tolerance/budget", async () => {
+    const c = ctx();
+    const result = await findInterfacesTool(c, { path: vtkModel });
+    expect(result.supported).toBe(false);
+    expect(c.pipeline.findInterfaces).not.toHaveBeenCalled();
+    await expect(findInterfacesTool(c, { path: stpModel, tolerance: -1 })).rejects.toThrow(/tolerance/);
+    await expect(findInterfacesTool(c, { path: stpModel, maxFacePairs: -1 })).rejects.toThrow(/maxFacePairs/);
+  });
+
+  it("names pair groups, forwards tolerance/budget, and reports fewer-than-two Parts as an empty result", async () => {
+    const c = ctx();
+    await setPart({ path: stpModel, name: "A", volumes: ["solid-0"] });
+    const one = await findInterfacesTool(c, { path: stpModel });
+    expect(one.supported).toBe(true);
+    expect(one.pairs).toEqual([]);
+    expect(one.warnings!.join("\n")).toMatch(/Fewer than two usable parts/);
+    expect(c.pipeline.findInterfaces).not.toHaveBeenCalled();
+
+    await setPart({ path: stpModel, name: "B", volumes: ["solid-1"] });
+    const result = await findInterfacesTool(c, { path: stpModel, tolerance: 1, maxFacePairs: 10 });
+    expect(result.supported).toBe(true);
+    expect(result.pairs![0]).toMatchObject({ groupA: 0, groupB: 1, partA: "A", partB: "B", faceA: "face-0", faceB: "face-1", kind: "line", gap: 0 });
+    expect(result.counts).toEqual({ "coincident-area": 0, line: 1, "point-graze": 0, near: 0 });
+    expect(c.pipeline.findInterfaces).toHaveBeenCalledWith(dir, expect.any(Uint8Array), "step", [], [["solid-0"], ["solid-1"]], { tolerance: 1, maxFacePairs: 10 });
   });
 });
 

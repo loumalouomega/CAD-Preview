@@ -330,6 +330,21 @@ function copyManifold() {
   console.log("Copied manifold.wasm → dist/manifold/ (2 files)");
 }
 
+/** Stage the bundled OFL font for `add_text` / OpenSCAD `text()` (roadmap
+ * "3D text through OpenSCAD"): `dist/fonts/` beside the OpenSCAD WASM; the
+ * kernel worker reads it as `fonts: { … }` bytes. The SIL OFL licence text
+ * ships beside it. */
+function copyFonts() {
+  const dist = path.join(__dirname, "dist", "fonts");
+  fs.rmSync(dist, { recursive: true, force: true });
+  fs.mkdirSync(dist, { recursive: true });
+  const src = path.join(__dirname, "fonts");
+  for (const file of ["Barlow-Regular.ttf", "OFL.txt"]) {
+    fs.copyFileSync(path.join(src, file), path.join(dist, file));
+  }
+  console.log("Copied Barlow font (OFL) → dist/fonts/ (2 files)");
+}
+
 if (watch) {
   const ctxExt = await esbuild.context(extensionConfig);
   const ctxMcp = await esbuild.context(mcpConfig);
@@ -344,6 +359,7 @@ if (watch) {
   copySamples();
   copyDracoDecoders();
   copyManifold();
+  copyFonts();
   copyCadCore();
   console.log("esbuild: watching…");
 } else {
@@ -361,5 +377,6 @@ if (watch) {
   copySamples();
   copyDracoDecoders();
   copyManifold();
+  copyFonts();
   copyCadCore();
 }

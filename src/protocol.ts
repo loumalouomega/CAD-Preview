@@ -21,6 +21,8 @@ import type { MeshRegionFit } from "./fitMapping";
 import type { PrimitiveReport } from "./primitiveReport";
 import type { BrepHealthReport } from "./brepHealthReport";
 import type { PassageReport } from "./passageAnalysis";
+import type { SmallFeatureReport } from "./smallFeatures";
+import type { InterfaceReport } from "./interfaces";
 import type { Axis, PrintabilityReport } from "./printability";
 import type { DraftReport } from "./draftAnalysis";
 import type { DeviationReport } from "./meshDeviation";
@@ -883,6 +885,11 @@ export type HostToWebview =
    * are explicitly NOT clash-free — the panel must label them as partial. */
   | { type: "clashCheckAllResult"; requestId: string; pairs: Array<InterferencePairResult & { partA: string; partB: string }>; warnings: string[]; totalPairs: number; checkedPairs: number; screenedPairs: number; partial: boolean }
   | { type: "clashCheckAllError"; requestId: string; message: string }
+  /** Clash panel Interfaces table: classified face-pair contacts over the
+   * selected Parts (`parts` are the group names in the same order the kernel
+   * reported `groupA`/`groupB` indices). */
+  | { type: "interfacesResult"; requestId: string; report: InterfaceReport; parts: string[] }
+  | { type: "interfacesError"; requestId: string; message: string }
   /** Analytic classification of one entity, for the inspector card. Carries
    * `EntityFacts` verbatim from the existing `getEntityFacts` pipeline
    * function — the card is a new protocol pair over existing kernel surface,
@@ -946,6 +953,10 @@ export type HostToWebview =
    * report compared against (null = unbounded). */
   | { type: "passagesResult"; requestId: string; report: PassageReport; sizeMax: number | null }
   | { type: "passagesError"; requestId: string; message: string }
+  /** Small-features panel: read-only `findSmallFeatures` report for the open
+   * B-rep, same requestId + stale-guard idiom. */
+  | { type: "smallFeaturesResult"; requestId: string; report: SmallFeatureReport }
+  | { type: "smallFeaturesError"; requestId: string; message: string }
   /** Printability (roadmap "Printability facts report"): the facts report plus the
    * overhang overlay for the requested build direction as per-corner positions
    * (base64 Float32, 9 per triangle) and per-corner flags (base64 Float32, 3 per
@@ -1278,6 +1289,8 @@ export type WebviewToHost =
   | { type: "clashCheckRequest"; requestId: string; partA: string; partB: string; minClearance?: number }
   /** Clash panel: check every Part against every other in one call. */
   | { type: "clashCheckAllRequest"; requestId: string; maxPairs?: number; maxBooleans?: number; minClearance?: number }
+  /** Clash panel Interfaces table: classify face contacts within `tolerance` (mm) over every Part with solids. */
+  | { type: "interfacesRequest"; requestId: string; tolerance: number; maxFacePairs?: number }
   /** Inspector card: classify the entity the user just selected. */
   /** Run a saved macro, appending its compiled ops to the edit history. */
   | { type: "macroRun"; name: string; parameters: Record<string, string> }
@@ -1367,6 +1380,9 @@ export type WebviewToHost =
    * mesh size and Parts. The host reads source, tail ops, Parts and the stored
    * mesh options itself. */
   | { type: "passagesRequest"; requestId: string; targetCells: number }
+  /** Small-features panel: rank small faces/holes/fillets/short edges for the
+   * open B-rep against an explicit sizeMax or bbox diagonal / 20. */
+  | { type: "smallFeaturesRequest"; requestId: string; sizeMax?: number }
   /** Printability panel: measure the open model. `process`/`plate` are bundled
    * names (the host resolves them); `up` is the build direction the overlay
    * shows; `stl` as for meshingGenerate (a mesh source's displayed, edited mesh). */

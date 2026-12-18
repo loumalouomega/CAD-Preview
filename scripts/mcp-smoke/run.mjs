@@ -375,8 +375,8 @@ try {
   assert(capsText.length > 100, "resources/read cad-preview://capabilities returns JSON text");
 
   const tools = (await request("tools/list", {})).tools.map((t) => t.name);
-  assert(tools.length === 123, `tools/list exposes 123 tools (got ${tools.length}: ${tools.join(", ")})`);
-  for (const t of ["select_entities", "check_draft", "check_printability", "list_workspace_models", "check_interference_all", "generate_bom", "generate_hole_table", "render_ops_prefix", "check_tolerance", "inspect_meshio_fields", "pin_annotation", "import_svg", "save_mesh_preset", "list_mesh_presets", "apply_mesh_preset", "compare_mesh_refinement", "export_tessellated_stl", "estimate_mesh_budget", "analyze_passages", "measure_mesh_deviation", "save_sheet_template", "list_sheet_templates", "batch_export", "check_handoff_manifest", "generate_prep_report", "job_status", "job_cancel", "check_brep_health", "list_scad_parameters", "convert_scad", "list_layers", "set_layer", "assign_layer", "segment_mesh_surface", "fit_mesh_to_cad", "mesh_cad_surface", "check_mesh_conformity", "find_mesh_intersections", "measure_mesh_thickness", "select_mesh_region", "analyze_surface_geometry", "mesh_adjacency", "register_meshes", "measure_mesh", "analyze_deviation", "register_landmarks", "find_symmetry_plane", "auto_align_scan", "mesh_sections", "mesh_silhouette", "fit_mesh_curves", "clip_mesh", "offset_mesh_surface", "flip_mesh_normals", "remove_mesh_islands", "constrain_primitives", "write_step_elements", "profile_to_solid", "fit_cad_iterate", "project_to_cad", "grow_prism_layers", "iga_sample", "iga_refine", "iga_evaluate", "check_mesh_quality", "set_configuration", "naca_section", "wing_from_sections", "create_wake_region", "inspect_step_pmi", "extract_flow_volume", "check_curvature", "unfold_sheet_metal", "find_symmetry", "solve_sketch"]) {
+  assert(tools.length === 126, `tools/list exposes 126 tools (got ${tools.length}: ${tools.join(", ")})`);
+  for (const t of ["select_entities", "check_draft", "check_printability", "list_workspace_models", "check_interference_all", "find_interfaces", "generate_bom", "generate_hole_table", "find_small_features", "add_text", "render_ops_prefix", "check_tolerance", "inspect_meshio_fields", "pin_annotation", "import_svg", "save_mesh_preset", "list_mesh_presets", "apply_mesh_preset", "compare_mesh_refinement", "export_tessellated_stl", "estimate_mesh_budget", "analyze_passages", "measure_mesh_deviation", "save_sheet_template", "list_sheet_templates", "batch_export", "check_handoff_manifest", "generate_prep_report", "job_status", "job_cancel", "check_brep_health", "list_scad_parameters", "convert_scad", "list_layers", "set_layer", "assign_layer", "segment_mesh_surface", "fit_mesh_to_cad", "mesh_cad_surface", "check_mesh_conformity", "find_mesh_intersections", "measure_mesh_thickness", "select_mesh_region", "analyze_surface_geometry", "mesh_adjacency", "register_meshes", "measure_mesh", "analyze_deviation", "register_landmarks", "find_symmetry_plane", "auto_align_scan", "mesh_sections", "mesh_silhouette", "fit_mesh_curves", "clip_mesh", "offset_mesh_surface", "flip_mesh_normals", "remove_mesh_islands", "constrain_primitives", "write_step_elements", "profile_to_solid", "fit_cad_iterate", "project_to_cad", "grow_prism_layers", "iga_sample", "iga_refine", "iga_evaluate", "check_mesh_quality", "set_configuration", "naca_section", "wing_from_sections", "create_wake_region", "inspect_step_pmi", "extract_flow_volume", "check_curvature", "unfold_sheet_metal", "find_symmetry", "solve_sketch"]) {
     assert(tools.includes(t), `tools/list exposes ${t}`);
   }
 
@@ -2356,6 +2356,20 @@ try {
   const allMesh = await call("check_interference_all", { path: path.join(ROOT, "examples", "STL", "cube.stl") });
   assert(allMesh.supported === false, "check_interference_all is B-rep-only headless like its single-pair sibling");
 
+  // find_interfaces over the touching BoxA (x:[-5,5]) × Toucher (x:[5,15])
+  // pair: one coincident-area contact, exact common area 10×10 = 100.
+  const iface = await call("find_interfaces", { path: clashModel, parts: ["BoxA", "Toucher"], tolerance: 0.5 });
+  assert(
+    iface.supported === true && iface.pairs.length === 1 && iface.counts["coincident-area"] === 1 && iface.pairs[0].kind === "coincident-area",
+    `find_interfaces classifies touching BoxA × Toucher as coincident-area (got ${JSON.stringify(iface.pairs)})`
+  );
+  assert(
+    iface.pairs[0].partA === "BoxA" && iface.pairs[0].partB === "Toucher" && Math.abs(iface.pairs[0].contactArea - 100) < 1e-6,
+    `find_interfaces labels the pair and reports exact contact area 100 (got ${JSON.stringify(iface.pairs[0])})`
+  );
+  const ifaceMesh = await call("find_interfaces", { path: path.join(ROOT, "examples", "STL", "cube.stl") });
+  assert(ifaceMesh.supported === false, "find_interfaces is B-rep-only headless");
+
   // Clearance (roadmap "Clearance (near-miss) reporting in interference
   // checks", closed): on its OWN copy so the extra boxes do not perturb the
   // shared fixture's counts. A = [-5,5]^3 (solid-1); N = centre [10.1,0,0]
@@ -2534,6 +2548,21 @@ try {
       noHoles.supported === true && noHoles.rows.length === 0 && /No cylindrical faces/.test(noHoles.warnings.join("\n")),
       "a model with no cylindrical faces returns zero rows + a warning (a fact, not an error)"
     );
+
+    // find_small_features on the plain 3×4×5 block with an explicit size far
+    // above every feature: all 6 faces (areas 12..20 < 100²) and all 12 edges
+    // (lengths 3..5 < 50) are classified, with no holes or torus fillets.
+    const small = await call("find_small_features", { path: plainBlock, sizeMax: 100 });
+    assert(
+      small.supported === true && small.requestedSize === 100 && small.faceCount === 6 && small.edgeCount === 12,
+      `find_small_features enumerates the block's 6 faces / 12 edges (got ${JSON.stringify({ faces: small.faceCount, edges: small.edgeCount })})`
+    );
+    assert(
+      small.counts.smallFace === 6 && small.counts.shortEdge === 12 && small.counts.hole === 0 && small.counts.fillet === 0 && small.candidateCount === 7,
+      `find_small_features counts 6 small faces + 1 grouped short-edge candidate (got ${JSON.stringify(small.counts)}, candidates=${small.candidateCount})`
+    );
+    const smallMesh = await call("find_small_features", { path: path.join(ROOT, "examples", "STL", "cube.stl") });
+    assert(smallMesh.supported === false, "find_small_features is B-rep-only headless");
   }
 
   // Entity-id rebinding after topology-changing ops (roadmap item, closed) —
@@ -9498,6 +9527,28 @@ try {
       `import_svg surfaces the <text> warning (got ${JSON.stringify(withText.warnings)})`
     );
 
+    // add_text: bundled OpenSCAD WASM + Barlow OFL font render text() to SVG,
+    // then the same import path builds the holed "O" face.
+    {
+      const addTextModel = path.join(dir, "add-text.stp");
+      fs.copyFileSync(seedBlock, addTextModel);
+      const added = await call("add_text", { path: addTextModel, text: "O", size: 10 });
+      assert(
+        added.supported === true && added.polylines === 2 && added.surfaces === 1 && added.font === "Barlow-Regular.ttf",
+        `add_text renders "O" to 2 polylines and 1 surface with the bundled font (got ${JSON.stringify({ p: added.polylines, s: added.surfaces, font: added.font })})`
+      );
+      assert(added.warnings.length === 0, `add_text reports no SVG/summary noise as warnings (got ${JSON.stringify(added.warnings)})`);
+      const addTextEdits = JSON.parse(fs.readFileSync(`${addTextModel}.edits.json`, "utf8"));
+      assert(
+        addTextEdits.ops.map((o) => o.op).join(",") === "addPolyline,addPolyline,addSurfaceFromLines",
+        `add_text persists the two polylines and one holed surface op (got ${addTextEdits.ops.map((o) => o.op).join(",")})`
+      );
+      const addTextFace = await call("inspect", { path: addTextModel, entityId: "face-6" });
+      assert(addTextFace.area > 10 && addTextFace.area < 100, `add_text's letter-O face has a positive sub-100 mm² area (got ${addTextFace.area})`);
+      const addTextMesh = await call("add_text", { path: path.join(ROOT, "examples", "STL", "cube.stl"), text: "O" });
+      assert(addTextMesh.supported === false, "add_text refuses a mesh-format source");
+    }
+
     // Two disjoint (non-nested) shapes group into two SEPARATE surface ops,
     // never one wrong holed face spanning both.
     const disjointSvgPath = path.join(dir, "disjoint.svg");
@@ -11232,7 +11283,8 @@ try {
     const r = await call("generate_prep_report", { path: rb, outputDir: path.join(dir, "rep-brep"), options: { sizeMin: 0, sizeMax: 1.5, dimension: 3 }, tolerance: 0.05 });
     const rep = JSON.parse(fs.readFileSync(r.written[0], "utf8"));
     const st = Object.fromEntries(rep.sections.map((x) => [x.id, x]));
-    assert(rep.sections.length === 13, "all thirteen sections are listed");
+    assert(rep.sections.length === 14, "all fourteen sections are listed");
+    assert(st.smallFeatures.status === "ok" && st.smallFeatures.data.faceCount === 6 && st.smallFeatures.data.edgeCount === 12, "the small-features section reports the block's 6 faces / 12 edges");
     assert(Math.abs(st.mass.data.volume - 60) < 1e-6, `the mass section reports the block's analytic 60 mm³ (${st.mass.data?.volume})`);
     assert(st.bom.status === "ok" && st.bom.data.length === 1, "the BOM section lists the one Part");
     assert(st.mesh.status === "ok" && st.mesh.data.elementCount > 0 && typeof st.mesh.data.actualWithinEstimate === "boolean", "the mesh section reports actual counts beside the budget estimate");

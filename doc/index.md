@@ -109,7 +109,7 @@ features:
 | IGES   | `.iges`, `.igs` | OpenCascade.js → BRepMesh tessellation |
 | BREP   | `.brep`         | OpenCascade.js → BRepMesh tessellation |
 | OpenSCAD CSG | `.csg`     | CSG parse → OCCT build → BRepMesh       |
-| OpenSCAD Src | `.scad`    | openscad binary → `.csg` → same as above |
+| OpenSCAD Src | `.scad`    | bundled OpenSCAD WASM → `.csg` → same as above (binary fallback) |
 | STL    | `.stl`          | Three.js `STLLoader`                   |
 | OBJ    | `.obj`          | Three.js `OBJLoader`                   |
 | PLY    | `.ply`          | Three.js `PLYLoader`                   |

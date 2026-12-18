@@ -3351,6 +3351,49 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
         return;
       }
 
+      if (msg.type === "interfacesRequest") {
+        try {
+          if (!route || route.strategy !== "occt") {
+            throw new Error("Contact/interface detection needs a B-rep source; mesh sources have no exact B-rep face geometry.");
+          }
+          if (!(Number.isFinite(msg.tolerance) && msg.tolerance >= 0)) {
+            throw new Error("Interface tolerance must be a number >= 0 (mm).");
+          }
+          const parts = await readParts(document.uri);
+          const usable = parts.filter((p) => p.volumes.length > 0);
+          if (usable.length < 2) {
+            throw new Error(
+              usable.length === 0
+                ? "No Parts with assigned solids — assign solids to at least two Parts first."
+                : "Only one Part has assigned solids — at least two are needed to find interfaces."
+            );
+          }
+          const scadWarnings: string[] = [];
+          const src = await this.readOcctSource(document.uri, route.format, scadWarnings);
+          for (const w of scadWarnings) post({ type: "status", text: w });
+          const report = await docPipeline.findInterfaces(
+            this.context.extensionPath,
+            src.bytes,
+            src.format as Extract<CadFormat, "step" | "iges" | "brep" | "csg">,
+            replayTail(effectiveEdits(), currentBakedThrough),
+            usable.map((p) => p.volumes),
+            msg.maxFacePairs !== undefined
+              ? { tolerance: msg.tolerance, maxFacePairs: msg.maxFacePairs }
+              : { tolerance: msg.tolerance }
+          );
+          for (const w of report.warnings) post({ type: "status", text: w });
+          post({
+            type: "interfacesResult",
+            requestId: msg.requestId,
+            report,
+            parts: usable.map((p) => p.name),
+          });
+        } catch (err) {
+          post({ type: "interfacesError", requestId: msg.requestId, message: (err as Error).message });
+        }
+        return;
+      }
+
       if (msg.type === "macroRun") {
         try {
           const libraryPath = macroLibraryPath(document.uri);
@@ -4095,6 +4138,31 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
           post({ type: "passagesResult", requestId: msg.requestId, report, sizeMax });
         } catch (err) {
           post({ type: "passagesError", requestId: msg.requestId, message: (err as Error).message });
+        }
+        return;
+      }
+
+      if (msg.type === "smallFeaturesRequest") {
+        try {
+          if (!route || route.strategy !== "occt") {
+            throw new Error("Small-feature detection needs a B-rep source; a mesh has no analytic B-rep faces to rank.");
+          }
+          if (msg.sizeMax !== undefined && !(Number.isFinite(msg.sizeMax) && msg.sizeMax > 0)) {
+            throw new Error("Requested size must be a positive number (model units).");
+          }
+          const scadWarnings: string[] = [];
+          const src = await this.readOcctSource(document.uri, route.format, scadWarnings);
+          for (const w of scadWarnings) post({ type: "status", text: w });
+          const result = await docPipeline.findSmallFeatures(
+            this.context.extensionPath,
+            src.bytes,
+            src.format as Extract<CadFormat, "step" | "iges" | "brep" | "csg">,
+            replayTail(effectiveEdits(), currentBakedThrough),
+            msg.sizeMax !== undefined ? { sizeMax: msg.sizeMax } : undefined
+          );
+          post({ type: "smallFeaturesResult", requestId: msg.requestId, report: result.report });
+        } catch (err) {
+          post({ type: "smallFeaturesError", requestId: msg.requestId, message: (err as Error).message });
         }
         return;
       }

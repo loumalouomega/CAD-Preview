@@ -248,7 +248,10 @@ import type { Axis, BuildPlate } from "./printability";
 import type { measureMeshDeviation } from "./meshDeviationHost";
 import type { bakeMeshEdits } from "./meshEditBake";
 import type { decodeGltfGeometry } from "./gltfDecode";
-import type { convertScadViaWasm } from "./scadWasmService";
+import type { convertScadViaWasm, renderScadTextSvg } from "./scadWasmService";
+import type { findSmallFeatures } from "./smallFeatureHost";
+import type { findInterfaces } from "./interfaceDetection";
+import { DEFAULT_INTERFACE_MAX_FACE_PAIRS, DEFAULT_INTERFACE_TOLERANCE, type InterfaceReport } from "./interfaces";
 import { estimateMeshBudget, budgetWarning, type MeshBudget } from "./meshBudget";
 import { deviationPly } from "./meshDeviation";
 import { triangleMassProperties } from "./triangleMassProperties";
@@ -371,12 +374,14 @@ export interface Pipeline {
   computeMassProperties: typeof computeMassProperties;
   computeBom: typeof computeBom;
   computeHoleTable: typeof computeHoleTable;
+  findSmallFeatures: typeof findSmallFeatures;
   getEntityFacts: typeof getEntityFacts;
   hitTest: typeof hitTest;
   measureEntities: typeof measureEntities;
   measureExact: typeof measureExact;
   checkInterference: typeof checkInterference;
   checkInterferenceAll: typeof checkInterferenceAll;
+  findInterfaces: typeof findInterfaces;
   rebindPartsAcrossOps: typeof rebindPartsAcrossOps;
   rebindPartsAcrossSave: typeof rebindPartsAcrossSave;
   resolveBucketSelector: typeof resolveBucketSelector;
@@ -438,6 +443,7 @@ export interface Pipeline {
   bakeMeshEdits: typeof bakeMeshEdits;
   decodeGltfGeometry: typeof decodeGltfGeometry;
   convertScadViaWasm: typeof convertScadViaWasm;
+  renderScadTextSvg: typeof renderScadTextSvg;
   readStepLayerFacts: typeof import("./xcafLayerRead").readStepLayerFactsForBytes;
   readStepPmiFacts: typeof import("./xcafPmiRead").readStepPmiFactsForBytes;
   extractFlowVolumeModel: typeof import("./flowVolume").extractFlowVolumeModel;
@@ -1455,6 +1461,54 @@ export async function generateHoleTableTool(
 }
 
 // ---------------------------------------------------------------------------
+// find_small_features (roadmap "Small-feature detection feeding defeature")
+
+/**
+ * Read-only small-feature report: ranks holes/cylinders, torus fillets,
+ * small faces and short edges by sizeRatio against a requested mesh size
+ * (explicit `sizeMax`, else bbox diagonal / 20). Facts only — no removal
+ * claim and no automatic defeature; `defeature` still takes picked faces.
+ * B-rep sources only.
+ */
+export async function findSmallFeaturesTool(
+  ctx: ToolContext,
+  params: { path: string; sizeMax?: number }
+) {
+  const modelPath = params.path;
+  const route = requireRoute(modelPath);
+  if (route.strategy !== "occt") {
+    return {
+      format: route.format,
+      supported: false,
+      warnings: [`${route.format} is a mesh source — small-feature detection reads exact analytic B-rep surfaces, not available headless.`],
+    };
+  }
+  if (params.sizeMax !== undefined && !(Number.isFinite(params.sizeMax) && params.sizeMax > 0)) {
+    throw new Error(`sizeMax must be a positive number (got ${params.sizeMax}).`);
+  }
+  const warnings: string[] = [];
+  const src = await readOcctSource(ctx, modelPath, route, warnings);
+  if (!src.ok) return { format: route.format, supported: false, warnings: [...warnings, src.reason] };
+  const { ops } = await readEditsResolved(modelPath);
+  const result = await ctx.pipeline.findSmallFeatures(
+    ctx.extensionPath,
+    src.bytes,
+    src.format as BRepFormat,
+    ops,
+    params.sizeMax !== undefined ? { sizeMax: params.sizeMax } : undefined
+  );
+  const report = result.report;
+  return {
+    format: route.format,
+    supported: true,
+    ...report,
+    note:
+      "Facts only: estimatedElements is a geometric proxy (area / requestedSize², minimum 1), not a measured mesh cost, and no removal or saving is claimed. `defeature` still requires faces you explicitly pick.",
+    warnings: [...warnings, ...result.warnings, ...report.warnings],
+  };
+}
+
+// ---------------------------------------------------------------------------
 // inspect / measure
 
 /**
@@ -1962,6 +2016,106 @@ export async function checkInterferenceAllTool(
     screenedPairs,
     uncheckedCount,
     partial: uncheckedCount > 0,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// find_interfaces (roadmap "Contact and interface pair detection")
+
+/**
+ * Classified contact/interface facts between selected Parts' faces:
+ * coincident-area (with exact face-face contact area when computable), line,
+ * point-graze and near (0 < gap <= tolerance). Facing normals are required
+ * where the surface kinds expose them; non-opposing pairs are counted, not
+ * listed. Read-only. B-rep sources only.
+ */
+export async function findInterfacesTool(
+  ctx: ToolContext,
+  params: { path: string; parts?: string[]; tolerance?: number; maxFacePairs?: number }
+): Promise<{
+  format: CadFormat;
+  supported: boolean;
+  warnings: string[];
+  pairs?: Array<InterfaceReport["pairs"][number] & { partA: string; partB: string }>;
+} & Partial<Omit<InterfaceReport, "pairs" | "warnings">>> {
+  const modelPath = params.path;
+  const route = requireRoute(modelPath);
+  if (params.tolerance !== undefined && !(Number.isFinite(params.tolerance) && params.tolerance >= 0)) {
+    throw new Error(`tolerance must be a finite number >= 0 (got ${params.tolerance}).`);
+  }
+  if (params.maxFacePairs !== undefined && !(Number.isFinite(params.maxFacePairs) && params.maxFacePairs >= 0)) {
+    throw new Error(`maxFacePairs must be a number >= 0 (got ${params.maxFacePairs}).`);
+  }
+  if (route.strategy !== "occt") {
+    return {
+      format: route.format,
+      supported: false,
+      warnings: [`${route.format} is a mesh source: interface detection needs exact B-rep face geometry, not available headless.`],
+    };
+  }
+  const allParts = await readParts(modelPath);
+  const warnings: string[] = [];
+  let selected: Part[];
+  if (params.parts === undefined) {
+    selected = allParts.filter((p) => p.volumes.length > 0);
+    const emptyCount = allParts.length - selected.length;
+    if (emptyCount > 0) warnings.push(`${emptyCount} part(s) with no assigned solids skipped (surfaces/lines/points are not solids and have no body interface).`);
+    if (allParts.length === 0) warnings.push("No parts defined on this document — create parts first (set_part, or the extension's Parts panel), or pass explicit part names.");
+  } else {
+    selected = [];
+    for (const name of params.parts) {
+      const part = allParts.find((p) => p.name === name);
+      if (!part) {
+        warnings.push(`Part "${name}" not found — skipped.`);
+        continue;
+      }
+      if (part.volumes.length === 0) {
+        warnings.push(`Part "${name}" has no assigned solids (volumes) — skipped.`);
+        continue;
+      }
+      selected.push(part);
+    }
+  }
+  if (selected.length < 2) {
+    return {
+      format: route.format,
+      supported: true,
+      pairs: [],
+      warnings: [...warnings, "Fewer than two usable parts — nothing to compare."],
+      tolerance: params.tolerance ?? DEFAULT_INTERFACE_TOLERANCE,
+      groupPairsConsidered: 0,
+      facePairsScreened: 0,
+      facePairsTested: 0,
+      maxFacePairs: params.maxFacePairs ?? DEFAULT_INTERFACE_MAX_FACE_PAIRS,
+      truncated: false,
+      ignoredNonOpposing: 0,
+      counts: { "coincident-area": 0, line: 0, "point-graze": 0, near: 0 },
+    };
+  }
+  const { ops } = await readEditsResolved(modelPath);
+  const src = await readOcctSource(ctx, modelPath, route, warnings);
+  if (!src.ok) return { format: route.format, supported: false, pairs: [], warnings: [...warnings, src.reason] };
+  const result = await ctx.pipeline.findInterfaces(
+    ctx.extensionPath,
+    src.bytes,
+    src.format as BRepFormat,
+    ops,
+    selected.map((p) => p.volumes),
+    params.tolerance !== undefined || params.maxFacePairs !== undefined
+      ? { tolerance: params.tolerance, maxFacePairs: params.maxFacePairs }
+      : undefined
+  );
+  const { warnings: reportWarnings, pairs, ...rest } = result;
+  return {
+    format: route.format,
+    supported: true,
+    ...rest,
+    pairs: pairs.map((p) => ({
+      ...p,
+      partA: selected[p.groupA]?.name ?? `group-${p.groupA}`,
+      partB: selected[p.groupB]?.name ?? `group-${p.groupB}`,
+    })),
+    warnings: [...warnings, ...reportWarnings],
   };
 }
 
@@ -4853,6 +5007,92 @@ async function currentEntitySummary(
  * warning rather than emitting `addSurfaceFromLines` ops against
  * possibly-wrong ids.
  */
+async function importSvgDocument(
+  ctx: ToolContext,
+  modelPath: string,
+  route: FileRoute,
+  svgText: string,
+  options: {
+    scale?: number;
+    origin?: [number, number, number];
+    buildSurfaces?: boolean;
+    dryRun?: boolean;
+  },
+  warnings: string[]
+): Promise<{
+  supported: boolean;
+  polylines: number;
+  surfaces: number;
+  polylineReport?: unknown[];
+  surfaceReport?: unknown[];
+  model?: ReturnType<typeof entitySummary> | null;
+  dryRun: boolean;
+  warnings: string[];
+}> {
+  const dryRun = options.dryRun === true;
+  const { subpaths, warnings: parseWarnings } = parseSvgDocument(svgText);
+  warnings.push(...parseWarnings);
+
+  const placements = svgSubpathsToPolylineOps(subpaths, { scale: options.scale, origin: options.origin });
+  if (placements.length === 0) {
+    warnings.push("No usable paths found in that SVG (no recognized shape elements, or every one was degenerate).");
+    return { supported: true, polylines: 0, surfaces: 0, dryRun, warnings };
+  }
+
+  const before = await currentEntitySummary(ctx, modelPath, route, warnings);
+  const beforeEdgeCount = before?.edgeCount ?? 0;
+
+  const polylineOps = placements.map((p) => ({ op: "addPolyline", points: p.points, closed: p.closed }));
+  const polylineResult = await applyEditOps(ctx, { path: modelPath, ops: polylineOps, dryRun });
+  warnings.push(...polylineResult.warnings);
+
+  let surfaces = 0;
+  let surfaceResult: Awaited<ReturnType<typeof applyEditOps>> | null = null;
+
+  if ((options.buildSurfaces ?? true) && !dryRun && polylineResult.model) {
+    const afterEdgeCount: number = polylineResult.model.edgeCount;
+    const addedEdgeCount = afterEdgeCount - beforeEdgeCount;
+    const segmentCountOf = (p: { points: unknown[]; closed: boolean }): number => (p.closed ? p.points.length : p.points.length - 1);
+    const expectedEdgeCount = placements.reduce((n, p) => n + segmentCountOf(p), 0);
+
+    if (addedEdgeCount !== expectedEdgeCount) {
+      warnings.push(
+        `Skipped building surfaces: expected ${expectedEdgeCount} new edge(s) from the imported polylines but the model gained ${addedEdgeCount} — the edge-id prediction would be unsafe here. Re-inspect the model (load_model) and build surfaces manually via apply_edit_ops's addSurfaceFromLines, or interactively via Build → Surface.`
+      );
+    } else {
+      let cursor = beforeEdgeCount;
+      const edgeIdsByPlacement: string[][] = placements.map((p) => {
+        const ids: string[] = [];
+        for (let i = 0; i < segmentCountOf(p); i++) ids.push(`edge-${cursor++}`);
+        return ids;
+      });
+      const loops2d: [number, number][][] = placements.map((p) => p.points.map(([x, y]) => [x, y] as [number, number]));
+      const regions = nestLoops(loops2d);
+      const surfaceOps = regions.map((region) => ({
+        op: "addSurfaceFromLines",
+        edges: [...edgeIdsByPlacement[region.outer], ...region.holes.flatMap((h) => edgeIdsByPlacement[h])],
+      }));
+
+      if (surfaceOps.length > 0) {
+        surfaceResult = await applyEditOps(ctx, { path: modelPath, ops: surfaceOps, dryRun: false });
+        warnings.push(...surfaceResult.warnings);
+        surfaces = surfaceResult.report.filter((r) => r.accepted && r.applied !== false).length;
+      }
+    }
+  }
+
+  return {
+    supported: true,
+    polylines: placements.length,
+    surfaces,
+    polylineReport: polylineResult.report,
+    surfaceReport: surfaceResult?.report ?? [],
+    model: surfaceResult?.model ?? polylineResult.model,
+    dryRun,
+    warnings,
+  };
+}
+
 export async function importSvgTool(
   ctx: ToolContext,
   params: {
@@ -4892,72 +5132,74 @@ export async function importSvgTool(
 
   const warnings: string[] = [];
   const svgText = await fs.readFile(params.svgPath, "utf8");
-  const { subpaths, warnings: parseWarnings } = parseSvgDocument(svgText);
-  warnings.push(...parseWarnings);
+  return importSvgDocument(ctx, modelPath, route, svgText, params, warnings);
+}
 
-  const placements = svgSubpathsToPolylineOps(subpaths, { scale: params.scale, origin: params.origin });
-  if (placements.length === 0) {
-    warnings.push("No usable paths found in that SVG (no recognized shape elements, or every one was degenerate).");
-    return { supported: true, polylines: 0, surfaces: 0, dryRun, warnings };
+/**
+ * Roadmap "3D text through OpenSCAD": renders `text` to SVG outlines with
+ * the bundled Barlow (OFL) font in the kernel worker, then imports the
+ * result through the exact same `importSvgDocument` path as `import_svg`
+ * (sketch polylines plus one `addSurfaceFromLines` per region, so counters
+ * such as "O" holes are ready to extrude). B-rep sources only.
+ */
+export async function addTextTool(
+  ctx: ToolContext,
+  params: {
+    path: string;
+    text: string;
+    size?: number;
+    scale?: number;
+    origin?: [number, number, number];
+    buildSurfaces?: boolean;
+    dryRun?: boolean;
   }
-
-  const before = await currentEntitySummary(ctx, modelPath, route, warnings);
-  const beforeEdgeCount = before?.edgeCount ?? 0;
-
-  const polylineOps = placements.map((p) => ({ op: "addPolyline", points: p.points, closed: p.closed }));
-  const polylineResult = await applyEditOps(ctx, { path: modelPath, ops: polylineOps, dryRun });
-  warnings.push(...polylineResult.warnings);
-
-  let surfaces = 0;
-  let surfaceResult: Awaited<ReturnType<typeof applyEditOps>> | null = null;
-
-  if ((params.buildSurfaces ?? true) && !dryRun && polylineResult.model) {
-    const afterEdgeCount: number = polylineResult.model.edgeCount;
-    const addedEdgeCount = afterEdgeCount - beforeEdgeCount;
-    const segmentCountOf = (p: { points: unknown[]; closed: boolean }): number => (p.closed ? p.points.length : p.points.length - 1);
-    const expectedEdgeCount = placements.reduce((n, p) => n + segmentCountOf(p), 0);
-
-    if (addedEdgeCount !== expectedEdgeCount) {
-      warnings.push(
-        `Skipped building surfaces: expected ${expectedEdgeCount} new edge(s) from the imported polylines but the model gained ${addedEdgeCount} — the edge-id prediction would be unsafe here. Re-inspect the model (load_model) and build surfaces manually via apply_edit_ops's addSurfaceFromLines, or interactively via Build → Surface.`
-      );
-    } else {
-      // Assign each placement its own contiguous, in-order block of the
-      // newly-appended edge ids (verified live — see this function's doc
-      // comment), then group loops into regions (outer + holes) via the
-      // SAME pure rule the kernel's own multi-loop addSurfaceFromLines
-      // uses, so every emitted op is one the kernel will accept.
-      let cursor = beforeEdgeCount;
-      const edgeIdsByPlacement: string[][] = placements.map((p) => {
-        const ids: string[] = [];
-        for (let i = 0; i < segmentCountOf(p); i++) ids.push(`edge-${cursor++}`);
-        return ids;
-      });
-      const loops2d: [number, number][][] = placements.map((p) => p.points.map(([x, y]) => [x, y] as [number, number]));
-      const regions = nestLoops(loops2d);
-      const surfaceOps = regions.map((region) => ({
-        op: "addSurfaceFromLines",
-        edges: [...edgeIdsByPlacement[region.outer], ...region.holes.flatMap((h) => edgeIdsByPlacement[h])],
-      }));
-
-      if (surfaceOps.length > 0) {
-        surfaceResult = await applyEditOps(ctx, { path: modelPath, ops: surfaceOps, dryRun: false });
-        warnings.push(...surfaceResult.warnings);
-        surfaces = surfaceResult.report.filter((r) => r.accepted && r.applied !== false).length;
-      }
-    }
+): Promise<{
+  supported: boolean;
+  polylines: number;
+  surfaces: number;
+  polylineReport?: unknown[];
+  surfaceReport?: unknown[];
+  model?: ReturnType<typeof entitySummary> | null;
+  dryRun: boolean;
+  font?: string;
+  svgBytes?: number;
+  warnings: string[];
+}> {
+  const modelPath = params.path;
+  const route = requireRoute(modelPath);
+  if (route.strategy !== "occt") {
+    return {
+      supported: false,
+      polylines: 0,
+      surfaces: 0,
+      dryRun: params.dryRun === true,
+      warnings: [`${route.format} sources have no sketch/exact topology for text outlines — open a STEP/IGES/BREP source.`],
+    };
   }
-
-  return {
-    supported: true,
-    polylines: placements.length,
-    surfaces,
-    polylineReport: polylineResult.report,
-    surfaceReport: surfaceResult?.report ?? [],
-    model: surfaceResult?.model ?? polylineResult.model,
-    dryRun,
-    warnings,
-  };
+  if (typeof params.text !== "string" || params.text.trim() === "") throw new Error("text must be a non-empty string.");
+  if (params.size !== undefined && !(Number.isFinite(params.size) && params.size > 0)) {
+    throw new Error(`size must be a positive number (got ${params.size}).`);
+  }
+  const rendered = await ctx.pipeline.renderScadTextSvg(
+    ctx.extensionPath,
+    params.text,
+    params.size !== undefined ? { size: params.size } : {}
+  );
+  const warnings = [...rendered.warnings];
+  const result = await importSvgDocument(
+    ctx,
+    modelPath,
+    route,
+    rendered.svg,
+    {
+      scale: params.scale,
+      origin: params.origin,
+      buildSurfaces: params.buildSurfaces,
+      dryRun: params.dryRun,
+    },
+    warnings
+  );
+  return { ...result, font: rendered.font, svgBytes: rendered.svg.length, warnings };
 }
 
 // ---------------------------------------------------------------------------
@@ -9647,6 +9889,7 @@ export const PREP_REPORT_SECTIONS = [
   "mass",
   "bom",
   "holes",
+  "smallFeatures",
   "meshHealth",
   "passages",
   "budget",
@@ -9664,6 +9907,7 @@ const PREP_SECTION_TITLES: Record<PrepReportSectionId, string> = {
   mass: "Mass properties",
   bom: "Bill of materials",
   holes: "Hole table",
+  smallFeatures: "Small features",
   meshHealth: "Mesh health",
   passages: "Narrow passages",
   budget: "Mesh budget estimate",
@@ -9806,6 +10050,20 @@ export async function generatePrepReportTool(
   await run("holes", async () => {
     const r = await generateHoleTableTool(ctx, { path: modelPath });
     return fromTool(r, r.rows);
+  });
+
+  await run("smallFeatures", async () => {
+    const storedSizeMax = effectiveOptions.sizeMax;
+    const sizeMax =
+      typeof storedSizeMax === "number" && Number.isFinite(storedSizeMax) && storedSizeMax > 0 && storedSizeMax < SIZE_MAX_SENTINEL
+        ? storedSizeMax
+        : undefined;
+    const r = await findSmallFeaturesTool(ctx, { path: modelPath, ...(sizeMax !== undefined ? { sizeMax } : {}) });
+    const { format: _f, supported: _s, warnings: _w, note: _n, ...facts } = r as Record<string, unknown> & {
+      supported?: boolean;
+      warnings?: string[];
+    };
+    return fromTool(r as { supported?: boolean; warnings?: string[] }, facts);
   });
 
   await run("meshHealth", async () => {

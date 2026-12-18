@@ -55,12 +55,14 @@ export const KERNELS_BY_FUNCTION: Record<keyof DocumentPipeline, readonly Kernel
   computeMassProperties: O,
   computeBom: O,
   computeHoleTable: O,
+  findSmallFeatures: O,
   getEntityFacts: O,
   hitTest: O,
   measureEntities: O,
   measureExact: O,
   checkInterference: O,
   checkInterferenceAll: O,
+  findInterfaces: O,
   rebindPartsAcrossOps: O,
   rebindPartsAcrossSave: O,
   resolveBucketSelector: O,
@@ -136,6 +138,7 @@ export const KERNELS_BY_FUNCTION: Record<keyof DocumentPipeline, readonly Kernel
   bakeMeshEdits: NONE, // pure three.js mesh-edit replay (headless mesh-edit replay)
   decodeGltfGeometry: NONE, // Draco / meshopt decoders: their own WASM, not one of the four tracked kernels
   convertScadViaWasm: ["openscad"],
+  renderScadTextSvg: ["openscad"],
 };
 
 export function kernelsFor(fn: string): readonly Kernel[] {
