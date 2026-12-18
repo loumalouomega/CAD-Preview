@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 
 ## [Unreleased]
 
+## [4.2.0] - 2026-12-18
+
 ### Added
 
 - **Host-side triangles for Collada, AMF, USD, VRML and FBX (roadmap "Triangles for display-only formats").** `src/hostMeshLoaders.ts` runs three's own `ColladaLoader`/`AMFLoader`/`USDLoader`/`VRMLLoader`/`FBXLoader` under Node with the viewer's unit/axis normalization (temporary `@xmldom/xmldom` DOM shim and inert image placeholders for the DOM-backed loaders; FBX lights/cameras stripped), so `COMPARABLE_MESH_FORMATS` now covers all five and `load_model`, `get_mass_properties`, `inspect`, `measure`, `compare_models`, `check_mesh_health`, `promote_mesh_to_brep`, `repair_mesh`, `generate_mesh`/`export_mesh`, `check_printability`/`check_draft`, the drawing/silhouette tools and headless edit baking accept them; `check_mesh_health` reads the 10 mm cube fixtures at volume 1000 and declared-unit files at 25.4 mm, and a new unit test pins host triangle count/bounding box against the webview loader for all 20 committed fixtures. 3MF remains the only display-only format on the triangle-soup path (meshio++ boundary for meshing/compare/mass); the five formats stay import-only with no same-format writer (`save_model` refuses). New runtime dependency: `@xmldom/xmldom` 0.9.12 (MIT, GPL-compatible).
@@ -1361,7 +1363,8 @@ This release republishes v1.9.0's full changelog (below) unchanged; v1.9.0 itsel
 
 - Initial release: read-only 3D preview for CAD and mesh files (STEP, IGES, BREP, STL, OBJ, PLY, glTF) inside a VS Code custom editor, using OpenCascade.js (OCCT WASM) in the extension host for B-rep formats and Three.js in the webview for rendering.
 
-[Unreleased]: https://github.com/loumalouomega/CAD-Preview/compare/v4.1.1...HEAD
+[Unreleased]: https://github.com/loumalouomega/CAD-Preview/compare/v4.2.0...HEAD
+[4.2.0]: https://github.com/loumalouomega/CAD-Preview/compare/v4.1.1...v4.2.0
 [4.1.1]: https://github.com/loumalouomega/CAD-Preview/compare/v4.1.0...v4.1.1
 [4.1.0]: https://github.com/loumalouomega/CAD-Preview/compare/v4.0.0...v4.1.0
 [4.0.0]: https://github.com/loumalouomega/CAD-Preview/compare/v3.47.0...v4.0.0
