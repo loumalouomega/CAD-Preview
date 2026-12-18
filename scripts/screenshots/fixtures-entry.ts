@@ -75,7 +75,7 @@ async function main(): Promise<void> {
         faceId: f.faceId,
       }))
     ),
-    edges: edges.map((e) => ({ positions: encodeBuffer(e.positions), edgeId: e.edgeId })),
+    edges: edges.map((e) => ({ positions: encodeBuffer(e.positions), edgeId: e.edgeId, smooth: e.smooth, detail: e.detail })),
     points: points.map((p) => ({ position: encodeBuffer(new Float32Array(p.position)), pointId: p.pointId })),
   };
   writeJson("geometry.json", geometry);
@@ -271,6 +271,16 @@ async function main(): Promise<void> {
     elementCount: tutorialMesh.elementCount,
     elapsedMs: Date.now() - tutorialMeshStartedAt,
   });
+
+  // Real B-rep -> VRML export fixture (inch scale, block.stp is 3×4×5 mm), so
+  // test:webview can load it through the viewer's VRMLLoader and assert the
+  // exported geometry measures the converted size end to end.
+  {
+    const blockBytes = new Uint8Array(fs.readFileSync(path.join(ROOT, "examples", "STP", "block.stp")));
+    const wrlBytes = await exportBRep(ROOT, blockBytes, "step", "wrl", [], "in");
+    fs.writeFileSync(path.join(OUT, "block-in.wrl"), wrlBytes);
+    console.log(`  wrote block-in.wrl (${(wrlBytes.length / 1024).toFixed(0)} KB)`);
+  }
 
   writeJson("meta.json", { model: path.basename(MODEL), diagonal: diag, generatedAt: new Date().toISOString() });
   console.log("Fixtures ready.");

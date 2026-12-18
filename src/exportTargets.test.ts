@@ -6,6 +6,7 @@ describe("exportTargetsFor", () => {
     expect(exportTargetsFor({ strategy: "occt", format: "step" })).toEqual([
       "iges",
       "brep",
+      "wrl",
       "stl",
       "obj",
       "ply",
@@ -18,6 +19,7 @@ describe("exportTargetsFor", () => {
     expect(exportTargetsFor({ strategy: "occt", format: "iges" })).toEqual([
       "step",
       "brep",
+      "wrl",
       "stl",
       "obj",
       "ply",
@@ -30,6 +32,7 @@ describe("exportTargetsFor", () => {
     expect(exportTargetsFor({ strategy: "occt", format: "brep" })).toEqual([
       "step",
       "iges",
+      "wrl",
       "stl",
       "obj",
       "ply",
@@ -43,6 +46,7 @@ describe("exportTargetsFor", () => {
       "step",
       "iges",
       "brep",
+      "wrl",
       "stl",
       "obj",
       "ply",
@@ -63,6 +67,7 @@ describe("exportTargetsFor", () => {
       "step",
       "iges",
       "brep",
+      "wrl",
       "stl",
       "obj",
       "ply",
@@ -201,7 +206,7 @@ describe("FBX as an import-only, display-only mesh format", () => {
   });
 });
 
-describe("VRML as an import-only, display-only mesh format", () => {
+describe("VRML as a display-only mesh format and B-rep-only export target", () => {
   it("offers every mesh export format for a VRML source, with no save-in-place", () => {
     const all = ["stl", "obj", "ply", "gltf", "3mf"];
     expect(exportTargetsFor({ strategy: "three", format: "wrl" })).toEqual(all);
@@ -209,15 +214,16 @@ describe("VRML as an import-only, display-only mesh format", () => {
     expect(MESH_SAVE_IN_PLACE_FORMATS.has("wrl")).toBe(false);
   });
 
-  it("is never an export target for any other source (there is no VRML writer)", () => {
-    for (const route of [
-      { strategy: "occt", format: "step" },
-      { strategy: "three", format: "stl" },
-      { strategy: "three", format: "usd" },
-    ] as const) {
-      expect(exportTargetsFor(route, true)).not.toContain("wrl");
+  it("is a B-rep-only export target (OCCT VrmlAPI_Writer), never a mesh source target or save-in-place format", () => {
+    for (const format of ["step", "iges", "brep", "csg", "scad"] as const) {
+      expect(exportTargetsFor({ strategy: "occt", format }, true)).toContain("wrl");
     }
-    expect(UNIT_CONVERTIBLE_FORMATS.has("wrl")).toBe(false);
+    for (const format of ["stl", "obj", "ply", "gltf", "3mf", "wrl"] as const) {
+      expect(exportTargetsFor({ strategy: "three", format }, true)).not.toContain("wrl");
+    }
+    expect(MESH_SAVE_IN_PLACE_FORMATS.has("wrl")).toBe(false);
+    expect(BREP_SAVE_IN_PLACE_FORMATS.has("wrl")).toBe(false);
+    expect(UNIT_CONVERTIBLE_FORMATS.has("wrl")).toBe(true);
   });
 });
 

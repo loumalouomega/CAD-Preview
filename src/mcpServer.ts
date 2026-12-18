@@ -3091,10 +3091,10 @@ server.registerTool(
   "export_brep",
   {
     description:
-      "Export a B-rep source to another B-rep format (step/iges/brep, excluding the source's own format) with all sidecar edits baked in, written to outputPath. Mesh-format targets (STL/OBJ/PLY/glTF) are webview-only and unavailable headless. Optional unit (mm|cm|m|in|ft, default mm) applies a real geometric scale to the exported file's coordinates and, for step/iges targets, correctly relabels the file's own declared header unit to match — this is unit CONVERSION, not the source's own declared unit; the live model and every other tool always stay in mm regardless of this parameter.",
+      "Export a B-rep source to another B-rep format (step/iges/brep) or legacy VRML 2.0 (wrl), excluding the source's own format, with all sidecar edits baked in, written to outputPath. A wrl target tessellates the edited shape (0.1 mm linear / 0.5 rad angular deflection) and applies the same real geometric unit scaling as the other targets; VRML declares no unit and carries no assembly structure. Mesh-format targets (STL/OBJ/PLY/glTF) are webview-only and unavailable headless. Optional unit (mm|cm|m|in|ft, default mm) applies a real geometric scale to the exported file's coordinates and, for step/iges targets, correctly relabels the file's own declared header unit to match — this is unit CONVERSION, not the source's own declared unit; the live model and every other tool always stay in mm regardless of this parameter.",
     inputSchema: {
       path: modelPath,
-      targetFormat: z.string().describe("step | iges | brep"),
+      targetFormat: z.string().describe("step | iges | brep | wrl"),
       outputPath: z.string().describe("Destination file path (must not be the CAD source)"),
       unit: z.string().optional().describe("Export unit: mm | cm | m | in | ft (default mm, no conversion)"),
       deterministic: z

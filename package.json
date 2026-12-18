@@ -521,6 +521,13 @@
           "default": true,
           "description": "Show the per-face colours a STEP file carries (STYLED_ITEM / COLOUR_RGB). Display-only and lowest priority: a Part colour always wins, nothing is written to the file or a sidecar. Only an unedited document shows them — a topology-changing edit renumbers faces, so they clear as soon as an op is replayed. Takes effect when a document is (re)loaded."
         },
+        "cadPreview.detailEdgeAreaRatio": {
+          "type": "number",
+          "default": 0.01,
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Area-ratio threshold for View > Hide detail edges: a straight edge between two small faces is classified detail when the smaller adjacent face's area divided by the model bbox-diagonal squared is below this value, and both adjacent faces' bbox diagonals are at most 10% of the model diagonal. 0 disables detail flagging. Re-read on the next load/edit."
+        },
         "cadPreview.tessellationQuality": {
           "type": "string",
           "enum": [

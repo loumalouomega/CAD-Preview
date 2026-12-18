@@ -52,7 +52,7 @@
  *     exact).
  */
 
-import { getOcct, wrapOcctFault, writeShape } from "./occtService";
+import { getOcct, wrapOcctFault, writeShape, type BRepExportFormat } from "./occtService";
 import { scaleShapeForExport, combineSolids } from "./occtOperations";
 import { volumePropertiesAdaptive, surfacePropertiesAdaptive } from "./brepGProp";
 import type { GltfExternalBuffers } from "./gltfParser";
@@ -463,7 +463,7 @@ export async function promoteMeshToBrep(
   extensionPath: string,
   bytes: Uint8Array,
   sourceFormat: MeshParseFormat,
-  targetFormat: BRepFormat,
+  targetFormat: BRepExportFormat,
   unit: DisplayUnit = "mm",
   external?: GltfExternalBuffers,
   options: { mergeFacets?: MergeFacetsOptions } = {}

@@ -56,11 +56,7 @@ Every capability bound in a shipped kernel but never called, checked against the
 
 **The OCCT build is old.** `opencascade.js` 1.1.1 references OCCT `V7_4_0`; its 2.0 beta dates from 2023 and has seen no release since. The bundled gmsh-wasm 0.4.0 (the same Gmsh commit as 0.3.0) statically links OCC 7.8.1, so one extension carries two OCCT versions three minor releases apart, and the kernel-blocked Non-goals are blocked by the older one. The [self-built OCCT WASM](#self-built-occt-wasm) strategic item addresses this.
 
-Since the review, the probed rows have closed: `BRepOffsetAPI_MakeFilling` shipped as `addSurfaceFilling`, `ChFi2d_*` as profile fillets/chamfers, `BRepProj_Projection` as `splitFace.projectDir`, the XCAF colour/PMI/layer/material reads as the STEP increments (colours 2026-12-12, layers/materials and PMI facts 2026-12-14 — see `AGENTS.md`), and `ShapeAnalysis_FreeBounds` inside `check_brep_health`. One row is still open:
-
-| Classes | Would enable | Item |
-| --- | --- | --- |
-| `VrmlAPI_Writer` | B-rep → VRML export, the one extra B-rep writer in the binding | [VRML export](#vrml-export) (2.2) |
+Since the review, every probed row has closed: `BRepOffsetAPI_MakeFilling` shipped as `addSurfaceFilling`, `ChFi2d_*` as profile fillets/chamfers, `BRepProj_Projection` as `splitFace.projectDir`, the XCAF colour/PMI/layer/material reads as the STEP increments (colours 2026-12-12, layers/materials and PMI facts 2026-12-14 — see `AGENTS.md`), `ShapeAnalysis_FreeBounds` inside `check_brep_health`, and `VrmlAPI_Writer` as the B-rep-only VRML export target (`export_brep` / File ▸ Export… `wrl`).
 
 Gmsh side: every `model.occ`/`model.mesh` row has closed likewise — `mesh.embed` was probed and deliberately not used (it degrades the mesh; free entities are created in the model instead), `occ.fragment` shipped as the `conformal` option, `mesh.optimize` as the `optimize` enum, `setPeriodic` as `MeshOptions.periodic`, `getJacobians` as `QualitySummary.invalidElements`, and `occ.healShapes`/`setCompound` were probed and rejected (see Rejected scope and the [gmsh-wasm checklist](#gmsh-wasm-upstream)). `plugin.run` and `onelab` remain unused; `view.*` is called by `MeshOptions.sizeField`.
 
@@ -118,7 +114,6 @@ Read this repository at 3.41.0 beside VSCode-MDPA-Preview 5.38.0 and KKSS 2.36.0
 
 | Evidence | Opportunity and owner |
 | --- | --- |
-| `gmshSizingFields.ts` uses Constant/Distance/Threshold/BoundaryLayer/PostView/Min fields only | [Size field from a previous solution](#size-field-from-solution) (4.2) — the headless half shipped; the panel file pick remains |
 | `media/viewer.css` had duplicated redesign sections; `ui-drift-check` only informs | [One design layer shared with VSCode-MDPA-Preview and KKSS](#shared-design-layer) (5.5) — mechanism decided (generated copies), adoption is cross-repo |
 | No measured limits for large assemblies in the guide | [Large-assembly rendering](#large-assembly-rendering) (5.6) — integration decision waits on a GPU measurement |
 
@@ -143,10 +138,10 @@ CAD-Preview moved from `GPL-2.0-or-later` to `GPL-3.0-or-later` on 2026-09-24. B
 | Wave | Outcome | Start with | Exit signal |
 | --- | --- | --- | --- |
 | Upkeep | The base stays current and trustworthy | Verification-debt burn-down (1.1, 21 open claims); the Nastran deck (1.2, needs one external file); the icon contact sheet (1.3) | The verification debt count keeps falling by closure; a real-tool deck loads at the right volume |
-| Ready product work | Close the two items with no kernel unknown | VRML export (2.2, probe passed, low value); the canonical example's cross-repo check (2.1, needs VSCode-MDPA-Preview) | A `.wrl` exports and reads back; both SubModelParts populate in the sibling |
-| Geometry probes | Decide which narrowed hypotheses ship | Small-feature report (3.5) and classified interface facts (3.6) — detection is proven, the deliverable is the report; small-detail suppression (3.1); then the maintainer calls: B-rep refit rebuild (3.2), the 3D-text font (3.3) | Each probe filed with measured results and a decision |
-| Meshing remainders | Finish what partial shipments left | Panel size-field pick (4.2, S); the physics ladder + `recommendedSize` contract (4.1, needs the MDPA/KKSS embedder half) | A size map picks in the panel; ladder sizes match the tutorials' hand-picked ones |
-| Platform remainders | Close the environment-gated checks | One `--locale=es` CI run (5.1); one MCP-App host check (5.2); one integrated-GPU measurement (5.6); explode/configuration recordings (5.7) | Each gate decided on a real environment |
+| Ready product work | Close the remaining item with no kernel unknown | The canonical example's cross-repo check (2.1, needs VSCode-MDPA-Preview) | Both SubModelParts populate in the sibling |
+| Geometry probes | Decide which narrowed hypotheses ship | Small-feature report (3.5) and classified interface facts (3.6) — detection is proven, the deliverable is the report; then the maintainer calls: B-rep refit rebuild (3.2), the 3D-text font (3.3) | Each probe filed with measured results and a decision |
+| Meshing remainders | Finish what partial shipments left | The physics ladder + `recommendedSize` contract (4.1, needs the MDPA/KKSS embedder half) | Ladder sizes match the tutorials' hand-picked ones |
+| Platform remainders | Close the environment-gated checks | One `--locale=es` CI run (5.1); one MCP-App host check (5.2); one integrated-GPU measurement (5.6) | Each gate decided on a real environment |
 | Strategic | Remove the kernel ceiling; widen the modelling scope deliberately | Self-built OCCT WASM (6.1, unscheduled: no OCCT checkout exists); kinematic-mates scope decision (6.2); constrained-sketch Phase 2 (6.3) | The existing test suites pass unchanged against the new build; Phase 2's drag latency measured |
 
 These are outcome groupings, not release numbers. Independent small items can ship between waves; a failed probe must not block unrelated work.
@@ -199,14 +194,6 @@ These are outcome groupings, not release numbers. Independent small items can sh
 - **What is left (S):** the cross-repository check — open the exported `.mdpa` in VSCode-MDPA-Preview and confirm both SubModelParts populate. It needs that extension and is not exercised from this repository.
 - **Done when:** that check passes, and KKSS's tutorial links to the page.
 
-#### 2.2 VRML export {#vrml-export}
-
-*Area: Formats. Effort: M. Low value — deliberately unscheduled; listed here because the kernel question is answered.*
-
-- **Probe passed (2026-11-01, `scripts/probe/examples/occt-vrml.ts` and `vrml-readback.ts`; opencascade.js 1.1.1):** `new oc.VrmlAPI_Writer()` then `writer.Write(shape, "/o.wrl", 2)` after `BRepMesh_IncrementalMesh_2(shape, 0.1, false, 0.5, true)` returns `true` and writes `#VRML V2.0 utf8` (the `_1`/`_2` suffixes and the static `VrmlAPI.Write` overloads do not exist). `block.stp`: 8 069 bytes, 6 `IndexedFaceSet`s; three's `VRMLLoader` reads it back as 6 meshes and exactly 12 triangles (the viewer's own count). `bull.stp`: 182 336 bytes in 110 ms, 36 face sets, read back as 36 meshes and 1 756 triangles against 1 854 coordIndex polygons (the loader drops degenerate ones; not yet reconciled with the viewer's tessellation).
-- **What ships (M):** the writer is host-side OCCT, so it cannot ride the webview's mesh exporters. It needs a `wrl` B-rep export target through `exportBRep`/`writeShape` (unit scaling by the same `scaleShapeForExport` rule), `exportTargetsFor`, the headless `export_model` path, and an `mcp:smoke` round trip. Low value: VRML is legacy and glTF already covers display exchange, so this stays unscheduled until a consumer appears.
-- **Done when:** a B-rep exports to `.wrl` and reads back in the viewer at the exported size; the headless path agrees.
-
 ### Probe-gated — establish feasibility before estimating
 
 *Admission: a specific hypothesis with a discriminating experiment. Each probe below is a small, self-contained piece of work with a firm **S** estimate of its own; the phases under "If admitted" are what ships if the probe passes, tagged provisionally. A method that accepts arguments but changes nothing is a failed probe.*
@@ -234,7 +221,6 @@ Probes are grouped by area. Each group has its own order table. The order is the
 
 | ID | Item | Needs | Why here |
 | --- | --- | --- | --- |
-| 3.1 | Small-detail edge suppression | screenshot pipeline | Webview-side and independent; the risk is judgement, not bindings |
 | 3.2 | B-rep repair by refit | full meshio++ artifact | Re-opens the ShapeFix entry; the decision gate is a real fixture |
 | 3.3 | 3D text through OpenSCAD | a font decision | Re-opens the font entry; the SVG route is proven, the font is not chosen |
 | 3.4 | OpenSCAD library staging | — | Re-opens part generators as sourced libraries, not kernel primitives |
@@ -243,16 +229,6 @@ Probes are grouped by area. Each group has its own order table. The order is the
 | 3.7 | Kernel-blocked facts through meshio++'s OpenCASCADE | a meshio++ release | Re-opens Kernel-blocked entries without waiting for the self-built OCCT |
 
 None of these depends on another's result.
-
-##### 3.1 Optional small-detail edge suppression {#optional-small-detail-edge-suppression}
-
-*Area: Geometry.*
-
-- **Hypothesis (narrowed by probe):** a per-edge `detail` flag, restricted to **straight edges between small faces**, hides post-treatment clutter (fillet-band seams, cosmetic chamfers) on analytic bodies without hiding drilled-hole rims or thin features.
-- **Evidence today:** the `smooth` flag is the exact plumbing template: `EdgeLine`/`EncodedEdge.smooth`, `buildEdgeLine`'s `userData`, `Viewer.applyEdgeVisibility` as the single visibility writer, the `#hide-smooth-edges` menu item, and `applyLineFilter`'s seam exclusion. No per-face facts travel to the webview (`FaceMesh` is id plus buffers), but host-side `collectAllEntitySignatures` already computes every face's area in `face-N` order, `faceSurfaceInfo` gives the surface type, and `bboxDiagonal` is the codebase's relative-scale denominator.
-- **Probe result (2026-12-14, `scripts/probe/examples/occt-detail-edges.ts`): PARTIAL, narrowed to uncurved edges.** The area-only criterion **fails** the gate: at τ=1e-3 it hides circular hole rims on 4pinplug (13) and as1_pe (4–8 by matching method), and extent-guarding does not fix that (rim faces are small) — at τ=1e-2 it also hides large-extent faces' edges on bull (53/53 of its marked set), gear (72) and as1_pe (68). The extent-guarded + straight-edge-only variant is safe by construction (0 circular, 0 large-extent on all four fixtures) and removes real seam classes where they exist: 4pinplug cylinder|plane straight seams 12/20 (60 %) and as1_pe cylinder|cylinder straight seams 44/58 (76 %) at τ=1e-2, plus 24 plane|plane seams there. But it removes nothing on bull.stp (every face and curve is a spline; guarded hides 0 at every τ) or gear.stp (no small straight seams), so the surviving scope is clutter cleanup for analytic bodies only. The visual leg is discharged by construction: the safe variant cannot hide a circular edge, and on the harness-renderable fixture (bull) it hides nothing at all. The area-only criterion is recorded under Rejected scope.
-- **If admitted:** Phase 1 (**S**) — `detail: boolean` beside `smooth` on the wire format (never a filter: `edge-N` enumeration untouched), a `#hide-detail-edges` View item through `applyEdgeVisibility`, opt-in, the threshold a `cadPreview.*` setting defaulting to the probe's τ (straight edges only, extent-guarded); and fix the documented "edge visibility does not survive a model rebuild" limitation for *both* flags in the same change, since a second toggle would double that bug's surface.
-- **Out of scope:** any default-on suppression; area alone as the criterion — surface type and extent are part of the test.
 
 ##### 3.2 B-rep repair by refit {#brep-repair-by-refit}
 
@@ -336,7 +312,6 @@ None of these depends on another's result.
 | ID | Item | Needs | Why here |
 | --- | --- | --- | --- |
 | 4.1 | Physics-calibrated size presets | mesh problemtype handoff | Decides whether a physics-derived size is worth a preset; cross-repo |
-| 4.2 | Size field from a previous solution | mesh adapt recipe | Closes the adapt loop on the geometry side; cross-repo |
 | 4.3 | Triangles for display-only formats | meshio++ readers | Five formats can be viewed and nothing else |
 
 ##### 4.1 Physics-calibrated size presets {#physics-calibrated-size-presets}
@@ -358,21 +333,6 @@ None of these depends on another's result.
 - **Decision gate:** *pass* — the ladder matches or beats the hand-picked sizes. *Fail* — recorded; presets stay user-saved.
 - **If admitted (M):** a "Size from physics…" preset source in the FE Mesh panel reading a `recommendedSize` the embedder (KKSS) hands in, the ladder as starter presets, and graded (non-uniform) `meshStructured` divisions.
 - **Out of scope:** any automatic re-meshing loop; adaptation stays explicit (Adapt to field).
-
-##### 4.2 Size field from a previous solution {#size-field-from-solution}
-
-*Area: Meshing, Ecosystem. Cross-repository: VSCode-MDPA-Preview's adaptive remeshing recipe writes the size map; KKSS's adaptive-refinement study drives the loop.*
-
-- **Hypothesis:** a target-size map computed from a solved result (an error indicator or a Hessian metric) can drive a fresh mesh of the *geometry*, not only an adaptation of the old mesh, so curved boundaries stay on the CAD surface through every refinement cycle.
-- **Evidence today:**
-  - `sizeField` takes sampled points with sizes and the PostView field is already composed into the size computation.
-  - MMG **Adapt to field** adapts an existing mesh, whose boundary is the previous mesh's facets.
-  - The [physics-calibrated size presets](#physics-calibrated-size-presets) item brings sizes from the case; this brings them from its result.
-- **Probe result (2026-12-15, `scripts/probe/examples/gmsh-sizefield415.ts` + `gmsh-sizefield-bisect.ts` + `gmsh-sizefield-ss.ts`): PARTIAL, with a defect found.** The former `SP` list view does not steer at all (grid samples → uniform mesh, identical node counts with/without). `SS` scalar-on-tetrahedron list data built from a coarse mesh of the geometry DOES steer surface-adjacent sizing (far region within 25% of request; near/fine region under-refines ~3x — the field is a soft guide). A purely interior sphere does not refine: Gmsh evaluates the PostView field at surface meshing points, so interior-only features never reach the volume sizes. The roadmap's ±25%-both-regions gate therefore fails as written for absolute sizes.
-- **Shipped 2026-12-15 (narrowed):** `addPostViewField` now builds `SS`/`ST` from a coarse capture (nearest-sample sizes), replacing `SP`; `generate_mesh`/`export_mesh` accept `sizeFieldFile {path, field?}` (a mesh file's points + one scalar point_data array read via meshio++, clamped to sizeMin/sizeMax, reported with the file's sha256), and the handoff manifest records `{samples, hash}` of the effective sample list. Absolute-size accuracy and interior-only features stay unclaimed.
-- **What is left (S):** the FE Mesh panel file pick (`sizeFieldFile` round-trips in `.mesh.json` only via the sidecar today; there is no panel sizeField UI). The accuracy limits above are recorded facts, not a remainder — `sizeField` is a soft guide and is described as one.
-- **Done when:** the panel can pick a size-map file and the manifest hash still identifies the effective samples.
-- **Out of scope:** anisotropic maps (the tensor metric was probed for remeshing and not found worth shipping).
 
 ##### 4.3 Triangles for display-only formats {#triangles-for-display-only-formats}
 
@@ -396,7 +356,6 @@ None of these depends on another's result.
 | 5.4 | On-canvas parameter handles | — | Per-op anchors are the remaining design |
 | 5.5 | One design layer shared with VSCode-MDPA-Preview and KKSS | sibling PRs | Three copies of the tokens exist; adoption is cross-repo |
 | 5.6 | Large-assembly rendering | an integrated GPU | The fps gate cannot be measured under software rendering |
-| 5.7 | Presentation captures | — | Explode/configuration recordings remain from the shipped turntable slice |
 
 ##### 5.1 Multilingual user interface {#multilingual-user-interface}
 
@@ -506,17 +465,6 @@ None of these depends on another's result.
 - **What is left:** one integrated-GPU measurement (orbit fps on real hardware, per-mesh vs instanced), then the M-sized viewer change if it pays: instanced drawing with per-instance colour and visibility, motion-time proxies, progressive upload with the first frame shown early, and the measured limits in the guide. Per-face materials/colours (Part + file face colours), explode offsets, clip planes and display-mode swaps are all keyed on per-face `Mesh` objects today, and identical-buffer grouping only helps repeated prototypes — the host currently posts each solid's tessellation separately.
 - **Decision gate:** *pass* — the synthetic assembly orbits above 30 frames per second on integrated graphics with picking still exact. *Partial* — ship instancing only for repeated prototypes. *Fail* — recorded with the measured ceiling, which goes in the guide (already there).
 - **Out of scope:** out-of-core geometry.
-
-##### 5.7 Presentation captures {#presentation-captures}
-
-*Area: Interface. A narrow slice of the rejected render workspace, with consumers: documentation, KKSS's reports and an agent's replies.*
-
-- **Hypothesis:** three things users want from a "render" can be had without a material model or a lighting editor: a turntable recording, a recording of the exploded view opening and of a configuration sweep, and one optional soft-shading mode (ambient occlusion with a ground shadow) for stills.
-- **Evidence today:** screenshots and `render_snapshot` exist; the explode preview and configurations exist but only as still states; the sibling extension records WebM, GIF and PNG sequences from its own viewer.
-- **Probe + shipped 2026-12-15 (recording part): PASS.** A 120-frame turntable encodes in ~2–4 s at ~0.6–1 MB (VP9/WebM via `canvas.captureStream` + `MediaRecorder`). Shipped: **View ▸ Record turntable…** — 360° orbit in 120 steps, click again to stop early, WebM (VP9) with MP4 fallback where supported. Bug-injected (poster disabled → no message within 20 s, caught).
-- **What is left:** the explode-opening and configuration-sweep recordings, driving the existing explode preview / configuration states through the same capture route. The ambient-occlusion stills mode was not probed and stays dropped per the gate's otherwise-branch (see Rejected scope).
-- **Done when:** explode and configuration-sweep recordings ship on the turntable machinery, or are recorded as declined with a reason.
-- **Out of scope:** materials, environments, lights and path tracing, which stay rejected.
 
 ### 6. Strategic — multi-phase bets {#strategic-—-multi-phase-bets}
 
@@ -707,7 +655,7 @@ Filing upstream Gmsh issues for rows 1–4 is the maintainer's call. **When a ne
 
 - **Reimplementing the OpenSCAD language** — rejected, recorded from the [agent-CAD comparison](#agent-cad-comparison). ReOpenSCAD rewrote the lexer, parser, evaluator and CSG kernel from scratch to avoid OpenSCAD's code entirely. The cost is fidelity: no `import()`, `surface()` or `roof()`, no user library paths (so no BOSL2), one built-in stroke font, and a sampled fallback mesher with its own "will not match OpenSCAD" warning. This extension evaluates `.scad` through the real OpenSCAD engine — the bundled WASM port first, the installed `openscad` binary as the fallback — so the install is optional and the engine is not reimplemented. **Revive only** if both the WASM path and the binary path are ruled out.
 
-- **A photoreal render workspace (lights, environments, PBR materials, image export)** — rejected; **a narrow slice re-opened** as [presentation captures](#presentation-captures): recordings, with no material model. The turntable recording shipped 2026-12-15; the optional ambient-occlusion stills mode was not probed and stays dropped. The workspace itself stays rejected, recorded from the [SolidCraft review](#solidcraft-review). SolidCraft ships one as its own workspace. Here the viewer's job is to show geometry truthfully for inspection: Part colours, the theme palette and the display modes. `render_snapshot` already gives an agent images. A renderer would add a second material model that meshing, export and the BOM never read. What survived is the Named materials picker in the Parts panel (shipped), which has a consumer in mass. **Revive only** for a concrete downstream consumer of rendered images that `render_snapshot`'s display modes cannot serve.
+- **A photoreal render workspace (lights, environments, PBR materials, image export)** — rejected; **a narrow slice re-opened** as presentation captures: recordings, with no material model — turntable, explode-opening and configuration-sweep recordings all shipped (see `CHANGELOG.md`), while the optional ambient-occlusion stills mode was not probed and stays dropped. The workspace itself stays rejected, recorded from the [SolidCraft review](#solidcraft-review). SolidCraft ships one as its own workspace. Here the viewer's job is to show geometry truthfully for inspection: Part colours, the theme palette and the display modes. `render_snapshot` already gives an agent images. A renderer would add a second material model that meshing, export and the BOM never read. What survived is the Named materials picker in the Parts panel (shipped), which has a consumer in mass. **Revive only** for a concrete downstream consumer of rendered images that `render_snapshot`'s display modes cannot serve.
 
 - **Hosted, shared workspaces and an HTTP MCP transport** — rejected. ReOpenSCAD serves its MCP over HTTP, with the workspace URL itself granting edit access. This extension's MCP server is a local stdio process that reads and writes files the user already owns; a network listener would be a new attack surface with nothing local to gain. What survives: registering the server with VS Code (shipped — the MCP server-definition provider and the **Connect an agent…** snippets) and copyable client snippets. **Revive only** for a concrete embedding request that cannot spawn a process (for example, a KKSS deployment that runs the server remotely), with authentication designed in from the start. **Status 2026-10-31:** the embedding case this entry anticipated (a KKSS deployment that cannot spawn the server locally) is served on the KKSS side — its bearer-token, Host-checked HTTP meta server re-exposes these tools over loopback — so nothing is owed here and the rejection stands.
 
@@ -719,4 +667,4 @@ Filing upstream Gmsh issues for rows 1–4 is the maintainer's call. **When a ne
 
 - **Hex-dominant (gmsh type 140) Kratos MDPA export.** *Routes around it:* swept hexahedral meshes shipped as `Part.meshSwept` for sweepable solids, and row 2 of the [gmsh-wasm checklist](#gmsh-wasm-upstream), triaged natively 2026-12-15 (throws there too). The entry as probed: Probed live (gmsh-wasm 0.3.0, 2026-10-17, `block.stp`, `Algorithm3D` 9 + `Recombine3DAll`, size 1): the mesh holds tet4 (26.22 volume), hex8 (33.31, all consistently oriented) and 4-node type-140 cells. The 140 cells' faces all mate with tet/140 faces and each hex quad is covered by exactly two of their triangles, so they look like tetrahedra — but no reading of them closes the volume to the model's 60: as tets with signed volume they sum to +1.20 (60.73 total), by absolute value 3.85 (63.4 total), and their orientations are mixed (2.52 positive, 1.33 negative). A conformal export (140 as tets, hexes cut into 12 tets about a centroid, quads split along the neighbours' diagonal) was built and measured at volume 63.48 with 384 faces shared by three or more cells, so it was reverted. `getElementProperties(140)` still throws, so the node layout cannot be confirmed. The explicit refusal in `collectCells` stays. **Revive only** with documented type-140 geometry (a newer Gmsh, or the element's node layout from upstream) that closes the volume. Re-checked 2026-10-19 on gmsh-wasm 0.4.0 (same Gmsh commit) and 2026-12-15 natively: `getElementProperties(140)` still throws.
 
-- **Area-only small-detail edge suppression** — rejected as the criterion (the straight-only guarded narrowing survives as [small-detail edge suppression](#optional-small-detail-edge-suppression)). Probed 2026-12-14 (`occt-detail-edges.ts`): hiding every edge whose smaller adjacent face is under a τ·diag² threshold also hides drilled-hole rims (4pinplug 13, as1_pe 84, gear 32 circular edges at τ=1e-2) and edges of large-extent faces (bull.stp 53, gear 72), on every fixture where it removes anything. **Revive only** with a criterion that provably excludes both classes on spline-bodied models too, with fixture evidence at the gate's thresholds.
+- **Area-only small-detail edge suppression** — rejected as the criterion (the straight-only, extent-guarded narrowing shipped as View ▸ **Hide detail edges**; see `CHANGELOG.md` and `AGENTS.md`). Probed 2026-12-14 (`occt-detail-edges.ts`): hiding every edge whose smaller adjacent face is under a τ·diag² threshold also hides drilled-hole rims (4pinplug 13, as1_pe 84, gear 32 circular edges at τ=1e-2) and edges of large-extent faces (bull.stp 53, gear 72), on every fixture where it removes anything. **Revive only** with a criterion that provably excludes both classes on spline-bodied models too, with fixture evidence at the gate's thresholds.

@@ -224,9 +224,10 @@ const SHOTS = [
     // x=766.9 — the clip went 770→750.
     // The ribbon strip sits between the menu bar and the toolbar, which pushed
     // the toolbar (and so every panel hanging off it) down by `--ribbon-h`
-    // (89px with labels): y 30 -> 119, same height. The tallest panel still
-    // ends well inside it; re-check when a menu grows a row.
-    target: { clip: { x: 750, y: 119, width: 610, height: 500 } },
+    // (89px with labels): y 30 -> 119, same height. Hide detail edges (View)
+    // and the recording items grew the View menu to bottom 671 → height 560.
+    // The tallest panel still ends well inside it; re-check when a menu grows a row.
+    target: { clip: { x: 750, y: 119, width: 610, height: 560 } },
   })),
   { file: "view-controls.png", setup: populate, target: { sel: "#view-controls" } },
   {
@@ -606,7 +607,11 @@ const SHOTS = [
     file: "fe-mesh-advanced.png",
     setup: async (page) => {
       await populate(page);
+      // Collapse Edits so FE Mesh gets the taller flex share, then scroll the
+      // panel's internal scroller to the Size map row in Advanced settings.
+      await page.click("#edits-header > .panel-chevron");
       await page.locator(".meshing-section-header", { hasText: "Advanced settings" }).click();
+      await page.locator("#meshing-size-map-row").scrollIntoViewIfNeeded();
       await sleep(250);
     },
     target: { sel: "#meshing-panel" },

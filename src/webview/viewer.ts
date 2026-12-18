@@ -790,6 +790,7 @@ export class Viewer {
     object.rotation.x = this.upAxis === "z" ? -Math.PI / 2 : 0;
     this.applyDisplayMode();
     this.scene.add(object);
+    this.applyEdgeVisibility(); // fresh edge lines start visible; keep Edges / hide-smooth / hide-detail toggles across rebuilds
     this.applyClippingPlane(); // fresh model materials carry no clipping state yet
     this.rebuildClipCap(); // fresh geometry — a no-op if clipping is currently off
     if (this.hasModelEverLoaded) {
@@ -1563,23 +1564,29 @@ export class Viewer {
     this.requestRender();
   }
 
-  /** The two edge-visibility toggles compose here rather than each writing
+  /** The three edge-visibility toggles compose here rather than each writing
    * `.visible` directly — same "single writer, multiple inputs" discipline
    * `highlightGroup()`'s `baseOpacity` composition already established for
-   * opacity, so `setEdgesVisible`/`setSmoothEdgesVisible` can't stomp on each
-   * other regardless of click order. Like the pre-existing "Edges" toggle
-   * this extends, neither survives a model rebuild on its own — a fresh
-   * `THREE.Object3D` from `setModel()` starts every line visible, and
-   * `main.ts`'s `refreshColors()` (called on every rebuild) does not
-   * currently re-apply either; a known, pre-existing limitation of the
-   * toggle this one mirrors, not a regression introduced here. */
+   * opacity, so `setEdgesVisible`/`setSmoothEdgesVisible`/`setDetailEdgesVisible`
+   * can't stomp on each other regardless of click order. `setModel()` re-applies
+   * this after adding a rebuilt model, so every toggle survives edits/rebuilds
+   * (previously the flags reset to visible on every fresh `Object3D`). */
   private edgesVisible = true;
   private smoothEdgesHidden = false;
+  private detailEdgesHidden = false;
+
+  private edgeToggleHides(ud: Record<string, unknown>): boolean {
+    return (
+      !this.edgesVisible ||
+      (this.smoothEdgesHidden && ud.smooth === true) ||
+      (this.detailEdgesHidden && ud.detail === true)
+    );
+  }
 
   private applyEdgeVisibility(): void {
     this.model?.traverse((obj) => {
       if (obj.userData.entityType !== "line") return;
-      obj.visible = this.edgesVisible && !(this.smoothEdgesHidden && obj.userData.smooth === true);
+      obj.visible = obj.userData.edgeBaseVisible !== false && !this.edgeToggleHides(obj.userData);
     });
   }
 
@@ -1601,6 +1608,19 @@ export class Viewer {
    */
   setSmoothEdgesVisible(visible: boolean): void {
     this.smoothEdgesHidden = !visible;
+    this.applyEdgeVisibility();
+    this.requestRender();
+  }
+
+  /**
+   * Hides/shows edges host-classified `detail` — straight edges between two
+   * small faces (fillet-band seams / cosmetic chamfers on analytic bodies; see
+   * `detailEdges.ts`). Opt-in like `setSmoothEdgesVisible`; the default is
+   * `true` (shown), and circular hole rims / large-face edges are never
+   * classified detail.
+   */
+  setDetailEdgesVisible(visible: boolean): void {
+    this.detailEdgesHidden = !visible;
     this.applyEdgeVisibility();
     this.requestRender();
   }
@@ -1904,7 +1924,13 @@ export class Viewer {
         return;
       }
       const owns = (set: Set<string>) => (key !== null && set.has(key)) || (groupKey !== null && set.has(groupKey));
-      obj.visible = isolateKeys ? owns(isolateKeys) : !owns(hideKeys);
+      const baseVisible = isolateKeys ? owns(isolateKeys) : !owns(hideKeys);
+      if (obj instanceof THREE.Line && ud.entityType === "line") {
+        ud.edgeBaseVisible = baseVisible;
+        obj.visible = baseVisible && !this.edgeToggleHides(ud);
+      } else {
+        obj.visible = baseVisible;
+      }
     });
     this.requestClipCapRebuild();
     this.requestRender();

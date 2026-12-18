@@ -3,7 +3,7 @@ import type { QualityGateResult } from "./meshQualityGate";
 import type { EditOp } from "./editOps";
 import type { ParamVariable } from "./editVariables";
 import type { Configuration } from "./configurations";
-import type { MeshOptions, MeshGrading, MeshStructured, MeshBoundaryLayer, MeshSwept, MeshEngine, OctreeStats, OctreeMeshStats, MeshCadStats, MeshioppStats } from "./meshOptions";
+import type { MeshOptions, MeshGrading, MeshStructured, MeshBoundaryLayer, MeshSwept, MeshEngine, OctreeStats, OctreeMeshStats, MeshCadStats, MeshioppStats, SizeFieldSample } from "./meshOptions";
 import type { MeshExportFormatId } from "./meshExportFormats";
 import type { ViewerDefaults } from "./viewerDefaults";
 import type { MassProperties } from "./massProperties";
@@ -61,6 +61,11 @@ export interface EncodedEdge {
    * webview decides what to do with this (e.g. a "Hide smooth edges" toggle),
    * never the host: dropping an edge server-side would renumber `edge-N`. */
   smooth: boolean;
+  /** `true` for a straight edge between two small faces (fillet-band seams on
+   * analytic bodies) — host-classified display metadata for the opt-in "Hide
+   * detail edges" toggle (roadmap "Optional small-detail edge suppression");
+   * never a filter, so `edge-N` enumeration is unchanged. */
+  detail: boolean;
 }
 
 /** One vertex's position encoded as base64 for JSON-safe transfer. */
@@ -681,6 +686,24 @@ export type HostToWebview =
       unit?: DisplayUnit;
     }
   | { type: "meshingOptions"; options: MeshOptions }
+  /** FE Mesh panel's "Size map…" file pick (roadmap "Size field from a previous
+   * solution"). `ok: true` carries the resolved, clamped samples ready to store
+   * in `options.sizeField`, plus provenance (the source file's SHA-256 and field
+   * name). `cancelled` means the file dialog was dismissed. */
+  | {
+      type: "sizeMapFileResult";
+      requestId: string;
+      ok: true;
+      path: string;
+      field: string;
+      samples: number;
+      totalPoints: number;
+      sha256: string;
+      sizeField: SizeFieldSample[];
+      warnings: string[];
+    }
+  | { type: "sizeMapFileResult"; requestId: string; ok: false; cancelled?: boolean; message: string }
+
   /** The saved meshing-preset library for this document's folder (roadmap
    * Tier 1 "Reusable meshing presets"). Sent unprompted on `ready` and after
    * every preset save/delete, so the panel never has to ask — the `macros`
@@ -1162,9 +1185,12 @@ export type WebviewToHost =
   | { type: "historyState"; canUndo: boolean; canRedo: boolean; undoLabel?: string; redoLabel?: string }
   | { type: "log"; message: string }
   | { type: "contextLost" }
-  /** Recorded turntable WebM, base64-encoded (roadmap: presentation captures) — the host
-   * prompts for the save path; the source file is never touched. */
-  | { type: "recordTurntable"; dataB64: string; mime: string }
+  /** Recorded presentation movie (WebM/MP4, base64-encoded — roadmap
+   * "Presentation captures"): turntable orbit, explode-opening animation or
+   * configuration sweep. The optional `kind` defaults to `"turntable"`; the
+   * host picks the matching `-turntable` / `-explode` / `-config-sweep` save
+   * name and never touches the source file. */
+  | { type: "recordTurntable"; dataB64: string; mime: string; kind?: "turntable" | "explode" | "configuration-sweep" }
   | { type: "partsChanged"; parts: Part[] }
   | { type: "layersChanged"; layers: Layer[]; nextId: number }
   | { type: "annotationsChanged"; annotations: Annotation[] }
@@ -1193,6 +1219,11 @@ export type WebviewToHost =
   | { type: "exportResult"; requestId: string; data: string; binary: boolean }
   | { type: "exportError"; requestId: string; message: string }
   | { type: "meshingChanged"; options: MeshOptions }
+  /** FE Mesh panel's "Size map…" pick: the host opens a mesh file, reads one
+   * scalar `point_data` array through meshio++ (clamped to the supplied
+   * `sizeMin`/`sizeMax`) and answers `sizeMapFileResult`. */
+  | { type: "sizeMapFileRequest"; requestId: string; sizeMin: number; sizeMax: number }
+
   | { type: "meshingGenerate"; requestId: string; options: MeshOptions; stl?: string }
   /** Extract the flow volume as a new STEP file (host prompts for the destination). External margins are in body diagonals. */
   | { type: "flowVolumeExtract"; mode: "box" | "cshape" | "internal"; upstream: number; downstream: number; lateral: number }

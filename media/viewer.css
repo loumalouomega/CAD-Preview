@@ -6275,6 +6275,41 @@ body.ribbon-compact #ribbon .ribbon-more-item .ribbon-label {
   display: none;
 }
 
+/* Size-map file pick: label + two buttons on one row, provenance/status below. */
+.meshing-size-map-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.meshing-size-map-row .meshing-label {
+  width: 72px;
+}
+.meshing-size-map-controls {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  gap: 4px;
+}
+.meshing-size-map-controls .meshing-reset {
+  flex: 1;
+  margin-top: 0;
+  white-space: nowrap;
+}
+.meshing-size-map-controls .meshing-reset:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.meshing-size-map-status {
+  flex-basis: 100%;
+  padding: 2px 4px;
+  font-size: var(--ui-fs-label);
+  color: var(--vscode-descriptionForeground, #aaa);
+}
+.meshing-size-map-status.meshing-status-error {
+  color: var(--vscode-errorForeground, #f48771);
+}
+
 /* ── Reduced motion ────────────────────────────────────────────────────────
  * The only motion in the chrome is the ribbon chevron's turn and the meshing
  * progress sweep; the camera's drag damping is switched off in `viewer.ts`.

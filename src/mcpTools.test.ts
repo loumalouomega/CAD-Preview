@@ -237,7 +237,7 @@ const FAKE_BREP_RESULT: BRepResult = {
       ],
     },
   ],
-  edges: [{ edgeId: "edge-0", positions: new Float32Array([0, 0, 0, 1, 0, 0]), smooth: false }],
+  edges: [{ edgeId: "edge-0", positions: new Float32Array([0, 0, 0, 1, 0, 0]), smooth: false, detail: false }],
   points: [{ pointId: "point-0", position: [0, 0, 0] }],
   tree: { id: "root", label: "STEP", children: [{ id: "solid-0", label: "Solid 1", faceCount: 2 }] },
   opOutcomes: [],
@@ -884,8 +884,8 @@ describe("describe_capabilities", () => {
 
   it("excludes the source's own format and mesh targets from brep export targets", () => {
     const caps = describeCapabilities();
-    expect(caps.brepExportTargets.step).toEqual(["iges", "brep"]);
-    expect(caps.brepExportTargets.brep).toEqual(["step", "iges"]);
+    expect(caps.brepExportTargets.step).toEqual(["iges", "brep", "wrl"]);
+    expect(caps.brepExportTargets.brep).toEqual(["step", "iges", "wrl"]);
   });
 });
 
@@ -3146,7 +3146,7 @@ describe("import_svg", () => {
         }
         return {
           ...FAKE_BREP_RESULT,
-          edges: Array.from({ length: n }, (_, i) => ({ edgeId: `edge-${i}`, positions: new Float32Array(), smooth: false })),
+          edges: Array.from({ length: n }, (_, i) => ({ edgeId: `edge-${i}`, positions: new Float32Array(), smooth: false, detail: false })),
         };
       }),
       ...overrides,
@@ -3282,7 +3282,7 @@ describe("naca_section / wing_from_sections", () => {
         if (ops.some((op) => op.op === "loft")) n += 3;
         return {
           ...FAKE_BREP_RESULT,
-          edges: Array.from({ length: n }, (_, i) => ({ edgeId: `edge-${i}`, positions: new Float32Array(), smooth: false })),
+          edges: Array.from({ length: n }, (_, i) => ({ edgeId: `edge-${i}`, positions: new Float32Array(), smooth: false, detail: false })),
           opOutcomes: ops.map((op, index) => ({ index, kind: op.op, applied: true })),
           opBuckets:
             ops.length > 0 && ops[ops.length - 1].op === "loft"
@@ -6100,6 +6100,16 @@ describe("export_brep", () => {
     expect(c.pipeline.exportBRep).toHaveBeenCalledWith(dir, expect.anything(), "step", "brep", [], "mm", true, []);
     expect(result.unit).toBe("mm");
     expect(result.warnings[0]).toMatch(/unknown unit/i);
+  });
+
+  it("accepts wrl as a B-rep export target and passes it to the writer", async () => {
+    const c = ctx();
+    const out = path.join(dir, "out.wrl");
+    const result = await exportBRepTool(c, { path: stpModel, targetFormat: "wrl", outputPath: out, unit: "in" });
+    expect(c.pipeline.exportBRep).toHaveBeenCalledWith(dir, expect.anything(), "step", "wrl", [], "in", true, []);
+    expect(result.extension).toBe("wrl");
+    expect(result.unit).toBe("in");
+    expect(result.warnings).toEqual([]);
   });
 
   it("passes the requested unit through for an iges target too — IGESControl_Writer_2 handles it natively", async () => {

@@ -697,6 +697,104 @@ test("touch/pen: one-finger orbit, tap pick, pinch zoom (roadmap 5.10)", async (
   await setPanelHidden(page, false);
 });
 
+test("edges: Hide detail edges hides only detail edges and all three edge toggles survive a model rebuild", async (page) => {
+  await populate(page);
+  await setPanelHidden(page, true);
+  const shot = async () => {
+    await page.evaluate(() => {
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      document.getElementById("hover-tip")?.classList.add("hidden");
+    });
+    await page.mouse.move(5, 705); // leave toolbar buttons (hover background) before capturing
+    await sleep(80);
+    return shotWithoutToast(page, () => page.locator("#app").screenshot());
+  };
+  const diffPixels = async (a, b) =>
+    page.evaluate(async ([b64a, b64b]) => {
+      const load = async (b64) => {
+        const bmp = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob());
+        const c = document.createElement("canvas");
+        c.width = bmp.width; c.height = bmp.height;
+        c.getContext("2d").drawImage(bmp, 0, 0);
+        return c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
+      };
+      const [da, db] = [await load(b64a), await load(b64b)];
+      let n = 0;
+      for (let i = 0; i < da.length; i += 4) {
+        if (Math.abs(da[i] - db[i]) > 12 || Math.abs(da[i + 1] - db[i + 1]) > 12 || Math.abs(da[i + 2] - db[i + 2]) > 12) n++;
+      }
+      return n;
+    }, [a, b]);
+  // Re-post the fixture geometry with alternating detail/smooth classifications
+  // so each toggle has a distinct, sizable edge set to hide.
+  const base = fixture("geometry");
+  const withFlags = {
+    ...base,
+    edges: base.edges.map((e, i) => ({ ...e, detail: i % 2 === 0, smooth: i % 2 === 1 })),
+  };
+  await post(page, withFlags);
+  await sleep(900);
+  const full = (await shot()).toString("base64");
+
+  const toggle = async (id) => {
+    await page.click("#view-menu");
+    await page.click(`#${id}`);
+    await page.click("#view-menu"); // close without touching the canvas
+    await sleep(350);
+  };
+
+  await toggle("hide-detail-edges");
+  assert((await page.getAttribute("#hide-detail-edges", "aria-checked")) === "true", "Hide detail edges reads checked");
+  const detailHidden = (await shot()).toString("base64");
+  const detailDiff = await diffPixels(full, detailHidden);
+  assert(detailDiff > 200, `hiding detail edges changes the rendered edge pixels (${detailDiff} changed pixels)`);
+
+  await toggle("hide-smooth-edges");
+  const allHidden = (await shot()).toString("base64");
+  const allDiff = await diffPixels(detailHidden, allHidden);
+  assert(allDiff > 200, `hiding smooth edges too removes the remaining classified edges (${allDiff} changed pixels)`);
+
+  // A model rebuild (fresh Object3D) must keep every edge toggle applied.
+  await toggle("edges"); // all edges off as well; still hidden
+  await post(page, withFlags);
+  await sleep(900);
+  const rebuiltHidden = (await shot()).toString("base64");
+  const rebuiltHiddenDiff = await diffPixels(rebuiltHidden, allHidden);
+  const rebuiltVsFull = await diffPixels(rebuiltHidden, full);
+  assert(rebuiltHiddenDiff < 120, `edge toggles survive a rebuilt model (still hidden; diff ${rebuiltHiddenDiff}, vs full ${rebuiltVsFull})`);
+  assert(rebuiltVsFull > 400, `a rebuild with edge toggles off does not restore the hidden edges (diff ${rebuiltVsFull})`);
+
+  // Un-toggle each in turn: Edges back on still leaves both classifications
+  // hidden; smooth back on leaves detail hidden; detail back on restores all.
+  await toggle("edges");
+  const edgesBack = (await shot()).toString("base64");
+  const edgesBackDiff = await diffPixels(edgesBack, allHidden);
+  assert(edgesBackDiff < 120, `Edges back on keeps the classified edges hidden (diff ${edgesBackDiff})`);
+  await toggle("hide-smooth-edges");
+  const smoothBack = (await shot()).toString("base64");
+  const smoothBackDiff = await diffPixels(smoothBack, detailHidden);
+  assert(smoothBackDiff < 120, `showing smooth edges again matches the detail-only-hidden frame (diff ${smoothBackDiff})`);
+  await toggle("hide-detail-edges");
+  const restored = (await shot()).toString("base64");
+  const restoredDiff = await diffPixels(restored, full);
+  const detailRevealed = await diffPixels(restored, smoothBack);
+  assert(restoredDiff < 120, `showing detail edges again restores the full frame (diff vs full ${restoredDiff}, vs detail-hidden ${detailRevealed})`);
+
+  // Part hide composes with the edge toggles: hiding the fixture's "Feature
+  // edges" Part (edge-0..edge-5) then cycling Hide detail edges must not
+  // resurrect those lines — an edge toggle only owns the lines it itself hid.
+  await page.locator("#parts-body .part-row", { has: page.locator('input.part-name[aria-label="Part name (Feature edges)"]') }).locator(".part-eye").click();
+  await sleep(350);
+  const partHidden = (await shot()).toString("base64");
+  const partHiddenDiff = await diffPixels(full, partHidden);
+  assert(partHiddenDiff > 100, `hiding the Feature edges Part removes its edge lines (${partHiddenDiff} changed pixels)`);
+  await toggle("hide-detail-edges");
+  await toggle("hide-detail-edges");
+  const afterCycle = (await shot()).toString("base64");
+  const cycleDiff = await diffPixels(partHidden, afterCycle);
+  assert(cycleDiff < 120, `cycling Hide detail edges leaves Part-hidden lines hidden (diff ${cycleDiff})`);
+});
+
 test("presentation: Record turntable posts a WebM of the full orbit (roadmap 5.11)", async (page) => {
   await populate(page);
   await page.evaluate(() => { window.__sent.length = 0; });
@@ -713,6 +811,114 @@ test("presentation: Record turntable posts a WebM of the full orbit (roadmap 5.1
   assert(msg.mime.includes("webm") || msg.mime.includes("mp4"), `recorded mime is a movie type (got ${msg.mime})`);
   assert(bytes > 10000, `the recording is a real movie (${bytes} bytes in ${elapsed} ms)`);
   assert(elapsed < 15000, `the 120-frame turntable finishes within budget (${elapsed} ms)`);
+});
+
+test("presentation: Record explode animates opening, posts a movie and commits no edit op; click again stops early", async (page) => {
+  await populate(page);
+  await page.evaluate(() => { window.__sent.length = 0; });
+  await page.click("#view-menu");
+  await page.click("#record-explode");
+  assert((await page.getAttribute("#record-explode", "aria-checked")) === "true", "Record explode shows as active while recording");
+  const t0 = Date.now();
+  await page.waitForFunction(
+    () => (window.__sent || []).some((m) => m.type === "recordTurntable"),
+    null, { timeout: 20000 });
+  const msg = await page.evaluate(() => (window.__sent || []).findLast((m) => m.type === "recordTurntable"));
+  const elapsed = Date.now() - t0;
+  const bytes = Buffer.from(msg.dataB64, "base64").length;
+  assert(msg.kind === "explode", `the movie is tagged as an explode recording (got ${JSON.stringify(msg.kind)})`);
+  assert(msg.mime.includes("webm") || msg.mime.includes("mp4"), `recorded mime is a movie type (got ${msg.mime})`);
+  assert(bytes > 10000, `the explode recording is a real movie (${bytes} bytes in ${elapsed} ms)`);
+  assert(elapsed < 20000, `the explode opening finishes within budget (${elapsed} ms)`);
+  assert((await page.getAttribute("#record-explode", "aria-checked")) === "false", "the button clears once the movie is posted");
+  const committed = await page.evaluate(() => (window.__sent || []).some((m) => m.type === "editsChanged"));
+  assert(!committed, "the explode preview recording commits no edit op");
+
+  // Stop early: second click while recording still finishes and posts the partial movie.
+  await page.evaluate(() => { window.__sent.length = 0; });
+  await page.click("#record-explode");
+  await sleep(250);
+  await page.click("#record-explode");
+  await page.waitForFunction(
+    () => (window.__sent || []).some((m) => m.type === "recordTurntable"),
+    null, { timeout: 10000 });
+  const early = await page.evaluate(() => (window.__sent || []).findLast((m) => m.type === "recordTurntable"));
+  assert(early.kind === "explode" && Buffer.from(early.dataB64, "base64").length > 0, "an early-stopped explode recording still posts a non-empty movie");
+  assert((await page.getAttribute("#record-explode", "aria-checked")) === "false", "the early-stopped button clears");
+});
+
+test("presentation: Record configuration sweep walks Base + each configuration, restores the active one, and handles empty/cancel", async (page) => {
+  await populate(page);
+  // No configurations yet: refuses cleanly with no movie and no edits write.
+  await page.evaluate(() => { window.__sent.length = 0; });
+  await page.click("#view-menu");
+  await page.click("#record-config-sweep");
+  await sleep(150);
+  const emptyStatus = await page.evaluate(() => document.getElementById("status")?.textContent ?? "");
+  assert(/No configurations to sweep/i.test(emptyStatus), `a document with no configurations explains itself (status ${JSON.stringify(emptyStatus)})`);
+  assert((await page.getAttribute("#record-config-sweep", "aria-checked")) === "false", "the empty sweep does not arm the recording button");
+  assert(!(await page.evaluate(() => (window.__sent || []).some((m) => m.type === "editsChanged"))), "the empty sweep posts no editsChanged");
+  await page.keyboard.press("Escape"); // close the View menu before reopening it below
+
+  await post(page, {
+    type: "edits",
+    ops: [],
+    variables: [
+      { name: "L", expr: "20", value: 20 },
+      { name: "H", expr: "L / 2", value: 10 },
+    ],
+    configurations: [
+      { name: "M6", overrides: { L: "12" } },
+      { name: "M8", overrides: { L: "16" } },
+    ],
+    activeConfiguration: "M6",
+  });
+  await sleep(150);
+
+  // Full sweep: host posts reloaded geometry in reply to each editsChanged.
+  await page.evaluate(() => { window.__sent.length = 0; });
+  await page.click("#view-menu");
+  await page.click("#record-config-sweep");
+  const seen = [];
+  for (let i = 0; i < 3; i++) {
+    await page.waitForFunction(
+      (n) => (window.__sent || []).filter((m) => m.type === "editsChanged").length > n,
+      i, { timeout: 10000 });
+    const editMsg = await page.evaluate(() => (window.__sent || []).filter((m) => m.type === "editsChanged").at(-1));
+    seen.push(editMsg.activeConfiguration);
+    await post(page, fixture("geometry")); // stand-in for the host's config-replay geometry
+    await sleep(40);
+  }
+  assert(eq(seen, [null, "M6", "M8"]), `the sweep activates Base then each named configuration in order (got ${JSON.stringify(seen)})`);
+  await page.waitForFunction(
+    () => (window.__sent || []).some((m) => m.type === "recordTurntable"),
+    null, { timeout: 25000 });
+  const msg = await page.evaluate(() => (window.__sent || []).findLast((m) => m.type === "recordTurntable"));
+  const bytes = Buffer.from(msg.dataB64, "base64").length;
+  assert(msg.kind === "configuration-sweep", `the movie is tagged as a configuration sweep (got ${JSON.stringify(msg.kind)})`);
+  assert(msg.mime.includes("webm") || msg.mime.includes("mp4"), `recorded mime is a movie type (got ${msg.mime})`);
+  assert(bytes > 10000, `the configuration-sweep recording is a real movie (${bytes} bytes)`);
+  await sleep(100);
+  const restored = await page.evaluate(() => (window.__sent || []).filter((m) => m.type === "editsChanged").at(-1)?.activeConfiguration ?? "MISSING");
+  assert(restored === "M6", `the original active configuration is restored after the sweep (got ${JSON.stringify(restored)})`);
+  assert((await page.getAttribute("#record-config-sweep", "aria-checked")) === "false", "the sweep button clears after finishing");
+
+  // Early cancel during the first dwell also restores the active configuration.
+  await page.evaluate(() => { window.__sent.length = 0; });
+  await page.click("#record-config-sweep");
+  await page.waitForFunction(
+    () => (window.__sent || []).some((m) => m.type === "editsChanged" && m.activeConfiguration === null),
+    null, { timeout: 10000 });
+  await sleep(300); // let MediaRecorder capture at least a few frames
+  await page.click("#record-config-sweep"); // stop while waiting/dwelling on Base
+  await page.waitForFunction(
+    () => (window.__sent || []).some((m) => m.type === "recordTurntable"),
+    null, { timeout: 10000 });
+  const early = await page.evaluate(() => (window.__sent || []).findLast((m) => m.type === "recordTurntable"));
+  const earlyBytes = early ? Buffer.from(early.dataB64, "base64").length : -1;
+  assert(early?.kind === "configuration-sweep" && earlyBytes > 0, `the cancelled sweep still posts its partial movie (kind ${JSON.stringify(early?.kind)}, ${earlyBytes} bytes)`);
+  const earlyRestored = await page.evaluate(() => (window.__sent || []).filter((m) => m.type === "editsChanged").at(-1)?.activeConfiguration ?? "MISSING");
+  assert(earlyRestored === "M6", `cancelling restores the original active configuration (got ${JSON.stringify(earlyRestored)})`);
 });
 
 test("overlays: WebGL context loss and restore brings the scene back (roadmap 5.7)", async (page) => {
@@ -2103,10 +2309,10 @@ test("dropdowns: clicking an open trigger's inner icon closes it", async (page) 
  *
  * `scripts/screenshots/capture.mjs` shoots the File menu with a hardcoded
  * `clip {x:0, y:0, width:320, height:508}` and the four toolbar dropdowns with a
- * shared `clip {x:750, y:119, width:610, height:500}`. A dropdown that grows, or
+ * shared `clip {x:750, y:119, width:610, height:560}`. A dropdown that grows, or
  * a toolbar that moves, silently CUTS the last entry off — the run still exits
  * 0 and still prints `✓ file-menu.png`. That failure has been realised three
- * times already (250 → 285 → 342 → 371 → 410 → 439 → 474 → 508, and 830 → 770 → 750 / 300 → 500).
+ * times already (250 → 285 → 342 → 371 → 410 → 439 → 474 → 508, and 830 → 770 → 750 / 300 → 500 → 560).
  *
  * These mirror those two rectangles exactly, so any change that would mis-crop
  * a PNG now fails a test instead. Each assertion message prints the MEASURED
@@ -2115,7 +2321,7 @@ test("dropdowns: clicking an open trigger's inner icon closes it", async (page) 
  * BOTH this test and the clip in `capture.mjs` together.
  */
 const FILE_MENU_CLIP = { x: 0, y: 0, width: 320, height: 508 };
-const TOOLBAR_MENU_CLIP = { x: 750, y: 119, width: 610, height: 500 };
+const TOOLBAR_MENU_CLIP = { x: 750, y: 119, width: 610, height: 560 };
 
 const panelBox = (page, id) =>
   page.evaluate((i) => {
@@ -11864,6 +12070,93 @@ test("FE Mesh: preset actions share the PRESET label's line, and the export row 
   assert(m.lastId === "meshing-export-row" && m.exportInside, `the export row is the last thing in the panel body (last visible child: ${m.lastId})`);
 });
 
+test("FE Mesh size map: file pick round-trips clamped samples into options, shows provenance, handles stale/error/cancel, and clears", async (page) => {
+  await populate(page);
+  // Open the collapsed Advanced settings section.
+  await page.evaluate(() => {
+    const header = [...document.querySelectorAll("#meshing-body .meshing-section-header")].find((b) => /Advanced settings/.test(b.textContent ?? ""));
+    header?.click();
+  });
+  await sleep(150);
+  const status = () => page.evaluate(() => ({
+    text: document.getElementById("meshing-size-map-status")?.textContent ?? "",
+    title: document.getElementById("meshing-size-map-status")?.title ?? "",
+    isError: document.getElementById("meshing-size-map-status")?.classList.contains("meshing-status-error") ?? false,
+    pickDisabled: document.getElementById("meshing-size-map-pick")?.disabled ?? null,
+    pickText: document.getElementById("meshing-size-map-pick")?.textContent ?? "",
+    clearDisabled: document.getElementById("meshing-size-map-clear")?.disabled ?? null,
+    rendered: (document.getElementById("meshing-size-map-pick")?.offsetParent ?? null) !== null,
+  }));
+  const initial = await status();
+  assert(initial.rendered && initial.pickDisabled === false && initial.clearDisabled === true, `the size-map picker is rendered, enabled and clear disabled at zero samples (got ${JSON.stringify(initial)})`);
+
+  // Pick → host request with the current options' bounds.
+  await page.evaluate(() => { window.__sent.length = 0; });
+  await page.click("#meshing-size-map-pick");
+  await page.waitForFunction(() => (window.__sent ?? []).some((m) => m.type === "sizeMapFileRequest"), null, { timeout: 5000 });
+  const req1 = await page.evaluate(() => (window.__sent ?? []).findLast((m) => m.type === "sizeMapFileRequest"));
+  assert(typeof req1.requestId === "string" && req1.sizeMin === 0 && req1.sizeMax === 12.9313, `the request carries the document's Size min/Size max bounds (got ${JSON.stringify(req1)})`);
+  assert((await status()).pickDisabled === true && (await status()).pickText === "Reading size map…", "the picker is busy while the host reads the file");
+
+  // A stale reply is ignored.
+  await post(page, { type: "sizeMapFileResult", requestId: "stale-id", ok: true, path: "/tmp/stale.vtk", field: "size", samples: 1, totalPoints: 1, sha256: "0".repeat(64), sizeField: [{ point: [0, 0, 0], size: 1 }], warnings: [] });
+  await sleep(100);
+  const stale = await page.evaluate(() => (window.__sent ?? []).filter((m) => m.type === "meshingChanged").length);
+  assert(stale === 0 && (await status()).pickText === "Reading size map…", "a stale sizeMapFileResult leaves the request busy and posts nothing");
+
+  // An error surfaces under the row and re-enables the picker.
+  await post(page, { type: "sizeMapFileResult", requestId: req1.requestId, ok: false, message: "size-field file declares no point_data arrays" });
+  await sleep(100);
+  const errored = await status();
+  assert(errored.isError && /no point_data/.test(errored.text) && errored.pickDisabled === false, `an error is shown inline and the picker re-enables (got ${JSON.stringify(errored)})`);
+
+  // Cancel dismisses quietly (no error, no options change).
+  await page.click("#meshing-size-map-pick");
+  await page.waitForFunction(() => (window.__sent ?? []).filter((m) => m.type === "sizeMapFileRequest").length >= 2, null, { timeout: 5000 });
+  const req2 = await page.evaluate(() => (window.__sent ?? []).findLast((m) => m.type === "sizeMapFileRequest"));
+  await post(page, { type: "sizeMapFileResult", requestId: req2.requestId, ok: false, cancelled: true, message: "No size map file chosen." });
+  await sleep(100);
+  const cancelled = await status();
+  assert(!cancelled.isError && cancelled.pickDisabled === false && cancelled.clearDisabled === true, `a cancelled dialog returns to the empty state (got ${JSON.stringify(cancelled)})`);
+
+  // Successful pick: samples stored in options (what .mesh.json persists and
+  // the handoff manifest hashes), provenance visible.
+  await page.click("#meshing-size-map-pick");
+  await page.waitForFunction(() => (window.__sent ?? []).filter((m) => m.type === "sizeMapFileRequest").length >= 3, null, { timeout: 5000 });
+  const req3 = await page.evaluate(() => (window.__sent ?? []).findLast((m) => m.type === "sizeMapFileRequest"));
+  const samples = [
+    { point: [0, 0, 0], size: 0.2 },
+    { point: [1, 0, 0], size: 2 },
+  ];
+  const sha = "a".repeat(64);
+  await post(page, {
+    type: "sizeMapFileResult", requestId: req3.requestId, ok: true,
+    path: "/work/sizemap.vtk", field: "targetSize", samples: 2, totalPoints: 3, sha256: sha,
+    sizeField: samples, warnings: ["sizeFieldFile: 2 sample size(s) clamped to [0.2, 2]."],
+  });
+  await sleep(150);
+  const changed = await page.evaluate(() => (window.__sent ?? []).filter((m) => m.type === "meshingChanged").at(-1) ?? null);
+  assert(JSON.stringify(changed?.options?.sizeField) === JSON.stringify(samples), `the resolved samples are stored in MeshOptions.sizeField (got ${JSON.stringify(changed?.options?.sizeField)})`);
+  const shown = await status();
+  assert(!shown.isError && /sizemap\.vtk/.test(shown.text) && /targetSize/.test(shown.text) && /2 sample\(s\)/.test(shown.text) && /1 note/.test(shown.text), `the row shows the file, field, count and notes (got ${JSON.stringify(shown.text)})`);
+  assert(shown.title.includes(sha) && shown.title.includes("/work/sizemap.vtk"), "the tooltip carries the provenance path and file SHA-256");
+  assert(shown.clearDisabled === false, "Clear is enabled once samples exist");
+
+  // A stale-mismatch on reload drops provenance (the sidecar stores samples, not the path).
+  await post(page, { type: "meshingOptions", options: { ...changed.options, sizeField: samples, sizeMin: 0, sizeMax: 12.9313 } });
+  await sleep(120);
+  const reloaded = await status();
+  assert(!/sizemap\.vtk/.test(reloaded.text) && /2 sample\(s\)/.test(reloaded.text), `a sidecar reload shows the stored samples without stale file provenance (got ${JSON.stringify(reloaded.text)})`);
+
+  // Clear writes sizeField away and returns to the uniform state.
+  await page.click("#meshing-size-map-clear");
+  await sleep(150);
+  const clearedMsg = await page.evaluate(() => (window.__sent ?? []).filter((m) => m.type === "meshingChanged").at(-1) ?? null);
+  assert(!("sizeField" in (clearedMsg?.options ?? {})) || clearedMsg.options.sizeField === undefined, `Clear removes sizeField from the options (got ${JSON.stringify(clearedMsg?.options?.sizeField)})`);
+  const cleared = await status();
+  assert(!cleared.isError && /None/.test(cleared.text) && cleared.clearDisabled === true, `Clear returns the row to the empty state (got ${JSON.stringify(cleared)})`);
+});
+
 test("FE Mesh: the Octree engine greys the Gmsh-only fields, enables its own, and the result row names the mix and the Parts loss", async (page) => {
   await populate(page);
   // Open the collapsed Advanced section so its fields are rendered.
@@ -12611,6 +12904,19 @@ test("VRML: a committed cube opens, renders at 10 mm, DEF/USE places it twice, a
   const twice = stlBounds(await exportBytes(page, "stl"));
   assert(twice.tris === 24, `DEF/USE yields two cubes: 24 triangles (got ${twice.tris})`);
   assert(Math.abs(twice.size[0] - 30) < 1e-3, `the translated copy spans 30 mm along x (got ${JSON.stringify(twice.size)})`);
+
+  // Roadmap 2.2: a real B-rep exported to .wrl by OCCT's VrmlAPI_Writer (at
+  // inch scale by exportBRep) reads back through the viewer's own VRMLLoader
+  // at the exported size — proven by exporting it to STL and measuring the
+  // bounds in the viewer's mm scene. block.stp is 3×4×5 mm.
+  await openColoured(page, "/scripts/screenshots/fixtures/block-in.wrl", "wrl");
+  const exported = stlBounds(await exportBytes(page, "stl"));
+  const expectedIn = [3, 4, 5].map((v) => v / 25.4);
+  assert(exported.tris === 12, `the exported block.wrl writes its 12 triangles (got ${exported.tris})`);
+  assert(
+    exported.size.every((s, i) => Math.abs(s - expectedIn[i]) / expectedIn[i] < 1e-3),
+    `the exported wrl read-back measures the inch-converted block (got ${JSON.stringify(exported.size)}, want ${JSON.stringify(expectedIn)})`
+  );
 });
 
 test("VRML colour: a diffuseColor renders and an unbound file stays the palette grey", async (page) => {

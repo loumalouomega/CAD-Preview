@@ -5,7 +5,9 @@ import * as path from "path";
 // bypasses Node 18's built-in fetch(), which fails to parse filesystem paths.
 import openCascadeFactory from "opencascade.js/dist/opencascade.wasm.js";
 import { tessellateByGroup, extractEdges, extractVertices, type SolidGroup, type EdgeLine, type PointEntity } from "./meshExtract";
+import { DEFAULT_DETAIL_EDGE_AREA_RATIO } from "./detailEdges";
 import { applyEditsBRep, scaleShapeForExport, collectSolids, bboxCenter, collectGuideIds, collectSketchOpEntities, type GuideCollector, type PointRefResolution, type SketchHandleEntry } from "./occtOperations";
+import type { BRepExportFormat } from "./exportTargets";
 import type { OpBucket } from "./opBuckets";
 import { volumePropertiesAdaptive } from "./brepGProp";
 import { readXcafAssembly, correlateAssemblyTree, type XcafAssemblyInfo } from "./xcafTree";
@@ -355,7 +357,7 @@ export async function loadBRepCached(
   ops: EditOp[],
   previous: BRepCacheEntry | undefined,
   quality: TessellationParams = TESSELLATION_PRESETS.standard,
-  options: { deferAssemblyTree?: boolean } = {}
+  options: { deferAssemblyTree?: boolean; detailEdgeAreaRatio?: number } = {}
 ): Promise<{ result: BRepResult; cache: BRepCacheEntry }> {
   const oc = await getOcct(extensionPath);
 
@@ -471,7 +473,7 @@ export async function loadBRepCached(
     }
 
     const groups = tessellateByGroup(oc, shape, quality);
-    const edges = extractEdges(oc, shape);
+    const edges = extractEdges(oc, shape, options.detailEdgeAreaRatio ?? DEFAULT_DETAIL_EDGE_AREA_RATIO);
     const points = extractVertices(oc, shape);
     const tree = buildTree(oc, format, groups, shape, assemblyTreeCache ?? null);
     const solidSigs = assemblyTreeCache === undefined ? solidSignatures(oc, shape) : undefined;
@@ -505,7 +507,8 @@ export async function loadBRep(
   bytes: Uint8Array,
   format: Extract<CadFormat, "step" | "iges" | "brep" | "csg">,
   ops: EditOp[] = [],
-  quality: TessellationParams = TESSELLATION_PRESETS.standard
+  quality: TessellationParams = TESSELLATION_PRESETS.standard,
+  detailEdgeAreaRatio: number = DEFAULT_DETAIL_EDGE_AREA_RATIO
 ): Promise<BRepResult> {
   const oc = await getOcct(extensionPath);
 
@@ -534,7 +537,7 @@ export async function loadBRep(
     }
     const shape = applyEditsBRep(oc, baseShape, foldOps, cleanup, opOutcomes, guideCollector, opBuckets, pointRefs, sketchCollector);
     const groups = tessellateByGroup(oc, shape, quality);
-    const edges = extractEdges(oc, shape);
+    const edges = extractEdges(oc, shape, detailEdgeAreaRatio);
     const points = extractVertices(oc, shape);
     const tree = buildTree(oc, format, groups, shape, assemblyTreeCache);
     const guideTmp: Array<{ delete(): void }> = [];
@@ -758,6 +761,11 @@ export function readShape(oc: any, filePath: string, format: string, cleanup: Ar
 
 type BRepFormat = Extract<CadFormat, "step" | "iges" | "brep" | "csg">;
 
+/** Target formats `exportBRep`/`writeShape` can write: the three CAD formats plus
+ * the legacy VRML 2.0 export (B-rep sources only — `.wrl` is still display-only
+ * on the import path, so a `.wrl` source never exports back to `.wrl`). */
+export type { BRepExportFormat } from "./exportTargets";
+
 /**
  * Re-parses `bytes` as `sourceFormat`, applies the edit op-list, and writes the
  * resulting shape out as `targetFormat`, returning the output file's bytes — so
@@ -775,7 +783,10 @@ type BRepFormat = Extract<CadFormat, "step" | "iges" | "brep" | "csg">;
  * Per target format, this is genuinely three different mechanisms, not one
  * scale applied uniformly — see `writeShape`'s doc comment for the two
  * writer-level quirks this dispatches around:
- * - `"brep"`: `scaleShapeForExport` only (BREP has no unit metadata at all).
+ * - `"brep"` and `"wrl"`: `scaleShapeForExport` only (neither carries unit metadata).
+ *   `wrl` additionally tessellates the shape via `BRepMesh_IncrementalMesh_2`
+ *   before `VrmlAPI_Writer.Write(shape, path, 2)` (VRML 2.0), since VRML stores
+ *   triangles, not B-rep surfaces — see `writeShape`.
  * - `"step"`: `scaleShapeForExport`, THEN — when `labelStepUnit` is `true`
  *   (the default) — a text-only header patch (`stepUnitPatch.ts`'s
  *   `patchStepUnitDeclaration`) after writing, since this OCCT WASM build's
@@ -823,7 +834,7 @@ export async function exportBRep(
   extensionPath: string,
   bytes: Uint8Array,
   sourceFormat: BRepFormat,
-  targetFormat: BRepFormat,
+  targetFormat: BRepExportFormat,
   ops: EditOp[] = [],
   unit: DisplayUnit = "mm",
   labelStepUnit = true,
@@ -915,7 +926,7 @@ const NON_FINITE_STEP_RETRIES = 3;
  * uses — no behavior change to this function itself.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export function writeShape(oc: any, shape: any, filePath: string, format: BRepFormat, cleanup: Array<{ delete(): void }>, unit: DisplayUnit = "mm", parts: Part[] = []): void {
+export function writeShape(oc: any, shape: any, filePath: string, format: BRepExportFormat, cleanup: Array<{ delete(): void }>, unit: DisplayUnit = "mm", parts: Part[] = []): void {
   const retDone = oc.IFSelect_ReturnStatus.IFSelect_RetDone.value;
 
   if (format === "step") {
@@ -948,6 +959,20 @@ export function writeShape(oc: any, shape: any, filePath: string, format: BRepFo
     cleanup.push(progress);
     const ok = oc.BRepTools.Write_2(shape, filePath, progress);
     if (!ok) throw new Error("BREP Write failed");
+    return;
+  }
+
+  if (format === "wrl") {
+    // Probe-verified (scripts/probe/examples/occt-vrml.ts, opencascade.js 1.1.1):
+    // VrmlAPI_Writer takes no _N ctor and no static Write overloads; it writes
+    // triangulated data, so mesh first (the same 0.1 linear / 0.5 rad angular
+    // pair the probe used). VRML 2.0 is the only version a three VRMLLoader
+    // reads back reliably.
+    cleanup.push(new oc.BRepMesh_IncrementalMesh_2(shape, 0.1, false, 0.5, true));
+    const writer = new oc.VrmlAPI_Writer();
+    cleanup.push(writer);
+    const ok = writer.Write(shape, filePath, 2);
+    if (!ok) throw new Error("VRML Write failed");
     return;
   }
 

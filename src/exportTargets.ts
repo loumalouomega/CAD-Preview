@@ -1,6 +1,16 @@
 import type { CadFormat, FileRoute } from "./fileRouter";
 
 const BREP_FORMATS: CadFormat[] = ["step", "iges", "brep"];
+/** The one extra export-only target a B-rep source has beyond true CAD writers: legacy VRML 2.0. */
+const BREP_EXPORT_ONLY_FORMATS: CadFormat[] = ["wrl"];
+
+/** Target formats a B-rep source can be written to by `exportBRep`: the three true CAD writers plus legacy VRML 2.0. */
+export type BRepExportFormat = "step" | "iges" | "brep" | "wrl";
+
+/** Type guard for {@link BRepExportFormat} — shared by the interactive and headless export paths so neither drifts. */
+export function isBRepExportTarget(format: string): format is BRepExportFormat {
+  return format === "step" || format === "iges" || format === "brep" || format === "wrl";
+}
 const MESH_FORMATS: CadFormat[] = ["stl", "obj", "ply", "gltf", "3mf"];
 /**
  * Mesh formats that can be saved back to their own file in place (Tier 0
@@ -30,9 +40,10 @@ export const SAVE_IN_PLACE_FORMATS: ReadonlySet<CadFormat> = new Set([
  * The formats a loaded document can be exported to, excluding its own format
  * by default.
  *
- * B-rep sources can export to the other B-rep formats (true CAD writers) plus any mesh
- * format (from the already-tessellated geometry). Mesh sources can only export to other
- * mesh formats — there is no path to promote a triangle soup into a B-rep.
+ * B-rep sources can export to the other B-rep formats (true CAD writers), the
+ * B-rep-only VRML 2.0 writer, plus any mesh format (from the already-tessellated
+ * geometry). Mesh sources can only export to other mesh formats — there is no
+ * path to promote a triangle soup into a B-rep.
  *
  * Tier 0 Phase 1 (save-in-place): pass `allowSameFormat: true` to also offer
  * the source's own B-rep format (STEP-from-STEP, …). Tier 0 Phase 3 extends
@@ -45,7 +56,7 @@ export function exportTargetsFor(route: FileRoute, allowSameFormat = false): Cad
       allowSameFormat && (BREP_FORMATS as readonly string[]).includes(route.format)
         ? [route.format, ...BREP_FORMATS.filter((f) => f !== route.format)]
         : BREP_FORMATS.filter((f) => f !== route.format);
-    return [...breps, ...MESH_FORMATS];
+    return [...breps, ...BREP_EXPORT_ONLY_FORMATS, ...MESH_FORMATS];
   }
   if (allowSameFormat && MESH_SAVE_IN_PLACE_FORMATS.has(route.format)) {
     return [route.format, ...MESH_FORMATS.filter((f) => f !== route.format)];
@@ -82,16 +93,16 @@ export function exportTargetsFor(route: FileRoute, allowSameFormat = false): Cad
  *   fixing). See that module's doc comment for the full mechanism and the
  *   live-WASM round-trip verification.
  *
- * BREP has no unit metadata at all (nothing to mismatch); the mesh formats
- * (STL/OBJ/PLY/glTF) enforce no unit metadata either, so scaling their raw
- * numbers is complete and correct on its own.
+ * BREP and VRML have no unit metadata at all (nothing to mismatch); the mesh
+ * formats (STL/OBJ/PLY/glTF) enforce no unit metadata either, so scaling their
+ * raw numbers is complete and correct on its own.
  *
  * 3MF DOES declare a unit (`<model unit="…">`): its writer scales the
  * geometry AND writes the matching label, so the file keeps the same
  * real-world size under a correct label (the STEP/IGES rule) rather than
  * being a mislabelled-mm file.
  */
-export const UNIT_CONVERTIBLE_FORMATS: ReadonlySet<CadFormat> = new Set(["step", "iges", "brep", "stl", "obj", "ply", "gltf", "3mf"]);
+export const UNIT_CONVERTIBLE_FORMATS: ReadonlySet<CadFormat> = new Set(["step", "iges", "brep", "wrl", "stl", "obj", "ply", "gltf", "3mf"]);
 
 /** File extension to use when saving an export of the given format. */
 export const EXPORT_EXTENSION: Record<CadFormat, string> = {
@@ -116,6 +127,8 @@ export const EXPORT_EXTENSION: Record<CadFormat, string> = {
   dae: "dae",
   amf: "amf",
   usd: "usd",
+  // Legacy VRML 2.0: a B-rep-only export target (OCCT VrmlAPI_Writer); a .wrl
+  // mesh source is still import/display-only and never saves back in place.
   wrl: "wrl",
   fbx: "fbx",
   // meshio++-only formats (below) are never reachable via `exportTargetsFor` —
@@ -178,6 +191,7 @@ export const EXPORT_LABEL: Record<CadFormat, string> = {
   dae: "Collada",
   amf: "AMF",
   usd: "USD",
+  // B-rep-only export target (never a mesh source's target).
   wrl: "VRML",
   fbx: "FBX",
   // Never offered by exportTargetsFor (see EXPORT_EXTENSION's comment) — present only for Record exhaustiveness.

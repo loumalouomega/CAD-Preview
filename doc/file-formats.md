@@ -19,7 +19,7 @@ CAD Preview supports two classes of 3D files: **B-rep** (boundary representation
 | Collada | `.dae` | Three.js ColladaLoader (import-only; display-only on the host) | per-node |
 | AMF | `.amf` | Three.js AMFLoader (import-only; display-only on the host) | per-object |
 | USD | `.usd` `.usda` `.usdc` `.usdz` | Three.js USDLoader (import-only; display-only on the host) | per-object |
-| VRML | `.wrl` | Three.js VRMLLoader (import-only; display-only on the host) | per-object |
+| VRML | `.wrl` | Three.js VRMLLoader (mesh import/display-only; B-rep export target) | per-object |
 | FBX | `.fbx` | Three.js FBXLoader (import-only; display-only on the host) | per-object |
 | VTK / VTU | `.vtk`, `.vtu` | meshio++ → STL boundary → Three.js STLLoader | — |
 | libMesh | `.xda`, `.xdr`, `.xda.gz`, `.xda.bz2` | meshio++ → STL boundary → Three.js STLLoader | — |
@@ -128,7 +128,7 @@ path above — downstream only ever sees `.csg` bytes. Five things this implies,
 
 ### FBX
 
-`.fbx` (ASCII or binary, FBX version 7000 or later) is loaded by three.js's `FBXLoader` in the webview (`meshLoaders.ts`'s `loadFbx`). It is **import-only** (no FBX writer) and **display-only on the host**, exactly like VRML: Compare Models, Mesh Health, Promote, Repair, drawings, headless meshing/baking and `save_model` refuse it by name; it is never saved in place and never dirty.
+`.fbx` (ASCII or binary, FBX version 7000 or later) is loaded by three.js's `FBXLoader` in the webview (`meshLoaders.ts`'s `loadFbx`). It is **import-only** (no FBX writer) and **display-only on the host**, exactly like a VRML mesh source: Compare Models, Mesh Health, Promote, Repair, drawings, headless meshing/baking and `save_model` refuse it by name; it is never saved in place and never dirty.
 
 - **Units and up-axis.** The loader never applies `GlobalSettings.UnitScaleFactor` (centimetres per unit, default 1); `loadFbx` applies `fbxMmPerUnit` once and selects the Units dropdown for a non-default factor (`mm`, `m`, `in`, `ft`; the default is indistinguishable from undeclared). A Z-up file keeps its vertices as authored: the loader's compensating rotation is dropped because the viewer owns the root rotation.
 - **Colour and content.** A material's diffuse colour is a native colour (`convertColladaMaterials`); the loader's `__DEFAULT` fallback is not a file colour. Textures, lights, cameras, animation and skinning are ignored.
@@ -137,7 +137,9 @@ Fixtures: `examples/FBX/cube.fbx` (10 mm, `UnitScaleFactor` 0.1), `cube-cm.fbx` 
 
 ### VRML
 
-`.wrl` (VRML97 text) is loaded by three.js's `VRMLLoader` in the webview (`meshLoaders.ts`'s `loadWrl`; the loader's chevrotain parser adds ~157 KB to the webview bundle). It is **import-only** (no VRML writer) and **display-only on the host**, exactly like USD: Compare Models, Mesh Health, Promote, Repair, drawings, headless meshing/baking and `save_model` refuse it by name; it is never saved in place and never dirty.
+`.wrl` (VRML97 text) is loaded by three.js's `VRMLLoader` in the webview (`meshLoaders.ts`'s `loadWrl`; the loader's chevrotain parser adds ~157 KB to the webview bundle). As a **mesh source** it is import-only and display-only on the host, exactly like USD: Compare Models, Mesh Health, Promote, Repair, drawings, headless meshing/baking and `save_model` refuse it by name; it is never saved in place and never dirty.
+
+**VRML export (B-rep sources only).** A B-rep source can export to `.wrl` through the same **File ▸ Export…** / `export_brep` flow as STEP/IGES/BREP. OCCT's `VrmlAPI_Writer` tessellates the edited shape (0.1 mm linear / 0.5 rad angular deflection) and writes **VRML 2.0** (`#VRML V2.0 utf8`); VRML declares no unit, so the export unit quick-pick applies the same real coordinate scale as the other targets rather than relabelling a header. It carries triangles and diffuse colours only — no Parts/assembly names, no analytic surfaces — and `.wrl` is still not a save-in-place format. Reopening the exported `.wrl` in this viewer renders the tessellated geometry at the exported size (the viewer's `VRMLLoader` is the read-back path).
 
 - **Units and up-axis.** VRML declares no unit, so the geometry is shown as authored (millimetres, like STL/OBJ) with no scale and no change to the Units dropdown. The loader's own scale/rotation are reset because the viewer owns the root rotation.
 - **Colour.** `Material.diffuseColor` is a native colour (`convertColladaMaterials`); the loader's unnamed plain-white fallback is *not* a file colour and gets the palette grey. Textures, lights, animation and `Inline` are ignored; `DEF`/`USE` instancing and `Transform` nodes are honoured.
@@ -719,15 +721,15 @@ The **File ▸ Export…** menu item (or Ctrl+E) converts the currently displaye
 
 | Source pipeline | Export targets |
 | --- | --- |
-| B-rep (STEP/IGES/BREP/CSG/SCAD) | its **own** format first (confirmed save-in-place), then the other B-rep formats, **plus** STL/OBJ/PLY/glTF/3MF (never Collada, AMF, USD, VRML or FBX — import-only) |
+| B-rep (STEP/IGES/BREP/CSG/SCAD) | its **own** format first (confirmed save-in-place), then the other B-rep formats, **plus** STL/OBJ/PLY/glTF/3MF and VRML (`.wrl`, VRML 2.0, B-rep-only; never Collada, AMF, USD or FBX) |
 | Mesh (STL/OBJ/PLY) | its **own** format first (confirmed save-in-place), then the other mesh formats |
-| Mesh (3MF, Collada, AMF, USD, VRML, FBX) | the other mesh formats only (never saved in place; Collada, AMF, USD, VRML and FBX are never export targets) |
+| Mesh (3MF, Collada, AMF, USD, VRML, FBX) | the other mesh formats only (never saved in place; Collada, AMF, USD, VRML and FBX are never export targets for mesh sources) |
 | Mesh (glTF) | the other mesh formats only (glTF is never offered its own format — the exporter only emits binary `.glb`, so saving in place would change container) |
 | meshio++ (VTK/MED/CGNS/Exodus/XDMF/MDPA/OpenFOAM) | STL/OBJ/PLY/glTF — the displayed model is an ordinary `THREE.Object3D` by this point (see the meshio++ Bridge Formats section above), so it exports exactly like a native mesh source |
 
 Picking the source's own format above is a confirmed save-in-place (modal data-loss confirmation, temp sibling + rename, one-deep `<model>.bak`, `bakedThrough` watermark with history preserved), not an export — meshio++ and CAD-text sources never offer their own format (no same-format writer).
 
-**B-rep targets** are written entirely in the extension host: the source file is re-parsed with the same OCCT reader used to open it, the current edit op-list is applied (`applyEditsBRep`), then the result is handed to the matching OCCT writer (`STEPControl_Writer`, `IGESControl_Writer`, or `BRepTools::Write`) in `exportBRep()` (`src/occtService.ts`). There is no path from a triangulated mesh back to a B-rep, so mesh-sourced documents never offer STEP/IGES/BREP as a target.
+**B-rep targets** are written entirely in the extension host: the source file is re-parsed with the same OCCT reader used to open it, the current edit op-list is applied (`applyEditsBRep`), then the result is handed to the matching OCCT writer (`STEPControl_Writer`, `IGESControl_Writer`, `BRepTools::Write`, or `VrmlAPI_Writer` for `wrl`) in `exportBRep()` (`src/occtService.ts`). There is no path from a triangulated mesh back to a B-rep, so mesh-sourced documents never offer STEP/IGES/BREP/VRML as a target.
 
 **Mesh targets** are written in the webview, reusing Three.js's bundled exporters (`three/examples/jsm/exporters/`) on the `THREE.Object3D` already displayed — regardless of whether it arrived via a native loader or OCCT tessellation. The serialized result is sent back to the host over the protocol described in [Host ↔ Webview Protocol](./protocol.md) and written to disk there, since only the host can show file dialogs.
 

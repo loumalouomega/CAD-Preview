@@ -556,6 +556,7 @@ export function viewerBodyHtml(): string {
         <button id="grid" role="menuitemcheckbox" aria-checked="false" title="Toggle the grid and axis helpers">${icon("grid")} Grid</button>
         <button id="edges" role="menuitemcheckbox" aria-checked="true" title="Toggle edge visibility">${icon("edges")} Edges</button>
         <button id="hide-smooth-edges" role="menuitemcheckbox" aria-checked="false" title="Hide tangent patch-seam edges (e.g. between adjacent NURBS patches of one curved surface), keeping genuine feature edges">${icon("edges")} Hide smooth edges</button>
+        <button id="hide-detail-edges" role="menuitemcheckbox" aria-checked="false" title="Hide straight edges between small faces (e.g. fillet-band seams on analytic bodies), keeping circular hole rims and large-face edges">${icon("edges")} Hide detail edges</button>
         <button id="role-glyphs" role="menuitemcheckbox" aria-checked="false" title="Show simulation role glyphs on Parts">${glyph("eye")} Role glyphs</button>
         <div class="tb-sep"></div>
         <button id="snap-grid" role="menuitemcheckbox" aria-checked="false" title="Snap Transform Gizmo drags to a grid spacing">${icon("grid")} Snap to grid</button>
@@ -582,6 +583,8 @@ export function viewerBodyHtml(): string {
         <div class="tb-sep"></div>
         <button id="screenshot" role="menuitem" title="Save the current view as a PNG">${icon("screenshot")} Screenshot…</button>
         <button id="record-turntable" role="menuitemcheckbox" aria-checked="false" title="Record a 360° turntable of the current view as a WebM movie (120 frames, ~4 s); click again to stop early">${icon("screenshot")} Record turntable…</button>
+        <button id="record-explode" role="menuitemcheckbox" aria-checked="false" title="Record the exploded view opening from assembled to factor 1.0 as a WebM movie (preview only — no edit op is committed); click again to stop early">${icon("screenshot")} Record explode…</button>
+        <button id="record-config-sweep" role="menuitemcheckbox" aria-checked="false" title="Record a sweep through the document's configurations (Base + each named configuration) as a WebM movie, restoring the active configuration afterwards; click again to stop early">${icon("screenshot")} Record configuration sweep…</button>
       </div>
     </div>
     <div class="tb-menu-wrap">

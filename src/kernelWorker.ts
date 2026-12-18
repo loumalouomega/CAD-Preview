@@ -117,14 +117,18 @@ async function loadBRepCachedForDocument(
   bytes: Uint8Array,
   format: Parameters<typeof loadBRepCached>[2],
   ops: Parameters<typeof loadBRepCached>[3],
-  quality?: Parameters<typeof loadBRepCached>[5]
+  quality?: Parameters<typeof loadBRepCached>[5],
+  detailEdgeAreaRatio?: number
 ): Promise<BRepResult> {
   const previous = brepCacheByDocument.get(documentKey);
   // Interactive path: defer the (second, full-file) XCAF assembly read so
   // geometry can be posted first — `provider.ts` follows up with
   // `resolveAssemblyTreeForDocument` (roadmap "Post geometry before the XCAF
   // assembly tree"). The MCP `loadBRep` path stays synchronous.
-  const { result, cache } = await loadBRepCached(extensionPath, bytes, format, ops, previous, quality, { deferAssemblyTree: true });
+  const { result, cache } = await loadBRepCached(extensionPath, bytes, format, ops, previous, quality, {
+    deferAssemblyTree: true,
+    detailEdgeAreaRatio,
+  });
   brepCacheByDocument.set(documentKey, cache);
   return result; // never return `cache` itself — see the map's own doc comment above
 }
