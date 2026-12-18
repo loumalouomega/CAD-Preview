@@ -2,9 +2,9 @@
 
 [![CI](https://github.com/loumalouomega/CAD-Preview/actions/workflows/ci.yml/badge.svg)](https://github.com/loumalouomega/CAD-Preview/actions/workflows/ci.yml) [![Docs](https://img.shields.io/badge/docs-online-blue)](https://loumalouomega.github.io/CAD-Preview/) [![VS Code Engine](https://img.shields.io/badge/VS%20Code-%5E1.80-blue?logo=visualstudiocode)](https://code.visualstudio.com/) [![Three.js](https://img.shields.io/badge/Three.js-r160-black?logo=threedotjs)](https://threejs.org/) [![OpenCascade.js](https://img.shields.io/badge/OpenCascade.js-1.x-orange)](https://ocjs.org/) [![License](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](LICENSE) [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-blue?logo=typescript)](https://www.typescriptlang.org/) [![Rust](https://img.shields.io/badge/Rust-WASM-orange?logo=rust)](https://www.rust-lang.org/)
 
-[![Sketch a rectangle, extrude it into a solid, and shell it to form an enclosure in CAD-Preview.](images/workflow.gif)](https://loumalouomega.github.io/CAD-Preview/tutorials/enclosure)
+[![Set local mesh sizes, generate and inspect a Gmsh mesh, shell an enclosure, pattern flange holes, and fillet and counterbore a bracket.](images/workflow.gif)](https://loumalouomega.github.io/CAD-Preview/tutorials/)
 
-[Follow the enclosure tutorial](https://loumalouomega.github.io/CAD-Preview/tutorials/enclosure) · [CAD preview](images/cad_preview.png) · [Mesh generation](images/mesh_generation.png)
+**Tutorials** · [FE meshing](https://loumalouomega.github.io/CAD-Preview/tutorials/fea-prep) · [Enclosure](https://loumalouomega.github.io/CAD-Preview/tutorials/enclosure) · [Bolt-circle flange](https://loumalouomega.github.io/CAD-Preview/tutorials/bolt-circle-flange) · [Bracket](https://loumalouomega.github.io/CAD-Preview/tutorials/bracket)
 
 A Visual Studio Code extension that previews and edits 3D CAD and mesh files directly in the editor. Open a supported file and CAD-Preview renders an interactive 3D view (orbit / pan / zoom); every edit persists to sidecars beside the source, and the source itself is written only by an explicit, confirmed save (Ctrl+S on a dirty tab, or an Export/Save-in-place pick).
 
