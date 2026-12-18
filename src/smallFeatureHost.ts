@@ -47,7 +47,8 @@ export async function findSmallFeatures(
   bytes: Uint8Array,
   format: "step" | "iges" | "brep" | "csg",
   ops: EditOp[],
-  options: BuildSmallFeatureReportOptions = {}
+  // `undefined` crosses kernel IPC as `null`, so tolerate both (defaults only apply to undefined).
+  options?: BuildSmallFeatureReportOptions | null
 ): Promise<FindSmallFeaturesResult> {
   const oc: Oc = await getOcct(extensionPath);
   const tmpName = `/sf.${format}`;
@@ -114,7 +115,7 @@ export async function findSmallFeatures(
     }
 
     const diagonal = bboxDiagonalOf(oc, shape, cleanup);
-    const report = buildSmallFeatureReport(faceFacts, edgeFacts, diagonal, options);
+    const report = buildSmallFeatureReport(faceFacts, edgeFacts, diagonal, options ?? {});
     return { report, warnings: [] };
   } catch (err) {
     throw wrapOcctFault(err);

@@ -2367,6 +2367,13 @@ try {
     iface.pairs[0].partA === "BoxA" && iface.pairs[0].partB === "Toucher" && Math.abs(iface.pairs[0].contactArea - 100) < 1e-6,
     `find_interfaces labels the pair and reports exact contact area 100 (got ${JSON.stringify(iface.pairs[0])})`
   );
+  // No tolerance/maxFacePairs option: the trailing `undefined` crosses kernel
+  // IPC as `null`, so the options object must stay defaulted in the worker.
+  const ifaceDefaults = await call("find_interfaces", { path: clashModel, parts: ["BoxA", "Toucher"] });
+  assert(
+    ifaceDefaults.supported === true && ifaceDefaults.pairs.length === 1 && ifaceDefaults.pairs[0].kind === "coincident-area",
+    `find_interfaces defaults tolerance/maxFacePairs when no options are passed (got ${JSON.stringify(ifaceDefaults.pairs)})`
+  );
   const ifaceMesh = await call("find_interfaces", { path: path.join(ROOT, "examples", "STL", "cube.stl") });
   assert(ifaceMesh.supported === false, "find_interfaces is B-rep-only headless");
 
@@ -2560,6 +2567,13 @@ try {
     assert(
       small.counts.smallFace === 6 && small.counts.shortEdge === 12 && small.counts.hole === 0 && small.counts.fillet === 0 && small.candidateCount === 7,
       `find_small_features counts 6 small faces + 1 grouped short-edge candidate (got ${JSON.stringify(small.counts)}, candidates=${small.candidateCount})`
+    );
+    // No sizeMax: the trailing `undefined` crosses kernel IPC as `null`, so
+    // the worker must still apply the bbox diagonal / 20 default.
+    const smallDefaults = await call("find_small_features", { path: plainBlock });
+    assert(
+      smallDefaults.supported === true && Math.abs(smallDefaults.requestedSize - Math.sqrt(50) / 20) < 1e-6 && smallDefaults.faceCount === 6 && smallDefaults.edgeCount === 12,
+      `find_small_features defaults requestedSize to bbox diagonal / 20 (got ${JSON.stringify({ requestedSize: smallDefaults.requestedSize, faces: smallDefaults.faceCount, edges: smallDefaults.edgeCount })})`
     );
     const smallMesh = await call("find_small_features", { path: path.join(ROOT, "examples", "STL", "cube.stl") });
     assert(smallMesh.supported === false, "find_small_features is B-rep-only headless");

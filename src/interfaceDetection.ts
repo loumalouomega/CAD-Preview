@@ -112,8 +112,10 @@ export async function findInterfaces(
   format: "step" | "iges" | "brep" | "csg",
   ops: EditOp[],
   groups: string[][],
-  options: FindInterfacesOptions = {}
+  // `undefined` crosses kernel IPC as `null`, so tolerate both (defaults only apply to undefined).
+  rawOptions?: FindInterfacesOptions | null
 ): Promise<InterfaceReport> {
+  const options = rawOptions ?? {};
   const tolerance = options.tolerance ?? DEFAULT_INTERFACE_TOLERANCE;
   if (!(Number.isFinite(tolerance) && tolerance >= 0)) throw new Error(`tolerance must be a finite number >= 0 (got ${options.tolerance}).`);
   const maxFacePairs = Math.max(
