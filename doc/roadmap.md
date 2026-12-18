@@ -93,7 +93,6 @@ Two agent-oriented projects were read for this extension: [ReOpenSCAD](https://g
 | Graded (non-uniform) mapped divisions | A phase of [physics-calibrated size presets](#physics-calibrated-size-presets) (4.1) |
 | Model-tree "Used By" links and delete-in-use warnings | [Part rename and delete events](#part-rename-and-delete-events) (5.3); the cross-mode report itself is KKSS's |
 | Acceptance checks at 100–200 % display scaling | Shipped: the `test:webview` DPR pass (1/1.25/1.5/2) |
-| A labelled contact sheet of the icon set, failing on a missing name, a blank at 16 px or an unparsable SVG | [Icon contact sheet and validation](#icon-contact-sheet) (1.3) |
 
 ### SolidCraft review — 2026-11-01 {#solidcraft-review}
 
@@ -137,9 +136,9 @@ CAD-Preview moved from `GPL-2.0-or-later` to `GPL-3.0-or-later` on 2026-09-24. B
 
 | Wave | Outcome | Start with | Exit signal |
 | --- | --- | --- | --- |
-| Upkeep | The base stays current and trustworthy | Verification-debt burn-down (1.1, 21 open claims); the Nastran deck (1.2, needs one external file); the icon contact sheet (1.3) | The verification debt count keeps falling by closure; a real-tool deck loads at the right volume |
+| Upkeep | The base stays current and trustworthy | Verification-debt burn-down (1.1, 21 open claims); the Nastran deck (1.2, needs one external file) | The verification debt count keeps falling by closure; a real-tool deck loads at the right volume |
 | Ready product work | Close the remaining item with no kernel unknown | The canonical example's cross-repo check (2.1, needs VSCode-MDPA-Preview) | Both SubModelParts populate in the sibling |
-| Geometry probes | Decide which narrowed hypotheses ship | Small-feature report (3.5) and classified interface facts (3.6) — detection is proven, the deliverable is the report; then the maintainer calls: B-rep refit rebuild (3.2), the 3D-text font (3.3) | Each probe filed with measured results and a decision |
+| Geometry probes | Decide which narrowed hypotheses ship | B-rep refit rebuild (3.2) is the maintainer's call; facts through meshio++'s OpenCASCADE (3.7) needs a meshio++ release | Each probe filed with measured results and a decision |
 | Meshing remainders | Finish what partial shipments left | The physics ladder + `recommendedSize` contract (4.1, needs the MDPA/KKSS embedder half) | Ladder sizes match the tutorials' hand-picked ones |
 | Platform remainders | Close the environment-gated checks | One `--locale=es` CI run (5.1); one MCP-App host check (5.2); one integrated-GPU measurement (5.6) | Each gate decided on a real environment |
 | Strategic | Remove the kernel ceiling; widen the modelling scope deliberately | Self-built OCCT WASM (6.1, unscheduled: no OCCT checkout exists); kinematic-mates scope decision (6.2); constrained-sketch Phase 2 (6.3) | The existing test suites pass unchanged against the new build; Phase 2's drag latency measured |
@@ -172,15 +171,6 @@ These are outcome groupings, not release numbers. Independent small items can sh
 - **What is left:** the decks follow the Nastran reference's card layout but were **not emitted by a Nastran tool** (none is available to this project). Still unexercised: `CBAR`/`CROD`, higher-order `CHEXA`/`CPENTA`, and anything a real tool writes that a hand-authored deck does not.
 - **First useful increment (S):** commit one real tool-emitted deck (a user-contributed or openly licensed one, with its provenance recorded) and add it to the probe, the smoke volume pins and the corpus. If meshio++ reads it with the right extent and volume, this item closes with no product code; if not, the gap is a genuine reader limitation and moves to the probe-gated section, scoped to the card coverage meshio++ actually has.
 - **Done when:** a deck emitted by a real Nastran-family tool loads, meshes and matches an independently known volume. Do not infer solver cards or follow `INCLUDE` files.
-
-#### 1.3 Icon contact sheet and validation {#icon-contact-sheet}
-
-*Area: Interface, Platform. Effort: S. From the [ElmerStudio review](#elmerstudio-review)'s fourth pass.*
-
-- **Hypothesis:** a generated contact sheet of the whole icon set — every toolbar icon, op icon and line glyph, rendered at 16 px and at 1 em — catches the failures the id-level checks cannot: a missing name, an icon that renders blank at small size, an unparsable SVG.
-- **Evidence today:** `scripts/ui-drift-check.mjs` already extracts and compares the icon id union against the sibling extension, and `ui-drift-check.test.mjs` pins that extraction — but nothing renders the icons. The sets are generated (`src/toolbarIcons.ts`, `src/webview/opIcons.ts` from TikZ via `pdftocairo`) plus the hand-authored `src/uiGlyphs.ts`, so a bad regeneration or a hand-edit can ship an invisible or broken glyph with every id check green.
-- **What to build (S):** a script (run in `npm test` or CI) that renders each icon at 16 px into labelled cells (the ElmerStudio `tools/icon_sheet.py` shape), fails on a missing/duplicate name, an unparsable SVG, or a cell with no ink; the sheet itself is a build artifact, inspected when a failure fires — not committed as a golden image.
-- **Done when:** the check runs in the normal gate, passes on the current sets, and a deliberately blanked icon turns it red.
 
 ### 2. Ready product work {#tier-1-—-ready-product-work}
 
@@ -222,10 +212,6 @@ Probes are grouped by area. Each group has its own order table. The order is the
 | ID | Item | Needs | Why here |
 | --- | --- | --- | --- |
 | 3.2 | B-rep repair by refit | full meshio++ artifact | Re-opens the ShapeFix entry; the decision gate is a real fixture |
-| 3.3 | 3D text through OpenSCAD | a font decision | Re-opens the font entry; the SVG route is proven, the font is not chosen |
-| 3.4 | OpenSCAD library staging | — | Re-opens part generators as sourced libraries, not kernel primitives |
-| 3.5 | Small-feature detection feeding `defeature` | — | The op exists; finding its input is the missing half |
-| 3.6 | Contact and interface pair detection | — | Reuses the clash machinery; cross-repo, the sibling consumes the pairs |
 | 3.7 | Kernel-blocked facts through meshio++'s OpenCASCADE | a meshio++ release | Re-opens Kernel-blocked entries without waiting for the self-built OCCT |
 
 None of these depends on another's result.
@@ -241,54 +227,6 @@ None of these depends on another's result.
 - **Probe result (2026-12-12, `scripts/probe/examples/brep-refit-repair.ts`; meshio++ 21.0.1): PARTIAL, stays here narrowed.** Route correction: `repairMesh` takes mesh bytes, so a B-rep goes through `brepSkinStlBytes` (host OCCT, fine preset) before healing — no new binding. `daratech.stp`: baseline invalid with the recorded 7 issues (faces 13/54/58/70/71 `UnorientableShape`, volume 340 324.78) → healed skin (fTetWild, 20 s, 5 274 nodes / 18 109 elements) → `fitCad` (113 s) → rebuilt STEP valid with 0 issues and volume 340 297.43 (ratio 0.99905, inside 0.5 %) — but 2 912 faces, of which 2 824 are faceted triangles and 26 freeform B-splines, against 175 analytic source faces (`maxDeviation` 2.06, RMS 0.17): fTetWild re-triangulates without regard to the original face boundaries, so segmentation finds only 95 patches (27 demoted, 12 unfitted) and analyticity is destroyed. The repair step is load-bearing: fitting the raw skin refuses in 205 ms with upstream's own `facet 466 is degenerate (zero area)`. `piston.stp` (baseline valid but 48 open edges, zero solids — an open shell, not a solid): the healed skin is non-manifold (27 edges), so `fitCad` refuses it with upstream's own open-edge error. So the surviving scope is the gate's partial: an explicit "rebuild solid from surface" export, never "repair" — and it is NOT admitted to section 2: a 97 %-faceted STEP has no analytic consumer (the repaired STL already meshes directly), so shipping it is the maintainer's call against a real workflow, not this probe's.
 - **If admitted (S–M):** a Mesh Health / B-rep Health action "Rebuild valid solid…", which writes a **new** STEP and reports the deviation; the source is never overwritten (the No-silent-CAD-source-writes invariant).
 - **Out of scope:** preserving the source's face ids, names or colours.
-
-##### 3.3 3D text through OpenSCAD {#text-through-openscad}
-
-*Area: Geometry.*
-
-- **Probe result (2026-11-01, `scripts/probe/examples/scad-text.ts`; `@loumalouomega/openscad-wasm`):** the package ships **no font** (its notices say so). Without a mounted font `text()` makes the render exit with status 1. With one mounted (`render(scad, {fonts: {"X.ttf": bytes}})`; an OFL face was used from disk and not bundled), `text("KKSS A", size=10)` evaluates in about 200 ms. **The `.csg` route cannot carry it:** `format: "csg"` writes the unevaluated `text(...)` node, which the `.csg` importer has no outline for. **The SVG route can:** `format: "svg"` on the 2D `text()` returns one `<path>` of 7 closed subpaths (6 contours reported for "KKSS A", counter of the A included), which is exactly what `svgImport.ts` and the multi-loop `addSurfaceFromLines` path already turn into holed faces.
-- **Partial pass; stays here, narrowed:** text with counters is reachable as SVG outlines, so the whole feature is "render `text()` to SVG with a mounted font, then `import_svg`". What is not decided is the font: shipping one needs a choice (an OFL face is GPL-compatible as separate data, with its licence text beside the other notices) and a size budget in the VSIX. Until that choice is made, the SVG-outline import remains the supported route for text.
-- **If admitted (S–M):** an `add_text` tool/macro that renders the SVG through the worker with the chosen bundled font and imports it, plus the font's licence notice. No kernel op, no system-font discovery.
-- **Out of scope:** system-font discovery and text on curved paths.
-
-##### 3.4 OpenSCAD library staging {#openscad-library-staging}
-
-*Area: Geometry, Ecosystem.*
-
-- **Hypothesis:** parametric part generators (gears, threads, springs) can be *sourced* rather than authored by staging a user-chosen OpenSCAD library such as BOSL2 into the WASM's MEMFS, if the 20-file / 1 MB staging caps are lifted for a declared library folder.
-- **Evidence today:** the Rejected-scope entry on part generators rejects them as kernel geometry and keeps macros; the OpenSCAD WASM ships, and `AGENTS.md` records that its staging caps decline large libraries, after which the binary fallback is used — so the capability exists today only for users with `openscad` installed.
-- **Probe (S):**
-  1. With `cadPreview.openscadLibraryPaths` pointing at a BOSL2 checkout, measure what `use <BOSL2/std.scad>` + one gear call stages (file count, bytes) and the WASM evaluation time.
-  2. Try a lazy loader (stage on `use`/`include` resolution) against a raised cap.
-- **Decision gate:** *pass* — a BOSL2 gear evaluates through WASM within the kernel watchdog with a bounded staging cost. *Fail* — recorded; the binary stays the route for large libraries.
-- **If admitted (S):** a cap that applies per declared library folder, reported in diagnostics; the Rejected-scope entry gains the pointer.
-- **Out of scope:** bundling any library in the VSIX.
-
-##### 3.5 Small-feature detection feeding `defeature` {#small-feature-detection}
-
-*Area: Geometry, Meshing.*
-
-- **Hypothesis (narrowed by probe):** the faces that force a mesh far finer than the user asked for (small holes, narrow fillets and chamfers, slivers, short edges) can be found from facts the kernel already reports and ranked by how much they would cost in elements — shipped as a **report that lists and prices candidates**, with no removal claims. The `defeature` op itself is unchanged and takes listed faces.
-- **Evidence today:**
-  - `defeature` removes a list of faces the user picks one by one.
-  - `recognize_primitives` classifies cylindrical, conical and toroidal faces with radii; `generate_hole_table` finds holes; `estimate_mesh_budget` prices a size.
-  - `BOPAlgo_RemoveFeatures` is red in this build, so the removal itself stays with `defeature`'s current route.
-- **Probe result (2026-12-14, `scripts/probe/examples/occt-small-features.ts`): PARTIAL, stays here narrowed to a report.** At sizeMax = diag/20: bull proposes 0 holes / 0 fillets and 3 small faces (all 3 defeature cleanly — applied, valid, face count drops 36→35/34); daratech proposes 13 hole rows (60 faces, Ø4–12 mm vs size 19.8), 83 small faces and 276 short edges. Per-face trials: daratech 10/12 hole faces removed by face count, 2 applied-but-unchanged (silent no-ops: builder reports applied with the face count identical); "cleanly" is unjudgeable on daratech because its baseline is already invalid (`IsValid_2` false before and after). Mesh saving where measurable is negligible (bull nodes 887→884, +0.3 %); daratech is unmeshable before (Gmsh PLC error) and empty after batch defeature — no element-saving claim survives. Detection is reliable; removal mostly works but cleanliness and saving are unproven, so the surviving scope is the gate's partial: a report that lists and prices candidates (hole rows already priced by `generate_hole_table`) with no removal claims. Auto-removal stays out until a fixture shows a real saving.
-- **If admitted (S–M):** the panel, a `find_small_features` tool returning the ranked list, and an option on `generate_prep_report`.
-- **Out of scope:** automatic removal without review.
-
-##### 3.6 Contact and interface pair detection {#contact-and-interface-pair-detection}
-
-*Area: Geometry, Ecosystem. Cross-repository: VSCode-MDPA-Preview's structural contact authoring consumes the pairs.*
-
-- **Hypothesis (narrowed by probe):** the face pairs of an assembly that touch, or lie within a tolerance of each other, can be listed from the clearance machinery already shipped and **classified** — coincident-area / line / point-graze / near, with counts — and exported as paired Parts. The deliverable is the classification, not a bare pair list.
-- **Evidence today:**
-  - `check_interference_all` screens body pairs and computes clearance with a budget for large assemblies.
-  - The `conformal` mesh option fragments touching bodies so they share nodes, which is right for bonded parts and wrong for parts that may separate.
-  - Nothing reports *which faces* face each other, so a contact definition is assembled by picking.
-- **Probe result (2026-12-14, `scripts/probe/examples/occt-interfaces.ts`): PARTIAL, stays here narrowed to classified facts.** On `as1_pe.stp` (12 solids, 112 faces): 20 body pairs within tolerance, 274 candidate face pairs, 274 exact distances in 1.7 s — and every sub-tolerance pair sits at distance exactly 0 (the near class is empty at 0.5 mm; this assembly is exactly coincident). Anti-parallel-normal filtering keeps 74 pairs, of which 32 are vertex grazes (closest point a vertex of both faces) — a 43 % spurious rate on the raw filtered list, while the remaining 42 are edge/line contacts (gear-flank line contacts and two plane-plane edge touches) a person would accept. So detection works and is fast, but the deliverable is the classification (coincident-area / line / point-graze / near with counts), not a bare pair list; the ≤1/10-spurious gate is met only after graze filtering, which is exactly the narrowed scope.
-- **If admitted (S–M):** an **Interfaces** table in the Clash panel (pair, gap, area, suggested kind), "create Parts" for a pair with the contact roles set, a `find_interfaces` tool, and a per-pair choice between a shared conformal face and separate matching faces at mesh time.
-- **Out of scope:** contact formulation, friction and search settings (the case builder's).
 
 ##### 3.7 Kernel-blocked facts through meshio++'s OpenCASCADE {#facts-through-meshio-occ}
 
@@ -581,9 +519,9 @@ Three groups, three different revival rules. Each says what would change our min
 
   **What routed around it, and what that leaves.** `export_svg_silhouette` (`src/silhouetteEdges.ts`) and then `export_technical_drawing` (`src/hiddenLineRemoval.ts`) both ship on triangle adjacency, calling no OCCT hidden-line API at all — so hidden-line *drawings*, visible edges solid and occluded runs dashed, exist today for B-rep **and** mesh sources alike, which the kernel path never could have handled. A local sibling project, HCAD, independently arrived at the same shape. Dimensions are covered too: `exportTechnicalDrawingTool` projects every pinned measurement through the export's own view basis and returns `dimensionCount` — in SVG *and* on DXF's `DIMENSIONS` layer, tolerance bands included. Multi-view sheet layout shipped likewise (`export_drawing_sheet`/File ▸ Export Drawing Sheet…, several views at a shared scale with a title block, first- or third-angle projection — see `AGENTS.md`'s "Multi-view drawing sheets"). Nothing is currently tracked as unshipped from this Non-goal.
 
-- **Glyph → `TopoDS_Shape` via OCCT fonts.** Every `Font_*` class is red: `Font_BRepFont`, `Font_BRepTextBuilder`, `Font_FTFont`, `Font_FTLibrary`, `Font_FontMgr`, `Font_SystemFont`, `Font_TextFormatter`. There is no path from a font file to a shape inside this build. **Re-opened 2026-10-31 by a different route:** [3D text through OpenSCAD](#text-through-openscad), which needs a font inside the OpenSCAD WASM rather than OCCT's `Font_*` family.
+- **Glyph → `TopoDS_Shape` via OCCT fonts.** Every `Font_*` class is red: `Font_BRepFont`, `Font_BRepTextBuilder`, `Font_FTFont`, `Font_FTLibrary`, `Font_FontMgr`, `Font_SystemFont`, `Font_TextFormatter`. There is no path from a font file to a shape inside this build. **Re-opened 2026-10-31 and closed by a different route:** text is now outlined by the bundled OpenSCAD WASM with a shipped OFL font (`add_text` / Barlow Regular, see `CHANGELOG.md`), not by OCCT's `Font_*` family.
 
-  **Narrowed twice, and this entry used to overstate itself.** It was titled "3D text, engraving, and embossing" — but engraving and embossing **ship**, as `wrap`'s `emboss`/`engrave` variants, and have nothing to do with fonts. And the text half is not kernel-blocked either, only *font*-blocked: outlines that arrive as SVG paths become ordinary sketch geometry — `svgImport.ts` composes ancestor `transform`s, `addSurfaceFromLines` accepts several disjoint loops forming one outer boundary plus its holes (a letter with a counter, e.g. an "O", builds as one holed face), `wrap` develops a holed profile onto a cylinder/cone (each hole cut out of the shell), and `import_svg` exposes the whole pipeline headlessly. Nothing is currently tracked as unshipped from this Non-goal beyond the font choice itself.
+  **Narrowed twice, and this entry used to overstate itself.** It was titled "3D text, engraving, and embossing" — but engraving and embossing **ship**, as `wrap`'s `emboss`/`engrave` variants, and have nothing to do with fonts. And the text half is not kernel-blocked either, only *font*-blocked: outlines that arrive as SVG paths become ordinary sketch geometry — `svgImport.ts` composes ancestor `transform`s, `addSurfaceFromLines` accepts several disjoint loops forming one outer boundary plus its holes (a letter with a counter, e.g. an "O", builds as one holed face), `wrap` develops a holed profile onto a cylinder/cone (each hole cut out of the shell), and `import_svg` exposes the whole pipeline headlessly. The font choice is resolved too: `add_text` renders `text()` through the bundled OpenSCAD WASM with the shipped Barlow Regular (SIL OFL 1.1) font and imports the outlines through `import_svg`'s parser.
 
 - **Loft start/end (takeoff) conditions.** `BRepOffsetAPI_ThruSections` exposes no condition API — of its bound knobs only `SetSmoothing` moves geometry (`SetContinuity`/`SetParType`/`SetMaxDegree`/`SetCriteriumWeight` are accepted but byte-identical everywhere tried, so only smoothing is exposed) — and the pipe-shell conditions have no reachable consumer: `BRepOffsetAPI_MakePipeShell`'s `SetMode_4(wire)` returns `false` even for the spine itself, and `BRepFill_FaceAndOrder_2`/`EdgeFaceAndOrder_2` exist as signatures with no sweep to attach them to. Out of scope is only the *constraint*; steering a loft along a rail already ships via the resampled-intermediate `guides` fallback, which is a different feature, not a silent substitution. The shipped `takeoff` approximation (one displaced near-end station per requested end, labelled approximate — never an exact constraint) explores a separate route, not a revival of this dead API.
 
@@ -639,7 +577,7 @@ Filing upstream Gmsh issues for rows 1–4 is the maintainer's call. **When a ne
 
 - **Parametric part generators as kernel primitives (involute gears, thread forms, springs)** — rejected as *kernel geometry*. Standard parts are something this tool should mostly *source*, not author: `search_standard_parts`/`download_standard_part` fetch real, verified geometry from step.parts as ordinary STEP files the existing pipeline opens, and the interactive sidebar does the same. Authoring an involute tooth-flank generator in `occtOperations.ts` is modeling-application scope.
 
-  **What survived the reframing:** the same shapes as *macros* — closed as the "bundled starter macro library" item (`spring`, `bolt-circle-flange`, `hex-bolt` in `macros/starter-library.json`, served when `libraryPath` is omitted). `addHelix` + `sweep` + `repeat` loops + degree trig already express a spring and a thread profile with no new kernel code — the gap was data and a path resolver, and step.parts will not hand you a spring at *your* wire diameter anyway. **Re-opened 2026-10-31 as sourced libraries, not kernel primitives:** [OpenSCAD library staging](#openscad-library-staging).
+  **What survived the reframing:** the same shapes as *macros* — closed as the "bundled starter macro library" item (`spring`, `bolt-circle-flange`, `hex-bolt` in `macros/starter-library.json`, served when `libraryPath` is omitted). `addHelix` + `sweep` + `repeat` loops + degree trig already express a spring and a thread profile with no new kernel code — the gap was data and a path resolver, and step.parts will not hand you a spring at *your* wire diameter anyway. **Re-opened 2026-10-31 as sourced libraries, not kernel primitives, and closed by per-folder WASM staging:** declared `cadPreview.openscadLibraryPaths` folders get their own 256-file / 16 MB budget so BOSL2 and friends stage without the binary (see `CHANGELOG.md`).
 
 - **Other meshing kernels: TetGen, CGAL meshers, ParMmg, standalone Netgen** — rejected, recorded so they are not proposed again. The [meshing library review](#meshing-library-review) covers what is proposed instead.
   - **TetGen** is AGPL-3.0: a stronger copyleft than anything bundled so far. It adds nothing fTetWild (robust tets from dirty input) and Gmsh (constrained Delaunay, which already uses tetgen-derived boundary recovery) do not already cover.

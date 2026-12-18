@@ -508,6 +508,8 @@ type HostToWebview =
   | { type: 'clashCheckError'; requestId: string; message: string }
   | { type: 'clashCheckAllResult'; requestId: string; pairs: Array<InterferencePairResult & { partA: string; partB: string }>; warnings: string[]; totalPairs: number; checkedPairs: number; screenedPairs: number; partial: boolean }
   | { type: 'clashCheckAllError'; requestId: string; message: string }
+  | { type: 'interfacesResult'; requestId: string; report: InterfaceReport; parts: string[] }
+  | { type: 'interfacesError'; requestId: string; message: string }
   | { type: 'macros'; macros: MacroSummary[] }
   | { type: 'macroApplyOps'; ops: EditOp[] }
   | { type: 'entityFactsResult'; requestId: string; facts: EntityFacts }
@@ -537,6 +539,8 @@ type HostToWebview =
   | { type: 'fitRegionError'; requestId: string; message: string }
   | { type: 'primitiveRecognizeResult'; requestId: string; report: PrimitiveReport }
   | { type: 'passagesResult'; requestId: string; report: PassageReport; sizeMax: number | null }
+  | { type: 'smallFeaturesResult'; requestId: string; report: SmallFeatureReport }
+  | { type: 'smallFeaturesError'; requestId: string; message: string }
   | { type: 'printabilityResult'; requestId: string; report: PrintabilityReport; up: Axis; positions: string; values: string }
   | { type: 'printabilityError'; requestId: string; message: string }
   | { type: 'passagesError'; requestId: string; message: string }
@@ -1226,6 +1230,7 @@ type WebviewToHost =
   | { type: 'massPropertiesRequest'; requestId: string; entityId: string | null }
   | { type: 'clashCheckRequest'; requestId: string; partA: string; partB: string; minClearance?: number }
   | { type: 'clashCheckAllRequest'; requestId: string; maxPairs?: number; maxBooleans?: number; minClearance?: number }
+  | { type: 'interfacesRequest'; requestId: string; tolerance: number; maxFacePairs?: number }
   | { type: 'macroRun'; name: string; parameters: Record<string, string> }
   | { type: 'macroSaveCurrent' }
   | { type: 'macroDelete'; name: string }
@@ -1244,6 +1249,7 @@ type WebviewToHost =
   | { type: 'fitRegionRequest'; requestId: string; point: [number, number, number] }
   | { type: 'primitiveRecognizeRequest'; requestId: string }
   | { type: 'passagesRequest'; requestId: string; targetCells: number }
+  | { type: 'smallFeaturesRequest'; requestId: string; sizeMax?: number }
   | { type: 'printabilityRequest'; requestId: string; process?: string; plate?: string; up: Axis; overhangLimitDeg?: number; stl?: string }
   | { type: 'meshDeviationRequest'; requestId: string; tolerance: number; options: MeshOptions; stl?: string }
   | { type: 'decomposeExportClicked' }
@@ -1607,6 +1613,10 @@ Sent when the Parts section's **Copy BOM** button is clicked — only enabled fo
 
 Sent when the Clash panel's **Check** / **Check all** button is clicked, for a B-rep source only (mesh sources never send these — the section is hidden). `clashCheckRequest` names two Parts (`partA`/`partB` — the panel refuses identical picks with a guidance message instead of sending); `clashCheckAllRequest` names none (every Part with volumes) plus optional `maxPairs`/`maxBooleans` work-budget caps. Both take an optional `minClearance` (mm, finite and ≥ 0; the panel's Clearance field, omitted when empty): non-overlapping pairs then come back with `clearance`, `witnessA`/`witnessB` and `withinClearance`, which the panel renders as a near-miss row (gap in the display unit; "within limit" when `withinClearance`). A pair the pre-filter proved farther than the limit carries `withinClearance: false` and no `clearance`.
 
+
+### `interfacesRequest` / `interfacesResult` / `interfacesError`
+
+Sent by the Clash panel's **Find interfaces** button for a B-rep source: `interfacesRequest` carries `tolerance` (face-to-face gap in mm, finite and ≥ 0) and optional `maxFacePairs`. The host reads every Part with assigned solids and runs `findInterfaces`; `interfacesResult` carries the `InterfaceReport` (classified `coincident-area`/`line`/`point-graze`/`near` pairs with `faceA`/`faceB`/`gap`/`contactArea`/witnesses/`normalDot`, per-kind counts, face-pair budget facts and warnings) plus `parts`, the group names indexed by each pair's `groupA`/`groupB`. A stale `requestId` reply is ignored. Row **Create Parts** is webview-side: it adds two Parts through `PartsModel.createMany` with `contact-primary`/`contact-secondary` roles on the two faces and posts `partsChanged`.
 ### `measureExactRequest`
 
 Sent when the Measure panel's **⟳ Exact** button is clicked, for a B-rep source only (mesh sources never send this — the button never appears; see `measureExactResult` above). `kind` mirrors the current measurement tool (`"distance"`/`"edgeLength"`/`"radius"` — never `"angle"`, which has no button at all); `entityIdA`/`entityIdB` are the completed measurement's picked entity ids (`entityIdB` only for `kind: "distance"`).
@@ -1657,6 +1667,14 @@ Sent from the Passages panel (roadmap "Narrow-gap and passage resolution preflig
 
 ```json
 { "type": "passagesRequest", "requestId": "1234-0.56", "targetCells": 3 }
+```
+
+### `smallFeaturesRequest` / `smallFeaturesResult` / `smallFeaturesError`
+
+Sent from the Advanced ▸ **Small features** panel (the interactive half of `find_small_features`) — B-rep sources only. `smallFeaturesRequest` carries optional `sizeMax` (omitted = bbox diagonal / 20). `smallFeaturesResult` carries the `SmallFeatureReport`: ranked `candidates` (hole/cylinder rows grouped like the hole table, torus fillets, small faces and one aggregate short-edge group) with `faceIds`/`edgeIds`/`solidIds`/`count`/`characteristicSize`/`sizeRatio`/`estimatedElements` proxy, `counts`, a `shortEdges` summary with capped edge ids, closing `thresholds`, candidate truncation counts and warnings. `smallFeaturesError` carries the message for a non-B-rep source, invalid size or kernel failure. Correlated by `requestId`; a stale reply is ignored. Hovering a row highlights its faces/edges through `renderSelection`; nothing is repaired or written.
+
+```json
+{ "type": "smallFeaturesRequest", "requestId": "1234-0.56", "sizeMax": 5 }
 ```
 
 ### `printabilityRequest` / `printabilityResult` / `printabilityError`

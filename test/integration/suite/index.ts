@@ -2065,8 +2065,8 @@ test("Preparation Report… writes report.json and a self-contained report.html 
   if (fs.existsSync(json)) {
     const report = JSON.parse(fs.readFileSync(json, "utf8"));
     const statuses = Object.fromEntries(report.sections.map((s: { id: string; status: string }) => [s.id, s.status]));
-    assert(report.sections.length === 13 && report.sections.every((s: { status: string }) => ["ok", "partial", "unavailable", "skipped"].includes(s.status)), `every section carries a status (${JSON.stringify(statuses)})`);
-    assert(statuses.identity === "ok" && statuses.mass === "ok" && statuses.mesh === "ok", `identity, mass and mesh sections ran (${JSON.stringify(statuses)})`);
+    assert(report.sections.length === 14 && report.sections.every((s: { status: string }) => ["ok", "partial", "unavailable", "skipped"].includes(s.status)), `every section carries a status (${JSON.stringify(statuses)})`);
+    assert(statuses.identity === "ok" && statuses.mass === "ok" && statuses.smallFeatures === "ok" && statuses.mesh === "ok", `identity, mass, small-features and mesh sections ran (${JSON.stringify(statuses)})`);
     assert(statuses.meshHealth === "unavailable" && statuses.snapshots === "skipped", "inapplicable and opt-in sections are listed, not omitted");
   }
   if (fs.existsSync(html)) {

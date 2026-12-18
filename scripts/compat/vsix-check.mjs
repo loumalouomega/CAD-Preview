@@ -79,6 +79,8 @@ const required = [...new Set([
   "dist/draco/LICENSE",
   "dist/manifold/manifold.wasm",
   "dist/manifold/LICENSE",
+  "dist/fonts/Barlow-Regular.ttf",
+  "dist/fonts/OFL.txt",
   // Rust/WASM compute kernels (roadmap 6.5).
   "dist/cad-core/cad_core.js",
   "dist/cad-core/cad_core_bg.wasm",

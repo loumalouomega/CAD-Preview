@@ -66,12 +66,14 @@ import {
   getMassProperties,
   generateBomTool,
   generateHoleTableTool,
+  findSmallFeaturesTool,
   inspectEntity,
   measureTool,
   measureExactTool,
   checkToleranceTool,
   checkInterferenceTool,
   checkInterferenceAllTool,
+  findInterfacesTool,
   resolveSelectorTool,
   selectEntitiesTool,
   synthesizeSelectorTool,
@@ -127,6 +129,7 @@ import {
   getState,
   applyEditOps,
   importSvgTool,
+  addTextTool,
   nacaSectionTool,
   wingFromSectionsTool,
   runParametricScriptTool,
@@ -654,6 +657,19 @@ server.registerTool(
 );
 
 server.registerTool(
+  "find_small_features",
+  {
+    description:
+      "Read-only small-feature report for a B-rep source: ranks holes/cylinders (same grouping as generate_hole_table), torus fillets, small faces and short edges against a requested mesh size (explicit sizeMax, else bbox diagonal / 20). Each candidate carries its ids, characteristic size, sizeRatio and estimatedElements — a geometric proxy only (area / requestedSize², minimum 1), never a measured mesh cost or removal/saving claim. Facts only: no auto-defeature; the defeature op still takes faces you pick. B-rep sources only headless.",
+    inputSchema: {
+      path: modelPath,
+      sizeMax: z.number().positive().optional().describe("Requested mesh size in model units (default: bbox diagonal / 20)"),
+    },
+  },
+  wrap((args: { path: string; sizeMax?: number }) => findSmallFeaturesTool(ctx, args))
+);
+
+server.registerTool(
   "inspect",
   {
     description:
@@ -767,6 +783,21 @@ server.registerTool(
     },
   },
   wrap((args: { path: string; parts?: string[]; maxPairs?: number; maxBooleans?: number; minClearance?: number }) => checkInterferenceAllTool(ctx, args))
+);
+
+server.registerTool(
+  "find_interfaces",
+  {
+    description:
+      "Facts only: contact/interface detection between Parts' faces over the edited B-rep. Runs exact BRepExtrema_DistShapeShape over candidate face pairs within tolerance (default 0.5 mm; bounding boxes pre-screen), rejects non-opposing normals where the surface kinds expose them, and classifies each remaining pair as coincident-area (with exact contactArea when computable), line, point-graze or near (0 < gap <= tolerance). Each pair carries partA/partB, faceA/faceB, gap, kind, contactArea, witness points and normalDot. Omitted parts = every Part with assigned solids. Read-only. B-rep sources only headless.",
+    inputSchema: {
+      path: modelPath,
+      parts: z.array(z.string()).optional().describe("Part names to compare pairwise (default: every Part with assigned solids)"),
+      tolerance: z.number().min(0).optional().describe("Maximum face-to-face gap in model units (default 0.5) — coincident contacts are always included; near pairs are 0 < gap <= tolerance"),
+      maxFacePairs: z.number().int().min(0).optional().describe("Cap on exact face-pair distance queries (default 20000); hitting it marks the result truncated with a warning"),
+    },
+  },
+  wrap((args: { path: string; parts?: string[]; tolerance?: number; maxFacePairs?: number }) => findInterfacesTool(ctx, args))
 );
 
 server.registerTool(
@@ -2073,6 +2104,27 @@ server.registerTool(
 );
 
 server.registerTool(
+  "add_text",
+  {
+    description:
+      "Render a text string to 3D-ready sketch outlines and import it: the bundled OpenSCAD WASM renders text() to SVG with the shipped Barlow Regular (SIL OFL) font, then the same parser as import_svg emits sketch addPolyline ops and (unless buildSurfaces is false) one addSurfaceFromLines per region — so a letter with a counter such as 'O' imports as a ready-to-extrude holed face. No kernel text/font binding and no system-font discovery; B-rep sources only (addPolyline/addSurfaceFromLines are BREP_ONLY_OPS). Persists to <model>.edits.json like apply_edit_ops; dryRun previews counts without persisting. Optional origin/scale follow import_svg's placement convention (flat in XY, Y-up).",
+    inputSchema: {
+      path: modelPath,
+      text: z.string().describe("Text to outline (non-empty; passed as a -D define, never interpolated into SCAD source)"),
+      size: z.number().positive().optional().describe("Text height in model units (default 10)"),
+      scale: z.number().optional().describe("Uniform scale after placement (default 1)"),
+      origin: z.tuple([z.number(), z.number(), z.number()]).optional().describe("World-space [x,y,z] offset (default [0,0,0])"),
+      buildSurfaces: z.boolean().optional().describe("Group loops into addSurfaceFromLines ops (default true)"),
+      dryRun: z.boolean().optional(),
+    },
+  },
+  wrap(
+    (args: { path: string; text: string; size?: number; scale?: number; origin?: [number, number, number]; buildSurfaces?: boolean; dryRun?: boolean }) =>
+      addTextTool(ctx, args)
+  )
+);
+
+server.registerTool(
   "naca_section",
   {
     description:
@@ -3032,7 +3084,7 @@ server.registerTool(
       path: modelPath,
       outputDir: z.string().describe("Folder for report.json and report.html (created if missing)"),
       include: z
-        .array(z.enum(["identity", "options", "replay", "mass", "bom", "holes", "meshHealth", "passages", "budget", "mesh", "deviation", "manifest", "snapshots"]))
+        .array(z.enum(["identity", "options", "replay", "mass", "bom", "holes", "smallFeatures", "meshHealth", "passages", "budget", "mesh", "deviation", "manifest", "snapshots"]))
         .optional()
         .describe("Sections to compute (default: all but snapshots). Sections left out are still listed, as skipped."),
       options: meshOptionsOverride,

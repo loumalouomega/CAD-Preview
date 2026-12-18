@@ -56,7 +56,7 @@ export class PartsModel {
    * one go), where N `create`+`assign` calls would cost N sidecar writes.
    * Colours default to the palette in order; empty input is a no-op.
    */
-  createMany(entries: Array<{ name: string; color?: string; surfaces?: string[]; volumes?: string[]; lines?: string[]; points?: string[] }>): boolean {
+  createMany(entries: Array<{ name: string; color?: string; surfaces?: string[]; volumes?: string[]; lines?: string[]; points?: string[]; role?: import("../protocol").PartRole }>): boolean {
     if (entries.length === 0) return false;
     for (const e of entries) {
       const trimmed = e.name.trim();
@@ -69,6 +69,7 @@ export class PartsModel {
         surfaces: [...(e.surfaces ?? [])],
         lines: [...(e.lines ?? [])],
         points: [...(e.points ?? [])],
+        ...(e.role ? { role: e.role } : {}),
       });
     }
     this.onChange();

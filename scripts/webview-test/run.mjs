@@ -5211,7 +5211,7 @@ test("collapse: every sidebar section has a working chevron", async (page) => {
     "tree-panel", "parts-panel", "edits-panel", "scad-panel", "meshing-panel",
     "advanced-group",
     "mass-panel",
-    "clash-panel", "brep-health-panel", "surface-tools-panel",
+    "clash-panel", "brep-health-panel", "small-features-panel", "surface-tools-panel",
     "mesh-health-panel", "region-fit-panel", "primitives-panel", "macros-panel", "standard-parts-panel",
   ];
   const missing = await page.evaluate(
@@ -5288,7 +5288,7 @@ test("advanced: the group ships collapsed, hides its eleven children, and opens 
   // hold only the four sections that EDIT the document.
   const shut = await page.evaluate(() => {
     const ids = [
-      "mass-panel", "clash-panel", "brep-health-panel", "mesh-health-panel", "surface-tools-panel", "region-fit-panel",
+      "mass-panel", "clash-panel", "brep-health-panel", "small-features-panel", "mesh-health-panel", "surface-tools-panel", "region-fit-panel",
       "primitives-panel", "passages-panel", "printability-panel", "draft-panel", "curvature-panel", "sheet-panel", "symmetry-panel", "macros-panel", "standard-parts-panel",
     ];
     return {
@@ -5305,13 +5305,13 @@ test("advanced: the group ships collapsed, hides its eleven children, and opens 
   assert(shut.collapsed, "the group starts collapsed");
   assert(shut.headerShown, "its header is still visible while collapsed");
   assert(!shut.bodyShown, "its body is hidden while collapsed");
-  assert(!shut.anyChildShown, "none of the fifteen children render while it is collapsed");
+  assert(!shut.anyChildShown, "none of the sixteen children render while it is collapsed");
   assert(shut.topLevel, "Components/Parts/Edits/FE Mesh stayed OUT of the group");
 
   // The badge must report availability, not the raw child count: on this
   // B-rep fixture Mesh Health and Region fit gate themselves out (Surface Tools shows for STEP).
   const badge = await page.evaluate(() => document.getElementById("advanced-count").textContent.trim());
-  assert(badge === "13 of 16", `the badge counts only the available children (got ${JSON.stringify(badge)})`);
+  assert(badge === "14 of 17", `the badge counts only the available children (got ${JSON.stringify(badge)})`);
 
   await openAdvanced(page);
   const open = await page.evaluate(() => ({
@@ -5942,6 +5942,109 @@ test("clash: the hidden attribute genuinely hides the section", async (page) => 
     return el.getBoundingClientRect().height;
   });
   assert(height === 0, `#clash-panel[hidden] renders nothing (got ${height}px)`);
+});
+
+test("clash: Find interfaces posts the tolerance, renders classified rows, and creates contact-role Parts", async (page) => {
+  await populate(page);
+  await openAdvanced(page);
+  await page.fill("#clash-interface-tolerance", "0.25");
+  await page.evaluate(() => (window.__sent.length = 0));
+  await page.click("#clash-find-interfaces");
+  const req = await page.evaluate(() => (window.__sent ?? []).findLast((m) => m.type === "interfacesRequest") ?? null);
+  assert(req !== null && req.tolerance === 0.25 && typeof req.requestId === "string", `Find interfaces posts interfacesRequest with the tolerance (got ${JSON.stringify(req)})`);
+  const report = {
+    tolerance: 0.25,
+    groupPairsConsidered: 1,
+    facePairsScreened: 0,
+    facePairsTested: 5,
+    maxFacePairs: 20000,
+    truncated: false,
+    ignoredNonOpposing: 2,
+    counts: { "coincident-area": 1, line: 1, "point-graze": 0, near: 1 },
+    warnings: [],
+    pairs: [
+      { groupA: 0, groupB: 1, faceA: "face-0", faceB: "face-1", gap: 0, kind: "coincident-area", contactArea: 12, witnessA: [0, 0, 0], witnessB: [0, 0, 0], normalDot: -1, opposing: true },
+      { groupA: 0, groupB: 1, faceA: "face-2", faceB: "face-3", gap: 0.1, kind: "near", contactArea: null, witnessA: [0, 0, 0], witnessB: [0, 0, 0], normalDot: -1, opposing: true },
+    ],
+  };
+  await post(page, { type: "interfacesResult", requestId: req.requestId, report, parts: ["Body", "Contact faces"] });
+  await sleep(250);
+  const state = await page.evaluate(() => ({
+    summary: document.querySelector("#clash-interfaces .clash-interface-summary")?.textContent ?? "",
+    rows: Array.from(document.querySelectorAll("#clash-interfaces .clash-interface-row")).map((r) => ({
+      kind: r.dataset.kind,
+      partA: r.dataset.partA,
+      text: r.textContent ?? "",
+      button: r.querySelector("button")?.textContent ?? "",
+    })),
+  }));
+  assert(state.summary.includes("1 area") && state.summary.includes("1 near") && state.summary.includes("2 non-opposing ignored"), `the summary reports classified counts (got ${JSON.stringify(state.summary)})`);
+  assert(state.rows.length === 2 && state.rows[0].kind === "coincident-area" && state.rows[0].partA === "Body", `classified rows render in report order (got ${JSON.stringify(state.rows)})`);
+  assert(state.rows[0].text.includes("face-0") && state.rows[0].text.includes("area 12"), `the area row shows both faces and the contact area (got ${JSON.stringify(state.rows[0].text)})`);
+
+  await page.click("#clash-interfaces .clash-interface-create");
+  await sleep(150);
+  const created = await page.evaluate(() => (window.__sent ?? []).findLast((m) => m.type === "partsChanged") ?? null);
+  const added = created?.parts?.slice(-2) ?? [];
+  assert(
+    added.length === 2 &&
+      added[0].name.includes("Body") && added[0].role === "contact-primary" && eq(added[0].surfaces, ["face-0"]) &&
+      added[1].name.includes("Contact faces") && added[1].role === "contact-secondary" && eq(added[1].surfaces, ["face-1"]),
+    `Create Parts adds the two role-set contact Parts (got ${JSON.stringify(added)})`
+  );
+  assert((await page.locator("#clash-interfaces .clash-interface-create").first().textContent()) === "Parts created", "the row button marks the pair created");
+});
+
+test("small features: panel posts a size, renders ranked rows, ignores stale replies, and validates input", async (page) => {
+  await populate(page);
+  await openAdvanced(page);
+  const shown = await page.evaluate(() => document.getElementById("small-features-panel")?.offsetParent !== null);
+  assert(shown, "the Small features section is rendered for a B-rep source");
+
+  await page.fill("#small-features-size", "0");
+  await page.click("#small-features-check");
+  const invalid = await page.evaluate(() => ({
+    req: (window.__sent ?? []).filter((m) => m.type === "smallFeaturesRequest").length,
+    msg: document.getElementById("small-features-body")?.textContent ?? "",
+  }));
+  assert(invalid.req === 0 && /positive number/.test(invalid.msg), `a non-positive size is refused with guidance (got ${JSON.stringify(invalid)})`);
+
+  await page.fill("#small-features-size", "5");
+  await page.evaluate(() => (window.__sent.length = 0));
+  await page.click("#small-features-check");
+  const req = await page.evaluate(() => (window.__sent ?? []).findLast((m) => m.type === "smallFeaturesRequest") ?? null);
+  assert(req !== null && req.sizeMax === 5 && typeof req.requestId === "string", `Find posts smallFeaturesRequest with sizeMax (got ${JSON.stringify(req)})`);
+  const report = {
+    requestedSizeMode: "explicit",
+    requestedSize: 5,
+    bboxDiagonal: 100,
+    thresholds: { holeDiameterLessThan: 5, filletRadiusLessThan: 5, smallFaceAreaLessThan: 25, shortEdgeLengthLessThan: 2.5 },
+    faceCount: 10,
+    edgeCount: 20,
+    counts: { hole: 2, fillet: 1, smallFace: 1, shortEdge: 3 },
+    reported: 2,
+    truncatedCandidates: 0,
+    candidateCount: 2,
+    warnings: [],
+    shortEdges: { count: 3, edgeIds: [], truncated: false, minLength: 0.5, maxLength: 1, totalLength: 2, threshold: 2.5 },
+    candidates: [
+      { id: "hole:face-10", kind: "hole", faceIds: ["face-10", "face-11"], edgeIds: [], solidIds: ["solid-0"], count: 2, characteristicSize: 4, sizeRatio: 1.25, estimatedElements: 1, diameter: 4, nearest: { designation: "M6", standard: "iso-metric-coarse", column: "tapDrill", delta: 0 } },
+      { id: "fillet:face-12", kind: "fillet", faceIds: ["face-12"], edgeIds: [], solidIds: ["solid-0"], count: 1, characteristicSize: 1, sizeRatio: 5, estimatedElements: 1, radius: 1 },
+    ],
+  };
+  await post(page, { type: "smallFeaturesResult", requestId: "stale", report });
+  await sleep(100);
+  assert(await page.evaluate(() => document.querySelectorAll("#small-features-body .small-feature-row").length === 0), "a stale reply is ignored");
+  await post(page, { type: "smallFeaturesResult", requestId: req.requestId, report });
+  await sleep(200);
+  const rows = await page.evaluate(() =>
+    Array.from(document.querySelectorAll("#small-features-body .small-feature-row")).map((r) => ({ kind: r.dataset.kind, text: r.textContent ?? "" }))
+  );
+  assert(rows.length === 2 && rows[0].kind === "hole" && rows[1].kind === "fillet", `ranked candidate rows render (got ${JSON.stringify(rows)})`);
+  assert(rows[0].text.includes("face-10, face-11") && rows[0].text.includes("nearest M6"), `the hole row shows its faces and nearest designation (got ${JSON.stringify(rows[0].text)})`);
+  assert(rows[1].text.includes("ratio 5× requested"), `the fillet row shows its size ratio (got ${JSON.stringify(rows[1].text)})`);
+  const summary = await page.evaluate(() => document.getElementById("small-features-body")?.textContent ?? "");
+  assert(summary.includes("holes 2") && summary.includes("fillets 1") && summary.includes("short edges 3"), `the summary lists per-kind counts (got ${JSON.stringify(summary)})`);
 });
 
 // ── Primitives panel (Tier 1 "Primitive-recognition panel") ───────────────

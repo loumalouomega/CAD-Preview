@@ -264,7 +264,14 @@ export function viewerBodyHtml(): string {
             <input id="clash-clearance" type="text" inputmode="decimal" autocomplete="off" placeholder="off" title="Optional, in mm: also report the exact gap and nearest points for pairs that do not overlap, and whether it is within this distance. Leave empty for overlap-only results." />
             <span class="clash-unit">mm</span>
           </div>
+          <div id="clash-interface-row">
+            <label for="clash-interface-tolerance">Interfaces ≤</label>
+            <input id="clash-interface-tolerance" type="text" inputmode="decimal" autocomplete="off" value="0.5" title="Face-to-face gap in mm for interface detection: coincident contacts plus near pairs up to this distance" />
+            <span class="clash-unit">mm</span>
+            <button id="clash-find-interfaces" title="Classify contact/interface face pairs between Parts: coincident-area, line, point-graze and near — read-only">Find interfaces</button>
+          </div>
           <div id="clash-results"></div>
+          <div id="clash-interfaces"></div>
         </div>
       </div>
       <div id="brep-health-panel" class="side-section" hidden>
@@ -278,6 +285,18 @@ export function viewerBodyHtml(): string {
           </div>
         </div>
         <div id="brep-health-body"></div>
+      </div>
+      <div id="small-features-panel" class="side-section" hidden>
+        <div id="small-features-header" class="panel-header">
+          <button class="panel-chevron" type="button" aria-expanded="true" title="Collapse section">${glyph("chevronDown")}</button>
+          <span class="panel-icon" aria-hidden="true">${glyph("search")}</span>
+          <span id="small-features-title" class="panel-title">Small features</span>
+          <div id="small-features-actions">
+            <label id="small-features-size-label" title="Requested mesh size for ranking (model units); leave empty to use bbox diagonal / 20"><input id="small-features-size" type="text" inputmode="decimal" autocomplete="off" placeholder="auto" size="4" /></label>
+            <button id="small-features-check" title="Read-only report: rank small holes/cylinders, torus fillets, small faces and short edges against the requested size — repairs/removes nothing">${icon("generate")} Find</button>
+          </div>
+        </div>
+        <div id="small-features-body"></div>
       </div>
       <div id="mesh-health-panel" class="side-section" hidden>
         <div id="mesh-health-header" class="panel-header">

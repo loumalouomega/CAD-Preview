@@ -294,7 +294,11 @@ pinned commit plus `scripts/build-deps.sh` / `scripts/build-wasm.sh`) and build
 instructions are at [openscad-wasm](https://github.com/loumalouomega/openscad-wasm).
 The user-installed `openscad` binary remains as a fallback for constructs the
 WASM path declines (`import()`/`surface()`, missing includes, over the staging
-caps).
+caps). The 3D-text tool `add_text` bundles **Barlow Regular** (Copyright 2017
+The Barlow Project Authors, <https://github.com/jpt/barlow>) under the **SIL
+Open Font License 1.1**, staged at `dist/fonts/Barlow-Regular.ttf` with its
+licence text at `dist/fonts/OFL.txt`; the font is separate data with no
+copyleft effect on the combined work.
 
 [`draco3d`](https://github.com/google/draco) (Google Draco, **Apache-2.0**; decodes `KHR_draco_mesh_compression` glTF) and [`meshoptimizer`](https://github.com/zeux/meshoptimizer) (**MIT**; decodes `EXT_meshopt_compression` glTF) are bundled for compressed glTF/GLB support. Apache-2.0 is compatible with the combined work's GPL-3.0-or-later (not with GPLv2, which is why this arrived with the relicense). The Draco decoder WebAssembly and its loader glue ship under `dist/draco/` beside the Apache-2.0 text (`dist/draco/LICENSE`); no modifications are made. Both decoders run only when a compressed file is opened.
 
@@ -309,6 +313,7 @@ caps).
 - **Draco** — Google. <https://github.com/google/draco>; **meshoptimizer** — A. Kapoulkine. <https://github.com/zeux/meshoptimizer>
 - **MMG** — MMG Consortium / MmgTools. <https://www.mmgtools.org>; WASM bindings: V. Mataix Ferrándiz. <https://github.com/loumalouomega/MMG-WASM>
 - **OpenSCAD** — The OpenSCAD Authors. <https://openscad.org>; WASM build: V. Mataix Ferrándiz. <https://github.com/loumalouomega/openscad-wasm>
+- **Barlow font** — The Barlow Project Authors. <https://github.com/jpt/barlow> (SIL Open Font License 1.1)
 
 </details>
 

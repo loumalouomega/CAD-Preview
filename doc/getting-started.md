@@ -35,7 +35,7 @@ CAD Preview contributes a few cross-document defaults under **CAD Preview** in V
 | `cadPreview.defaultMeshSizePreset` | `medium` | Seeds the FE Mesh panel's target size (Coarse/Medium/Fine) for a model with no saved mesh options yet |
 | `cadPreview.showGridAndAxesOnOpen` | `true` | Show the ground grid and axes helper when a model is opened |
 | `cadPreview.openscadBackend` | `auto` | Geometry engine for `.scad` evaluation: `auto` passes no flag, `cgal` / `manifold` pass `--backend=…` (Manifold needs a recent OpenSCAD). Headless twin: `OPENSCAD_BACKEND`. Unused when no `.scad` file is opened |
-| `cadPreview.openscadLibraryPaths` | `[]` | Extra OpenSCAD library folders (BOSL2, MCAD, …) prepended to `OPENSCADPATH` for the `.scad` conversion only. Absolute paths. Unused when no `.scad` file is opened |
+| `cadPreview.openscadLibraryPaths` | `[]` | Extra OpenSCAD library folders (BOSL2, MCAD, …) prepended to `OPENSCADPATH` for the `.scad` conversion only; each declared folder gets its own 256-file / 16 MB WASM staging budget (local includes keep 20 files / 1 MB). Absolute paths. Unused when no `.scad` file is opened |
 | `cadPreview.openscadBinary` | `openscad` | OpenSCAD binary used to convert `.scad` sources to `.csg` on open (resolved via PATH when bare). Wins over the `OPENSCAD_BINARY` environment variable, the headless (MCP server) escape hatch. Unused when no `.scad` file is opened |
 | `cadPreview.kernelTimeoutMinutes` | `5` | Watchdog for a single kernel job (load, mesh, export…): a job running longer is killed and the kernel worker respawned. Applies to newly opened documents |
 | `cadPreview.showStepColors` | `true` | Show the per-face colours a STEP file carries. Display-only and below Part colours; a face only takes a colour when its geometry (bbox centre + area) matches a coloured XCAF face, so a repositioned assembly component stays default-coloured rather than mis-coloured. Shown on an unedited document only — they clear once an edit is replayed (face ids renumber). Applied when a document is loaded |
@@ -142,10 +142,10 @@ Every section header reads chevron · icon · title, so a collapsed sidebar is s
 
 | Advanced ▸ | Sections |
 | --- | --- |
-| **Analysis** | Mass Properties, Clash, B-rep Health, Mesh Health, Surface Tools, Region fit, Primitives, Passages, Printability |
+| **Analysis** | Mass Properties, Clash, B-rep Health, Small features, Mesh Health, Surface Tools, Region fit, Primitives, Passages, Printability, Draft, Curvature, Sketch constraints, Sheet metal, Symmetry |
 | **Library** | Macros, Standard Parts |
 
-Advanced starts collapsed. Its header carries a badge counting how many of its nine sections apply to the current file (`7 of 9` on a STEP/IGES/BREP source; `5 of 9` on a native STL/OBJ/PLY/glTF source; `3 of 9` on a meshio-converted source), so you can tell whether opening it is worth the click without opening it. Each section inside keeps its own chevron and collapses independently, exactly as before — the group simply adds one more level.
+Advanced starts collapsed. Its header carries a badge counting how many of its sections apply to the current file (the B-rep source fixture shows `14 of 17`; source-gated sections are left out of the count), so you can tell whether opening it is worth the click without opening it. Each section inside keeps its own chevron and collapses independently, exactly as before — the group simply adds one more level.
 
 ### Collapsing Sidebar Sections
 
@@ -153,7 +153,7 @@ Every sidebar section — and the Advanced group itself — has a chevron at the
 
 The collapsed/expanded layout is remembered **per document**, in the same `<model>.view.json` sidecar that already stores the camera, display mode and clip plane, so reopening a file restores the sidebar exactly as you left it. Merely opening a document never creates that file — only an actual change does.
 
-Sections that don't apply to the current file (Clash, B-rep Health, Primitives and Passages are shown only for a STEP/IGES/BREP source, Surface Tools only for a STEP/IGES source, Printability for any source with host-measurable triangles (not 3MF, Collada, AMF, USD, VRML or FBX); Mesh Health and Region fit only for a native STL/OBJ/PLY/glTF source) are hidden entirely rather than collapsed, independently of this — the Advanced badge is what tells you how many were left out.
+Sections that don't apply to the current file (Clash, B-rep Health, Small features, Primitives and Passages are shown only for a STEP/IGES/BREP source, Surface Tools only for a STEP/IGES source, Printability for any source with host-measurable triangles (not 3MF, Collada, AMF, USD, VRML or FBX); Mesh Health and Region fit only for a native STL/OBJ/PLY/glTF source) are hidden entirely rather than collapsed, independently of this — the Advanced badge is what tells you how many were left out.
 
 ### Resizing the Sidebar
 
@@ -751,6 +751,8 @@ Parameters render grouped by their `[Group]` headers as number fields, checkboxe
 
 Two things happen for `.csg` / `.scad` documents without any action from you. **`color()` becomes Parts:** the first time a model that colours at least one solid is opened (and its Parts list is still empty), one Part per distinct colour appears — `Part red`, `Part #0080ff` — coloured to match and listing its solids, so Clash, the BOM and per-Part meshing work straight away; the status line says so, and an existing Parts list is never touched. A union of differently coloured children has no single colour and gets no Part (a warning names it), and while edit ops are replayed over the base no Parts are created, since their solid ids would shift. **Included files are watched:** a `.scad` that `use`s or `include`s another file (or `import()`s a mesh) reloads when *that* file changes, and an unchanged model is not re-evaluated by every panel and tool that needs its geometry.
 
+A `.scad` that `use`s a large declared library folder (e.g. BOSL2 in `cadPreview.openscadLibraryPaths`) is staged with a separate per-folder 256-file / 16 MB budget, so it can evaluate in the bundled WASM instead of falling back to the external binary; over-budget folders name their path and cap in the fallback reason. For text, the headless `add_text` tool renders `text()` to SVG outlines with the bundled Barlow (OFL) font and imports them through the same path as `import_svg`; it is deliberately headless (one bundled face, no font picker or text dialog), while the interactive route remains **File ▸ Import SVG…** with text outlined in a vector editor.
+
 The same first-open rule applies to STEP **layers and materials**: on an unedited STEP file with no Parts yet, one Part per layer appears (plus one per material for materialled solids on no layer), carrying the file's material density when its solids agree on one — so mass and BOM work straight away. Existing Parts lists are never touched, and a reopen never duplicates them.
 
 ### Generating an FE Mesh
@@ -852,6 +854,7 @@ The **Clash** panel (below Mass Properties, B-rep sources only) checks Parts aga
 1. Pick two Parts in the dropdowns and click **Check** for a pairwise result, or click **Check all** to test every Part with assigned solids against every other in one call.
 2. Each result row reads `A × B` → `overlap <volume>` or `no overlap`. Pairs the AABB pre-filter decided without a boolean carry an `AABB-screened` note; genuinely touching Parts (shared face, zero volume) correctly report no overlap. Volumes follow the **Units** dropdown like Mass Properties, live-rescaled on change.
 3. The optional **Clearance** field (in mm; empty = overlap only) turns on near-miss reporting: a pair that does not overlap then also shows its exact gap — `no overlap · clearance 0.1 mm · within limit` when the gap is at or under the value you typed, the gap alone when it is larger, and `no overlap · beyond clearance limit` for a pair the bounding-box pre-filter proved is farther away than that. Touching Parts report a clearance of 0. The gap follows the **Units** dropdown; the field itself is always millimetres. A value that is not a number ≥ 0 is refused with a message rather than ignored.
+4. The **Interfaces** row (tolerance in mm, default 0.5) and **Find interfaces** button classify face contacts between every Part with assigned solids — `coincident-area` (with exact contact area when computable), `line`, `point-graze` and `near` — over the exact edited B-rep; non-opposing face pairs are counted and ignored, and hitting the face-pair budget marks the result partial. Each row names the two Parts/faces, gap, kind and area, and **Create Parts** adds two Parts on the two faces with `contact-primary` / `contact-secondary` roles, ready for contact authoring. This is the interactive counterpart of `find_interfaces`.
 
 Results are session-only and clear on every model rebuild, since re-tessellation may renumber the ids they name.
 
@@ -906,6 +909,10 @@ The **Passages** panel (below Primitives, B-rep sources only) is a pre-meshing c
 - a **slot** between two parallel flat faces facing each other — width is their distance, and they must genuinely overlap.
 
 Only gaps of empty space count — the two faces of a wall are never reported. Each row shows the width, roughly how many cells the current size puts across it (from the smallest Part size on either face, else the FE Mesh global size) and the size that would give your target; hovering a row highlights both faces. Under-resolved rows (warning colour) offer **Apply local size**, which creates or updates a Part named `Passage face-A/face-B` on the two faces with that mesh size — an ordinary Part, so it persists, rebinds, and shows in FE Mesh › Part sizes. These are estimates; generate a mesh to confirm. Headless: `analyze_passages`, then `set_part`.
+
+### Small features
+
+The **Small features** panel (Advanced ▸ Analysis, B-rep sources only) is the read-only counterpart of the `find_small_features` MCP tool. Enter a requested mesh size (model units; leave empty for the bounding-box diagonal / 20) and click **Find**. It ranks cylindrical/hole rows (same grouping as the hole table), small torus fillets, small faces (area under the requested size squared) and short edges (length under half the requested size) by how much smaller they are than the requested size; each row reports its ids, characteristic size, size ratio and a transparent geometric element-count proxy (area / size², minimum 1), not a measured mesh cost. Hover a row to highlight its faces/edges. Nothing is repaired or removed — `defeature` still takes faces you pick explicitly.
 
 ### Printability
 
