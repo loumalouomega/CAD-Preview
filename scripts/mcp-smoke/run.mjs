@@ -8697,6 +8697,44 @@ try {
     ops: [{ op: "flipNormals" }, { op: "offsetSurface", distance: 0.5 }, { op: "clip", origin: [0, 0, 0.5], normal: [0, 0, 1] }, { op: "thicken", distance: 0.1 }],
   });
   assert(m200Ops.steps.length === 4 && m200Ops.steps.every((st) => st.applied === true), `transform_mesh runs flipNormals, offsetSurface, clip and thicken (got ${JSON.stringify(m200Ops.steps)})`);
+  // meshio++ 21 scan cleanup through the same transform_mesh executor: denoiseSurface moves the
+  // 8 cube vertices; filterPoints turns the surface into a point cloud (warned, cells dropped);
+  // subsamplePoints keeps the requested farthest-spread subset and records original ids.
+  const m21Denoise = await call("transform_mesh", {
+    path: m181Vtk, outputPath: path.join(dir, "m2100-denoise.vtu"),
+    ops: [{ op: "denoiseSurface", method: "bilateral", vertexIterations: 1 }],
+  });
+  assert(
+    m21Denoise.steps.length === 1 && m21Denoise.steps[0].applied === true && /bilateral: moved 8 node\(s\)/.test(m21Denoise.steps[0].detail),
+    `transform_mesh runs denoiseSurface on the cube (got ${JSON.stringify(m21Denoise.steps)})`
+  );
+  const m21Filter = await call("transform_mesh", {
+    path: m181Vtk, outputPath: path.join(dir, "m2100-filter.vtu"),
+    ops: [{ op: "filterPoints", voxelSize: 1 }],
+  });
+  assert(
+    m21Filter.steps.length === 1 && m21Filter.steps[0].applied === true && /point cloud: removed 0 point\(s\).*kept 8/.test(m21Filter.steps[0].detail) &&
+      m21Filter.warnings.some((w) => /filterPoints: 12 cell\(s\) dropped: the result is a point cloud/.test(w)),
+    `transform_mesh filterPoints keeps all 8 voxel-distinct cube points and warns that cells were dropped (got ${JSON.stringify({ steps: m21Filter.steps, warnings: m21Filter.warnings })})`
+  );
+  const m21Subsample = await call("transform_mesh", {
+    path: m181Vtk, outputPath: path.join(dir, "m2100-subsample.vtu"),
+    ops: [{ op: "subsamplePoints", count: 8, method: "farthest", recordIds: true }],
+  });
+  assert(
+    m21Subsample.steps.length === 1 && m21Subsample.steps[0].applied === true &&
+      /kept 8 point\(s\) \(farthest\), original ids in point data "budget:original_point_id"/.test(m21Subsample.steps[0].detail),
+    `transform_mesh subsamplePoints keeps 8 farthest points and records original ids (got ${JSON.stringify(m21Subsample.steps)})`
+  );
+  // A step that cannot run is reported and skipped, never silent.
+  const m21Bad = await call("transform_mesh", {
+    path: m181Vtk, outputPath: path.join(dir, "m2100-bad.vtu"),
+    ops: [{ op: "subsamplePoints", count: 99, method: "farthest" }],
+  });
+  assert(
+    m21Bad.steps[0].applied === false && /count is 99 but only 8 points are available/.test(m21Bad.steps[0].detail),
+    `transform_mesh reports an impossible subsample count instead of silently returning fewer points (got ${JSON.stringify(m21Bad.steps)})`
+  );
 
   const ocmHexMsh = path.join(dir, "octreemesh-block-hex.msh");
   await call("export_mesh", { path: octreeBlock, format: "msh", outputPath: ocmHexMsh, options: { ...ocmOpts, octreeMeshOutput: "hex" } });
