@@ -13,10 +13,14 @@ describe("validateSketchConstraints", () => {
       { kind: "distanceY", a: { op: 1, at: "start" }, b: { op: 1, at: "end" }, value: -6 },
       { kind: "distance", a: { op: 0, at: "start" }, b: { op: 1, at: "start" }, value: 3.5 },
       { kind: "equalLength", a: { op: 0 }, b: { op: 2 } },
+      { kind: "parallel", a: { op: 0 }, b: { op: 2 } },
+      { kind: "perpendicular", a: { op: 0 }, b: { op: 3 } },
+      { kind: "angle", a: { op: 0 }, b: { op: 2 }, value: 45 },
+      { kind: "pointOnLine", point: { op: 1, at: "position" }, line: { op: 0 } },
       { kind: "fixed", at: { op: 0, at: "position" } },
     ];
     const out = validateSketchConstraints(raw)!;
-    expect(out).toHaveLength(10);
+    expect(out).toHaveLength(14);
     expect(out[0]).toEqual({ kind: "coincident", a: { op: 0, at: "end" }, b: { op: 1, at: "start" } });
     expect(out[7]).toEqual({ kind: "distance", a: { op: 0, at: "start" }, b: { op: 1, at: "start" }, value: 3.5 });
   });
@@ -53,5 +57,18 @@ describe("describeSketchConstraint", () => {
     expect(describeSketchConstraint({ kind: "distanceX", a: { op: 0, at: "start" }, b: { op: 0, at: "end" }, value: 10 })).toBe("Δx op0.start→op0.end = 10");
     expect(describeSketchConstraint({ kind: "fixed", at: { op: 3, at: "position" } })).toBe("fixed op3.position");
     expect(describeSketchConstraint({ kind: "equalLength", a: { op: 0 }, b: { op: 2 } })).toBe("length op0 = op2");
+    expect(describeSketchConstraint({ kind: "parallel", a: { op: 0 }, b: { op: 2 } })).toBe("parallel op0 ∥ op2");
+    expect(describeSketchConstraint({ kind: "perpendicular", a: { op: 0 }, b: { op: 2 } })).toBe("perpendicular op0 ⊥ op2");
+    expect(describeSketchConstraint({ kind: "angle", a: { op: 0 }, b: { op: 2 }, value: 45 })).toBe("angle op0–op2 = 45°");
+    expect(describeSketchConstraint({ kind: "pointOnLine", point: { op: 1, at: "position" }, line: { op: 0 } })).toBe("point op1.position on op0");
+  });
+
+  it("drops a malformed angle or pointOnLine individually", () => {
+    const out = validateSketchConstraints([
+      { kind: "angle", a: { op: 0 }, b: { op: 1 }, value: "45" },
+      { kind: "pointOnLine", point: { op: 0, at: "middle" }, line: { op: 1 } },
+      { kind: "parallel", a: { op: 0 }, b: { op: 1 } },
+    ]);
+    expect(out).toEqual([{ kind: "parallel", a: { op: 0 }, b: { op: 1 } }]);
   });
 });

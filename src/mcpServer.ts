@@ -29,6 +29,7 @@ import * as path from "path";
 import { randomUUID } from "node:crypto";
 import { summarizeZodParam, type RegisteredToolMeta } from "./docRefGenerator";
 import { McpServer, ResourceTemplate } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { readPreviewPage, listPreviewPages } from "./mcpAppPreview";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import type { RequestHandlerExtra } from "@modelcontextprotocol/sdk/shared/protocol.js";
 import type { ServerRequest, ServerNotification } from "@modelcontextprotocol/sdk/types.js";
@@ -78,6 +79,7 @@ import {
   selectEntitiesTool,
   synthesizeSelectorTool,
   renderSnapshotTool,
+  showPreviewTool,
   renderOpsPrefixTool,
   hitTestTool,
   screenshotShapeTool,
@@ -95,6 +97,7 @@ import {
   compareModelsTool,
   checkMeshHealthTool,
   checkBrepHealthTool,
+  rebuildBrepFromSurfaceTool,
   recognizePrimitivesTool,
   decomposeToPrimitivesTool,
   fitMeshRegionTool,
@@ -322,6 +325,7 @@ export const MCP_WRITE_TOOLS: ReadonlySet<string> = new Set([
   "extract_flow_volume",
   "repair_mesh",
   "fit_mesh_to_cad",
+  "rebuild_brep_from_surface",
   "mesh_cad_surface",
   "iga_refine",
   "decompose_to_primitives",
@@ -466,8 +470,33 @@ server.registerResource(
   }
 );
 
+server.registerResource(
+  "preview",
+  new ResourceTemplate("ui://cad-preview/preview/{id}", {
+    list: async () => ({
+      resources: listPreviewPages().map((p) => ({
+        uri: p.uri,
+        name: `preview-${p.id}`,
+        description: `CAD Preview inline 3D preview (${p.bytes} bytes)`,
+        mimeType: "text/html",
+      })),
+    }),
+  }),
+  {
+    title: "CAD Preview inline 3D preview",
+    description: "Self-contained HTML page with a quantised mesh and minimal WebGL viewer, linked from show_preview's tool result via _meta['ui/resourceUri'].",
+    mimeType: "text/html",
+  },
+  async (uri, { id }) => {
+    const key = Array.isArray(id) ? id[0] : String(id ?? "");
+    const html = readPreviewPage(key);
+    if (!html) throw new Error(`Unknown or expired preview resource: ${uri.href} — call show_preview again to rebuild it.`);
+    return { contents: [{ uri: uri.href, mimeType: "text/html", text: html }] };
+  }
+);
+
 type ToolContent = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
-type ToolResult = { content: ToolContent[]; isError?: boolean };
+type ToolResult = { content: ToolContent[]; isError?: boolean; _meta?: Record<string, unknown> };
 
 /** A tool result may carry `images` (base64 PNGs) alongside its JSON facts —
  * `render_snapshot` is the only producer today, but this is general-purpose:
@@ -508,15 +537,28 @@ function wrap<A>(
     try {
       const job: JobOptions = { owner: `mcp-${String(extra?.requestId ?? "local")}`, signal: extra?.signal };
       const result = await jobScope.run(job, () => handler(args, onProgress));
+      // Optional internal `_mcpMeta` field: lifted onto the MCP tool-result
+      // `_meta` object (MCP Apps' `ui/resourceUri` link) and stripped from
+      // the JSON text payload.
+      const rawMeta =
+        typeof result === "object" && result !== null && typeof (result as { _mcpMeta?: unknown })._mcpMeta === "object" && (result as { _mcpMeta?: unknown })._mcpMeta !== null
+          ? ((result as { _mcpMeta: Record<string, unknown> })._mcpMeta)
+          : undefined;
+      let cleanResult = result;
+      if (rawMeta) {
+        const { _mcpMeta: _lifted, ...rest } = result as Record<string, unknown>;
+        void _lifted;
+        cleanResult = rest;
+      }
       const content: ToolContent[] = [];
-      if (hasImages(result)) {
-        const { images, ...rest } = result;
+      if (hasImages(cleanResult)) {
+        const { images, ...rest } = cleanResult;
         content.push({ type: "text", text: JSON.stringify({ ...rest, images: images?.map((i) => ({ label: i.label, mimeType: i.mimeType })) }, null, 2) });
         for (const img of images ?? []) content.push({ type: "image", data: img.dataBase64, mimeType: img.mimeType });
       } else {
-        content.push({ type: "text", text: JSON.stringify(result, null, 2) });
+        content.push({ type: "text", text: JSON.stringify(cleanResult, null, 2) });
       }
-      return { content };
+      return rawMeta ? { content, _meta: rawMeta } : { content };
     } catch (err) {
       // Coded failure: original message first, `structuredContent` carries
       // {code, message, hint?, retryable} (src/mcpErrors.ts).
@@ -939,6 +981,20 @@ server.registerTool(
       roleGlyphs?: boolean;
     }) => renderSnapshotTool(ctx, args)
   )
+);
+
+server.registerTool(
+  "show_preview",
+  {
+    description:
+      "Inline interactive 3D preview as an MCP App resource: builds a self-contained ui://cad-preview/preview/{id} HTML page from the edited model's quantised triangles (u16 positions relative to its bbox + u16/u32 indices, base64) with a minimal WebGL viewer (drag orbits, wheel zooms, double-click resets), and returns its URI in the tool result's `_meta['ui/resourceUri']` for hosts that render MCP Apps inline. Offered BESIDE render_snapshot (PNGs stay the answer an agent can look at): does NOT need Playwright/Chromium unless the page exceeds maxPageBytes (default 2,000,000 bytes) or the model exceeds 200,000 triangles, in which case it falls back to render_snapshot's PNG images with a warning (and reports supported:false if that fallback is also unavailable). B-rep sources only in this slice. Facts reported: resourceUri, pageBytes, triangleCount, vertexCount, quantStep (mm along the largest axis), tessellation {quality, deflections, triangleCount}. Preview only — use inspect/measure/measure_exact for exact geometry.",
+    inputSchema: {
+      path: modelPath,
+      tessellationQuality: z.string().optional().describe("B-rep tessellation density: draft | standard | fine (default standard); an unrecognized value warns and falls back."),
+      maxPageBytes: z.number().optional().describe("Page-size ceiling in bytes (default 2,000,000; minimum 1024): a larger page falls back to render_snapshot PNGs."),
+    },
+  },
+  wrap((args: { path: string; tessellationQuality?: string; maxPageBytes?: number }) => showPreviewTool(ctx, args))
 );
 
 server.registerTool(
@@ -1546,6 +1602,24 @@ server.registerTool(
 );
 
 server.registerTool(
+  "rebuild_brep_from_surface",
+  {
+    description:
+      "B-rep repair by refit (one-shot export to a NEW STEP file). A dirty or invalid B-rep source (STEP/IGES/BREP/CSG/SCAD, with its pending edit ops replayed) is tessellated to a fine skin on host OCCT, healed into a watertight/manifold triangle surface by fTetWild (repair_mesh's engine), then refitted into a solid by meshio++ fitCad with the full artifact's OpenCASCADE sewn check — written as a NEW AP214 STEP file at outputPath (must differ from the source; never overwrites it). Returns facts: baseline and rebuilt BRepCheck reports, fTetWild node/element counts, fitCad's valid/volume/volumeRatio/maxDeviation/faceDeviation and face counts (plane/cylinder/cone/sphere/torus/bspline/faceted), plus volumeRatioWithinHalfPercent. Honest limitation: fTetWild re-triangulates without the source face boundaries, so a dirty model rebuilds mostly as faceted triangles plus freeform B-splines (daratech.stp: 2912 faces vs 175 source faces; max deviation 2.06 mm, volume within 0.1 %), never as analytic faces; an open shell that heals non-manifold is refused by fitCad's own message. Mesh sources return supported:false (use fit_mesh_to_cad/repair_mesh). Slow: budget seconds to minutes.",
+    inputSchema: {
+      path: modelPath,
+      outputPath: z.string().describe("Absolute path to write the rebuilt STEP file to (must not be the source path)"),
+      refineSegmentation: z.boolean().optional().describe("Refine patches by variational shape approximation inside fitCad first (default false; slower, reduces faceted area)"),
+      refineTolerance: z.number().optional().describe("Refinement tolerance as a fraction of the bbox diagonal, only with refineSegmentation: true (e.g. 0.002)"),
+      cadTolerance: z.number().optional().describe("Largest distance an analytic face may lie from the skin (≤ 0 is automatic)"),
+      maxDemotionRounds: z.number().int().optional().describe("Rounds of demoting failed faces before every patch is faceted (default 8)"),
+    },
+  },
+  wrap((args: { path: string; outputPath: string; refineSegmentation?: boolean; refineTolerance?: number; cadTolerance?: number; maxDemotionRounds?: number }) =>
+    rebuildBrepFromSurfaceTool(ctx, args))
+);
+
+server.registerTool(
   "recognize_primitives",
   {
     description:
@@ -2077,7 +2151,7 @@ server.registerTool(
   "apply_edit_ops",
   {
     description:
-      "Validate and append edit operations to the model's op stack (persisted to <model>.edits.json — this call never writes the CAD file itself; the VS Code extension replays the same sidecar. Use save_model separately to bake the tail into the source). Returns a per-op accept/reject report and, for B-rep sources, the post-replay entity inventory (topology-changing ops renumber face/edge ids). Use dryRun to validate without persisting. Optional `sketchConstraints` replaces the sidecar's sketch constraint list (roadmap 6.4 Phase 1; indices are into the FULL op list — kinds: coincident/horizontal/vertical/horizontalPoints/verticalPoints/distanceX/distanceY/distance ({kind,a:{op,at},b:{op,at},value}), equalLength ({kind,a:{op},b:{op}}), fixed ({kind,at:{op,at}}); `at` is start/end for addLine, position for addPoint) — solve them with solve_sketch. Omit to keep the stored list; pass [] to clear.",
+      "Validate and append edit operations to the model's op stack (persisted to <model>.edits.json — this call never writes the CAD file itself; the VS Code extension replays the same sidecar. Use save_model separately to bake the tail into the source). Returns a per-op accept/reject report and, for B-rep sources, the post-replay entity inventory (topology-changing ops renumber face/edge ids). Use dryRun to validate without persisting. Optional `sketchConstraints` replaces the sidecar's sketch constraint list (roadmap 6.4 Phase 1 + Phase 2 slice; indices are into the FULL op list — kinds: coincident/horizontal/vertical/horizontalPoints/verticalPoints/distanceX/distanceY/distance ({kind,a:{op,at},b:{op,at},value}), equalLength/parallel/perpendicular ({kind,a:{op},b:{op}}), angle ({kind,a:{op},b:{op},value} in degrees), pointOnLine ({kind,point:{op,at},line:{op}}), fixed ({kind,at:{op,at}}); `at` is start/end for addLine, position for addPoint) — solve them with solve_sketch. Omit to keep the stored list; pass [] to clear.",
     inputSchema: { path: modelPath, ops: rawOps, dryRun: z.boolean().optional(), sketchConstraints: z.array(z.looseObject({})).optional() },
   },
   wrap((args: { path: string; ops: Array<Record<string, unknown>>; dryRun?: boolean; sketchConstraints?: Array<Record<string, unknown>> }) => applyEditOps(ctx, args))
@@ -2450,7 +2524,7 @@ server.registerTool(
   "set_part",
   {
     description:
-      "Create, update, or remove a named part (FEM sub-model-part) grouping entity ids from load_model's inventory. Parts drive per-part colours, Gmsh physical groups in mesh exports (B-rep sources), optional per-part meshSize refinement (a flat size confined to the part's own entities), and optional meshGrading (a distance-graded size AROUND the part — sizeAtWall within distNear, growing to sizeFar at distFar; B-rep sources only, same as physical groups and meshSize), and optional meshStructured (transfinite node count per meshed edge for an exact mapped grid on regular regions; B-rep sources only), and optional meshSwept (hexahedral layers swept from the part's source face along its prism direction; 3-D meshes, B-rep only), and optional meshBoundaryLayer (an anisotropic boundary layer along the part's edge-N walls: wallSize, growthRatio, thickness, quads; 2-D meshes only). Optional density (g/cm3) or material name gives the part a mass: generate_bom adds Density/Mass columns and a total, get_mass_properties on a solid-N inside the part reports massGrams; a part with no density is reported as missing, never zero. Omitted fields keep their current values; meshSize/meshGrading/meshStructured/meshBoundaryLayer/density: null clears them. Optional selector stores a re-executable SelectorQuery beside the raw surfaces cache (same shape resolve_selector takes) — the host re-resolves it against the current op list and overwrites surfaces on an oracle-clean result; null clears a stored one. A scene selector with a box/plane/radius filter is a rule-defined Part: its surfaces are re-evaluated after every edit (not rebound), and a change is reported as \"Part X: rule re-evaluated — N faces added, M lost\".",
+      "Create, update, or remove a named part (FEM sub-model-part) grouping entity ids from load_model's inventory. Parts drive per-part colours, Gmsh physical groups in mesh exports (B-rep sources), optional per-part meshSize refinement (a flat size confined to the part's own entities), and optional meshGrading (a distance-graded size AROUND the part — sizeAtWall within distNear, growing to sizeFar at distFar; B-rep sources only, same as physical groups and meshSize), and optional meshStructured (transfinite node count per meshed edge for an exact mapped grid on regular regions, optional grading coefficient for non-uniform spacing; B-rep sources only), and optional meshSwept (hexahedral layers swept from the part's source face along its prism direction; 3-D meshes, B-rep only), and optional meshBoundaryLayer (an anisotropic boundary layer along the part's edge-N walls: wallSize, growthRatio, thickness, quads; 2-D meshes only). Optional density (g/cm3) or material name gives the part a mass: generate_bom adds Density/Mass columns and a total, get_mass_properties on a solid-N inside the part reports massGrams; a part with no density is reported as missing, never zero. Omitted fields keep their current values; meshSize/meshGrading/meshStructured/meshBoundaryLayer/density: null clears them. Optional selector stores a re-executable SelectorQuery beside the raw surfaces cache (same shape resolve_selector takes) — the host re-resolves it against the current op list and overwrites surfaces on an oracle-clean result; null clears a stored one. A scene selector with a box/plane/radius filter is a rule-defined Part: its surfaces are re-evaluated after every edit (not rebound), and a change is reported as \"Part X: rule re-evaluated — N faces added, M lost\".",
     inputSchema: {
       path: modelPath,
       name: z.string().describe("Part name (the upsert key)"),
@@ -2483,10 +2557,11 @@ server.registerTool(
       meshStructured: z
         .object({
           divisions: z.number().describe("Nodes per meshed edge of this part's entities (integer >= 2)"),
+          grading: z.number().optional().describe("Optional non-uniform edge grading: Gmsh Progression coefficient (> 0, not 1; omitted = uniform)"),
         })
         .nullable()
         .optional()
-        .describe("Structured (transfinite) meshing for this part — exact mapped grid on regular regions; B-rep sources only; null clears"),
+        .describe("Structured (transfinite) meshing for this part — exact mapped grid on regular regions, optionally graded along every edge; B-rep sources only; null clears"),
       meshSwept: z
         .object({
           layers: z.number().describe("Hexahedral layers along the sweep direction (integer >= 1)"),
@@ -2523,7 +2598,7 @@ server.registerTool(
       role?: import("./protocol").PartRole | null;
       axes?: string | null;
       meshGrading?: { sizeAtWall: number; sizeFar: number; distNear: number; distFar: number } | null;
-      meshStructured?: { divisions: number } | null;
+      meshStructured?: { divisions: number; grading?: number } | null;
       meshBoundaryLayer?: { wallSize: number; growthRatio: number; thickness: number; quads?: boolean } | null;
       selector?: unknown;
     }) => setPart(args)
@@ -2787,7 +2862,7 @@ server.registerTool(
   "solve_sketch",
   {
     description:
-      "Solve the model's sketch constraints (roadmap 'Constrained 2D sketches', Phase 1) over its sketched ops (addLine/addPoint points) with FreeCAD's PlaneGCS, in the kernel worker. Reports facts: solver status (0 success, 1 converged, 2 failed, 3 invalid), degrees of freedom, fully-constrained flag, and the conflicting/redundant/partially-redundant constraint indices named by description — the verdict is yours. On a clean solve the solved coordinates are written back into the ops' own numeric fields and persisted to the edits sidecar (applied:true); a conflicting sketch is reported and left untouched; an expression-bound field counts as fixed and is never overwritten. Constraints come from the `constraints` parameter when supplied (kinds: coincident/horizontal/vertical/horizontalPoints/verticalPoints/distanceX/distanceY/distance ({kind,a:{op,at},b:{op,at},value}), equalLength ({kind,a:{op},b:{op}}), fixed ({kind,at:{op,at}}); `op` indexes the FULL op list, `at` is start/end for addLine, position for addPoint), else from the sidecar list carried by apply_edit_ops. Phase 1 is XY-planar: referenced points must share one Z, else supported:false with the reason. dryRun reports without persisting. Writes the edits sidecar only — never the CAD source (pass expectedRevision like other edits writes).",
+      "Solve the model's sketch constraints (roadmap 'Constrained 2D sketches', Phase 1 + Phase 2 slice) over its sketched ops (addLine/addPoint points) with FreeCAD's PlaneGCS, in the kernel worker. Reports facts: solver status (0 success, 1 converged, 2 failed, 3 invalid), degrees of freedom, fully-constrained flag, `planeMode` ('xy' when all referenced points share one Z, 'plane' for a derived plane-local frame on a tilted coplanar sketch), and the conflicting/redundant/partially-redundant constraint indices named by description — the verdict is yours. On a clean solve the solved coordinates are written back into the ops' own numeric fields and persisted to the edits sidecar (applied:true); a conflicting sketch is reported and left untouched; an expression-bound field counts as fixed and is never overwritten. Constraints come from the `constraints` parameter when supplied (kinds: coincident/horizontal/vertical/horizontalPoints/verticalPoints/distanceX/distanceY/distance ({kind,a:{op,at},b:{op,at},value}), equalLength/parallel/perpendicular ({kind,a:{op},b:{op}}), angle ({kind,a:{op},b:{op},value} in degrees), pointOnLine ({kind,point:{op,at},line:{op}}), fixed ({kind,at:{op,at}}); `op` indexes the FULL op list, `at` is start/end for addLine, position for addPoint), else from the sidecar list carried by apply_edit_ops. Non-identical Z still solves when the points are coplanar: plane-local u is world +X projected onto the fitted plane (world +Y when the normal is parallel to +X), v = n x u with the normal sign chosen so v points toward +Z where possible, and horizontal/vertical/distanceX/distanceY/angle mean that local frame; non-coplanar or collinear point sets return supported:false with the reason. dryRun reports without persisting. Writes the edits sidecar only — never the CAD source (pass expectedRevision like other edits writes).",
     inputSchema: {
       path: modelPath,
       constraints: z.array(z.looseObject({})).optional().describe("Constraint list to solve instead of the sidecar's (validated like ops; malformed entries dropped and reported)"),

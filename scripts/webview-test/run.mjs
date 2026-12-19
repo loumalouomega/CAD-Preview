@@ -165,7 +165,12 @@ async function pickCentreIntoNewPart(page) {
 // Each is { name, run(page) }. A fresh page per case (capture.mjs's own
 // convention) so one case's UI state can never leak into the next.
 const CASES = [];
-const test = (name, run) => CASES.push({ name, run });
+// Optional development filter: CAD_PREVIEW_WEBVIEW_FILTER=<substring> runs only
+// matching test titles (unset in CI, where every case runs).
+const CASE_FILTER = process.env.CAD_PREVIEW_WEBVIEW_FILTER ?? "";
+const test = (name, run) => {
+  if (CASE_FILTER === "" || name.includes(CASE_FILTER)) CASES.push({ name, run });
+};
 
 /**
  * A. Bootstrap. The webview posts `ready` and mounts a canvas. `openHarness`
@@ -254,7 +259,9 @@ test("form state: no FE Mesh <select> is left with an unresolved value", async (
       // presets" placeholder (value "") is a real third state — "nothing to
       // pick yet" — not a stale-fixture blank like the Engine case above.
       // Apply/Delete stay disabled/hidden until a real preset arrives.
-      .filter((s) => s.id !== "meshing-preset-select")
+      // The Physics size picker is a one-shot action preset: it deliberately
+      // shows "Choose a level…" (value "") and resets to it after applying.
+      .filter((s) => s.id !== "meshing-preset-select" && s.id !== "meshing-physics-size")
       .filter((s) => s.options.length > 0 && s.value === "")
       .map((s) => s.id || s.previousElementSibling?.textContent || "(unlabelled)")
   );
@@ -7056,11 +7063,17 @@ test("brep health: Check posts a request; the reply renders named statuses; a st
   await openAdvanced(page);
   const shown = await page.evaluate(() => document.getElementById("brep-health-panel")?.offsetParent !== null);
   assert(shown, "the B-rep Health section is genuinely rendered for a B-rep source");
+  assert(await page.evaluate(() => document.getElementById("brep-health-rebuild")?.offsetParent !== null), "the Rebuild valid solid… button is rendered beside Check");
+  await page.evaluate(() => (window.__sent.length = 0));
+  await page.click("#brep-health-rebuild");
+  assert(await page.evaluate(() => (window.__sent ?? []).some((m) => m.type === "rebuildBrepButtonClicked")), "Rebuild valid solid… posts rebuildBrepButtonClicked (host owns the save dialog and refit)");
+  await page.evaluate(() => (window.__sent.length = 0));
   await page.click("#brep-health-check");
   const req = await page.evaluate(() => (window.__sent ?? []).filter((m) => m.type === "brepHealthRequest").at(-1) ?? null);
   assert(req !== null && typeof req.requestId === "string", `Check posts a brepHealthRequest (got ${JSON.stringify(req)})`);
   const busy = await page.evaluate(() => document.getElementById("brep-health-check").disabled);
   assert(busy, "Check disables while a request is in flight");
+  assert(await page.evaluate(() => document.getElementById("brep-health-rebuild").disabled), "Rebuild also disables while a Check request is in flight");
   await page.evaluate(([report]) => window.postMessage({ type: "brepHealthResult", requestId: "stale", report }, "*"), [BREP_HEALTH_REPORT]);
   await sleep(150);
   const stale = await page.evaluate(() => document.getElementById("brep-health-body")?.textContent ?? "");
@@ -11511,6 +11524,73 @@ test("FE Mesh Part sizes: Struct toggle expands, commits divisions, rejects, and
     return p ? p.meshStructured : "no-such-part";
   });
   assert(clearedStruct == null, `clearing the field removes the structuring (got ${JSON.stringify(clearedStruct)})`);
+
+  // Optional non-uniform edge grading: Divisions + Grading commits both, a
+  // grading alone is refused inline, and clearing both removes the struct.
+  const setStruct = (divs, grad) =>
+    page.evaluate(([d, g]) => {
+      const row = [...document.querySelectorAll("#meshing-part-sizes .meshing-part-row")][0].querySelector(".meshing-part-struct-toggle");
+      const structRow = row.closest(".meshing-part-row").nextElementSibling.nextElementSibling;
+      const inputs = structRow.querySelectorAll("input");
+      inputs[0].value = d;
+      inputs[1].value = g;
+      inputs[1].dispatchEvent(new Event("change", { bubbles: true }));
+    }, [divs, grad]);
+  await page.evaluate(() => (window.__sent.length = 0));
+  await setStruct("6", "1.5");
+  await sleep(150);
+  const graded = await page.evaluate(() => {
+    const parts = (window.__sent || []).findLast((x) => x.type === "partsChanged")?.parts ?? [];
+    const firstName = [...document.querySelectorAll("#meshing-part-sizes .meshing-part-row")][0].querySelector(".meshing-part-name")?.textContent;
+    return parts.find((p) => p.name === firstName)?.meshStructured ?? null;
+  });
+  assert(graded?.divisions === 6 && graded?.grading === 1.5, `Grading commits with divisions (got ${JSON.stringify(graded)})`);
+  await page.evaluate(() => (window.__sent.length = 0));
+  await setStruct("", "1.5");
+  await sleep(150);
+  const gradOnly = await page.evaluate(() => {
+    const row = [...document.querySelectorAll("#meshing-part-sizes .meshing-part-row")][0].querySelector(".meshing-part-struct-toggle");
+    const structRow = row.closest(".meshing-part-row").nextElementSibling.nextElementSibling;
+    return { posted: (window.__sent || []).some((x) => x.type === "partsChanged"), error: structRow.querySelector(".meshing-part-grading-error")?.textContent ?? "" };
+  });
+  assert(!gradOnly.posted && /Divisions are required/.test(gradOnly.error), "grading without divisions is refused inline");
+  await setStruct("", "");
+  await sleep(150);
+});
+
+test("FE Mesh: the physics size ladder posts model-relative sizes (flow halves them), and Curvature elements posts", async (page) => {
+  await populate(page);
+  const lastOptions = () => page.evaluate(() => (window.__sent ?? []).filter((m) => m.type === "meshingChanged").at(-1)?.options ?? null);
+  const choose = (value) => page.evaluate((v) => {
+    const s = document.getElementById("meshing-physics-size");
+    s.value = v;
+    s.dispatchEvent(new Event("change", { bubbles: true }));
+  }, value);
+  await page.evaluate(() => (window.__sent.length = 0));
+  await choose("general:normal");
+  const normal = (await lastOptions())?.sizeMax;
+  assert(typeof normal === "number" && normal > 0, `choosing Normal posts a positive Size max (got ${normal})`);
+  assert(await page.evaluate(() => document.getElementById("meshing-physics-size").value === ""), "the select resets to its placeholder after applying");
+  await choose("flow:normal");
+  const flow = (await lastOptions())?.sizeMax;
+  assert(Math.abs(flow - normal / 2) < 1e-9, `Flow halves the Normal size (${normal} → ${flow})`);
+  await choose("general:fine");
+  const fine = (await lastOptions())?.sizeMax;
+  assert(Math.abs(normal / fine - 1.5) < 1e-9, `Fine is one 1.5× ladder step from Normal (${normal} / ${fine})`);
+
+  await page.evaluate(() => (window.__sent.length = 0));
+  await page.evaluate(() => {
+    const el = document.getElementById("meshing-curvature-elements");
+    el.value = "21";
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  assert((await lastOptions())?.curvatureElements === 21, `Curvature elements posts 21 (got ${JSON.stringify(await lastOptions())})`);
+  await page.evaluate(() => {
+    const el = document.getElementById("meshing-curvature-elements");
+    el.value = "";
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  assert(!(await lastOptions())?.curvatureElements, "clearing Curvature elements omits the option");
 });
 
 test("FE Mesh Part sizes: Layer toggle (edge parts only) expands, commits a boundary layer with its plan, rejects, and clears", async (page) => {
@@ -12260,6 +12340,46 @@ test("toolbar: sidebar-sized type and line glyphs on the buttons", async (page) 
 /**
  * Chrome redesign, pass 5 — the last gaps to the mockup. Rendered state, not class names.
  */
+test("glyphs: line glyphs inherit the theme text colour in dark, light and both high-contrast themes", async (page) => {
+  await populate(page);
+  await openAdvanced(page);
+  const read = () =>
+    page.evaluate(() => {
+      const one = (sel) => {
+        const svg = document.querySelector(sel);
+        const mark = svg?.querySelector("path, circle, rect");
+        const host = svg?.closest("button, .panel-icon, .ui-glyph") ?? svg;
+        if (!svg || !mark || !host) return null;
+        return {
+          color: getComputedStyle(host).color,
+          svgColor: getComputedStyle(svg).color,
+          stroke: getComputedStyle(mark).stroke,
+        };
+      };
+      return { fit: one("#fit .ui-glyph svg"), tile: one("#advanced-icon .ui-glyph svg") };
+    });
+  const seen = new Set();
+  const foreground = {
+    "vscode-dark": "#e6e6e6",
+    "vscode-light": "#1f1f1f",
+    "vscode-high-contrast": "#ffffff",
+    "vscode-high-contrast vscode-high-contrast-light": "#000000",
+  };
+  for (const [theme, fg] of Object.entries(foreground)) {
+    await page.evaluate((c) => document.body.style.setProperty("--vscode-foreground", c), fg);
+    await setTheme(page, theme);
+    const r = await read();
+    for (const [label, g] of Object.entries(r)) {
+      assert(g !== null, `${theme}: the ${label} line glyph is rendered`);
+      assert(g.stroke === g.svgColor && g.svgColor === g.color, `${theme}: the ${label} glyph stroke follows the host text colour (${g.stroke} vs ${g.color})`);
+    }
+    seen.add(r.fit.color);
+  }
+  assert(seen.size === 4, `the glyph colour follows each theme's --vscode-foreground (saw ${seen.size} distinct colours)`);
+  await page.evaluate(() => document.body.style.removeProperty("--vscode-foreground"));
+  await setTheme(page, "vscode-dark");
+});
+
 test("selection: a selected Part-coloured face keeps its hue family, with a visible tint", async (page) => {
   await populate(page);
   await gridOff(page);
@@ -12301,6 +12421,53 @@ test("selection: a selected Part-coloured face keeps its hue family, with a visi
   const [tr, , tb] = tinted[0].split(",").map(Number);
   assert(tb > bb, `and it is visibly tinted toward the accent (blue ${bb} -> ${tb})`);
   assert(tr > tb, `never past the point where blue overtakes red (red ${tr}, blue ${tb}) — the failure was a lilac (200,160,250)`);
+});
+
+test("selection: the Part-coloured face tint keeps its hue family in light and high-contrast themes too", async (page) => {
+  for (const theme of ["vscode-light", "vscode-high-contrast"]) {
+    if (theme !== "vscode-light") {
+      await page.goto(page.url());
+      await page.waitForFunction(() => window.__sent && window.__sent.some((m) => m.type === "ready"), null, { timeout: 20000 });
+      await page.waitForSelector("#app canvas", { timeout: 20000 });
+    }
+    await populate(page);
+    await setTheme(page, theme);
+    await gridOff(page);
+    await setPanelHidden(page, true);
+    const orange = (colors) => colors.find(([k]) => {
+      const [r, g, b] = k.split(",").map(Number);
+      return r > 120 && r > b + 40 && r >= g;
+    });
+    const before = await dominantColors(page, 12);
+    const base = orange(before);
+    assert(base, `[${theme}] precondition: an orange Part-coloured face is on screen (top colours ${JSON.stringify(before.slice(0, 4))})`);
+    await setPanelHidden(page, false);
+
+    await enablePicking(page, "surface");
+    await page.evaluate(() => (window.__sent.length = 0));
+    const box = await viewportBox(page);
+    await page.mouse.click(box.x + box.width * 0.55, box.y + box.height * 0.5);
+    await sleep(400);
+    assert(
+      await page.evaluate(() => (window.__sent ?? []).some((m) => m.type === "entityFactsRequest")),
+      `[${theme}] precondition: the click selected a face`
+    );
+    await page.mouse.move(box.x + 4, box.y + box.height - 4);
+    await sleep(150);
+    await setPanelHidden(page, true);
+    const after = await dominantColors(page, 12);
+    await setPanelHidden(page, false);
+    const [br, , bb] = base[0].split(",").map(Number);
+    const tinted = after.find(([k]) => {
+      const [r, g, b] = k.split(",").map(Number);
+      return !before.some(([bk]) => bk === k) && r > b && b > bb - 5 && r > br - 20 && r >= g;
+    });
+    assert(tinted, `[${theme}] the selected orange face stays in its hue family (before ${JSON.stringify(before.slice(0, 3))}, after ${JSON.stringify(after.slice(0, 4))})`);
+    const [tr, , tb] = tinted[0].split(",").map(Number);
+    assert(tb >= bb - 1, `[${theme}] and is tinted toward the accent (blue ${bb} → ${tb})`);
+    assert(tr >= tb, `[${theme}] never past lilac (red ${tr}, blue ${tb})`);
+  }
+  await setTheme(page, "vscode-dark");
 });
 
 test("dock and toolbar: a lifted grey display mode, a blue clip axis, and a divider", async (page) => {

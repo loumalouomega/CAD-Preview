@@ -1,6 +1,6 @@
 import type { Vec3 } from "./editOps";
 import type { Part } from "./protocol";
-import { boundaryLayerPlan, regionOutsideBounds, type PeriodicPair, type RefinementRegion, type SizeFieldSample } from "./meshOptions";
+import { boundaryLayerPlan, regionOutsideBounds, type MeshStructured, type PeriodicPair, type RefinementRegion, type SizeFieldSample } from "./meshOptions";
 import { getOcct, readShape, wrapOcctFault } from "./occtService";
 import { resetGmsh } from "./gmshService";
 import { collectFaces, collectSolids, collectVertices, bboxCenter, bboxExtent } from "./occtOperations";
@@ -368,7 +368,7 @@ export async function applyPartsToGmshModel(
         if (fieldTag !== null) sizeFieldTags.push(fieldTag);
       }
       if (part.meshStructured != null) {
-        applyTransfiniteForPart(gmsh, part.name, resolvedTags, part.meshStructured.divisions, balancedCurveCounts);
+        applyTransfiniteForPart(gmsh, part.name, resolvedTags, part.meshStructured, balancedCurveCounts);
       }
       if (part.meshBoundaryLayer != null) {
         // Boundary layers are a 2-D Gmsh field and are NOT composed into the `Min`
@@ -538,11 +538,12 @@ function applyTransfiniteForPart(
   gmsh: GmshApi,
   partName: string,
   tags: { volTags: number[]; surfTags: number[]; curveTags: number[] },
-  divisions: number,
+  structured: MeshStructured,
   /** Balanced per-curve-tag counts (roadmap "Consistent edge counts") —
    * overrides `divisions` curve by curve when present. */
   edgeCounts?: ReadonlyMap<number, number>
 ): void {
+  const { divisions, grading } = structured;
   const surfaces = new Set<number>(tags.surfTags);
   for (const s of boundaryTags(gmsh, 3, tags.volTags, 2)) surfaces.add(s);
   const curves = new Set<number>(tags.curveTags);
@@ -550,7 +551,11 @@ function applyTransfiniteForPart(
     for (const c of boundaryTags(gmsh, 2, [s], 1)) curves.add(c);
   }
   try {
-    for (const c of curves) gmsh.model.mesh.setTransfiniteCurve(c, edgeCounts?.get(c) ?? divisions);
+    for (const c of curves) {
+      const n = edgeCounts?.get(c) ?? divisions;
+      if (grading !== undefined) gmsh.model.mesh.setTransfiniteCurve(c, n, "Progression", grading);
+      else gmsh.model.mesh.setTransfiniteCurve(c, n);
+    }
     for (const s of surfaces) {
       gmsh.model.mesh.setTransfiniteSurface(s);
       gmsh.model.mesh.setRecombine(2, s);

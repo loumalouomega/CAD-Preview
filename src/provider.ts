@@ -3121,6 +3121,11 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
         return;
       }
 
+      if (msg.type === "rebuildBrepButtonClicked") {
+        if (route) void this.handleRebuildBrep(document.uri, route, post, replayTail(effectiveEdits(), currentBakedThrough));
+        return;
+      }
+
       if (msg.type === "screenshotResult" || msg.type === "screenshotError") {
         const p = pending.get(msg.requestId);
         if (!p) return;
@@ -5590,6 +5595,61 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
       });
     } catch (err) {
       fail((err as Error).message);
+    }
+  }
+
+  /**
+   * B-rep Health panel's **Rebuild valid solid…** button (roadmap "B-rep
+   * repair by refit"): one-shot export of the edited B-rep as a NEW valid
+   * STEP via tessellation -> fTetWild skin heal -> meshio++ fitCad. The host
+   * owns the save dialog; the source is never overwritten, and the final
+   * message carries fitCad's own validity/deviation facts so an invalid or
+   * mostly faceted result is stated plainly.
+   */
+  private async handleRebuildBrep(uri: vscode.Uri, route: FileRoute, post: (msg: HostToWebview) => void, ops: EditOp[]): Promise<void> {
+    if (route.strategy !== "occt") {
+      post({ type: "error", message: "Rebuild valid solid needs a B-rep source (STEP/IGES/BREP/CSG/SCAD)." });
+      return;
+    }
+    const baseName = uri.path.slice(uri.path.lastIndexOf("/") + 1).replace(/\.[^.]+$/, "");
+    const saveUri = await vscode.window.showSaveDialog({
+      defaultUri: vscode.Uri.joinPath(uri, "..", `${baseName}-rebuilt.step`),
+      filters: { STEP: ["step"] },
+    });
+    if (!saveUri) return;
+    if (saveUri.fsPath === uri.fsPath) {
+      post({ type: "error", message: "Choose a new file — rebuild never overwrites the CAD source." });
+      return;
+    }
+    try {
+      this.assertMeshingJobActive();
+      const scadWarnings: string[] = [];
+      const src = await this.readOcctSource(uri, route.format, scadWarnings);
+      for (const w of scadWarnings) post({ type: "status", text: w });
+      const result = await this.docPipeline(uri).rebuildBrepFromSurface(
+        this.context.extensionPath,
+        src.bytes,
+        src.format as Extract<CadFormat, "step" | "iges" | "brep" | "csg">,
+        ops,
+        {}
+      );
+      this.assertMeshingJobActive();
+      await vscode.workspace.fs.writeFile(saveUri, result.stepBytes);
+      const r = result.report;
+      const summary =
+        `${r.fit.numFaces} faces (${r.fit.numFacetedFaces} faceted), ` +
+        `volume ratio ${r.fit.volumeRatio === null ? "n/a" : r.fit.volumeRatio.toFixed(4)}, ` +
+        `max deviation ${r.fit.maxDeviation.toExponential(2)}, ${r.rebuilt.valid ? "valid" : "invalid"}`;
+      if (r.fit.valid && r.rebuilt.valid) {
+        post({ type: "status", text: `Rebuilt solid: ${summary} — saved to ${saveUri.fsPath}` });
+      } else {
+        post({
+          type: "error",
+          message: `The rebuilt solid failed OpenCASCADE's B-rep check (${summary}) — written to ${saveUri.fsPath}, but inspect it before relying on it.`,
+        });
+      }
+    } catch (err) {
+      post({ type: "error", message: `Rebuild solid failed: ${(err as Error).message}` });
     }
   }
 

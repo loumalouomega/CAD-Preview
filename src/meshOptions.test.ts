@@ -171,6 +171,29 @@ describe("validateMeshOptions", () => {
   });
 });
 
+describe("curvatureElements and structured grading validation", () => {
+  it("keeps a bounded integer curvatureElements and omits invalid/zero values", () => {
+    expect(validateMeshOptions({ curvatureElements: 21 })).toMatchObject({ curvatureElements: 21 });
+    expect(validateMeshOptions({ curvatureElements: 21.4 })).toMatchObject({ curvatureElements: 21 });
+    expect(validateMeshOptions({ curvatureElements: 0 })?.curvatureElements).toBeUndefined();
+    expect(validateMeshOptions({ curvatureElements: -2 })?.curvatureElements).toBeUndefined();
+    expect(validateMeshOptions({ curvatureElements: 20000 })?.curvatureElements).toBeUndefined();
+    expect(validateMeshOptions({ curvatureElements: "x" })?.curvatureElements).toBeUndefined();
+    expect(validateMeshOptions({})?.curvatureElements).toBeUndefined();
+  });
+
+  it("validates optional structured grading, dropping the whole struct when it is malformed", () => {
+    expect(validateMeshStructured({ divisions: 6 })).toEqual({ divisions: 6 });
+    expect(validateMeshStructured({ divisions: 6, grading: 1.5 })).toEqual({ divisions: 6, grading: 1.5 });
+    expect(validateMeshStructured({ divisions: 6, grading: 0 })).toBeUndefined();
+    expect(validateMeshStructured({ divisions: 6, grading: -1 })).toBeUndefined();
+    expect(validateMeshStructured({ divisions: 6, grading: 1 })).toBeUndefined();
+    expect(validateMeshStructured({ divisions: 6, grading: "x" })).toBeUndefined();
+    expect(validateMeshStructured({ divisions: 6, grading: NaN })).toBeUndefined();
+    expect(validateMeshStructured({ divisions: 1, grading: 1.5 })).toBeUndefined();
+  });
+});
+
 describe("applyStlPartSizeOverride", () => {
   it("leaves options unchanged when no part has meshSize set", () => {
     const parts = [part({ name: "A" }), part({ name: "B" })];

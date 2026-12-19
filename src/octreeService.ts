@@ -1,5 +1,8 @@
 import { getMeshio, wrapMeshioFault } from "./meshioService";
 import { getOcct, readShape, wrapOcctFault } from "./occtService";
+import { applyEditsBRep } from "./occtOperations";
+import type { BRepFormat } from "./massProperties";
+import type { EditOp } from "./editOps";
 import { tessellateByGroup } from "./meshExtract";
 import { TESSELLATION_PRESETS } from "./tessellationQuality";
 import { weldTriangleSoup, weldedMeshToStlBytes } from "./meshComponents";
@@ -179,18 +182,31 @@ export async function octreeMesh(stlBytes: Uint8Array, params: OctreeParams): Pr
 }
 
 /**
- * The octree's skin for a B-rep source: the STEP bytes `exportBRep` produced
- * (edits already applied), tessellated with the `fine` preset on host OCCT and
- * welded into an STL — the probe's route. Per-file OCCT objects are deleted in
- * reverse in `finally`; an OCCT abort resets that singleton via `wrapOcctFault`.
+ * The B-rep skin for a path that needs triangles from exact geometry: the
+ * bytes (STEP by default) parsed with `format`, `ops` replayed, tessellated
+ * with the `fine` preset on host OCCT and welded into an STL — the probe's
+ * route. Per-file OCCT objects are deleted in reverse in `finally`; an OCCT
+ * abort resets that singleton via `wrapOcctFault`.
+ *
+ * Optional `format`/`ops` serve the B-rep refit pipeline (`brepRefit.ts`):
+ * a dirty STEP or a non-STEP B-rep source is read directly and its edits are
+ * applied here rather than re-exported to an intermediate STEP first (which
+ * would also fail on a source the STEP writer refuses). Existing callers pass
+ * STEP bytes and no ops, so the call is byte-identical to before.
  */
-export async function brepSkinStlBytes(extensionPath: string, stepBytes: Uint8Array): Promise<Uint8Array> {
+export async function brepSkinStlBytes(
+  extensionPath: string,
+  bytes: Uint8Array,
+  format: BRepFormat = "step",
+  ops: EditOp[] = []
+): Promise<Uint8Array> {
   const oc = await getOcct(extensionPath);
-  const tmp = "/oc.step";
-  oc.FS.writeFile(tmp, stepBytes);
+  const tmp = `/oc.${format}`; // ≤10 chars — the MEMFS path-length cliff
+  oc.FS.writeFile(tmp, bytes);
   const cleanup: Array<{ delete(): void }> = [];
   try {
-    const shape = readShape(oc, tmp, "step", cleanup);
+    const baseShape = readShape(oc, tmp, format, cleanup);
+    const shape = applyEditsBRep(oc, baseShape, ops, cleanup);
     const soup: number[] = [];
     for (const g of tessellateByGroup(oc, shape, TESSELLATION_PRESETS.fine)) {
       for (const f of g.faces) {
@@ -199,7 +215,7 @@ export async function brepSkinStlBytes(extensionPath: string, stepBytes: Uint8Ar
         for (let t = 0; t < ix.length; t++) soup.push(p[ix[t] * 3], p[ix[t] * 3 + 1], p[ix[t] * 3 + 2]);
       }
     }
-    if (soup.length === 0) throw new Error("octree: the B-rep tessellated to no triangles.");
+    if (soup.length === 0) throw new Error("the B-rep tessellated to no triangles.");
     return weldedMeshToStlBytes(weldTriangleSoup(new Float32Array(soup)));
   } catch (err) {
     throw wrapOcctFault(err);

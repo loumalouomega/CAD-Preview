@@ -1265,6 +1265,8 @@ export type WebviewToHost =
    * closed. */
   | { type: "fitMeshToCadButtonClicked" }
   | { type: "repairMeshButtonClicked" }
+  /** B-rep Health panel's **Rebuild valid solid…** button: one-shot export of the edited B-rep as a new valid STEP via skin + fTetWild + fitCad (host owns save dialog; never overwrites the source). */
+  | { type: "rebuildBrepButtonClicked" }
   /** Primitives panel (Tier 1 "Primitive-recognition panel"): one-shot
    * actions over the last recognized report. Like `promoteToBrepButtonClicked`,
    * the host owns the whole flow from here (for Export: format quick-pick →

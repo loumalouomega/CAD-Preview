@@ -1,9 +1,11 @@
 import type { EditOp } from "./editOps";
 
 /**
- * Sketch constraints (roadmap "Constrained 2D sketches", Phase 1): a list
- * stored additively in the edits sidecar, referencing the sketched ops by
- * index + point slot. The replay kernel never sees them — they only steer
+ * Sketch constraints (roadmap "Constrained 2D sketches", Phase 1 + Phase 2
+ * line/point kinds): a list stored additively in the edits sidecar,
+ * referencing the sketched ops by index + point slot. Phase 2 adds parallel,
+ * perpendicular, angle and pointOnLine; arcs/circles, tangency/radius and
+ * click-to-place/dragging remain later increments. The replay kernel never sees them — they only steer
  * the solver (`solve_sketch`), which writes numbers back into the ops' own
  * fields. A document with constraints opens identically in a build without
  * the solver; a constraint whose op index no longer resolves is dropped at
@@ -30,6 +32,11 @@ export type SketchConstraint =
   | { kind: "distanceY"; a: SketchPointRef; b: SketchPointRef; value: number }
   | { kind: "distance"; a: SketchPointRef; b: SketchPointRef; value: number }
   | { kind: "equalLength"; a: SketchLineRef; b: SketchLineRef }
+  | { kind: "parallel"; a: SketchLineRef; b: SketchLineRef }
+  | { kind: "perpendicular"; a: SketchLineRef; b: SketchLineRef }
+  /** Signed angle between the two line directions in degrees (PlaneGCS l2l_angle_ll). */
+  | { kind: "angle"; a: SketchLineRef; b: SketchLineRef; value: number }
+  | { kind: "pointOnLine"; point: SketchPointRef; line: SketchLineRef }
   | { kind: "fixed"; at: SketchPointRef };
 
 /** Hard cap per document (each becomes a solver primitive set). */
@@ -94,10 +101,24 @@ export function validateSketchConstraints(raw: unknown): SketchConstraint[] | un
       case "distance":
         if (a && b && isFiniteNum(e.value)) out.push({ kind: e.kind, a, b, value: e.value });
         break;
-      case "equalLength": {
+      case "equalLength":
+      case "parallel":
+      case "perpendicular": {
         const la = lineRef(e.a);
         const lb = lineRef(e.b);
-        if (la && lb) out.push({ kind: "equalLength", a: la, b: lb });
+        if (la && lb) out.push({ kind: e.kind, a: la, b: lb });
+        break;
+      }
+      case "angle": {
+        const la = lineRef(e.a);
+        const lb = lineRef(e.b);
+        if (la && lb && isFiniteNum(e.value)) out.push({ kind: "angle", a: la, b: lb, value: e.value });
+        break;
+      }
+      case "pointOnLine": {
+        const at = pointRef(e.point);
+        const l = lineRef(e.line);
+        if (at && l) out.push({ kind: "pointOnLine", point: at, line: l });
         break;
       }
       case "fixed": {
@@ -126,6 +147,10 @@ export function describeSketchConstraint(c: SketchConstraint): string {
     case "distanceY": return `Δy ${P(c.a)}→${P(c.b)} = ${c.value}`;
     case "distance": return `dist ${P(c.a)}–${P(c.b)} = ${c.value}`;
     case "equalLength": return `length ${L(c.a)} = ${L(c.b)}`;
+    case "parallel": return `parallel ${L(c.a)} ∥ ${L(c.b)}`;
+    case "perpendicular": return `perpendicular ${L(c.a)} ⊥ ${L(c.b)}`;
+    case "angle": return `angle ${L(c.a)}–${L(c.b)} = ${c.value}°`;
+    case "pointOnLine": return `point ${P(c.point)} on ${L(c.line)}`;
     case "fixed": return `fixed ${P(c.at)}`;
   }
 }

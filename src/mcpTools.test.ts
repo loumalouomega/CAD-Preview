@@ -4,6 +4,7 @@ import * as os from "os";
 import * as path from "path";
 import { createHash } from "node:crypto";
 import { hashBytes, parseSaveJournal, serializeSaveJournal } from "./saveJournal";
+import { clearPreviewPages, readPreviewPage } from "./mcpAppPreview";
 import { buildSmallFeatureReport } from "./smallFeatures";
 import { summarizeInterfaceReport } from "./interfaces";
 import {
@@ -13,6 +14,7 @@ import {
   loadModel,
   getMassProperties,
   checkBrepHealthTool,
+  rebuildBrepFromSurfaceTool,
   generateBomTool,
   generateHoleTableTool,
   findSmallFeaturesTool,
@@ -44,6 +46,7 @@ import {
   resolveSelectorTool,
   synthesizeSelectorTool,
   renderSnapshotTool,
+  showPreviewTool,
   renderOpsPrefixTool,
   screenshotShapeTool,
   hitTestTool,
@@ -542,6 +545,19 @@ const FAKE_REPAIR_RESULT = {
   elementCount: 99,
 };
 
+const FAKE_REBUILD_RESULT = {
+  stepBytes: new TextEncoder().encode("ISO-10303-21;REBUILT"),
+  report: {
+    baseline: FAKE_BREP_HEALTH,
+    skinStlBytes: 1234,
+    repair: { nodeCount: 42, elementCount: 99, stlBytes: 4321 },
+    fit: FAKE_FIT_RESULT.report,
+    rebuilt: { ...FAKE_BREP_HEALTH, valid: true, issues: [], issueCount: 0 },
+    volumeRatioWithinHalfPercent: true,
+    elapsedMs: 2500,
+  },
+};
+
 function fakePipeline(overrides: Partial<Pipeline> = {}): Pipeline {
   return {
     loadBRep: vi.fn(async () => FAKE_BREP_RESULT),
@@ -563,6 +579,7 @@ function fakePipeline(overrides: Partial<Pipeline> = {}): Pipeline {
     exportGeoUnrolled: vi.fn(async () => ({ text: 'Merge "/out.geo_unrolled.xao";\n', xao: new Uint8Array([9]) })),
     computeMassProperties: vi.fn(async () => FAKE_MASS_PROPERTIES),
     checkBrepHealth: vi.fn(async () => FAKE_BREP_HEALTH),
+    rebuildBrepFromSurface: vi.fn(async () => FAKE_REBUILD_RESULT),
     computeBom: vi.fn(async (_ext: string, _bytes: Uint8Array, _format: string, _ops: unknown[], parts: Array<{ name: string; color: string; volumes: string[]; surfaces: string[]; lines: string[]; points: string[] }>) => ({
       rows: parts.map((p) => ({
         name: p.name,
@@ -1371,6 +1388,100 @@ describe("check_brep_health", () => {
     vi.mocked(c.pipeline.checkBrepHealth).mockResolvedValueOnce({ ...FAKE_BREP_HEALTH, issueCount: 500 });
     const result = await checkBrepHealthTool(c, { path: stpModel });
     expect(result.warnings.some((w) => /first 1 of 500/.test(w))).toBe(true);
+  });
+});
+
+describe("rebuild_brep_from_surface", () => {
+  it("refits a B-rep source's edited model, writes the new STEP and spreads the facts", async () => {
+    const c = ctx();
+    await applyEditOps(c, { path: stpModel, ops: [{ op: "addBox", center: [0, 0, 0], size: [1, 1, 1] }] });
+    const outputPath = path.join(dir, "rebuilt.step");
+    const result = await rebuildBrepFromSurfaceTool(c, { path: stpModel, outputPath, refineSegmentation: true, refineTolerance: 0.002, cadTolerance: 0.05, maxDemotionRounds: 2 });
+    const call = vi.mocked(c.pipeline.rebuildBrepFromSurface).mock.lastCall!;
+    expect(call[0]).toBe(dir);
+    expect(call[1]).toBeInstanceOf(Uint8Array);
+    expect(call[2]).toBe("step");
+    expect(call[3]).toHaveLength(1);
+    expect(call[4]).toEqual({ refineSegmentation: true, refineTolerance: 0.002, cadTolerance: 0.05, maxDemotionRounds: 2 });
+    expect(result).toMatchObject({
+      supported: true,
+      written: outputPath,
+      bytes: FAKE_REBUILD_RESULT.stepBytes.byteLength,
+      volumeRatioWithinHalfPercent: true,
+      elapsedMs: 2500,
+    });
+    expect(result.warnings.some((w) => /edited model/.test(w))).toBe(true);
+    expect(await fs.readFile(outputPath, "utf8")).toContain("REBUILT");
+  });
+
+  it("warns about faceted faces and an invalid rebuild, and refuses the source path or a non-STEP target before the kernel", async () => {
+    const c = ctx();
+    vi.mocked(c.pipeline.rebuildBrepFromSurface).mockResolvedValueOnce({
+      stepBytes: new TextEncoder().encode("X"),
+      report: {
+        ...FAKE_REBUILD_RESULT.report,
+        fit: { ...FAKE_FIT_RESULT.report, valid: false, numFacetedFaces: 3, warnings: ["fit warning"] },
+        rebuilt: { ...FAKE_BREP_HEALTH, valid: false, issueCount: 1 },
+      },
+    });
+    const outputPath = path.join(dir, "bad.step");
+    const result = await rebuildBrepFromSurfaceTool(c, { path: stpModel, outputPath });
+    expect(result.warnings.some((w) => /failed OpenCASCADE/.test(w))).toBe(true);
+    expect(result.warnings.some((w) => /3 of 6 rebuilt face/.test(w))).toBe(true);
+    expect(result.warnings).toContain("fit warning");
+
+    await expect(rebuildBrepFromSurfaceTool(c, { path: stpModel, outputPath: path.join(dir, "x.brep") })).rejects.toThrow(/must be a \.step/);
+    await expect(rebuildBrepFromSurfaceTool(c, { path: stpModel, outputPath: stpModel })).rejects.toThrow(/overwrite the CAD source/);
+    expect(c.pipeline.rebuildBrepFromSurface).toHaveBeenCalledTimes(1);
+  });
+
+  it("declines a mesh source without touching the kernel", async () => {
+    const c = ctx();
+    const result = await rebuildBrepFromSurfaceTool(c, { path: stlModel, outputPath: path.join(dir, "r.step") });
+    expect(result.supported).toBe(false);
+    expect(result.warnings[0]).toMatch(/fit_mesh_to_cad/);
+    expect(c.pipeline.rebuildBrepFromSurface).not.toHaveBeenCalled();
+  });
+});
+
+describe("show_preview", () => {
+  beforeEach(() => clearPreviewPages());
+  it("builds a self-contained resource page, links it in _meta, and reports its facts", async () => {
+    const c = ctx();
+    const result = await showPreviewTool(c, { path: stpModel, tessellationQuality: "draft" });
+    const call = vi.mocked(c.pipeline.loadBRep).mock.lastCall!;
+    expect(call[2]).toBe("step");
+    expect(call[4]).toEqual({ linearDeflection: 0.2, angularDeflectionRad: 0.6 });
+    expect(result.supported).toBe(true);
+    expect(result.mode).toBe("resource");
+    expect(result._mcpMeta).toEqual({ "ui/resourceUri": result.resourceUri });
+    expect(result.tessellation).toEqual({ quality: "draft", linearDeflection: 0.2, angularDeflectionRad: 0.6, triangleCount: 1 });
+    expect(result.triangleCount).toBe(1);
+    const id = result.resourceUri!.split("/").pop()!;
+    expect(readPreviewPage(id)).toContain('id="preview-data"');
+    expect(result.warnings.some((w) => /not one of/.test(w))).toBe(false);
+  });
+
+  it("warns on an unrecognized quality and falls back to render_snapshot images over the page cap", async () => {
+    const c = ctx();
+    const result = await showPreviewTool(c, { path: stpModel, tessellationQuality: "potato", maxPageBytes: 1024 });
+    expect(result.supported).toBe(true);
+    expect(result.mode).toBe("images");
+    expect(result.images).toHaveLength(4);
+    expect(result.warnings.some((w) => /not one of draft\/standard\/fine/.test(w))).toBe(true);
+    expect(result.warnings.some((w) => /PNG images instead/.test(w))).toBe(true);
+  });
+
+  it("rejects a bad maxPageBytes, declines meshes, and returns supported:false if fallback render is unavailable", async () => {
+    const c = ctx();
+    await expect(showPreviewTool(c, { path: stpModel, maxPageBytes: 10 })).rejects.toThrow(/maxPageBytes/);
+    const mesh = await showPreviewTool(c, { path: stlModel });
+    expect(mesh.supported).toBe(false);
+    expect(mesh.warnings[0]).toMatch(/render_snapshot/);
+    const c2 = ctx(fakePipeline({ renderSnapshot: vi.fn(async () => ({ supported: false, reason: "no browser", images: [] })) }));
+    const fallback = await showPreviewTool(c2, { path: stpModel, maxPageBytes: 1024 });
+    expect(fallback.supported).toBe(false);
+    expect(fallback.warnings.join(" ")).toMatch(/fallback also unavailable/);
   });
 });
 

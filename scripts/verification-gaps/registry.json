@@ -59,8 +59,12 @@
     {
       "id": "per-band-operation-preview-colouring",
       "section": "Per-band operation-preview colouring (roadmap Tier 1, closed)",
-      "gap": "no real Extension Development Host session was run here — the two-tone overlay's feel in a live webview (light and dark themes) needs the F5 checklist below (extrude → ca",
-      "status": "open"
+      "gap": "the banded preview wiring: a draft bucket reply shows the full-history op legend with its tint word and roles, and a uniform reply retires it; how the two-tone overlay feels in a live light/dark editor is F5.",
+      "status": "closed",
+      "closedBy": [
+        "op preview bands: a bucket reply shows a legend; a uniform reply retires it"
+      ],
+      "note": "Harness-decidable part closed in increment 10 by the existing test: legend text (op number, tint word, role summary), banded vs uniform reply retirement, stale-reply discard; the residual is the subjective overlay feel in a real light/dark editor (F5)."
     },
     {
       "id": "author-profiles-on-a-named-construction-pl",
@@ -166,20 +170,36 @@
     {
       "id": "pass-3",
       "section": "Pass 3 — matching the mockup (sidebar, status bar, pill, kernel readiness)",
-      "gap": "no Extension Development Host session — the hover-reveal feel of the Parts and tree rows, how the new line glyphs read in light and high-contrast themes, and the real ker",
-      "status": "open"
+      "gap": "the hover-reveal behaviour of Part rows (assign/delete hidden at rest, revealed on hover) and line glyphs following the host text colour in dark, light and high-contrast themes; the live feel and real kerning remain F5.",
+      "status": "closed",
+      "closedBy": [
+        "parts: compact rows — no size field, quiet actions, entity lists start collapsed",
+        "glyphs: line glyphs inherit the theme text colour in dark, light and both high-contrast themes"
+      ],
+      "note": "Closed in increment 10: existing hover-reveal case + new glyph theme case (all four VS Code theme classes propagated through --vscode-foreground). Residual F5: hover-reveal feel, icon kerning in a live editor."
     },
     {
       "id": "pass-4",
       "section": "Pass 4 — the remaining gaps to the mockup",
-      "gap": "no Extension Development Host session — the feel of the smaller toolbar, the new glyphs in light and high-contrast themes, and the collapse chevron's placement in a real ",
-      "status": "open"
+      "gap": "the smaller toolbar/type sizing, line glyphs following the theme text colour in dark, light and high-contrast themes, and the collapse control ordering after the overflow button; live-editor feel and chevron placement remain F5.",
+      "status": "closed",
+      "closedBy": [
+        "toolbar: sidebar-sized type and line glyphs on the buttons",
+        "glyphs: line glyphs inherit the theme text colour in dark, light and both high-contrast themes",
+        "dock: the collapse control sits at the end of the bar, after the overflow button"
+      ],
+      "note": "Closed in increment 10 by the existing toolbar-size and dock-review cases plus the new glyph theme case. Residual F5: feel of the compact toolbar and chevron placement in a real editor chrome."
     },
     {
       "id": "pass-5",
       "section": "Pass 5 — the last gaps to the mockup",
-      "gap": "how a 0.35 tint reads in light and high-contrast themes — where the accent and the face colours differ from the dark-theme fixture — is F5-only.",
-      "status": "open"
+      "gap": "a selected Part-coloured face keeps its hue family with a visible accent tint and never turns lilac in dark, light and high-contrast themes; the live editor feel across real themes remains F5.",
+      "status": "closed",
+      "closedBy": [
+        "selection: a selected Part-coloured face keeps its hue family, with a visible tint",
+        "selection: the Part-coloured face tint keeps its hue family in light and high-contrast themes too"
+      ],
+      "note": "Closed in increment 10: the dark case pre-existed; the new light/high-contrast case drives a real canvas click in each theme and measures the selected face pixels (hue family preserved, blue channel rises toward the accent, red stays above blue). Residual F5: feel in a live high-contrast editor."
     },
     {
       "id": "region-fit-actions",
@@ -956,6 +976,12 @@
       "id": "step-pmi-fixture",
       "section": "Read PMI, layers, materials and colours from STEP (PMI increment)",
       "gap": "PMI dimension/datum parsing is not exercised end to end on a committed fixture: this build cannot author AP242 (write.step.schema parameter absent; writer emits no DIMENSIONAL_* in AP214, probed 2026-12-14), so the read shapes rest on the 2026-12-12 NIST CTC-01 probe (PMI_FILE env, not committed) plus unit tests on the formatter and plumbing-level smoke pins on a PMI-less STEP. A committed AP242 fixture (or a build whose writer can emit PMI) closes this.",
+      "status": "open"
+    },
+    {
+      "id": "mcp-app-inline-preview-host",
+      "section": "MCP App inline preview (roadmap 5.2)",
+      "gap": "the self-contained ui://cad-preview/preview/{id} page and the tool-result _meta link are verified in-process and the page paints/orbits/zooms/resets in Chromium, but no MCP-Apps-capable host was available here to confirm a client renders the resource inline under its CSP or at the shipped 2 MB/turbine page size.",
       "status": "open"
     }
   ]

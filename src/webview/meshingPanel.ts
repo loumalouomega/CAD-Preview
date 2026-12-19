@@ -6,6 +6,7 @@ import { TOOLBAR_ICONS } from "../toolbarIcons";
 import { MESH_EXPORT_FORMATS, type MeshExportFormatId } from "../meshExportFormats";
 import { DISPLAY_UNITS, UNIT_LABELS, type DisplayUnit } from "../lengthUnits";
 import type { Part, MeshPresetSummary } from "../protocol";
+import { PHYSICS_SIZE_LEVELS, physicsSizeForMaxExtent, type PhysicsSizeLevel } from "../physicsSizeLadder";
 import { formatRefinementRegions, parseRefinementRegionText } from "../refinementRegionText";
 import { formatRegionLabel } from "./refinementRegionGizmos";
 import { estimateMeshBudget, budgetWarning, formatBytes, formatCount, formatCountRange, REGION_WARN_ELEMENTS, REGION_WARN_SHARE, type RegionBudgetEstimate } from "../meshBudget";
@@ -246,6 +247,8 @@ export class MeshingPanel {
   private readonly stlAngleInput: HTMLInputElement;
   private readonly budgetInput: HTMLInputElement;
   private readonly growthRateInput: HTMLInputElement;
+  private readonly curvatureElementsInput: HTMLInputElement;
+  private readonly physicsSizeSelect: HTMLSelectElement;
   private readonly mdpaRanksInput: HTMLInputElement;
   private readonly mdpaMethodSelect: HTMLSelectElement;
   private readonly regionsInput: HTMLTextAreaElement;
@@ -458,6 +461,50 @@ export class MeshingPanel {
       this.presetButtons.push({ key, el: btn });
     }
     sizeSection.appendChild(presetRow);
+
+    // Physics-calibrated ladder (roadmap "Physics-calibrated size presets"):
+    // nine named model-relative levels, with flow variants halved. Built
+    // dynamically like the rest of the panel so viewerDom stays unchanged.
+    const physicsRow = document.createElement("div");
+    physicsRow.className = "meshing-physics-row";
+    const physicsLabel = document.createElement("span");
+    physicsLabel.className = "meshing-label";
+    physicsLabel.textContent = "Physics size";
+    physicsLabel.title =
+      "Nine-level model-relative ladder (Normal = largest bbox side / 20; 1.5× per step). Flow levels halve the size (ElmerStudio's fluid rule). Applying sets Size max only — never generates.";
+    physicsRow.appendChild(physicsLabel);
+    const physicsSelect = document.createElement("select");
+    physicsSelect.id = "meshing-physics-size";
+    physicsSelect.className = "meshing-physics-select";
+    physicsSelect.title = physicsLabel.title;
+    const placeholder = document.createElement("option");
+    placeholder.value = "";
+    placeholder.textContent = "Choose a level…";
+    physicsSelect.appendChild(placeholder);
+    for (const [scope, label, flow] of [["general", "General", false], ["flow", "Flow (sizes halved)", true]] as const) {
+      const group = document.createElement("optgroup");
+      group.label = label;
+      for (const spec of PHYSICS_SIZE_LEVELS) {
+        const opt = document.createElement("option");
+        opt.value = `${scope}:${spec.level}`;
+        opt.textContent = spec.label;
+        opt.title = `${spec.description}${flow ? " (flow case: halved)" : ""}`;
+        group.appendChild(opt);
+      }
+      physicsSelect.appendChild(group);
+    }
+    physicsSelect.addEventListener("change", () => {
+      const value = physicsSelect.value;
+      if (!value || !this.extents) return;
+      const [scope, level] = value.split(":") as ["general" | "flow", PhysicsSizeLevel];
+      const ext = Math.max(this.extents.size[0], this.extents.size[1], this.extents.size[2]);
+      const size = physicsSizeForMaxExtent(ext > 0 ? ext : this.extents.diagonal, level, { flow: scope === "flow" });
+      this.commitSizeMax(size);
+      physicsSelect.value = "";
+    });
+    physicsRow.appendChild(physicsSelect);
+    sizeSection.appendChild(physicsRow);
+    this.physicsSizeSelect = physicsSelect;
 
     const sliderRow = document.createElement("div");
     sliderRow.className = "meshing-slider-row";
@@ -762,6 +809,20 @@ export class MeshingPanel {
       const raw = this.growthRateInput.value.trim();
       const v = raw === "" ? undefined : Number(raw);
       cb.onOptionsChange({ growthRate: v !== undefined && Number.isFinite(v) && v > 1 ? v : undefined });
+    });
+
+    this.curvatureElementsInput = this.numberField(form, "Curvature elements", 0);
+    this.curvatureElementsInput.id = "meshing-curvature-elements";
+    this.curvatureElementsInput.value = "";
+    this.curvatureElementsInput.placeholder = "off";
+    this.curvatureElementsInput.step = "1";
+    this.curvatureElementsInput.min = "1";
+    this.curvatureElementsInput.title =
+      "Gmsh Mesh.MeshSizeFromCurvature: elements per full 2π on curved faces (e.g. 21 ≈ COMSOL's 0.3 curvature factor; blank = off). B-rep Gmsh engine only.";
+    this.curvatureElementsInput.addEventListener("change", () => {
+      const raw = this.curvatureElementsInput.value.trim();
+      const v = raw === "" ? undefined : Number(raw);
+      cb.onOptionsChange({ curvatureElements: v !== undefined && Number.isInteger(v) && v >= 1 && v <= 10000 ? v : undefined });
     });
 
     this.stlAngleInput = this.numberField(form, "STL angle (°)", 40);
@@ -1811,6 +1872,7 @@ export class MeshingPanel {
     this.stlAngleInput.value = String(options.stlAngle);
     this.budgetInput.value = options.budgetElements ? String(options.budgetElements) : "";
     this.growthRateInput.value = options.growthRate ? String(options.growthRate) : "";
+    this.curvatureElementsInput.value = options.curvatureElements ? String(options.curvatureElements) : "";
     this.mdpaRanksInput.value = options.mdpaRanks ? String(options.mdpaRanks) : "";
     this.mdpaMethodSelect.value = options.mdpaPartitionMethod ?? "auto";
     this.regionsNoteIsParseError = false;
@@ -1890,6 +1952,7 @@ export class MeshingPanel {
     this.elementShapeSelect.disabled = notGmsh;
     this.optimizeSelect.disabled = notGmsh;
     this.stlAngleInput.disabled = notGmsh;
+    this.curvatureElementsInput.disabled = notGmsh;
     this.conformalCheckbox.disabled = notGmsh || this.sourceKind === "mesh";
     this.ftetwildEpsRelInput.disabled = !ftetwild;
     this.ftetwildManifoldSurfaceCheckbox.disabled = !ftetwild;
@@ -2766,25 +2829,50 @@ export class MeshingPanel {
     wrap.appendChild(inp);
     row.appendChild(wrap);
 
+    const gradeWrap = document.createElement("label");
+    gradeWrap.className = "meshing-part-grading-field meshing-part-structured-grading";
+    const gradeSpan = document.createElement("span");
+    gradeSpan.textContent = "Grading";
+    gradeWrap.appendChild(gradeSpan);
+    const gradeInp = document.createElement("input");
+    gradeInp.type = "number";
+    gradeInp.className = "meshing-num";
+    gradeInp.title = "Optional non-uniform edge grading: Gmsh Progression coefficient (> 0, not 1; blank = uniform)";
+    gradeInp.min = "0";
+    gradeInp.step = "0.1";
+    gradeInp.placeholder = "uniform";
+    gradeInp.value = initial?.grading !== undefined ? String(initial.grading) : "";
+    gradeWrap.appendChild(gradeInp);
+    row.appendChild(gradeWrap);
+
     const error = document.createElement("span");
     error.className = "meshing-part-grading-error";
     row.appendChild(error);
 
-    inp.addEventListener("change", () => {
+    const commit = () => {
       const raw = inp.value.trim();
-      if (raw === "") {
+      const gradeRaw = gradeInp.value.trim();
+      if (raw === "" && gradeRaw === "") {
         error.textContent = "";
         this.cb.onPartMeshStructured(index, undefined);
         return;
       }
-      const valid = validateMeshStructured({ divisions: Number(raw) });
+      if (raw === "") {
+        error.textContent = "Divisions are required when grading is set.";
+        return;
+      }
+      const candidate: Record<string, unknown> = { divisions: Number(raw) };
+      if (gradeRaw !== "") candidate.grading = Number(gradeRaw);
+      const valid = validateMeshStructured(candidate);
       if (!valid) {
-        error.textContent = "Needs an integer ≥ 2.";
+        error.textContent = gradeRaw === "" ? "Needs an integer divisions ≥ 2." : "Needs integer divisions ≥ 2 and a grading coefficient > 0 (not 1).";
         return;
       }
       error.textContent = "";
       this.cb.onPartMeshStructured(index, valid);
-    });
+    };
+    inp.addEventListener("change", commit);
+    gradeInp.addEventListener("change", commit);
 
     return row;
   }

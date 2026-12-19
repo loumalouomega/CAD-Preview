@@ -375,8 +375,8 @@ try {
   assert(capsText.length > 100, "resources/read cad-preview://capabilities returns JSON text");
 
   const tools = (await request("tools/list", {})).tools.map((t) => t.name);
-  assert(tools.length === 126, `tools/list exposes 126 tools (got ${tools.length}: ${tools.join(", ")})`);
-  for (const t of ["select_entities", "check_draft", "check_printability", "list_workspace_models", "check_interference_all", "find_interfaces", "generate_bom", "generate_hole_table", "find_small_features", "add_text", "render_ops_prefix", "check_tolerance", "inspect_meshio_fields", "pin_annotation", "import_svg", "save_mesh_preset", "list_mesh_presets", "apply_mesh_preset", "compare_mesh_refinement", "export_tessellated_stl", "estimate_mesh_budget", "analyze_passages", "measure_mesh_deviation", "save_sheet_template", "list_sheet_templates", "batch_export", "check_handoff_manifest", "generate_prep_report", "job_status", "job_cancel", "check_brep_health", "list_scad_parameters", "convert_scad", "list_layers", "set_layer", "assign_layer", "segment_mesh_surface", "fit_mesh_to_cad", "mesh_cad_surface", "check_mesh_conformity", "find_mesh_intersections", "measure_mesh_thickness", "select_mesh_region", "analyze_surface_geometry", "mesh_adjacency", "register_meshes", "measure_mesh", "analyze_deviation", "register_landmarks", "find_symmetry_plane", "auto_align_scan", "mesh_sections", "mesh_silhouette", "fit_mesh_curves", "clip_mesh", "offset_mesh_surface", "flip_mesh_normals", "remove_mesh_islands", "constrain_primitives", "write_step_elements", "profile_to_solid", "fit_cad_iterate", "project_to_cad", "grow_prism_layers", "iga_sample", "iga_refine", "iga_evaluate", "check_mesh_quality", "set_configuration", "naca_section", "wing_from_sections", "create_wake_region", "inspect_step_pmi", "extract_flow_volume", "check_curvature", "unfold_sheet_metal", "find_symmetry", "solve_sketch"]) {
+  assert(tools.length === 128, `tools/list exposes 128 tools (got ${tools.length}: ${tools.join(", ")})`);
+  for (const t of ["select_entities", "check_draft", "check_printability", "list_workspace_models", "check_interference_all", "find_interfaces", "generate_bom", "generate_hole_table", "find_small_features", "add_text", "render_ops_prefix", "check_tolerance", "inspect_meshio_fields", "pin_annotation", "import_svg", "save_mesh_preset", "list_mesh_presets", "apply_mesh_preset", "compare_mesh_refinement", "export_tessellated_stl", "estimate_mesh_budget", "analyze_passages", "measure_mesh_deviation", "save_sheet_template", "list_sheet_templates", "batch_export", "check_handoff_manifest", "generate_prep_report", "job_status", "job_cancel", "check_brep_health", "list_scad_parameters", "convert_scad", "list_layers", "set_layer", "assign_layer", "segment_mesh_surface", "fit_mesh_to_cad", "mesh_cad_surface", "check_mesh_conformity", "find_mesh_intersections", "measure_mesh_thickness", "select_mesh_region", "analyze_surface_geometry", "mesh_adjacency", "register_meshes", "measure_mesh", "analyze_deviation", "register_landmarks", "find_symmetry_plane", "auto_align_scan", "mesh_sections", "mesh_silhouette", "fit_mesh_curves", "clip_mesh", "offset_mesh_surface", "flip_mesh_normals", "remove_mesh_islands", "constrain_primitives", "write_step_elements", "profile_to_solid", "fit_cad_iterate", "project_to_cad", "grow_prism_layers", "iga_sample", "iga_refine", "iga_evaluate", "check_mesh_quality", "set_configuration", "naca_section", "wing_from_sections", "create_wake_region", "inspect_step_pmi", "extract_flow_volume", "check_curvature", "unfold_sheet_metal", "find_symmetry", "solve_sketch", "rebuild_brep_from_surface", "show_preview"]) {
     assert(tools.includes(t), `tools/list exposes ${t}`);
   }
 
@@ -4151,6 +4151,15 @@ try {
     structured.elementCount === 125,
     `generate_mesh with a structured whole-solid part emits exactly (6-1)^3 = 125 hexes (got ${structured.elementCount})`
   );
+  // Non-uniform transfinite divisions: same 125 hexes, visibly graded quality
+  // (probe physics-size-412b: uniform minSICN 0.918 vs grading 1.5 → 0.272).
+  await call("set_part", { path: structStep, name: "Block", meshStructured: { divisions: 6, grading: 1.5 } });
+  const gradedStructured = await call("generate_mesh", { path: structStep, options: { sizeMin: 0, sizeMax: 2 } });
+  assert(
+    gradedStructured.elementCount === 125 && gradedStructured.nodeCount === structured.nodeCount && gradedStructured.quality.min < structured.quality.min - 0.1,
+    `graded structured divisions keep the 125-hex grid with non-uniform spacing (els ${gradedStructured.elementCount}, nodes ${gradedStructured.nodeCount}, minSICN ${structured.quality.min} → ${gradedStructured.quality.min})`
+  );
+  await call("set_part", { path: structStep, name: "Block", meshStructured: { divisions: 6 } });
   const structMdpaOut = path.join(dir, "structured.mdpa");
   await call("export_mesh", { path: structStep, format: "mdpaElements", outputPath: structMdpaOut, options: { sizeMin: 0, sizeMax: 2 } });
   const structMdpa = fs.readFileSync(structMdpaOut, "utf8");
@@ -5095,6 +5104,51 @@ try {
       `growthRate refines near the walls (uniform ${uniform.elementCount} vs growth ${grown.elementCount} elements)`
     );
     assert((grown.quality?.min ?? 0) > 0, `growth mesh has positive min quality (got ${grown.quality?.min})`);
+  }
+
+  // Curvature sizing (physics-calibrated size presets): Mesh.MeshSizeFromCurvature refines curved
+  // faces (bull.stp probe: 963 -> 52 207 elements at sizeMax 20, curvature 21).
+  {
+    const curvedModel = path.join(dir, "curved-bull.stp");
+    fs.copyFileSync(path.join(ROOT, "examples", "STP", "bull.stp"), curvedModel);
+    const flat = await call("generate_mesh", { path: curvedModel, options: { dimension: 3, sizeMax: 20, sizeMin: 0 } });
+    const curved = await call("generate_mesh", { path: curvedModel, options: { dimension: 3, sizeMax: 20, sizeMin: 0, curvatureElements: 21 } });
+    assert(
+      curved.elementCount > flat.elementCount * 3,
+      `curvatureElements refines curved faces (uniform ${flat.elementCount} vs curvature ${curved.elementCount} elements)`
+    );
+    const refused = await callTolerant("generate_mesh", { path: curvedModel, options: { dimension: 3, engine: "octree", octreeMaxLevel: 2, curvatureElements: 21 } });
+    assert(/curvatureElements/.test(refused?.error ?? ""), `a non-Gmsh engine refuses curvatureElements by name (got ${JSON.stringify(refused).slice(0, 160)})`);
+  }
+
+  // B-rep repair by refit: block.stp's clean chain end to end
+  // (tessellate -> fTetWild -> fitCad -> BRepCheck) and a live inline MCP-App
+  // preview resource read back over JSON-RPC (inline MCP App preview).
+  {
+    const rebuildIn = path.join(dir, "refit-block.stp");
+    fs.copyFileSync(path.join(ROOT, "examples", "STP", "block.stp"), rebuildIn);
+    const rebuildOut = path.join(dir, "refit-block-rebuilt.step");
+    const rebuilt = await callWithCleanRetry("rebuild_brep_from_surface", { path: rebuildIn, outputPath: rebuildOut }, () => {});
+    assert(
+      rebuilt.supported === true && rebuilt.written === rebuildOut && rebuilt.bytes > 0 && fs.existsSync(rebuildOut),
+      `rebuild_brep_from_surface writes a new STEP (got ${JSON.stringify(rebuilt).slice(0, 160)})`
+    );
+    assert(
+      rebuilt.rebuilt?.valid === true && rebuilt.fit?.valid === true && rebuilt.fit?.volume !== null && Math.abs(rebuilt.fit.volume - 60) < 0.6,
+      `the rebuilt block is valid with volume near 60 (valid ${rebuilt.rebuilt?.valid}, fit volume ${rebuilt.fit?.volume}, baseline issues ${rebuilt.baseline?.issueCount})`
+    );
+    assert(Buffer.compare(fs.readFileSync(rebuildIn), fs.readFileSync(path.join(ROOT, "examples", "STP", "block.stp"))) === 0, "the refit source is byte-identical");
+
+    const previewRaw = await request("tools/call", { name: "show_preview", arguments: { path: rebuildIn } });
+    assert(!previewRaw.isError, `show_preview succeeds (got ${JSON.stringify(previewRaw.content?.[0]?.text ?? previewRaw).slice(0, 160)})`);
+    const preview = JSON.parse(previewRaw.content?.[0]?.text ?? "{}");
+    const previewUri = previewRaw._meta?.["ui/resourceUri"];
+    assert(preview.supported === true && preview.mode === "resource" && typeof previewUri === "string" && previewUri.startsWith("ui://cad-preview/preview/"), `show_preview links its MCP App resource via _meta (got ${JSON.stringify({ uri: previewUri, mode: preview.mode })})`);
+    assert(preview._mcpMeta === undefined && preview.resourceUri === previewUri && preview.pageBytes <= 2000000 && preview.triangleCount > 0, `show_preview reports page facts and strips the internal meta field (got ${JSON.stringify({ bytes: preview.pageBytes, tris: preview.triangleCount, uri: preview.resourceUri })})`);
+    const previewRead = await request("resources/read", { uri: previewUri });
+    const html = previewRead.contents?.[0]?.text ?? "";
+    assert(previewRead.contents?.[0]?.mimeType === "text/html" && html.includes('id="preview-data"') && html.includes("drawElements"), `resources/read returns the self-contained HTML page (${html.length} chars, mime ${previewRead.contents?.[0]?.mimeType})`);
+    assert(!/https?:\/\//.test(html), "the preview page makes no network requests");
   }
 
   // Tier 0 Phase 1 — the `bakedThrough` watermark end to end through the real
@@ -11587,6 +11641,66 @@ try {
     const sidecar3 = JSON.parse(fs.readFileSync(`${sketchModel}.edits.json`, "utf8"));
     assert(JSON.stringify(sidecar3.ops[0].end) === JSON.stringify(end0), "6.4: conflicted solve leaves ops untouched");
     assert(Buffer.compare(fs.readFileSync(sketchModel), sketchOriginal) === 0, "6.4: CAD source byte-identical");
+
+    // 6.4 Phase 2 slice: parallel/perpendicular/angle/pointOnLine, and a
+    // tilted coplanar rectangle solved in its own plane-local frame.
+    const sketch2 = path.join(dir, "sketch2.stp");
+    fs.writeFileSync(sketch2, sketchOriginal);
+    const phase2Ops = [
+      { op: "addLine", start: [0.2, 0.1, 0], end: [9.8, -0.2, 0] },
+      { op: "addLine", start: [10.1, 0.2, 0], end: [9.9, 4.7, 0] },
+      { op: "addPoint", position: [5, 2, 0] },
+    ];
+    const phase2Cons = [
+      { kind: "horizontal", line: { op: 0 } },
+      { kind: "fixed", at: { op: 0, at: "start" } },
+      { kind: "distanceX", a: { op: 0, at: "start" }, b: { op: 0, at: "end" }, value: 10 },
+      { kind: "coincident", a: { op: 1, at: "start" }, b: { op: 0, at: "end" } },
+      { kind: "perpendicular", a: { op: 1 }, b: { op: 0 } },
+      { kind: "distance", a: { op: 1, at: "start" }, b: { op: 1, at: "end" }, value: 5 },
+      { kind: "pointOnLine", point: { op: 2, at: "position" }, line: { op: 1 } },
+      { kind: "distance", a: { op: 1, at: "start" }, b: { op: 2, at: "position" }, value: 2 },
+    ];
+    await call("apply_edit_ops", { path: sketch2, ops: phase2Ops, sketchConstraints: phase2Cons });
+    const solved2 = await call("solve_sketch", { path: sketch2 });
+    assert(solved2.supported === true && solved2.applied === true && solved2.report.planeMode === "xy", `6.4p2: line/point constraints solve cleanly (got ${JSON.stringify(solved2.report)})`);
+    const ops2 = JSON.parse(fs.readFileSync(`${sketch2}.edits.json`, "utf8")).ops;
+    const l0s = ops2[0].start, l0e = ops2[0].end, l1s = ops2[1].start, l1e = ops2[1].end, pt = ops2[2].position;
+    assert(Math.abs(l0e[0] - l0s[0] - 10) < 1e-6 && Math.abs(l0e[1] - l0s[1]) < 1e-6, `6.4p2: horizontal arm solved to length 10 (${JSON.stringify([l0s, l0e])})`);
+    assert(Math.abs((l1e[0] - l1s[0]) * (l0e[0] - l0s[0]) + (l1e[1] - l1s[1]) * (l0e[1] - l0s[1])) < 1e-5, "6.4p2: perpendicular arm is orthogonal");
+    assert(Math.abs(Math.hypot(l1e[0] - l1s[0], l1e[1] - l1s[1]) - 5) < 1e-5, "6.4p2: perpendicular arm length 5");
+    assert(Math.abs(Math.hypot(pt[0] - l1s[0], pt[1] - l1s[1]) - 2) < 1e-5 && Math.abs((pt[0] - l1s[0]) * (l1e[1] - l1s[1]) - (pt[1] - l1s[1]) * (l1e[0] - l1s[0])) < 1e-4, "6.4p2: point lies on the line 2 mm from its start");
+
+    const sketch3 = path.join(dir, "sketch3.stp");
+    fs.writeFileSync(sketch3, sketchOriginal);
+    const s = Math.SQRT1_2;
+    const P = (u, v) => [u * s, v, u * s];
+    const tiltedOps = [
+      { op: "addLine", start: P(0.3, 0.2), end: P(10.1, -0.2) },
+      { op: "addLine", start: P(10.1, -0.2), end: P(9.8, 6.1) },
+      { op: "addLine", start: P(9.8, 6.1), end: P(-0.2, 5.8) },
+      { op: "addLine", start: P(-0.2, 5.8), end: P(0.3, 0.2) },
+    ];
+    const tiltedCons = [
+      { kind: "coincident", a: { op: 0, at: "end" }, b: { op: 1, at: "start" } },
+      { kind: "coincident", a: { op: 1, at: "end" }, b: { op: 2, at: "start" } },
+      { kind: "coincident", a: { op: 2, at: "end" }, b: { op: 3, at: "start" } },
+      { kind: "coincident", a: { op: 3, at: "end" }, b: { op: 0, at: "start" } },
+      { kind: "horizontal", line: { op: 0 } },
+      { kind: "horizontal", line: { op: 2 } },
+      { kind: "vertical", line: { op: 1 } },
+      { kind: "vertical", line: { op: 3 } },
+      { kind: "distanceX", a: { op: 0, at: "start" }, b: { op: 0, at: "end" }, value: 10 },
+      { kind: "distanceY", a: { op: 1, at: "start" }, b: { op: 1, at: "end" }, value: 6 },
+      { kind: "fixed", at: { op: 0, at: "start" } },
+    ];
+    await call("apply_edit_ops", { path: sketch3, ops: tiltedOps, sketchConstraints: tiltedCons });
+    const solved3 = await call("solve_sketch", { path: sketch3 });
+    assert(solved3.supported === true && solved3.applied === true && solved3.report.planeMode === "plane" && solved3.report.fullyConstrained === true, `6.4p2: tilted rectangle solves plane-locally (got ${JSON.stringify(solved3.report)})`);
+    const ops3 = JSON.parse(fs.readFileSync(`${sketch3}.edits.json`, "utf8")).ops;
+    const a3 = ops3[0].start, b3 = ops3[0].end;
+    assert(Math.abs(a3[2] - a3[0]) < 1e-6 && Math.abs(b3[2] - b3[0]) < 1e-6 && Math.abs(b3[1] - a3[1]) < 1e-6, `6.4p2: solved corners stay on z = x and horizontal is along the plane (${JSON.stringify([a3, b3])})`);
+    assert(Math.abs(Math.hypot(b3[0] - a3[0], b3[2] - a3[2]) - 10) < 1e-5 && Math.abs(ops3[1].end[1] - b3[1] - 6) < 1e-5, "6.4p2: plane-local length 10 and vertical 6");
   }
 
   assert(Buffer.compare(fs.readFileSync(model), originalBytes) === 0, "CAD source file is byte-identical");

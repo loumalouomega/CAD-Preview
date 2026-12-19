@@ -3523,6 +3523,10 @@ const brepHealthPanel = new BrepHealthPanel(document.getElementById("brep-health
     brepHealthPanel.renderMessage("Checking…");
     post({ type: "brepHealthRequest", requestId, selfIntersection: brepHealthPanel.wantsSelfIntersection });
   },
+  onRebuild: () => {
+    if (sourceKind !== "brep") return;
+    post({ type: "rebuildBrepButtonClicked" });
+  },
   onHighlight: (entity) => {
     if (entity) viewer.renderSelection([entity]);
     else renderHighlight();

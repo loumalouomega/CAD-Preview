@@ -73,7 +73,7 @@ interface Part {
   meshSize?: number   // optional Gmsh target element size for local refinement
   density?: number    // optional material density, g/cm³ (BOM mass, get_mass_properties mass)
   meshGrading?: MeshGrading   // optional distance-graded sizing around the part (B-rep only)
-  meshStructured?: MeshStructured   // optional transfinite divisions per meshed edge (B-rep only)
+  meshStructured?: MeshStructured   // optional transfinite divisions per meshed edge + optional grading (B-rep only)
   meshBoundaryLayer?: MeshBoundaryLayer   // optional anisotropic boundary layer along the part's edges (2-D meshes, B-rep only)
   selector?: SelectorQuery   // re-executable query naming surfaces; host re-resolves it (annotation+cache)
   selectorOpKind?: string    // producing op's kind at synthesis time (stale-index guard)
@@ -310,6 +310,7 @@ interface MeshOptions {
   optimize: boolean
   stlAngle: number       // classifySurfaces angle, degrees
   budgetElements?: number // advisory element budget — warns, never blocks; omitted when unset
+  curvatureElements?: number // Gmsh Mesh.MeshSizeFromCurvature: elements per 2π on curved faces; omitted = off
   refinementRegions?: RefinementRegion[] // box/sphere/cylinder size regions (Gmsh engine, B-rep); omitted when none
   mdpaRanks?: number      // partitioned Kratos MDPA export: MPI ranks (2–64); omitted for one file
   mdpaPartitionMethod?: 'kahip' | 'sfc' // omitted = auto (KaHIP when linked)
@@ -1241,6 +1242,7 @@ type WebviewToHost =
   | { type: 'measureExactRequest'; requestId: string; kind: ExactMeasureKind; entityIdA: string; entityIdB?: string }
   | { type: 'meshHealRequest'; requestId: string; autoDecimate?: boolean }
   | { type: 'brepHealthRequest'; requestId: string; selfIntersection: boolean }
+  | { type: 'rebuildBrepButtonClicked' }
   | ({ type: 'surfaceToolRequest'; requestId: string }
       & ({ tool: 'projectToCad'; maxDistance: number }
        | { tool: 'prismLayers'; targetSize: number; firstHeight: number; numLayers: number; growth: number; reverse: boolean }))
@@ -1695,7 +1697,7 @@ Sent from the Draft panel (roadmap "Draft and undercut analysis") — the intera
 
 ### `sketchState` / `sketchSolveRequest`
 
-The Sketch constraints panel (roadmap "Constrained 2D sketches", Phase 1) — the interactive half of `solve_sketch`. `sketchState` is host → webview, posted with every edits post and after a solve: `constraints` is the edits sidecar's constraint list described by name (`{index, description}`), `report` the last PlaneGCS solve (`status`, `dof`, `fullyConstrained`, `conflicts`/`redundant`/`partiallyRedundant` constraint indices, `solveMs`; `null` until a solve runs — and cleared host-side when the ops change), `skipped` the constraints whose op/slot is outside Phase-1 geometry, and optional `message` an error line. An empty constraint list hides the panel. `sketchSolveRequest` (webview → host, parameter-free) asks the host to solve the current ops + constraints in the kernel worker; a clean solve writes the numbers back into the ops, persists the sidecar and replays (B-rep) — a conflicted solve changes nothing and names the conflicting constraints in `report.conflicts` (also posted as a status line).
+The Sketch constraints panel (roadmap "Constrained 2D sketches", Phase 1 + Phase 2 slice) — the interactive half of `solve_sketch`. `sketchState` is host → webview, posted with every edits post and after a solve: `constraints` is the edits sidecar's constraint list described by name (`{index, description}`), `report` the last PlaneGCS solve (`status`, `dof`, `fullyConstrained`, `planeMode` (`"xy"` for shared-Z sketches or `"plane"` for a derived plane-local frame on a tilted coplanar sketch), `conflicts`/`redundant`/`partiallyRedundant` constraint indices, `solveMs`; `null` until a solve runs — and cleared host-side when the ops change), `skipped` the constraints whose op/slot is unsupported (e.g. non-coplanar or collinear referenced points), and optional `message` an error line. An empty constraint list hides the panel. `sketchSolveRequest` (webview → host, parameter-free) asks the host to solve the current ops + constraints in the kernel worker; a clean solve writes the numbers back into the ops (on a tilted plane along the derived frame: u = world +X projected onto the plane, v = n × u with the normal sign chosen so v points toward +Z where possible), persists the sidecar and replays (B-rep) — a conflicted solve changes nothing and names the conflicting constraints in `report.conflicts` (also posted as a status line).
 
 ```json
 { "type": "sketchSolveRequest" }
@@ -1716,6 +1718,10 @@ Sent when the B-rep Health panel's **Check** button is clicked — only reachabl
 ```json
 { "type": "brepHealthRequest", "requestId": "1234-0.56", "selfIntersection": true }
 ```
+
+### `rebuildBrepButtonClicked`
+
+Sent by the B-rep Health panel's **Rebuild valid solid…** button (B-rep sources only; the panel hides itself otherwise). The host owns the save dialog (a new `<name>-rebuilt.step`, refusing the source path) and the whole `rebuildBrepFromSurface` pipeline call — source read + edits replay, fine OCCT skin, fTetWild heal, meshio++ `fitCad` — then posts `status` with the fit facts (`faces`, faceted count, volume ratio, maximum deviation, rebuilt validity) or `error` when the rebuilt solid fails BRepCheck / the fit throws. No follow-up reply message: the written STEP is a separate document the user opens when they want it, and the source is never modified.
 
 ### `surfaceToolRequest`
 

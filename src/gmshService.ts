@@ -513,7 +513,7 @@ async function loadGeometryAndApplyOptions(
   // own defaults (1, 1, 0), verified live, so uniform output is unchanged.
   gmsh.option.setNumber("Mesh.MeshSizeFromPoints", viewTag !== null ? 0 : 1);
   gmsh.option.setNumber("Mesh.MeshSizeExtendFromBoundary", viewTag !== null ? 0 : 1);
-  gmsh.option.setNumber("Mesh.MeshSizeFromCurvature", 0);
+  gmsh.option.setNumber("Mesh.MeshSizeFromCurvature", options.curvatureElements ? Math.round(options.curvatureElements) : 0);
   // A swept Part's hex mesh survives the final generate(3) only if the
   // recombine/algorithm options still match the ones its 2-D mesh was made
   // with — changed options make Gmsh remesh the surfaces and silently
@@ -636,6 +636,7 @@ export function octreeUnsupportedOptions(options: MeshOptions, parts: readonly P
   if ((options.periodic?.length ?? 0) > 0) refuse.push(`periodic (${family} has no face correlation)`);
   if ((options.sizeField?.length ?? 0) > 0) refuse.push(`sizeField (${family} refines by ${sizing} only)`);
   if (options.growthRate && options.growthRate > 1) refuse.push(`growthRate (${family} has no Gmsh Distance/MathEval growth field)`);
+  if (options.curvatureElements !== undefined) refuse.push(`curvatureElements ${options.curvatureElements} (${family} has no Gmsh curvature sizing)`);
   if ((options.refinementRegions?.length ?? 0) > 0) refuse.push(`refinementRegions (${family} refines by ${sizing} only)`);
   if (options.optimize !== DEFAULT_MESH_OPTIONS.optimize && options.optimize !== "none") ignored.push(`optimize "${options.optimize}"`);
   if (parts.length > 0) {
@@ -661,6 +662,7 @@ export function meshcadUnsupportedOptions(options: MeshOptions, parts: readonly 
   if ((options.periodic?.length ?? 0) > 0) refuse.push("periodic (mesh-cad has no face correlation)");
   if ((options.sizeField?.length ?? 0) > 0) refuse.push("sizeField (mesh-cad sizes by Max size, curvature deviation and cells-across-gaps)");
   if (options.growthRate && options.growthRate > 1) refuse.push("growthRate (mesh-cad sizes by Max size, curvature deviation and cells-across-gaps)");
+  if (options.curvatureElements !== undefined) refuse.push("curvatureElements (mesh-cad uses meshcadCurvatureDeviation instead)");
   if ((options.refinementRegions?.length ?? 0) > 0) refuse.push("refinementRegions (mesh-cad sizes by Max size, curvature deviation and cells-across-gaps)");
   if (options.sizeMin !== DEFAULT_MESH_OPTIONS.sizeMin) ignored.push(`sizeMin ${options.sizeMin}`);
   if (options.optimize !== DEFAULT_MESH_OPTIONS.optimize && options.optimize !== "none") ignored.push(`optimize "${options.optimize}"`);
@@ -688,6 +690,7 @@ export function meshioppUnsupportedOptions(options: MeshOptions, parts: readonly
   if ((options.periodic?.length ?? 0) > 0) refuse.push("periodic (meshiopp has no face correlation)");
   if ((options.sizeField?.length ?? 0) > 0) refuse.push("sizeField (meshiopp sizes by sizeMax + octreeMeshLevels only)");
   if (options.growthRate && options.growthRate > 1) refuse.push("growthRate (meshiopp sizes by sizeMax + octreeMeshLevels only)");
+  if (options.curvatureElements !== undefined) refuse.push("curvatureElements (meshiopp sizes by sizeMax + octreeMeshLevels only)");
   if ((options.refinementRegions?.length ?? 0) > 0) refuse.push("refinementRegions (meshiopp sizes by sizeMax + octreeMeshLevels only)");
   if (options.sizeMin !== DEFAULT_MESH_OPTIONS.sizeMin) ignored.push(`sizeMin ${options.sizeMin}`);
   if (options.optimize !== DEFAULT_MESH_OPTIONS.optimize && options.optimize !== "none") ignored.push(`optimize "${options.optimize}"`);
@@ -1187,6 +1190,9 @@ async function populateMeshedModel(
   }
   if ((options.refinementRegions?.length ?? 0) > 0) {
     warnings.push('refinementRegions was ignored — engine "ftetwild" never runs Gmsh\'s field pipeline (mesh-format 3D only); switch to engine "gmsh" for refinement regions.');
+  }
+  if (options.curvatureElements !== undefined) {
+    warnings.push('curvatureElements was ignored — engine "ftetwild" never runs Gmsh\'s curvature sizing (mesh-format 3D only); switch to engine "gmsh" for it.');
   }
 
   // engine === "ftetwild" — effectiveEngine only returns this for input.kind
