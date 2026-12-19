@@ -53,7 +53,7 @@ export async function showLatestWhatsNew(context: vscode.ExtensionContext): Prom
     const entries = await readChangelogEntries(context);
     showWhatsNewPanel(context, currentVersion, entries);
   } catch (err) {
-    void vscode.window.showErrorMessage(`Couldn't load CHANGELOG.md: ${(err as Error).message}`);
+    void vscode.window.showErrorMessage(vscode.l10n.t("Couldn't load CHANGELOG.md: {0}", (err as Error).message));
   }
 }
 

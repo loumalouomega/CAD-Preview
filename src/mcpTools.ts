@@ -270,7 +270,17 @@ import { rankFileName, partitionManifestName, partitionManifestJson, partitionWa
 import { normalizeTessellationQuality, tessellationParamsFor, DEFAULT_TESSELLATION_QUALITY, type TessellationQuality } from "./tessellationQuality";
 import { buildPreviewPage, flattenPreviewGroups, PREVIEW_MAX_TRIANGLES, DEFAULT_PREVIEW_MAX_PAGE_BYTES, storePreviewPage } from "./mcpAppPreview";
 import { recommendedSizeFromHandoffJson, recommendedSizeInMm } from "./physicsSizeLadder";
-import { appendPoseOps, poseSweepSamples, validatePoseMap, validatePoseSweep } from "./poseTransforms";
+import {
+  appendPoseOps,
+  findNamedPose,
+  poseSweepSamples,
+  resolveNamedPose,
+  validateNamedPose,
+  validatePoseMap,
+  validatePoseSweep,
+  type NamedPose,
+  type PoseMap,
+} from "./poseTransforms";
 import { SVG_VIEWS, type DimensionSource } from "./svgSilhouette";
 import type { hitTest } from "./hitTestService";
 import { NAMED_VIEW_NAMES, orbitDirection, resolveNamedView, type Vec3 } from "./viewDirections";
@@ -306,6 +316,7 @@ import {
   readEdits as readEditsRaw,
   writeEdits,
   readParts,
+  readPartsFile,
   writeParts,
   readLayers,
   writeLayers,
@@ -329,7 +340,7 @@ import {
   saveJournalPath,
 } from "./mcpSidecars";
 import { validateSketchConstraints, describeSketchConstraint, type SketchConstraint } from "./sketchConstraints";
-import { revisionsOf } from "./mcpRevision";
+import { currentRevision, revisionsOf } from "./mcpRevision";
 import {
   beginSave,
   endSave,
@@ -1884,6 +1895,35 @@ function checkMinClearance(value: number | undefined): number | undefined {
   return value;
 }
 
+/** Shared pose input for the interference tools: inline `pose` XOR a stored named pose. */
+async function resolvePoseInput(
+  modelPath: string,
+  poseRaw: unknown,
+  namedPose: unknown
+): Promise<{ pose?: PoseMap; warnings: string[] }> {
+  if (poseRaw !== undefined && namedPose !== undefined) {
+    throw new Error("Provide either pose or namedPose, not both.");
+  }
+  if (namedPose !== undefined) {
+    if (typeof namedPose !== "string" || namedPose.trim() === "") {
+      throw new Error("namedPose must be a non-empty stored pose name.");
+    }
+    const { parts, poses } = await readPartsFile(modelPath);
+    const entry = findNamedPose(poses, namedPose);
+    if (!entry) {
+      throw new Error(`Named pose "${namedPose}" was not found — known named poses: ${poses.map((p) => p.name).join(", ") || "(none)"}.`);
+    }
+    const resolved = resolveNamedPose(entry, parts);
+    return { pose: resolved.pose, warnings: resolved.warnings };
+  }
+  if (poseRaw !== undefined) {
+    const validated = validatePoseMap(poseRaw);
+    if (!validated.ok) throw new Error(validated.message);
+    return { pose: validated.pose, warnings: validated.warnings };
+  }
+  return { warnings: [] };
+}
+
 /**
  * Interference / clash detection (roadmap item, closed) — a natural sibling
  * to `measure`/`measure_exact`/`compare_models`: reports the overlap volume
@@ -1902,7 +1942,7 @@ function checkMinClearance(value: number | undefined): number | undefined {
  */
 export async function checkInterferenceTool(
   ctx: ToolContext,
-  params: { path: string; a?: string[]; b?: string[]; partA?: string; partB?: string; minClearance?: number; pose?: unknown }
+  params: { path: string; a?: string[]; b?: string[]; partA?: string; partB?: string; minClearance?: number; pose?: unknown; namedPose?: unknown }
 ): Promise<{ format: CadFormat; supported: boolean; warnings: string[] } & Partial<InterferenceResult>> {
   const modelPath = params.path;
   const minClearance = checkMinClearance(params.minClearance);
@@ -1943,10 +1983,10 @@ export async function checkInterferenceTool(
   }
 
   let ops = (await readEditsResolved(modelPath)).ops;
-  if (params.pose !== undefined) {
-    const validated = validatePoseMap(params.pose);
-    if (!validated.ok) throw new Error(validated.message);
-    const posed = appendPoseOps(ops, await readParts(modelPath), validated.pose);
+  const poseInput = await resolvePoseInput(modelPath, params.pose, params.namedPose);
+  warnings.push(...poseInput.warnings);
+  if (poseInput.pose) {
+    const posed = appendPoseOps(ops, await readParts(modelPath), poseInput.pose);
     ops = posed.ops;
     warnings.push(...posed.warnings);
   }
@@ -1995,7 +2035,7 @@ export async function checkInterferenceTool(
  */
 export async function checkInterferenceAllTool(
   ctx: ToolContext,
-  params: { path: string; parts?: string[]; maxPairs?: number; maxBooleans?: number; minClearance?: number; pose?: unknown }
+  params: { path: string; parts?: string[]; maxPairs?: number; maxBooleans?: number; minClearance?: number; pose?: unknown; namedPose?: unknown }
 ): Promise<{
   format: CadFormat;
   supported: boolean;
@@ -2019,10 +2059,9 @@ export async function checkInterferenceAllTool(
     };
   }
 
-  const poseValidated = params.pose !== undefined ? validatePoseMap(params.pose) : null;
-  if (poseValidated && !poseValidated.ok) throw new Error(poseValidated.message);
+  const poseInput = await resolvePoseInput(modelPath, params.pose, params.namedPose);
   const allParts = await readParts(modelPath);
-  const warnings: string[] = [];
+  const warnings: string[] = [...poseInput.warnings];
   let selected: Part[];
   if (params.parts === undefined) {
     selected = allParts.filter((p) => p.volumes.length > 0);
@@ -2064,8 +2103,8 @@ export async function checkInterferenceAllTool(
   }
 
   let ops = (await readEditsResolved(modelPath)).ops;
-  if (poseValidated?.ok) {
-    const posed = appendPoseOps(ops, allParts, poseValidated.pose);
+  if (poseInput.pose) {
+    const posed = appendPoseOps(ops, allParts, poseInput.pose);
     ops = posed.ops;
     warnings.push(...posed.warnings);
   }
@@ -2119,6 +2158,71 @@ export async function checkInterferenceAllTool(
     screenedPairs,
     uncheckedCount,
     partial: uncheckedCount > 0,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// set_named_pose / delete_named_pose (roadmap "Kinematic mates, named poses and pose-swept clearance")
+//
+// Named poses ride the parts sidecar as one additive top-level `poses` list
+// (not an eighth sidecar): a pose references Parts, so it shares the Parts
+// sidecar's revision guard and rewrite lifecycle, and every Part write path
+// preserves the list when omitted. Each stored entry keeps the authored Part
+// name as its key plus a `partIds` map of stable Part.id values, so a Part
+// rename keeps its pose while a deleted Part is skipped with a warning.
+
+export async function setNamedPose(params: { path: string; name: string; pose: unknown }) {
+  const modelPath = path.resolve(params.path);
+  requireRoute(modelPath);
+  const validated = validateNamedPose({ name: params.name, pose: params.pose });
+  if (!validated.ok) throw new Error(validated.message);
+  const { parts, poses } = await readPartsFile(modelPath);
+  const warnings: string[] = [];
+  const partIds: Record<string, string> = {};
+  for (const key of Object.keys(validated.entry.pose)) {
+    const part = parts.find((p) => p.name === key) ?? parts.find((p) => p.id === key);
+    if (!part) {
+      warnings.push(`Pose key "${key}" does not match any Part — stored by name only.`);
+      continue;
+    }
+    if (part.id) partIds[key] = part.id;
+  }
+  const entry: NamedPose = {
+    name: validated.entry.name,
+    pose: validated.entry.pose,
+    ...(Object.keys(partIds).length > 0 ? { partIds } : {}),
+  };
+  const existingIndex = poses.findIndex((p) => p.name === entry.name);
+  const updated = [...poses];
+  if (existingIndex >= 0) updated[existingIndex] = entry;
+  else updated.push(entry);
+  await writeParts(modelPath, parts, updated);
+  return {
+    name: entry.name,
+    created: existingIndex < 0,
+    parts: Object.keys(entry.pose),
+    partIds,
+    poses: updated.map((p) => p.name),
+    revision: await currentRevision(modelPath, "parts"),
+    warnings,
+  };
+}
+
+export async function deleteNamedPose(params: { path: string; name: string }) {
+  const modelPath = path.resolve(params.path);
+  requireRoute(modelPath);
+  const wanted = typeof params.name === "string" ? params.name.trim() : "";
+  if (!wanted) throw new Error("name must be a non-empty pose name.");
+  const { parts, poses } = await readPartsFile(modelPath);
+  const updated = poses.filter((p) => p.name !== wanted);
+  const deleted = updated.length !== poses.length;
+  if (deleted) await writeParts(modelPath, parts, updated);
+  return {
+    name: wanted,
+    deleted,
+    poses: updated.map((p) => p.name),
+    revision: await currentRevision(modelPath, "parts"),
+    warnings: deleted ? [] : [`Named pose "${wanted}" was not found — nothing to delete.`],
   };
 }
 
@@ -2837,7 +2941,7 @@ export async function showPreviewTool(
     warnings,
     note:
       "Interactive inline preview: the returned resourceUri is a self-contained MCP App HTML page (u16-quantised positions + indices, hand-written WebGL); drag orbits, wheel zooms, double-click resets. Hosts without MCP Apps UI support can ignore it and call render_snapshot for static PNGs. Quantisation step is reported as quantStep (mm along the largest bbox axis); this is a preview, not a measurement — use inspect/measure/measure_exact for exact facts.",
-    _mcpMeta: { "ui/resourceUri": resourceUri },
+    _mcpMeta: { "ui/resourceUri": resourceUri, "cad-preview/preview-data": page.dataJson },
   };
 }
 
@@ -4892,7 +4996,7 @@ export async function getState(params: { path: string }) {
   requireRoute(modelPath);
   const { fullOps, variables, bakedThrough, configurations, activeConfiguration } = await readEditsResolved(modelPath);
   const activeEval = activeConfiguration ? evaluateEffective(variables, { configurations, activeConfiguration }) : null;
-  const parts = await readParts(modelPath);
+  const { parts, poses: namedPoses } = await readPartsFile(modelPath);
   const { layers } = await readLayers(modelPath);
   const annotations = await readAnnotations(modelPath);
   const planes = await readPlanes(modelPath);
@@ -4932,6 +5036,10 @@ export async function getState(params: { path: string }) {
         }
       : {}),
     parts,
+    // Named rigid poses stored in the parts sidecar (additive `poses` list;
+    // keys are authoring Part names plus optional stable partIds; use one via
+    // check_interference/check_interference_all `namedPose`).
+    namedPoses,
     // Presentation/drawing layers, distinct from Parts — see `list_layers`.
     layers,
     // Pinned interactively (Measure tool) or headlessly (pin_annotation) —
@@ -7705,7 +7813,7 @@ export async function findSymmetryTool(ctx: ToolContext, params: { path: string 
 
 export async function solveSketchTool(
   ctx: ToolContext,
-  params: { path: string; constraints?: unknown[]; dryRun?: boolean }
+  params: { path: string; constraints?: unknown[]; dryRun?: boolean; drag?: unknown }
 ) {
   const modelPath = path.resolve(params.path);
   requireRoute(modelPath);
@@ -7724,6 +7832,23 @@ export async function solveSketchTool(
     };
   }
   const constraints: SketchConstraint[] = supplied ?? current.sketchConstraints;
+  let drag: { at: import("./sketchConstraints").SketchPointRef; target: Vec3 } | undefined;
+  if (params.drag !== undefined) {
+    const raw = params.drag as { point?: unknown; target?: unknown };
+    const point = raw && typeof raw === "object" ? raw.point as { op?: unknown; at?: unknown } : undefined;
+    const atValues = ["start", "end", "position", "center"];
+    const targetOk = Array.isArray(raw?.target) && raw.target.length === 3 && raw.target.every((n) => typeof n === "number" && Number.isFinite(n));
+    if (
+      !raw || typeof raw !== "object" || !point || typeof point.op !== "number" || !Number.isInteger(point.op) || point.op < 0 ||
+      typeof point.at !== "string" || !atValues.includes(point.at) || !targetOk
+    ) {
+      throw new Error("drag must be {point: {op, at}, target: [x, y, z]} with a finite target vector and at in start/end/position/center.");
+    }
+    drag = {
+      at: { op: point.op, at: point.at as import("./sketchConstraints").SketchPointRef["at"] },
+      target: [...(raw.target as number[])] as Vec3,
+    };
+  }
   const described = constraints.map((c, index) => ({ index, description: describeSketchConstraint(c) }));
   if (constraints.length === 0) {
     return {
@@ -7736,7 +7861,7 @@ export async function solveSketchTool(
       warnings,
     };
   }
-  const result = await ctx.pipeline.solveSketch?.({ ops: current.fullOps, constraints });
+  const result = await ctx.pipeline.solveSketch?.({ ops: current.fullOps, constraints, ...(drag ? { drag } : {}) });
   if (!result) throw new Error("Sketch solving is unavailable in this pipeline.");
   const clean = result.supported && (result.report.status === 0 || result.report.status === 1) && result.report.conflicts.length === 0;
   let applied = false;

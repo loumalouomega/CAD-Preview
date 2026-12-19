@@ -43,6 +43,8 @@ export const REVISION_GUARDED_TOOLS: Readonly<Record<string, SidecarKind>> = {
   set_variables: "edits",
   set_configuration: "edits",
   set_part: "parts",
+  set_named_pose: "parts",
+  delete_named_pose: "parts",
   set_plane: "planes",
   set_layer: "layers",
   assign_layer: "layers",

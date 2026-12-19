@@ -976,13 +976,21 @@
       "id": "step-pmi-fixture",
       "section": "Read PMI, layers, materials and colours from STEP (PMI increment)",
       "gap": "PMI dimension/datum parsing is not exercised end to end on a committed fixture: this build cannot author AP242 (write.step.schema parameter absent; writer emits no DIMENSIONAL_* in AP214, probed 2026-12-14), so the read shapes rest on the 2026-12-12 NIST CTC-01 probe (PMI_FILE env, not committed) plus unit tests on the formatter and plumbing-level smoke pins on a PMI-less STEP. A committed AP242 fixture (or a build whose writer can emit PMI) closes this.",
-      "status": "open"
+      "status": "closed",
+      "closedBy": [
+        "inspect_step_pmi reads committed NIST AP242 CTC-01 PMI facts end to end"
+      ],
+      "note": "Closed in increment 11 with a committed public-domain NIST AP242 CTC-01 fixture and an integration case that spawns the built MCP server through the real Electron executable and calls inspect_step_pmi, pinning 12 dimensions (including the 60 +0.5/0.5, 35 +0/0.2 mm and 25 +0.15/0.15 mm bands and 4 unclassified), 11 datum labels naming A/B/C and 6 geometric-tolerance labels."
     },
     {
       "id": "mcp-app-inline-preview-host",
       "section": "MCP App inline preview (roadmap 5.2)",
       "gap": "the self-contained ui://cad-preview/preview/{id} page and the tool-result _meta link are verified in-process and the page paints/orbits/zooms/resets in Chromium, but no MCP-Apps-capable host was available here to confirm a client renders the resource inline under its CSP or at the shipped 2 MB/turbine page size.",
-      "status": "open"
+      "status": "closed",
+      "closedBy": [
+        "MCP App preview shell: handshake, tool-result geometry and WebGL paint in a sandboxed iframe"
+      ],
+      "note": "Closed in increment 11 after the stock reference MCP Apps basic-host 2.2.0 rendered show_preview for bull.stp and turbine.stp in Chromium with drag/zoom/reset pixels verified, plus a test:webview case driving the static shell's ui/initialize -> initialized -> tool-result handshake and scoring the painted mesh pixels."
     }
   ]
 }

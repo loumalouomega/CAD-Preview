@@ -187,6 +187,67 @@ test("bootstrap: ready posted, canvas mounted with real dimensions", async (page
   assert(size && size.w > 0 && size.h > 0, `canvas has non-zero size (got ${JSON.stringify(size)})`);
 });
 
+test("MCP App preview shell: handshake, tool-result geometry and WebGL paint in a sandboxed iframe", async (page) => {
+  const shell = fs.readFileSync(path.join(ROOT, "scripts", "webview-test", "preview-shell.html"), "utf8");
+  await page.setContent('<body style="margin:0;background:#111"><iframe id="app-frame" sandbox="allow-scripts allow-same-origin" style="width:640px;height:420px;border:0"></iframe></body>');
+  const data = {
+    positionsBase64: Buffer.from(new Uint16Array([0, 0, 0, 65535, 0, 0, 0, 65535, 0, 0, 0, 65535]).buffer).toString("base64"),
+    indicesBase64: Buffer.from(new Uint16Array([0, 1, 2, 0, 2, 3]).buffer).toString("base64"),
+    indexType: "u16",
+    vertexCount: 4,
+    triangleCount: 2,
+    min: [0, 0, 0],
+    extent: [10, 20, 5],
+  };
+  await page.evaluate((html) => {
+    window.__appMessages = [];
+    const frame = document.getElementById("app-frame");
+    window.addEventListener("message", (ev) => {
+      const m = ev.data;
+      if (!m || m.jsonrpc !== "2.0") return;
+      window.__appMessages.push(m);
+      if (m.method === "ui/initialize") {
+        frame.contentWindow.postMessage({
+          jsonrpc: "2.0",
+          id: m.id,
+          result: { protocolVersion: "2026-01-26", hostCapabilities: {}, hostInfo: { name: "webview-test-host", version: "1" }, hostContext: { theme: "dark", platform: "web" } },
+        }, "*");
+      }
+    });
+    frame.srcdoc = html;
+  }, shell);
+  await page.waitForFunction(() => window.__appMessages.some((m) => m.method === "ui/notifications/initialized"), null, { timeout: 10000 });
+  const appCapabilities = await page.evaluate(() => window.__appMessages.find((m) => m.method === "ui/notifications/size-changed")?.params ?? null);
+  assert(appCapabilities && appCapabilities.width > 0 && appCapabilities.height > 0, `the shell requests an app size after initialize (got ${JSON.stringify(appCapabilities)})`);
+  await page.evaluate((payload) => {
+    const frame = document.getElementById("app-frame");
+    frame.contentWindow.postMessage({
+      jsonrpc: "2.0",
+      method: "ui/notifications/tool-result",
+      params: { content: [{ type: "text", text: "{}" }], _meta: { "cad-preview/preview-data": JSON.stringify(payload) } },
+    }, "*");
+  }, data);
+  await page.waitForFunction(() => {
+    const doc = document.getElementById("app-frame")?.contentDocument;
+    return /2 triangles · drag to orbit/.test(doc?.getElementById("preview-hud")?.textContent ?? "");
+  }, null, { timeout: 10000 });
+  const hud = await page.evaluate(() => document.getElementById("app-frame").contentDocument.getElementById("preview-hud").textContent);
+  assert(/2 triangles/.test(hud), `the shell renders the tool-result payload (HUD ${JSON.stringify(hud)})`);
+  const shot = (await page.locator("#app-frame").screenshot()).toString("base64");
+  const bright = await page.evaluate(async (b64) => {
+    const bmp = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob());
+    const c = document.createElement("canvas");
+    c.width = bmp.width; c.height = bmp.height;
+    const ctx = c.getContext("2d");
+    ctx.drawImage(bmp, 0, 0);
+    const { data } = ctx.getImageData(0, 0, c.width, c.height);
+    let n = 0;
+    for (let i = 0; i < data.length; i += 4) if (data[i] > 60 && data[i + 1] > 60 && data[i + 2] > 60) n++;
+    return n;
+  }, shot);
+  assert(bright > 500, `the shell paints the mesh from the tool result (${bright} bright pixels)`);
+});
+
 /**
  * B. Panel inventory. Every id the screenshot harness selects, plus the panels
  * `viewerDom.ts` provides — the screenshot harness assumes all of these exist

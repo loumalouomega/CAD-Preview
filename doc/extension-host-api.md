@@ -34,7 +34,7 @@ The extension host is a Node.js process. These modules run there — never in th
 | `src/tessellationQuality.ts` | `draft`/`standard`/`fine` B-rep tessellation presets + `normalizeTessellationQuality` tolerance gate, backing `cadPreview.tessellationQuality` (vscode-free) |
 | `src/meshExtract.ts` | Extract WebGL geometry (faces + edges) from OCCT shapes |
 | `src/viewerDefaults.ts` | The `cadPreview.*` settings bag + `normalizeViewerDefaults` tolerance gate (vscode-free) |
-| `src/partsStore.ts` | Read/write the `<model>.parts.json` sidecar (vscode fs) |
+| `src/partsStore.ts` | Read/write the `<model>.parts.json` sidecar (vscode fs); omitting `poses` on a write preserves the stored named poses (both this store and `src/mcpSidecars.ts`) |
 | `src/layersStore.ts` | Read/write the `<model>.layers.json` sidecar (vscode fs) — presentation/drawing layers |
 | `src/dirtyGuard.ts` | Refuses a sidecar write that would discard unsaved editor changes (fails open) |
 | `src/viewDirections.ts` | The shared named-view vocabulary (6 cardinal + 8 isometric octants), aliases, and orbit math (pure, unit-tested) |
@@ -43,7 +43,7 @@ The extension host is a Node.js process. These modules run there — never in th
 | `src/hitTestService.ts` | `hit_test`'s host-side pipeline function: loadBRep + rayPick, no browser |
 | `src/scriptLibrary.ts` | Saved-script (macro) library parse/serialize + parameter-override merge (pure, unit-tested) |
 | `src/holeStandards.ts` | ISO metric / UNC / UNF tapped-hole and clearance sizes (pure, unit-tested) |
-| `src/partsSidecar.ts` | Pure parse/serialize for the parts sidecar (vscode-free, unit-tested) |
+| `src/partsSidecar.ts` | Pure parse/serialize for the parts sidecar, including the additive named `poses` list (vscode-free, unit-tested) |
 | `src/layersSidecar.ts` | Pure parse/serialize + `nextId` allocation counter + lock-operand check + drawing-filter resolver for the layers sidecar (vscode-free, unit-tested) |
 | `src/annotationsStore.ts` | Read/write the `<model>.annotations.json` sidecar (vscode fs) — pinned measurements |
 | `src/annotationsSidecar.ts` | Pure parse/serialize for the annotations sidecar (vscode-free, unit-tested) |
@@ -75,11 +75,11 @@ The extension host is a Node.js process. These modules run there — never in th
 | `src/gmshElementTypes.ts` | Single source of truth for gmsh element types: stride/faces/Kratos mapping + pure overlay-triangulation helpers (vscode/WASM-free, unit-tested) |
 | `src/mdpaWriter.ts` | Pure Kratos MDPA serializer over the generic `MdpaCell` catalogue (vscode/WASM-free, unit-tested); `writeMdpa`'s optional `MdpaRankView` writes one rank of a partitioned export |
 | `src/meshOptions.ts` | The `MeshOptions` bag + `validateMeshOptions` tolerance gate + `gmshShapeOptions` (vscode-free) |
-| `src/sketchSolver.ts` / `src/sketchConstraints.ts` | PlaneGCS sketch solver in the kernel worker (Phase 1 + Phase 2 slice: parallel/perpendicular/angle/pointOnLine, plane-local frame) and the tolerant constraint sidecar parser/describer (vscode-free) |
+| `src/sketchSolver.ts` / `src/sketchConstraints.ts` | PlaneGCS sketch solver in the kernel worker (Phase 1 + Phase 2: parallel/perpendicular/angle/pointOnLine, plane-local frame, arcs/circles + radius/equalRadius/tangent/pointOnCircle, one-shot drag target) and the tolerant constraint sidecar parser/describer (vscode-free) |
 | `src/physicsSizeLadder.ts` | Pure nine-level physics size ladder, flow halving, acoustic/curvature/narrow-region helpers and tolerant handoff `recommendedSize` parser + `recommendedSizeInMm` unit conversion (vscode/WASM-free, unit-tested) |
-| `src/poseTransforms.ts` | Pure kinematic pose validation/op building/sweep sampling (`validatePoseMap`, `poseOpsForPart`, `appendPoseOps`, `validatePoseSweep`, `poseSweepSamples`) backing `pose` on the interference tools and `check_pose_sweep` (vscode/WASM-free, unit-tested) |
+| `src/poseTransforms.ts` | Pure kinematic pose validation/op building/sweep sampling and named-pose validation/id-first resolution (`validateNamedPose(s)`, `resolveNamedPose`, `findNamedPose`) backing `pose`/`namedPose` on the interference tools and `check_pose_sweep` (vscode/WASM-free, unit-tested) |
 | `src/localeFormat.ts` | Pure lock-free display-locale state + cached `Intl.NumberFormat` grouped/fixed formatters (`en-US` fallback), shared by host/webview display text and seeded by `viewerDefaults.uiLocale` (unit-tested) |
-| `src/mcpAppPreview.ts` | Pure quantised inline preview page builder (u16 positions + u16/u32 indices) + bounded LRU resource store (vscode/WASM-free, unit-tested) |
+| `src/mcpAppPreview.ts` | Pure quantised inline preview page builder (u16 positions + u16/u32 indices), static MCP Apps shell (`buildPreviewAppShell`) + bounded LRU resource store (vscode/WASM-free, unit-tested) |
 | `src/meshOptionsStore.ts` | Read/write the `<model>.mesh.json` sidecar + generated `<model>.geo` (vscode fs) |
 | `src/meshOptionsSidecar.ts` | Pure parse/serialize for the mesh-options sidecar + `.geo` script generation (vscode-free, unit-tested) |
 | `src/viewStateStore.ts` | Read/write the `<model>.view.json` sidecar (vscode fs) |

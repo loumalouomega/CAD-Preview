@@ -1,24 +1,30 @@
 import type { EditOp } from "./editOps";
 
 /**
- * Sketch constraints (roadmap "Constrained 2D sketches", Phase 1 + Phase 2
- * line/point kinds): a list stored additively in the edits sidecar,
- * referencing the sketched ops by index + point slot. Phase 2 adds parallel,
- * perpendicular, angle and pointOnLine; arcs/circles, tangency/radius and
- * click-to-place/dragging remain later increments. The replay kernel never sees them — they only steer
- * the solver (`solve_sketch`), which writes numbers back into the ops' own
- * fields. A document with constraints opens identically in a build without
- * the solver; a constraint whose op index no longer resolves is dropped at
- * parse (tolerant, like ops), never fatal.
+ * Sketch constraints (roadmap "Constrained 2D sketches", Phase 1 + Phase 2):
+ * a list stored additively in the edits sidecar, referencing the sketched ops
+ * by index + point slot. Phase 2 adds parallel/perpendicular/angle/pointOnLine,
+ * plane-local solving, arcs/circles through `radius`/`equalRadius`/`tangent`/
+ * `pointOnCircle`, and point dragging via `solve_sketch`'s `drag` argument.
+ * The replay kernel never sees these constraints — they only steer the solver
+ * (`solve_sketch`), which writes numbers back into the ops' own fields. A
+ * document with constraints opens identically in a build without the solver;
+ * a constraint whose op index no longer resolves is dropped at parse
+ * (tolerant, like ops), never fatal.
  */
 export interface SketchPointRef {
   /** Index into the FULL op list (the persisted list, not a replay tail). */
   op: number;
-  /** `start`/`end` for addLine; `position` for addPoint. */
-  at: "start" | "end" | "position";
+  /** `start`/`end` for addLine (and the arc endpoints for addArc); `center` for addArc/addCircleProfile; `position` for addPoint. */
+  at: "start" | "end" | "position" | "center";
 }
 
 export interface SketchLineRef {
+  op: number;
+}
+
+/** A line, arc or circle op referenced by index (`addLine`/`addArc`/`addCircleProfile`). */
+export interface SketchCurveRef {
   op: number;
 }
 
@@ -37,6 +43,10 @@ export type SketchConstraint =
   /** Signed angle between the two line directions in degrees (PlaneGCS l2l_angle_ll). */
   | { kind: "angle"; a: SketchLineRef; b: SketchLineRef; value: number }
   | { kind: "pointOnLine"; point: SketchPointRef; line: SketchLineRef }
+  | { kind: "radius"; entity: SketchCurveRef; value: number }
+  | { kind: "equalRadius"; a: SketchCurveRef; b: SketchCurveRef }
+  | { kind: "tangent"; a: SketchCurveRef; b: SketchCurveRef }
+  | { kind: "pointOnCircle"; point: SketchPointRef; curve: SketchCurveRef }
   | { kind: "fixed"; at: SketchPointRef };
 
 /** Hard cap per document (each becomes a solver primitive set). */
@@ -48,7 +58,7 @@ function pointRef(raw: unknown): SketchPointRef | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const r = raw as { op?: unknown; at?: unknown };
   if (typeof r.op !== "number" || !Number.isInteger(r.op) || r.op < 0) return null;
-  if (r.at !== "start" && r.at !== "end" && r.at !== "position") return null;
+  if (r.at !== "start" && r.at !== "end" && r.at !== "position" && r.at !== "center") return null;
   return { op: r.op, at: r.at };
 }
 function lineRef(raw: unknown): SketchLineRef | null {
@@ -57,11 +67,14 @@ function lineRef(raw: unknown): SketchLineRef | null {
   if (typeof r.op !== "number" || !Number.isInteger(r.op) || r.op < 0) return null;
   return { op: r.op };
 }
+const curveRef = lineRef;
 
-/** Which point slots an op kinds exposes to the solver (Phase 1 geometry). */
+/** Which point slots an op exposes to the solver (lines/points plus arc endpoints/centres and circle centres). */
 export function pointSlotOf(op: EditOp, at: SketchPointRef["at"]): boolean {
   if (op.op === "addLine") return at === "start" || at === "end";
   if (op.op === "addPoint") return at === "position";
+  if (op.op === "addArc") return at === "center" || at === "start" || at === "end";
+  if (op.op === "addCircleProfile") return at === "center";
   return false;
 }
 
@@ -121,6 +134,24 @@ export function validateSketchConstraints(raw: unknown): SketchConstraint[] | un
         if (at && l) out.push({ kind: "pointOnLine", point: at, line: l });
         break;
       }
+      case "radius": {
+        const entity = curveRef(e.entity);
+        if (entity && isFiniteNum(e.value) && e.value > 0) out.push({ kind: "radius", entity, value: e.value });
+        break;
+      }
+      case "equalRadius":
+      case "tangent": {
+        const ca = curveRef(e.a);
+        const cb = curveRef(e.b);
+        if (ca && cb) out.push({ kind: e.kind, a: ca, b: cb });
+        break;
+      }
+      case "pointOnCircle": {
+        const at = pointRef(e.point);
+        const c = curveRef(e.curve);
+        if (at && c) out.push({ kind: "pointOnCircle", point: at, curve: c });
+        break;
+      }
       case "fixed": {
         const at = pointRef(e.at);
         if (at) out.push({ kind: "fixed", at });
@@ -151,6 +182,10 @@ export function describeSketchConstraint(c: SketchConstraint): string {
     case "perpendicular": return `perpendicular ${L(c.a)} ⊥ ${L(c.b)}`;
     case "angle": return `angle ${L(c.a)}–${L(c.b)} = ${c.value}°`;
     case "pointOnLine": return `point ${P(c.point)} on ${L(c.line)}`;
+    case "radius": return `radius ${L(c.entity)} = ${c.value}`;
+    case "equalRadius": return `radius ${L(c.a)} = ${L(c.b)}`;
+    case "tangent": return `tangent ${L(c.a)}–${L(c.b)}`;
+    case "pointOnCircle": return `point ${P(c.point)} on circle ${L(c.curve)}`;
     case "fixed": return `fixed ${P(c.at)}`;
   }
 }

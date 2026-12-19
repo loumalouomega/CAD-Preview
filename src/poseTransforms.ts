@@ -199,3 +199,90 @@ export function poseSweepSamples(sweep: PoseSweepSpec, steps: number): PoseSampl
   }
   return out;
 }
+export interface NamedPose {
+  name: string;
+  /** Rigid transform keyed by Part name at authoring time. */
+  pose: PoseMap;
+  /**
+   * Optional stable Part-id map keyed by the same pose keys (Part.id when the
+   * authoring Parts had one). On use, the id wins over the name, so a renamed
+   * Part keeps its pose; if a mapped id was deleted the key is skipped rather
+   * than guessed onto another same-named Part.
+   */
+  partIds?: Record<string, string>;
+}
+
+export type NamedPoseValidation = { ok: true; entry: NamedPose } | { ok: false; message: string };
+
+/** Validates one named-pose sidecar entry (name + PoseMap + optional partIds). */
+export function validateNamedPose(raw: unknown): NamedPoseValidation {
+  if (!isPlainObject(raw)) return { ok: false, message: "named pose entry must be an object with name and pose." };
+  const rawName = raw.name;
+  if (typeof rawName !== "string" || rawName.trim() === "") {
+    return { ok: false, message: "named pose name must be a non-empty string." };
+  }
+  const name = rawName.trim();
+  if (name.length > 128) return { ok: false, message: "named pose name must be at most 128 characters." };
+  const validated = validatePoseMap(raw.pose);
+  if (!validated.ok) return { ok: false, message: validated.message };
+  if (Object.keys(validated.pose).length === 0) return { ok: false, message: "named pose must contain at least one Part entry." };
+  let partIds: Record<string, string> | undefined;
+  if (raw.partIds !== undefined) {
+    if (!isPlainObject(raw.partIds)) return { ok: false, message: "named pose partIds must be an object mapping pose keys to Part ids." };
+    const ids: Record<string, string> = {};
+    for (const [key, value] of Object.entries(raw.partIds)) {
+      if (typeof value === "string" && value.length > 0) ids[key] = value;
+    }
+    if (Object.keys(ids).length > 0) partIds = ids;
+  }
+  return { ok: true, entry: { name, pose: validated.pose, ...(partIds ? { partIds } : {}) } };
+}
+
+/** Tolerant parse of the sidecar's poses array: malformed entries are dropped, duplicates resolve last-wins. */
+export function validateNamedPoses(raw: unknown): NamedPose[] {
+  if (!Array.isArray(raw)) return [];
+  const out: NamedPose[] = [];
+  const indexByName = new Map<string, number>();
+  for (const item of raw) {
+    const result = validateNamedPose(item);
+    if (!result.ok) continue;
+    const at = indexByName.get(result.entry.name);
+    if (at !== undefined) out[at] = result.entry;
+    else {
+      indexByName.set(result.entry.name, out.length);
+      out.push(result.entry);
+    }
+  }
+  return out;
+}
+
+/**
+ * Resolves a stored named pose against the current Parts: stable ids win so a
+ * rename survives; legacy name-only keys fall back to the current Part name;
+ * deleted/unresolved parts are skipped with a warning. Output is keyed by
+ * current Part names ready for `appendPoseOps`.
+ */
+export function resolveNamedPose(entry: NamedPose, parts: readonly Part[]): { pose: PoseMap; warnings: string[] } {
+  const pose: PoseMap = {};
+  const warnings: string[] = [];
+  for (const [key, spec] of Object.entries(entry.pose)) {
+    const id = entry.partIds?.[key];
+    const part = id ? parts.find((p) => p.id === id) : parts.find((p) => p.name === key);
+    if (!part) {
+      warnings.push(
+        id
+          ? `Named pose "${entry.name}": Part id "${id}" (key "${key}") no longer exists — skipped.`
+          : `Named pose "${entry.name}": Part "${key}" not found — skipped.`
+      );
+      continue;
+    }
+    pose[part.name] = spec;
+  }
+  return { pose, warnings };
+}
+
+/** Finds a named pose by exact trimmed name. */
+export function findNamedPose(poses: readonly NamedPose[], name: string): NamedPose | undefined {
+  const wanted = name.trim();
+  return poses.find((p) => p.name === wanted);
+}

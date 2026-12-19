@@ -44,6 +44,8 @@ import {
   checkInterferenceTool,
   checkInterferenceAllTool,
   checkPoseSweepTool,
+  setNamedPose,
+  deleteNamedPose,
   recommendedMeshSize,
   resolveSelectorTool,
   synthesizeSelectorTool,
@@ -1456,7 +1458,15 @@ describe("show_preview", () => {
     expect(call[4]).toEqual({ linearDeflection: 0.2, angularDeflectionRad: 0.6 });
     expect(result.supported).toBe(true);
     expect(result.mode).toBe("resource");
-    expect(result._mcpMeta).toEqual({ "ui/resourceUri": result.resourceUri });
+    expect(result._mcpMeta).toEqual({
+      "ui/resourceUri": result.resourceUri,
+      "cad-preview/preview-data": expect.any(String),
+    });
+    expect(JSON.parse(String(result._mcpMeta!["cad-preview/preview-data"]))).toMatchObject({
+      vertexCount: 4,
+      triangleCount: 1,
+      indexType: "u16",
+    });
     expect(result.tessellation).toEqual({ quality: "draft", linearDeflection: 0.2, angularDeflectionRad: 0.6, triangleCount: 1 });
     expect(result.triangleCount).toBe(1);
     const id = result.resourceUri!.split("/").pop()!;
@@ -5160,6 +5170,26 @@ describe("solve_sketch", () => {
     expect(result.warnings.join(" ")).toMatch(/dryRun/);
     await expect(fs.stat(editsSidecarPath(stpModel))).rejects.toThrow();
   });
+
+  it("forwards a validated drag request and refuses malformed drag shapes before pipeline work", async () => {
+    const spy = vi.fn(async (input: { ops: readonly EditOp[]; constraints: readonly SketchConstraint[]; drag?: import("./sketchSolver").SketchDragRequest }): Promise<import("./sketchSolver").SketchSolveResult> => ({
+      supported: true,
+      ops: [...input.ops],
+      report: { status: 0, dof: 0, fullyConstrained: true, conflicts: [], redundant: [], partiallyRedundant: [], solveMs: 1 },
+      skipped: [],
+    }));
+    const pipeline = fakePipeline({ solveSketch: spy });
+    const ok = await solveSketchTool(ctx(pipeline), {
+      path: stpModel,
+      constraints: oneFixed,
+      drag: { point: { op: 0, at: "end" }, target: [3, 4, 0] },
+    });
+    expect(ok.supported).toBe(true);
+    expect(spy).toHaveBeenCalledWith(expect.objectContaining({ drag: { at: { op: 0, at: "end" }, target: [3, 4, 0] } }));
+    await expect(
+      solveSketchTool(ctx(pipeline), { path: stpModel, constraints: oneFixed, drag: { point: { op: 0, at: "end" }, target: [3, 4] } })
+    ).rejects.toThrow(/drag must be/);
+  });
 });
 
 describe("mesh presets (save/list/apply)", () => {
@@ -6896,6 +6926,66 @@ describe("recommended_mesh_size (handoff manifest recommendation)", () => {
     const manifest = path.join(dir, "empty.json");
     await fs.writeFile(manifest, JSON.stringify({ recommendedElementSize: -1 }), "utf8");
     await expect(recommendedMeshSize({ path: manifest })).rejects.toThrow(/No positive recommendedElementSize/);
+  });
+});
+
+describe("named poses stored in the parts sidecar", () => {
+  it("upserts/deletes a pose, resolves Part ids and survives a Part rename when used by namedPose", async () => {
+    const c = ctx();
+    await setPart({ path: stpModel, name: "A", volumes: ["solid-0"] });
+    await setPart({ path: stpModel, name: "B", volumes: ["solid-1"] });
+    const created = await setNamedPose({
+      path: stpModel,
+      name: " shifted ",
+      pose: { B: { translate: [0, 0, 20] }, Ghost: { translate: [1, 0, 0] } },
+    });
+    expect(created.created).toBe(true);
+    expect(created.name).toBe("shifted");
+    expect(created.parts).toEqual(["B", "Ghost"]);
+    expect(Object.keys(created.partIds)).toEqual(["B"]);
+    expect(created.warnings.join("\n")).toMatch(/Ghost/);
+
+    const state = await getState({ path: stpModel });
+    expect(state.namedPoses.map((p) => p.name)).toEqual(["shifted"]);
+    expect(typeof state.revisions.parts).toBe("string");
+
+    await setPart({ path: stpModel, name: "B", newName: "Hinge" });
+    const result = await checkInterferenceTool(c, { path: stpModel, partA: "A", partB: "Hinge", namedPose: "shifted" });
+    expect(result.supported).toBe(true);
+    const ops = vi.mocked(c.pipeline.checkInterference).mock.lastCall![3] as EditOp[];
+    expect(ops).toEqual([{ op: "translate", targets: ["solid-1"], vec: [0, 0, 20] }]);
+    expect(result.warnings.join("\n")).toMatch(/Ghost/);
+
+    await expect(
+      checkInterferenceTool(c, { path: stpModel, partA: "A", partB: "Hinge", pose: { A: { translate: [1, 0, 0] } }, namedPose: "shifted" })
+    ).rejects.toThrow(/either pose or namedPose/);
+    await expect(
+      checkInterferenceTool(c, { path: stpModel, partA: "A", partB: "Hinge", namedPose: "missing" })
+    ).rejects.toThrow(/known named poses: shifted/);
+
+    const deleted = await deleteNamedPose({ path: stpModel, name: "shifted" });
+    expect(deleted.deleted).toBe(true);
+    expect(deleted.poses).toEqual([]);
+    const again = await deleteNamedPose({ path: stpModel, name: "shifted" });
+    expect(again.deleted).toBe(false);
+    expect(again.warnings.join("\n")).toMatch(/not found/);
+  });
+
+  it("check_interference_all resolves a namedPose and skips a deleted mapped Part with a warning", async () => {
+    const c = ctx();
+    await setPart({ path: stpModel, name: "A", volumes: ["solid-0"] });
+    await setPart({ path: stpModel, name: "B", volumes: ["solid-1"] });
+    await setNamedPose({ path: stpModel, name: "slide", pose: { B: { translate: [0, 0, 2] } } });
+    const result = await checkInterferenceAllTool(c, { path: stpModel, namedPose: "slide" });
+    expect(result.supported).toBe(true);
+    expect(vi.mocked(c.pipeline.checkInterferenceAll).mock.lastCall![3]).toEqual([
+      { op: "translate", targets: ["solid-1"], vec: [0, 0, 2] },
+    ]);
+    await setPart({ path: stpModel, name: "B", remove: true });
+    await setPart({ path: stpModel, name: "B", volumes: ["solid-2"] });
+    const skipped = await checkInterferenceAllTool(c, { path: stpModel, namedPose: "slide" });
+    expect(skipped.warnings.join("\n")).toMatch(/no longer exists/);
+    expect(vi.mocked(c.pipeline.checkInterferenceAll).mock.lastCall![3]).toEqual([]);
   });
 });
 

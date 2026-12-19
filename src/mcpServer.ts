@@ -29,7 +29,7 @@ import * as path from "path";
 import { randomUUID } from "node:crypto";
 import { summarizeZodParam, type RegisteredToolMeta } from "./docRefGenerator";
 import { McpServer, ResourceTemplate } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { readPreviewPage, listPreviewPages } from "./mcpAppPreview";
+import { buildPreviewAppShell, listPreviewPages, readPreviewPage, storePreviewPage } from "./mcpAppPreview";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import type { RequestHandlerExtra } from "@modelcontextprotocol/sdk/shared/protocol.js";
 import type { ServerRequest, ServerNotification } from "@modelcontextprotocol/sdk/types.js";
@@ -75,6 +75,8 @@ import {
   checkInterferenceTool,
   checkInterferenceAllTool,
   checkPoseSweepTool,
+  setNamedPose,
+  deleteNamedPose,
   findInterfacesTool,
   resolveSelectorTool,
   selectEntitiesTool,
@@ -497,6 +499,19 @@ server.registerResource(
   }
 );
 
+server.registerResource(
+  "preview-app",
+  "ui://cad-preview/preview-app",
+  {
+    title: "CAD Preview inline 3D preview (MCP App shell)",
+    description: "Static MCP App shell for show_preview: completes the MCP Apps ui/initialize handshake and renders the quantised geometry streamed in the tool result's _meta['cad-preview/preview-data'].",
+    mimeType: "text/html;profile=mcp-app",
+  },
+  async (uri) => ({
+    contents: [{ uri: uri.href, mimeType: "text/html;profile=mcp-app", text: buildPreviewAppShell() }],
+  })
+);
+
 type ToolContent = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
 type ToolResult = { content: ToolContent[]; isError?: boolean; _meta?: Record<string, unknown> };
 
@@ -810,6 +825,10 @@ const poseMapSchema = z
   .record(z.string(), poseSpecSchema)
   .optional()
   .describe("Optional pose override: {\"PartName\": {rotate?: {axisPoint, axisDir, angleDeg}, translate?: [dx,dy,dz]}}. Applied as temporary rotate/translate ops on that Part's volumes for this check only (never persisted or replayed into the sidecar); rotate runs before translate.");
+const namedPoseSchema = z
+  .string()
+  .optional()
+  .describe("Name of a stored pose in the model's parts sidecar (set_named_pose); resolved against current Parts by stable Part id first so renames survive. Mutually exclusive with pose.");
 
 server.registerTool(
   "check_interference",
@@ -824,9 +843,10 @@ server.registerTool(
       partB: z.string().optional().describe("Operand B: a Part name, resolved to its assigned volumes (mutually exclusive with 'b')"),
       minClearance: minClearanceSchema,
       pose: poseMapSchema,
+      namedPose: namedPoseSchema,
     },
   },
-  wrap((args: { path: string; a?: string[]; b?: string[]; partA?: string; partB?: string; minClearance?: number; pose?: Record<string, unknown> }) => checkInterferenceTool(ctx, args))
+  wrap((args: { path: string; a?: string[]; b?: string[]; partA?: string; partB?: string; minClearance?: number; pose?: Record<string, unknown>; namedPose?: string }) => checkInterferenceTool(ctx, args))
 );
 
 server.registerTool(
@@ -841,9 +861,10 @@ server.registerTool(
       maxBooleans: z.number().int().min(0).optional().describe("Work budget: run at most this many real booleans (a clearance distance query counts as one more unit for its pair); screened pairs are free and always reported"),
       minClearance: minClearanceSchema,
       pose: poseMapSchema,
+      namedPose: namedPoseSchema,
     },
   },
-  wrap((args: { path: string; parts?: string[]; maxPairs?: number; maxBooleans?: number; minClearance?: number; pose?: Record<string, unknown> }) => checkInterferenceAllTool(ctx, args))
+  wrap((args: { path: string; parts?: string[]; maxPairs?: number; maxBooleans?: number; minClearance?: number; pose?: Record<string, unknown>; namedPose?: string }) => checkInterferenceAllTool(ctx, args))
 );
 
 server.registerTool(
@@ -1052,11 +1073,15 @@ server.registerTool(
   "show_preview",
   {
     description:
-      "Inline interactive 3D preview as an MCP App resource: builds a self-contained ui://cad-preview/preview/{id} HTML page from the edited model's quantised triangles (u16 positions relative to its bbox + u16/u32 indices, base64) with a minimal WebGL viewer (drag orbits, wheel zooms, double-click resets), and returns its URI in the tool result's `_meta['ui/resourceUri']` for hosts that render MCP Apps inline. Offered BESIDE render_snapshot (PNGs stay the answer an agent can look at): does NOT need Playwright/Chromium unless the page exceeds maxPageBytes (default 2,000,000 bytes) or the model exceeds 200,000 triangles, in which case it falls back to render_snapshot's PNG images with a warning (and reports supported:false if that fallback is also unavailable). B-rep sources only in this slice. Facts reported: resourceUri, pageBytes, triangleCount, vertexCount, quantStep (mm along the largest axis), tessellation {quality, deflections, triangleCount}. Preview only — use inspect/measure/measure_exact for exact geometry.",
+      "Inline interactive 3D preview as an MCP App resource: declares the static MCP App shell `ui://cad-preview/preview-app` in its tool metadata (`_meta.ui.resourceUri`, MIME `text/html;profile=mcp-app`) for modern hosts AND returns a per-call self-contained `ui://cad-preview/preview/{id}` HTML page plus its URI in the tool result's `_meta['ui/resourceUri']` for result-link hosts. The page carries the edited model's quantised triangles (u16 positions relative to its bbox + u16/u32 indices, base64) in a minimal hand-written WebGL viewer (drag orbits, wheel zooms, double-click resets); the static shell completes the MCP Apps ui/initialize → initialized handshake and reads the same geometry from the tool result's `_meta['cad-preview/preview-data']`. Verified in the stock MCP Apps basic-host 2.2.0 on `bull.stp` and `turbine.stp` under its sandbox CSP. Offered BESIDE render_snapshot (PNGs stay the answer an agent can look at): does NOT need Playwright/Chromium unless the page exceeds maxPageBytes (default 2,000,000 bytes) or the model exceeds 200,000 triangles, in which case it falls back to render_snapshot's PNG images with a warning (and reports supported:false if that fallback is also unavailable). B-rep sources only in this slice. Facts reported: resourceUri, pageBytes, triangleCount, vertexCount, quantStep (mm along the largest axis), tessellation {quality, deflections, triangleCount}. Preview only — use inspect/measure/measure_exact for exact geometry.",
     inputSchema: {
       path: modelPath,
       tessellationQuality: z.string().optional().describe("B-rep tessellation density: draft | standard | fine (default standard); an unrecognized value warns and falls back."),
       maxPageBytes: z.number().optional().describe("Page-size ceiling in bytes (default 2,000,000; minimum 1024): a larger page falls back to render_snapshot PNGs."),
+    },
+    _meta: {
+      ui: { resourceUri: "ui://cad-preview/preview-app" },
+      "ui/resourceUri": "ui://cad-preview/preview-app",
     },
   },
   wrap((args: { path: string; tessellationQuality?: string; maxPageBytes?: number }) => showPreviewTool(ctx, args))
@@ -2206,7 +2231,7 @@ server.registerTool(
   "get_state",
   {
     description:
-      "Read the model's sidecar state without loading geometry: the edit-op stack (indexed, with descriptions), parametric variables (with evaluated values), parts, and mesh options. `revisions` holds a content fingerprint per sidecar (edits, parts, layers, planes, annotations, mesh): pass one as `expectedRevision` to a write tool (apply_edit_ops, naca_section, wing_from_sections, run_parametric_script, remove_edit_op, set_variables, set_part, set_plane, set_layer, assign_layer, pin_annotation, set_mesh_options, apply_mesh_preset, create_wake_region, solve_sketch) and the write is refused with code stale-revision if that sidecar changed in the meantime. Every such write returns its new `revision`.",
+      "Read the model's sidecar state without loading geometry: the edit-op stack (indexed, with descriptions), parametric variables (with evaluated values), parts (plus additive namedPoses), and mesh options. `revisions` holds a content fingerprint per sidecar (edits, parts, layers, planes, annotations, mesh): pass one as `expectedRevision` to a write tool (apply_edit_ops, naca_section, wing_from_sections, run_parametric_script, remove_edit_op, set_variables, set_part, set_named_pose, delete_named_pose, set_plane, set_layer, assign_layer, pin_annotation, set_mesh_options, apply_mesh_preset, create_wake_region, solve_sketch) and the write is refused with code stale-revision if that sidecar changed in the meantime. Every such write returns its new `revision`.",
     inputSchema: { path: modelPath },
   },
   wrap((args: { path: string }) => getState(args))
@@ -2671,6 +2696,33 @@ server.registerTool(
 );
 
 server.registerTool(
+  "set_named_pose",
+  {
+    description:
+      "Create or replace a stored named rigid pose in the model's parts sidecar (additive top-level `poses` list; no separate sidecar file, shares the parts sidecar's expectedRevision guard). The pose map has the same shape as check_interference's `pose`: {\"PartName\": {rotate?: {axisPoint, axisDir, angleDeg}, translate?: [dx,dy,dz]}}, rotate then translate. Each pose key is resolved to the current Part's stable Part.id and stored alongside the authored name, so a later Part rename keeps its pose; a deleted Part is skipped with a warning when the pose is used. Returns the stored name, created flag, resolved partIds, all pose names, new revision and warnings. Kernel-free; never writes the CAD source.",
+    inputSchema: {
+      path: modelPath,
+      name: z.string().describe("Pose name (non-empty, max 128 characters; upsert key)"),
+      pose: z.record(z.string(), poseSpecSchema).describe("Pose map keyed by Part name (or stable Part id)"),
+    },
+  },
+  wrap((args: { path: string; name: string; pose: Record<string, unknown> }) => setNamedPose(args))
+);
+
+server.registerTool(
+  "delete_named_pose",
+  {
+    description:
+      "Delete a stored named pose from the model's parts sidecar by name. Returns deleted (false + warning when the name was not stored), remaining pose names and the current parts revision. Kernel-free; never writes the CAD source.",
+    inputSchema: {
+      path: modelPath,
+      name: z.string().describe("Stored pose name to delete"),
+    },
+  },
+  wrap((args: { path: string; name: string }) => deleteNamedPose(args))
+);
+
+server.registerTool(
   "set_plane",
   {
     description:
@@ -2927,14 +2979,18 @@ server.registerTool(
   "solve_sketch",
   {
     description:
-      "Solve the model's sketch constraints (roadmap 'Constrained 2D sketches', Phase 1 + Phase 2 slice) over its sketched ops (addLine/addPoint points) with FreeCAD's PlaneGCS, in the kernel worker. Reports facts: solver status (0 success, 1 converged, 2 failed, 3 invalid), degrees of freedom, fully-constrained flag, `planeMode` ('xy' when all referenced points share one Z, 'plane' for a derived plane-local frame on a tilted coplanar sketch), and the conflicting/redundant/partially-redundant constraint indices named by description — the verdict is yours. On a clean solve the solved coordinates are written back into the ops' own numeric fields and persisted to the edits sidecar (applied:true); a conflicting sketch is reported and left untouched; an expression-bound field counts as fixed and is never overwritten. Constraints come from the `constraints` parameter when supplied (kinds: coincident/horizontal/vertical/horizontalPoints/verticalPoints/distanceX/distanceY/distance ({kind,a:{op,at},b:{op,at},value}), equalLength/parallel/perpendicular ({kind,a:{op},b:{op}}), angle ({kind,a:{op},b:{op},value} in degrees), pointOnLine ({kind,point:{op,at},line:{op}}), fixed ({kind,at:{op,at}}); `op` indexes the FULL op list, `at` is start/end for addLine, position for addPoint), else from the sidecar list carried by apply_edit_ops. Non-identical Z still solves when the points are coplanar: plane-local u is world +X projected onto the fitted plane (world +Y when the normal is parallel to +X), v = n x u with the normal sign chosen so v points toward +Z where possible, and horizontal/vertical/distanceX/distanceY/angle mean that local frame; non-coplanar or collinear point sets return supported:false with the reason. dryRun reports without persisting. Writes the edits sidecar only — never the CAD source (pass expectedRevision like other edits writes).",
+      "Solve the model's sketch constraints (roadmap 'Constrained 2D sketches', Phase 1 + Phase 2) over its sketched ops (addLine/addPoint, plus addArc/addCircleProfile curves) with FreeCAD's PlaneGCS, in the kernel worker. Reports facts: solver status (0 success, 1 converged, 2 failed, 3 invalid), degrees of freedom, fully-constrained flag, `planeMode` ('xy' when all referenced points share one Z, 'plane' for a derived plane-local frame on a tilted coplanar sketch), and the conflicting/redundant/partially-redundant constraint indices named by description — the verdict is yours. On a clean solve the solved coordinates/radii/angles are written back into the ops' own numeric fields and persisted to the edits sidecar (applied:true); a conflicting sketch is reported and left untouched; an expression-bound field counts as fixed and is never overwritten. Constraints come from the `constraints` parameter when supplied (kinds: coincident/horizontal/vertical/horizontalPoints/verticalPoints/distanceX/distanceY/distance ({kind,a:{op,at},b:{op,at},value}), equalLength/parallel/perpendicular/angle ({kind,a:{op},b:{op},value?} — angle in degrees), pointOnLine ({kind,point:{op,at},line:{op}}), radius ({kind,entity:{op},value}), equalRadius/tangent ({kind,a:{op},b:{op}}), pointOnCircle ({kind,point:{op,at},curve:{op}}), fixed ({kind,at:{op,at}}); `op` indexes the FULL op list, `at` is start/end/center for addLine/addArc/addCircleProfile as applicable and position for addPoint), else from the sidecar list carried by apply_edit_ops. Non-identical Z still solves when the geometry is coplanar: plane-local u is world +X projected onto the fitted plane (world +Y when the normal is parallel to +X), v = n x u with the normal sign chosen so v points toward +Z where possible, and horizontal/vertical/distanceX/distanceY/angle/tangency/radius mean that local frame; non-coplanar or collinear geometry returns supported:false with the reason. Optional `drag` ({point:{op,at}, target:[x,y,z]}) temporarily fixes that sketch point at the projected target and solves the rest, so a caller can evaluate a dragged pose without rewriting the ops; an expression-bound point refuses the drag. dryRun reports without persisting. Writes the edits sidecar only — never the CAD source (pass expectedRevision like other edits writes).",
     inputSchema: {
       path: modelPath,
       constraints: z.array(z.looseObject({})).optional().describe("Constraint list to solve instead of the sidecar's (validated like ops; malformed entries dropped and reported)"),
       dryRun: z.boolean().optional().describe("Report only — do not persist solved numbers (default false)"),
+      drag: z.object({
+        point: z.object({ op: z.number().int().nonnegative(), at: z.enum(["start", "end", "position", "center"]) }),
+        target: z.tuple([z.number(), z.number(), z.number()]),
+      }).optional().describe("Temporarily fix one sketch point at the projected target and solve the remaining geometry"),
     },
   },
-  wrap((args: { path: string; constraints?: Array<Record<string, unknown>>; dryRun?: boolean }) => solveSketchTool(ctx, args))
+  wrap((args: { path: string; constraints?: Array<Record<string, unknown>>; dryRun?: boolean; drag?: unknown }) => solveSketchTool(ctx, args))
 );
 
 const presetLibraryPath = z.string().describe("Absolute path to the mesh-preset library JSON file (you name it; it is created on first save)");

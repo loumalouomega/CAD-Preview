@@ -17,10 +17,14 @@ describe("validateSketchConstraints", () => {
       { kind: "perpendicular", a: { op: 0 }, b: { op: 3 } },
       { kind: "angle", a: { op: 0 }, b: { op: 2 }, value: 45 },
       { kind: "pointOnLine", point: { op: 1, at: "position" }, line: { op: 0 } },
+      { kind: "radius", entity: { op: 4 }, value: 2.5 },
+      { kind: "equalRadius", a: { op: 4 }, b: { op: 5 } },
+      { kind: "tangent", a: { op: 0 }, b: { op: 4 } },
+      { kind: "pointOnCircle", point: { op: 1, at: "position" }, curve: { op: 4 } },
       { kind: "fixed", at: { op: 0, at: "position" } },
     ];
     const out = validateSketchConstraints(raw)!;
-    expect(out).toHaveLength(14);
+    expect(out).toHaveLength(18);
     expect(out[0]).toEqual({ kind: "coincident", a: { op: 0, at: "end" }, b: { op: 1, at: "start" } });
     expect(out[7]).toEqual({ kind: "distance", a: { op: 0, at: "start" }, b: { op: 1, at: "start" }, value: 3.5 });
   });
@@ -30,7 +34,8 @@ describe("validateSketchConstraints", () => {
       { kind: "distanceX", a: { op: 0, at: "start" }, b: { op: 0, at: "end" }, value: "10" },
       { kind: "coincident", a: { op: -1, at: "end" }, b: { op: 1, at: "start" } },
       { kind: "coincident", a: { op: 0, at: "middle" }, b: { op: 1, at: "start" } },
-      { kind: "tangent", a: { op: 0 }, b: { op: 1 } },
+      { kind: "radius", entity: { op: 0 }, value: 0 },
+      { kind: "pointOnCircle", point: { op: 0, at: "middle" }, curve: { op: 1 } },
       "nope",
       null,
       { kind: "fixed", at: { op: 2, at: "start" } },
@@ -61,12 +66,17 @@ describe("describeSketchConstraint", () => {
     expect(describeSketchConstraint({ kind: "perpendicular", a: { op: 0 }, b: { op: 2 } })).toBe("perpendicular op0 ⊥ op2");
     expect(describeSketchConstraint({ kind: "angle", a: { op: 0 }, b: { op: 2 }, value: 45 })).toBe("angle op0–op2 = 45°");
     expect(describeSketchConstraint({ kind: "pointOnLine", point: { op: 1, at: "position" }, line: { op: 0 } })).toBe("point op1.position on op0");
+    expect(describeSketchConstraint({ kind: "radius", entity: { op: 4 }, value: 2.5 })).toBe("radius op4 = 2.5");
+    expect(describeSketchConstraint({ kind: "equalRadius", a: { op: 4 }, b: { op: 5 } })).toBe("radius op4 = op5");
+    expect(describeSketchConstraint({ kind: "tangent", a: { op: 0 }, b: { op: 4 } })).toBe("tangent op0–op4");
+    expect(describeSketchConstraint({ kind: "pointOnCircle", point: { op: 1, at: "position" }, curve: { op: 4 } })).toBe("point op1.position on circle op4");
   });
 
   it("drops a malformed angle or pointOnLine individually", () => {
     const out = validateSketchConstraints([
       { kind: "angle", a: { op: 0 }, b: { op: 1 }, value: "45" },
       { kind: "pointOnLine", point: { op: 0, at: "middle" }, line: { op: 1 } },
+      { kind: "radius", entity: { op: 0 }, value: -1 },
       { kind: "parallel", a: { op: 0 }, b: { op: 1 } },
     ]);
     expect(out).toEqual([{ kind: "parallel", a: { op: 0 }, b: { op: 1 } }]);

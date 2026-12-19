@@ -9,9 +9,10 @@
  * shapes and formats what it returns, shared by the headless
  * `inspect_step_pmi` tool and the webview's read-only PMI list.
  *
- * Verified read shapes (probe `occt-step-pmi.ts`, 2026-12-12, against NIST
- * AP242 CTC-01 via the `PMI_FILE` env var — not committed; AP242 cannot be
- * authored by this build's writer):
+ * Verified read shapes (probe `occt-step-pmi.ts`, 2026-12-12, and now against
+ * the committed public-domain NIST AP242 CTC-01 fixture
+ * `examples/STP/nist-ctc-01-ap242.stp`; AP242 still cannot be authored by
+ * this build's writer):
  * - Dimension: `XCAFDoc_Dimension` attribute → `GetObject().get()` →
  *   `GetValue()` / `GetType().value` / `GetUpperTolValue()` /
  *   `GetLowerTolValue()` / `IsDimWithPlusMinusTolerance()`. Four of twelve

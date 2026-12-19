@@ -1,3 +1,26 @@
 {
-  "cadPreview.openSample.title": "CAD Preview: Abrir muestra…"
+  "cadPreview.openSample.title": "CAD Preview: Abrir muestra…",
+  "cadPreview.command.open.title": "CAD Preview: Abrir archivo…",
+  "cadPreview.command.new.title": "CAD Preview: Nuevo modelo en blanco…",
+  "cadPreview.command.refreshModels.title": "CAD Preview: Actualizar modelos",
+  "cadPreview.command.save.title": "CAD Preview: Guardar",
+  "cadPreview.command.saveAs.title": "CAD Preview: Guardar como / Exportar…",
+  "cadPreview.command.export.title": "CAD Preview: Exportar…",
+  "cadPreview.command.savePreprocess.title": "CAD Preview: Guardar preproceso (.zip)…",
+  "cadPreview.command.loadPreprocess.title": "CAD Preview: Cargar preproceso (.zip)…",
+  "cadPreview.command.reportIssue.title": "CAD Preview: Informar de un problema…",
+  "cadPreview.command.whatsNew.title": "CAD Preview: Novedades",
+  "cadPreview.command.screenshot.title": "CAD Preview: Captura de pantalla a PNG…",
+  "cadPreview.command.exportSvg.title": "CAD Preview: Exportar silueta SVG…",
+  "cadPreview.command.exportDxf.title": "CAD Preview: Exportar silueta DXF…",
+  "cadPreview.command.exportDrawing.title": "CAD Preview: Exportar plano técnico…",
+  "cadPreview.command.exportSheet.title": "CAD Preview: Exportar hoja de dibujo…",
+  "cadPreview.command.exportMesh.title": "CAD Preview: Exportar malla FE…",
+  "cadPreview.command.zoomToSelection.title": "CAD Preview: Ampliar a la selección",
+  "cadPreview.command.compareModels.title": "CAD Preview: Comparar modelos…",
+  "cadPreview.command.batchExport.title": "CAD Preview: Exportación por lotes…",
+  "cadPreview.command.prepReport.title": "CAD Preview: Informe de preparación…",
+  "cadPreview.command.spaceMouseConnect.title": "CAD Preview: Conectar SpaceMouse",
+  "cadPreview.command.spaceMouseDisconnect.title": "CAD Preview: Desconectar SpaceMouse",
+  "cadPreview.command.connectAgent.title": "CAD Preview: Conectar un agente…"
 }

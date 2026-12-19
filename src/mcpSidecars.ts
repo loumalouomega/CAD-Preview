@@ -14,7 +14,8 @@ import type { ParamVariable } from "./editVariables";
 import { parseEditsJson, serializeEditsJson, type ParsedEdits } from "./editsSidecar";
 import type { ConfigurationState } from "./configurations";
 import type { Annotation, ConstructionPlane, Layer, Part } from "./protocol";
-import { parsePartsJson, serializePartsJson } from "./partsSidecar";
+import { parsePartsFile, serializePartsFile } from "./partsSidecar";
+import type { NamedPose } from "./poseTransforms";
 import { parseLayersFile, serializeLayersJson } from "./layersSidecar";
 import { parseAnnotationsJson, serializeAnnotationsJson } from "./annotationsSidecar";
 import { parsePlanesJson, serializePlanesJson } from "./planesSidecar";
@@ -128,20 +129,29 @@ export async function writeEdits(
   await fs.writeFile(editsSidecarPath(modelPath), text, "utf8");
 }
 
-/** Reads + validates the parts sidecar; returns `[]` when missing or unreadable. */
-export async function readParts(modelPath: string): Promise<Part[]> {
+/** Reads + validates the parts sidecar (parts plus additive named poses); empty when missing/unreadable. */
+export async function readPartsFile(modelPath: string): Promise<{ parts: Part[]; poses: NamedPose[] }> {
   try {
     const text = await fs.readFile(partsSidecarPath(modelPath), "utf8");
-    return parsePartsJson(text);
+    return parsePartsFile(text);
   } catch {
-    return [];
+    return { parts: [], poses: [] };
   }
 }
 
-/** Writes the parts sidecar beside the model. The model file itself is never touched. */
-export async function writeParts(modelPath: string, parts: Part[]): Promise<void> {
-  const text = serializePartsJson(path.basename(modelPath), parts);
-  await fs.writeFile(partsSidecarPath(modelPath), text, "utf8");
+/** Reads + validates the Part list; returns `[]` when missing or unreadable. */
+export async function readParts(modelPath: string): Promise<Part[]> {
+  return (await readPartsFile(modelPath)).parts;
+}
+
+/**
+ * Writes the parts sidecar beside the model. The model file itself is never
+ * touched. When `poses` is omitted the named poses already on disk are kept,
+ * so a part-mutating tool never drops the stored pose list.
+ */
+export async function writeParts(modelPath: string, parts: Part[], poses?: readonly NamedPose[]): Promise<void> {
+  const finalPoses = poses ?? (await readPartsFile(modelPath)).poses;
+  await fs.writeFile(partsSidecarPath(modelPath), serializePartsFile(path.basename(modelPath), parts, finalPoses), "utf8");
 }
 
 /** Reads + validates the layers sidecar; `{ layers: [], nextId: 0 }` when missing or unreadable. */

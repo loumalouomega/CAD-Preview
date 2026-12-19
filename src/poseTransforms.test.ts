@@ -2,8 +2,12 @@ import { describe, it, expect } from "vitest";
 import type { Part } from "./protocol";
 import {
   appendPoseOps,
+  findNamedPose,
   poseOpsForPart,
   poseSweepSamples,
+  resolveNamedPose,
+  validateNamedPose,
+  validateNamedPoses,
   validatePoseMap,
   validatePoseSweep,
 } from "./poseTransforms";
@@ -113,6 +117,63 @@ describe("validatePoseSweep / poseSweepSamples", () => {
       { translate: [0, 0, 0] },
       { translate: [0, 0, 10] },
       { translate: [0, 0, 20] },
+    ]);
+  });
+});
+
+describe("named poses", () => {
+  it("validates entries, trims names, filters partIds and tolerantly parses duplicate names last-wins", () => {
+    const good = validateNamedPose({
+      name: "  open  ",
+      pose: { Lid: { rotate: { axisPoint: [0, 0, 0], axisDir: [0, 0, 1], angleDeg: 90 } } },
+      partIds: { Lid: "id-lid", bad: 3 },
+    });
+    expect(good).toEqual({
+      ok: true,
+      entry: {
+        name: "open",
+        pose: { Lid: { rotate: { axisPoint: [0, 0, 0], axisDir: [0, 0, 1], angleDeg: 90 } } },
+        partIds: { Lid: "id-lid" },
+      },
+    });
+    expect(validateNamedPose({ name: "", pose: {} }).ok).toBe(false);
+    expect(validateNamedPose({ name: "x", pose: { A: {} } }).ok).toBe(false);
+    const parsed = validateNamedPoses([
+      { name: "open", pose: { A: { translate: [0, 0, 1] } } },
+      { name: "bad", pose: {} },
+      { name: "open", pose: { A: { translate: [0, 0, 2] } }, partIds: { A: "a-id" } },
+      "nope",
+    ]);
+    expect(parsed).toEqual([
+      { name: "open", pose: { A: { translate: [0, 0, 2] } }, partIds: { A: "a-id" } },
+    ]);
+    expect(findNamedPose(parsed, " open ")?.partIds).toEqual({ A: "a-id" });
+  });
+
+  it("resolves by stable Part id across renames, falls back to legacy names, and skips deleted mapped ids", () => {
+    const parts: Part[] = [
+      { ...part("LidRenamed", ["solid-1"]), id: "lid-id" },
+      { ...part("Base", ["solid-0"]), id: "base-id" },
+      { ...part("NewWithOldName", ["solid-2"]), id: "new-id" },
+    ];
+    const entry = {
+      name: "open",
+      pose: {
+        Lid: { translate: [0, 0, 10] as [number, number, number] },
+        Base: { translate: [1, 0, 0] as [number, number, number] },
+        Deleted: { translate: [2, 0, 0] as [number, number, number] },
+        NewWithOldName: { translate: [3, 0, 0] as [number, number, number] },
+      },
+      partIds: { Lid: "lid-id", Base: "base-id", Deleted: "deleted-id" },
+    };
+    const resolved = resolveNamedPose(entry, parts);
+    expect(resolved.pose).toEqual({
+      LidRenamed: { translate: [0, 0, 10] },
+      Base: { translate: [1, 0, 0] },
+      NewWithOldName: { translate: [3, 0, 0] },
+    });
+    expect(resolved.warnings).toEqual([
+      'Named pose "open": Part id "deleted-id" (key "Deleted") no longer exists — skipped.',
     ]);
   });
 });

@@ -1,5 +1,8 @@
 import { describe, it, expect, beforeEach } from "vitest";
+import { readFileSync } from "node:fs";
+import * as path from "node:path";
 import {
+  buildPreviewAppShell,
   buildPreviewPage,
   clearPreviewPages,
   flattenPreviewGroups,
@@ -52,11 +55,24 @@ describe("buildPreviewPage", () => {
     expect(page.indexType).toBe("u16");
   });
 
+  it("builds the static MCP Apps shell used by the tool-level ui/resourceUri and keeps the webview fixture in sync", () => {
+    const shell = buildPreviewAppShell();
+    expect(shell).toContain("ui/initialize");
+    expect(shell).toContain("ui/notifications/initialized");
+    expect(shell).toContain("ui/notifications/tool-result");
+    expect(shell).toContain("cad-preview/preview-data");
+    expect(shell).toContain("__cadPreviewStart");
+    expect(shell).not.toMatch(/https?:\/\//);
+    const fixture = readFileSync(path.resolve(__dirname, "..", "scripts", "webview-test", "preview-shell.html"), "utf8");
+    expect(fixture).toBe(shell);
+  });
+
   it("encodes self-contained HTML with the data block and a WebGL viewer, within the cap", () => {
     const page = buildPreviewPage(cube());
     expect(page.html).toContain('<!doctype html>');
     expect(page.html).toContain('id="preview-data"');
     expect(page.html).toContain(page.positionsBase64);
+    expect(JSON.parse(page.dataJson)).toMatchObject({ vertexCount: 4, triangleCount: 2, indexType: "u16" });
     expect(page.html).toContain("getContext(\"webgl\"");
     expect(page.html).toContain("drawElements");
     expect(page.html).not.toMatch(/https?:\/\//);

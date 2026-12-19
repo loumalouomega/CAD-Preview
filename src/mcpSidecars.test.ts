@@ -6,6 +6,7 @@ import {
   readEdits,
   writeEdits,
   readParts,
+  readPartsFile,
   writeParts,
   readMeshOptions,
   writeMeshOptions,
@@ -88,6 +89,18 @@ describe("parts store", () => {
     const text = await fs.readFile(partsSidecarPath(model), "utf8");
     expect(parsePartsJson(text)).toEqual(parts);
     expect(await readParts(model)).toEqual(parts);
+  });
+
+  it("preserves stored named poses when a later Part write omits them", async () => {
+    const parts: Part[] = [{ name: "Lid", color: "#fff", volumes: ["solid-1"], surfaces: [], lines: [], points: [] }];
+    const poses = [{ name: "open", pose: { Lid: { translate: [0, 0, 10] as [number, number, number] } } }];
+    await writeParts(model, parts, poses);
+    expect((await readPartsFile(model)).poses).toEqual(poses);
+    const renamed: Part[] = [{ ...parts[0], name: "Hinge" }];
+    await writeParts(model, renamed);
+    const file = await readPartsFile(model);
+    expect(file.parts.map((p) => p.name)).toEqual(["Hinge"]);
+    expect(file.poses).toEqual(poses);
   });
 });
 

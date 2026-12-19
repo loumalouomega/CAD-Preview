@@ -1,10 +1,11 @@
 /**
  * Roadmap 3.6 probe — read PMI, layers, materials and colours from STEP via XCAF.
  *
- * No AP242 PMI fixture is committed, so the probe AUTHORS one through the same
- * XCAF writer path `xcafWrite.ts` ships (single-file `Perform_2`), then reads it
- * back with `STEPCAFControl_Reader` — the write side proves what the file holds,
- * the read side is the question. Every feature is isolated in try/catch so a
+ * The committed fixture is `examples/STP/nist-ctc-01-ap242.stp` (also usable
+ * via `PMI_FILE`); this probe still AUTHORS a minimal PMI document through the
+ * same XCAF writer path `xcafWrite.ts` ships (single-file `Perform_2`), then
+ * reads it back with `STEPCAFControl_Reader` — the write side proves what the
+ * file holds, the read side is the question. Every feature is isolated in try/catch so a
  * dead binding in one family cannot hide a working one.
  *
  * Run: npm run probe -- scripts/probe/examples/occt-step-pmi.ts --run

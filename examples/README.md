@@ -63,9 +63,11 @@ Hand-written `.csg` fixtures (no OpenSCAD binary is needed to produce them — t
 
 ## STP
 
-> **Bundled samples.** `samples/index.json` lists the three files copied into `dist/samples/` for **Open Sample…**: `STP/passages/annulus.stp`, `STL/cube.stl` and `OpenSCAD/bracket.csg`. They are repo-authored, so they carry no third-party licence; the NIST-derived STEP files below do not have a recorded licence and are deliberately not shipped.
+> **Bundled samples.** `samples/index.json` lists the three files copied into `dist/samples/` for **Open Sample…**: `STP/passages/annulus.stp`, `STL/cube.stl` and `OpenSCAD/bracket.csg`. They are repo-authored, so they carry no third-party licence; the other NIST-derived STEP files below do not have a recorded licence and are deliberately not shipped.
 
 Real-world STEP AP203 models, mostly drawn from the public [NIST/STEP Tools AP203 test file library](https://www.steptools.com/docs/stpfiles/ap203/index.html). `bull.stp` is the primary fixture used throughout `AGENTS.md`'s manual verification steps (parts, edits, wireframe modeling); the rest exercise the tessellation and edge pipelines against a wide range of solids and assemblies.
+
+`nist-ctc-01-ap242.stp` (396 445 bytes, SHA-256 `85a5752da05f53c456ca3a9e038c90358e1d5a3141d1f0d6e5f0970f2356e821`) is the public-domain NIST MBE PMI Validation and Conformance Testing Project **Complex Test Case 1** AP242 fixture (12 PMI dimensions, 11 datum labels, 6 geometric-tolerance labels). It is test-only, not a bundled sample, and backs the `inspect_step_pmi` integration test.
 
 | File | Size | Header name / description |
 | --- | --: | --- |

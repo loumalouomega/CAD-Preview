@@ -2,7 +2,7 @@
  * Roadmap 2.4 increment 1 — end-to-end check of `readStepFaceColoursForBytes`.
  *  1. Authored: a 10x20x30 box coloured red as a whole, written through the shipped XCAF writer path
  *     (Perform_2) -> every one of its 6 faces must come back 0xff0000.
- *  2. NIST AP242 CTC-01 via the PMI_FILE env var (not committed): faces get the surface colour; the
+ *  2. NIST AP242 CTC-01 via the PMI_FILE env var (e.g. examples/STP/nist-ctc-01-ap242.stp): faces get the surface colour; the
  *     matched/unmatched split is reported, never asserted beyond "some matched".
  * Run: npm run probe -- scripts/probe/examples/step-face-colours.ts --run   (JSON on stderr)
  */

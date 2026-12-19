@@ -375,8 +375,8 @@ try {
   assert(capsText.length > 100, "resources/read cad-preview://capabilities returns JSON text");
 
   const tools = (await request("tools/list", {})).tools.map((t) => t.name);
-  assert(tools.length === 130, `tools/list exposes 130 tools (got ${tools.length}: ${tools.join(", ")})`);
-  for (const t of ["select_entities", "check_draft", "check_printability", "list_workspace_models", "check_interference_all", "check_pose_sweep", "recommended_mesh_size", "find_interfaces", "generate_bom", "generate_hole_table", "find_small_features", "add_text", "render_ops_prefix", "check_tolerance", "inspect_meshio_fields", "pin_annotation", "import_svg", "save_mesh_preset", "list_mesh_presets", "apply_mesh_preset", "compare_mesh_refinement", "export_tessellated_stl", "estimate_mesh_budget", "analyze_passages", "measure_mesh_deviation", "save_sheet_template", "list_sheet_templates", "batch_export", "check_handoff_manifest", "generate_prep_report", "job_status", "job_cancel", "check_brep_health", "list_scad_parameters", "convert_scad", "list_layers", "set_layer", "assign_layer", "segment_mesh_surface", "fit_mesh_to_cad", "mesh_cad_surface", "check_mesh_conformity", "find_mesh_intersections", "measure_mesh_thickness", "select_mesh_region", "analyze_surface_geometry", "mesh_adjacency", "register_meshes", "measure_mesh", "analyze_deviation", "register_landmarks", "find_symmetry_plane", "auto_align_scan", "mesh_sections", "mesh_silhouette", "fit_mesh_curves", "clip_mesh", "offset_mesh_surface", "flip_mesh_normals", "remove_mesh_islands", "constrain_primitives", "write_step_elements", "profile_to_solid", "fit_cad_iterate", "project_to_cad", "grow_prism_layers", "iga_sample", "iga_refine", "iga_evaluate", "check_mesh_quality", "set_configuration", "naca_section", "wing_from_sections", "create_wake_region", "inspect_step_pmi", "extract_flow_volume", "check_curvature", "unfold_sheet_metal", "find_symmetry", "solve_sketch", "rebuild_brep_from_surface", "show_preview"]) {
+  assert(tools.length === 132, `tools/list exposes 132 tools (got ${tools.length}: ${tools.join(", ")})`);
+  for (const t of ["select_entities", "check_draft", "check_printability", "list_workspace_models", "check_interference_all", "check_pose_sweep", "recommended_mesh_size", "find_interfaces", "generate_bom", "generate_hole_table", "find_small_features", "add_text", "render_ops_prefix", "check_tolerance", "inspect_meshio_fields", "pin_annotation", "import_svg", "save_mesh_preset", "list_mesh_presets", "apply_mesh_preset", "compare_mesh_refinement", "export_tessellated_stl", "estimate_mesh_budget", "analyze_passages", "measure_mesh_deviation", "save_sheet_template", "list_sheet_templates", "batch_export", "check_handoff_manifest", "generate_prep_report", "job_status", "job_cancel", "check_brep_health", "list_scad_parameters", "convert_scad", "list_layers", "set_layer", "assign_layer", "segment_mesh_surface", "fit_mesh_to_cad", "mesh_cad_surface", "check_mesh_conformity", "find_mesh_intersections", "measure_mesh_thickness", "select_mesh_region", "analyze_surface_geometry", "mesh_adjacency", "register_meshes", "measure_mesh", "analyze_deviation", "register_landmarks", "find_symmetry_plane", "auto_align_scan", "mesh_sections", "mesh_silhouette", "fit_mesh_curves", "clip_mesh", "offset_mesh_surface", "flip_mesh_normals", "remove_mesh_islands", "constrain_primitives", "write_step_elements", "profile_to_solid", "fit_cad_iterate", "project_to_cad", "grow_prism_layers", "iga_sample", "iga_refine", "iga_evaluate", "check_mesh_quality", "set_configuration", "naca_section", "wing_from_sections", "create_wake_region", "inspect_step_pmi", "extract_flow_volume", "check_curvature", "unfold_sheet_metal", "find_symmetry", "solve_sketch", "set_named_pose", "delete_named_pose", "rebuild_brep_from_surface", "show_preview"]) {
     assert(tools.includes(t), `tools/list exposes ${t}`);
   }
 
@@ -2409,6 +2409,39 @@ try {
       !JSON.stringify(poseState.edits ?? []).includes('"translate"'),
       "the pose and sweep never persisted a transform into the edits sidecar"
     );
+    // Named pose storage (parts sidecar additive `poses`, keyed by stable Part id):
+    // survives a Part rename through the id map, then deletes cleanly.
+    const namedSet = await call("set_named_pose", {
+      path: clashModel,
+      name: "lifted",
+      pose: { BoxB: { translate: [0, 0, 20] } },
+    });
+    assert(
+      namedSet.created === true && namedSet.name === "lifted" && namedSet.partIds?.BoxB,
+      `set_named_pose stores the pose and its stable Part id (got ${JSON.stringify(namedSet)})`
+    );
+    await call("set_part", { path: clashModel, name: "BoxB", newName: "BoxB-Lifted" });
+    const namedAll = await call("check_interference_all", {
+      path: clashModel,
+      parts: ["BoxA", "BoxB-Lifted"],
+      namedPose: "lifted",
+    });
+    assert(
+      namedAll.pairs.length === 1 && pairByName(namedAll, "BoxA", "BoxB-Lifted").hasOverlap === false,
+      `namedPose follows the renamed Part id and moves it clear (got ${JSON.stringify(namedAll.pairs?.[0])})`
+    );
+    const namedState = await call("get_state", { path: clashModel });
+    assert(namedState.namedPoses?.some((p) => p.name === "lifted"), "get_state exposes the stored named pose");
+    const namedConflict = await callTolerant("check_interference_all", {
+      path: clashModel,
+      parts: ["BoxA", "BoxB-Lifted"],
+      pose: { BoxA: { translate: [1, 0, 0] } },
+      namedPose: "lifted",
+    });
+    assert(/either pose or namedPose/.test(namedConflict.error ?? ""), `pose and namedPose together are refused (got ${JSON.stringify(namedConflict)})`);
+    await call("set_part", { path: clashModel, name: "BoxB-Lifted", newName: "BoxB" });
+    const namedDeleted = await call("delete_named_pose", { path: clashModel, name: "lifted" });
+    assert(namedDeleted.deleted === true && namedDeleted.poses.length === 0, "delete_named_pose removes the stored pose");
     const badSweep = await callTolerant("check_pose_sweep", {
       path: clashModel,
       movingPart: "BoxB",
@@ -11769,6 +11802,51 @@ try {
     const a3 = ops3[0].start, b3 = ops3[0].end;
     assert(Math.abs(a3[2] - a3[0]) < 1e-6 && Math.abs(b3[2] - b3[0]) < 1e-6 && Math.abs(b3[1] - a3[1]) < 1e-6, `6.4p2: solved corners stay on z = x and horizontal is along the plane (${JSON.stringify([a3, b3])})`);
     assert(Math.abs(Math.hypot(b3[0] - a3[0], b3[2] - a3[2]) - 10) < 1e-5 && Math.abs(ops3[1].end[1] - b3[1] - 6) < 1e-5, "6.4p2: plane-local length 10 and vertical 6");
+
+    // 6.4 Phase 2 arc/circle slice: radius + equalRadius + line tangency move a
+    // circle profile and an arc onto y = 3 with radius 3; then a temporary drag
+    // target moves a free line endpoint and a conflicting target is refused.
+    const sketch4 = path.join(dir, "sketch4.stp");
+    fs.writeFileSync(sketch4, sketchOriginal);
+    const curveOps = [
+      { op: "addLine", start: [0, 0, 0], end: [10, 0, 0] },
+      { op: "addCircleProfile", center: [4, 7, 0], normal: [0, 0, 1], radius: 1.5 },
+      { op: "addArc", center: [5, 6, 0], normal: [0, 0, 1], radius: 1.2, startAngleDeg: 200, endAngleDeg: 340 },
+    ];
+    const curveCons = [
+      { kind: "fixed", at: { op: 0, at: "start" } },
+      { kind: "fixed", at: { op: 0, at: "end" } },
+      { kind: "verticalPoints", a: { op: 0, at: "start" }, b: { op: 1, at: "center" } },
+      { kind: "distanceX", a: { op: 0, at: "start" }, b: { op: 2, at: "center" }, value: 5 },
+      { kind: "radius", entity: { op: 1 }, value: 3 },
+      { kind: "equalRadius", a: { op: 1 }, b: { op: 2 } },
+      { kind: "tangent", a: { op: 0 }, b: { op: 1 } },
+      { kind: "tangent", a: { op: 0 }, b: { op: 2 } },
+    ];
+    await call("apply_edit_ops", { path: sketch4, ops: curveOps, sketchConstraints: curveCons });
+    const solved4 = await call("solve_sketch", { path: sketch4 });
+    assert(solved4.supported === true && solved4.applied === true, `6.4p2: arc/circle constraints solve cleanly (got ${JSON.stringify(solved4).slice(0, 240)})`);
+    const ops4 = JSON.parse(fs.readFileSync(`${sketch4}.edits.json`, "utf8")).ops;
+    const c4 = ops4[1], a4 = ops4[2];
+    assert(Math.abs(c4.center[0]) < 1e-5 && Math.abs(Math.abs(c4.center[1]) - 3) < 1e-5 && Math.abs(c4.radius - 3) < 1e-5, `6.4p2: circle radius 3 is tangent to y=0 (center=${JSON.stringify(c4.center)} r=${c4.radius})`);
+    assert(Math.abs(a4.center[0] - 5) < 1e-5 && Math.abs(Math.abs(a4.center[1]) - 3) < 1e-5 && Math.abs(a4.radius - 3) < 1e-5, `6.4p2: arc gets equal radius 3 and is tangent to y=0 (center=${JSON.stringify(a4.center)} r=${a4.radius})`);
+    assert(solved4.constraints.some((c) => c.description.startsWith("tangent op0–op1")) && solved4.constraints.some((c) => c.description.startsWith("radius op1 = 3")), "6.4p2: arc/circle constraints described by name");
+
+    const sketch5 = path.join(dir, "sketch5.stp");
+    fs.writeFileSync(sketch5, sketchOriginal);
+    const dragCons = [
+      { kind: "fixed", at: { op: 0, at: "start" } },
+      { kind: "horizontal", line: { op: 0 } },
+    ];
+    await call("apply_edit_ops", { path: sketch5, ops: [{ op: "addLine", start: [0, 0, 0], end: [5, 1, 0] }], sketchConstraints: dragCons });
+    const dragged = await call("solve_sketch", { path: sketch5, drag: { point: { op: 0, at: "end" }, target: [10, 0, 0] } });
+    assert(dragged.supported === true && dragged.applied === true, `6.4p2: drag target solves cleanly (got ${JSON.stringify(dragged).slice(0, 200)})`);
+    const ops5 = JSON.parse(fs.readFileSync(`${sketch5}.edits.json`, "utf8")).ops;
+    assert(Math.abs(ops5[0].end[0] - 10) < 1e-5 && Math.abs(ops5[0].end[1]) < 1e-5, `6.4p2: dragged endpoint lands on the target (end=${JSON.stringify(ops5[0].end)})`);
+    const dragConflict = await call("solve_sketch", { path: sketch5, drag: { point: { op: 0, at: "end" }, target: [10, 2, 0] } });
+    assert(dragConflict.applied === false && dragConflict.report.status === 2 && dragConflict.report.conflicts.length > 0, `6.4p2: an inconsistent drag reports conflicts and does not apply (got ${JSON.stringify(dragConflict.report)})`);
+    const ops5b = JSON.parse(fs.readFileSync(`${sketch5}.edits.json`, "utf8")).ops;
+    assert(JSON.stringify(ops5b[0].end) === JSON.stringify(ops5[0].end), "6.4p2: conflicted drag leaves ops untouched");
   }
 
   // Narrow-region passage sizing (physics-calibrated size presets, remainder):

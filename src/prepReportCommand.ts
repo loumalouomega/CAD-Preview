@@ -59,10 +59,11 @@ export async function runPrepReportCommand(
   );
   const html = result.written[1];
   const unavailable = result.sections.filter((s) => s.status === "unavailable").length;
+  const openReport = vscode.l10n.t("Open report");
   void vscode.window
-    .showInformationMessage(`Preparation report written (${result.sections.length} sections, ${unavailable} unavailable).`, "Open report")
+    .showInformationMessage(vscode.l10n.t("Preparation report written ({0} sections, {1} unavailable).", result.sections.length, unavailable), openReport)
     .then((choice) => {
-      if (choice === "Open report") void vscode.env.openExternal(vscode.Uri.file(html));
+      if (choice === openReport) void vscode.env.openExternal(vscode.Uri.file(html));
     });
   return html;
 }

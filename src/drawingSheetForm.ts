@@ -58,7 +58,7 @@ export async function showDrawingSheetForm(opts: SheetFormOptions): Promise<Shee
         const name = await opts.saveTemplate(msg.settings);
         if (name) {
           await sendTemplates();
-          void vscode.window.showInformationMessage(`Saved drawing-sheet template "${name}".`);
+          void vscode.window.showInformationMessage(vscode.l10n.t("Saved drawing-sheet template \"{0}\".", name));
         }
       }
     });

@@ -41,6 +41,8 @@ export interface PreviewPageResult {
   positionsBase64: string;
   indicesBase64: string;
   indexType: "u16" | "u32";
+  /** The same JSON payload embedded in `html`, carried in the tool result `_meta` for the static MCP App shell. */
+  dataJson: string;
 }
 
 export const DEFAULT_PREVIEW_MAX_PAGE_BYTES = 2_000_000;
@@ -121,15 +123,17 @@ export function buildPreviewPage(mesh: PreviewMeshData, options: PreviewPageOpti
     min,
     extent,
   };
-  const html = previewPageHtml(JSON.stringify(data));
+  const dataJson = JSON.stringify(data);
+  const html = previewPageHtml(dataJson);
   const pageBytes = Buffer.byteLength(html, "utf8");
   const maxPageBytes = options.maxPageBytes ?? DEFAULT_PREVIEW_MAX_PAGE_BYTES;
   if (pageBytes > maxPageBytes) throw new Error(`preview page would be ${pageBytes} bytes, above the ${maxPageBytes}-byte ceiling`);
-  return { html, pageBytes, vertexCount, triangleCount, min, extent, quantStep, positionsBase64, indicesBase64, indexType };
+  return { html, pageBytes, vertexCount, triangleCount, min, extent, quantStep, positionsBase64, indicesBase64, indexType, dataJson };
 }
 
 const PREVIEW_VIEWER_SCRIPT = `(function(){
-var D=JSON.parse(document.getElementById("preview-data").textContent);
+var embedded=document.getElementById("preview-data");
+function startPreview(D){
 var canvas=document.getElementById("preview-canvas");
 var hud=document.getElementById("preview-hud");
 var gl=canvas.getContext("webgl",{antialias:true,alpha:false})||canvas.getContext("experimental-webgl",{antialias:true,alpha:false});
@@ -199,6 +203,9 @@ canvas.addEventListener("dblclick",function(){az=0.75;el=0.55;dist=diag*1.55;req
 window.addEventListener("resize",request);
 hud.textContent=D.triangleCount.toLocaleString()+" triangles · drag to orbit · wheel to zoom · double-click reset";
 request();
+}
+window.__cadPreviewStart=startPreview;
+if(embedded&&embedded.textContent&&embedded.textContent.trim()){startPreview(JSON.parse(embedded.textContent));}
 })();`;
 
 function previewPageHtml(dataJson: string): string {
@@ -213,6 +220,61 @@ function previewPageHtml(dataJson: string): string {
     "<body><canvas id=\"preview-canvas\"></canvas><div id=\"preview-hud\">Loading preview…</div>" +
     "<script id=\"preview-data\" type=\"application/json\">" + safeData + "</script>" +
     "<script>" + PREVIEW_VIEWER_SCRIPT + "</script></body></html>"
+  );
+}
+
+const PREVIEW_APP_PROTOCOL_SCRIPT = `(function(){
+var pending={},nextId=1,started=false;
+function send(msg){window.parent.postMessage(msg,"*");}
+function request(method,params){
+ var id=nextId++;
+ return new Promise(function(resolve,reject){pending[id]={resolve:resolve,reject:reject};send({jsonrpc:"2.0",id:id,method:method,params:params});});
+}
+function start(raw){
+ if(started)return;
+ if(typeof raw==="string"){try{raw=JSON.parse(raw);}catch(e){raw=null;}}
+ if(!raw){var hud=document.getElementById("preview-hud");if(hud)hud.textContent="No preview geometry in this tool result";return;}
+ started=true;
+ if(typeof window.__cadPreviewStart==="function")window.__cadPreviewStart(raw);
+}
+window.addEventListener("message",function(ev){
+ var m=ev.data;if(!m||m.jsonrpc!=="2.0")return;
+ if(m.id!=null&&pending[m.id]){
+  var p=pending[m.id];delete pending[m.id];
+  if(m.error)p.reject(new Error(m.error.message||"MCP Apps error"));else p.resolve(m.result);
+  return;
+ }
+ if(m.method==="ui/notifications/tool-result"){
+  var params=m.params||{};
+  var raw=params._meta?params._meta["cad-preview/preview-data"]:undefined;
+  if(raw!==undefined)start(raw);
+ }
+});
+request("ui/initialize",{appInfo:{name:"cad-preview-preview",version:"1.0.0"},appCapabilities:{},protocolVersion:"2026-01-26"}).then(function(){
+ send({jsonrpc:"2.0",method:"ui/notifications/initialized"});
+ send({jsonrpc:"2.0",method:"ui/notifications/size-changed",params:{width:720,height:460}});
+}).catch(function(){});
+})();`;
+
+/**
+ * Static MCP App page declared by the `show_preview` tool's `_meta.ui.resourceUri`.
+ * Modern hosts (e.g. the reference basic-host 2.2) read the tool-level resource
+ * URI once and stream the tool result to the page as `ui/notifications/tool-result`;
+ * this shell completes the MCP Apps handshake and renders the quantised geometry
+ * carried in the result's `_meta["cad-preview/preview-data"]`. The legacy
+ * per-call `ui://cad-preview/preview/{id}` page stays available beside it for
+ * result-level link hosts.
+ */
+export function buildPreviewAppShell(): string {
+  return (
+    "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">" +
+    "<title>CAD Preview</title><style>html,body{margin:0;height:100%;background:#121418;color:#d8dee6;font:12px system-ui,sans-serif;overflow:hidden}" +
+    "#preview-canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}#preview-canvas:active{cursor:grabbing}" +
+    "#preview-hud{position:fixed;left:10px;bottom:8px;padding:2px 6px;border-radius:4px;background:rgba(18,20,24,.72);opacity:.88;pointer-events:none}</style></head>" +
+    "<body><canvas id=\"preview-canvas\"></canvas><div id=\"preview-hud\">Waiting for preview…</div>" +
+    "<script id=\"preview-data\" type=\"application/json\"></script>" +
+    "<script>" + PREVIEW_VIEWER_SCRIPT + "</script>" +
+    "<script>" + PREVIEW_APP_PROTOCOL_SCRIPT + "</script></body></html>"
   );
 }
 

@@ -48,10 +48,10 @@ export function registerMcpIntegration(context: vscode.ExtensionContext): void {
         if (!picked) return;
         await vscode.env.clipboard.writeText(picked.snippet.text);
         void vscode.window.showInformationMessage(
-          `Copied the ${picked.snippet.label} snippet (${picked.snippet.target}).`
+          vscode.l10n.t("Copied the {0} snippet ({1}).", picked.snippet.label, picked.snippet.target)
         );
       } catch (err) {
-        void vscode.window.showErrorMessage(`Connect an agent: ${(err as Error).message}`);
+        void vscode.window.showErrorMessage(vscode.l10n.t("Connect an agent: {0}", (err as Error).message));
       }
     })
   );

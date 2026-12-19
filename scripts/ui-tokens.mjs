@@ -1,17 +1,20 @@
 #!/usr/bin/env node
 /**
- * Canonical `--ui-*` token generator for the shared design layer (mechanism (a)
- * generated copies): `design/ui-tokens.json` is the one source; the token
- * section in `media/viewer.css` between the GENERATED:UI_TOKENS markers is
- * rendered from it and checked by `npm test` (`scripts/ui-tokens.test.mjs`).
- * Consumer repositories (VSCode-MDPA-Preview, KKSS) adopt the same generator +
- * marker pattern so the tokens are copied mechanically rather than by hand.
+ * Canonical shared-design generator for the shared design layer (mechanism (a)
+ * generated copies): `design/ui-tokens.json` and `design/ui-recipes.json` are
+ * the two sources; the token section (GENERATED:UI_TOKENS) and recipe section
+ * (GENERATED:UI_RECIPES) in `media/viewer.css` are rendered from them and
+ * checked by `npm test` (`scripts/ui-tokens.test.mjs`). Consumer repositories
+ * (VSCode-MDPA-Preview, KKSS) adopt the same generator + marker pattern so
+ * tokens and recipes are copied mechanically rather than by hand.
  *
  * CLI:
- *   node scripts/ui-tokens.mjs            # same as --check
- *   node scripts/ui-tokens.mjs --write    # regenerate media/viewer.css
- *   node scripts/ui-tokens.mjs --emit-css # print the generated CSS block
- *   node scripts/ui-tokens.mjs --emit-json# print the canonical JSON
+ *   node scripts/ui-tokens.mjs                    # same as --check
+ *   node scripts/ui-tokens.mjs --write            # regenerate media/viewer.css
+ *   node scripts/ui-tokens.mjs --emit-css         # print both CSS blocks
+ *   node scripts/ui-tokens.mjs --emit-json        # print the canonical token JSON
+ *   node scripts/ui-tokens.mjs --emit-recipes-css # print the recipe CSS block
+ *   node scripts/ui-tokens.mjs --emit-recipes-json# print the canonical recipe JSON
  */
 import { readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
@@ -19,7 +22,10 @@ import * as path from "node:path";
 
 export const START_MARKER = "/* GENERATED:UI_TOKENS:START — design/ui-tokens.json; run node scripts/ui-tokens.mjs --write */";
 export const END_MARKER = "/* GENERATED:UI_TOKENS:END */";
+export const RECIPES_START_MARKER = "/* GENERATED:UI_RECIPES:START — design/ui-recipes.json; run node scripts/ui-tokens.mjs --write */";
+export const RECIPES_END_MARKER = "/* GENERATED:UI_RECIPES:END */";
 export const TOKENS_FILE = "design/ui-tokens.json";
+export const RECIPES_FILE = "design/ui-recipes.json";
 export const VIEWER_CSS_FILE = "media/viewer.css";
 const COLOR_RE = /#[0-9a-fA-F]{3,8}\b|\brgba?\s*\(|\bhsla?\s*\(/;
 const COLOR_TOKENS_ALLOWED = new Set(["--ui-elev-1", "--ui-elev-2", "--ui-elev-3", "--ui-icon-accent"]);
@@ -131,6 +137,96 @@ export function checkViewerCss(css, doc) {
   };
 }
 
+function validateRecipeDeclaration(decl, where) {
+  if (!Array.isArray(decl) || decl.length !== 2) fail(`${where}: declaration must be [property, value]`);
+  const [prop, value] = decl;
+  if (typeof prop !== "string" || !/^[a-z-]+$/.test(prop)) fail(`${where}: invalid property ${JSON.stringify(prop)}`);
+  if (typeof value !== "string" || !value.trim() || /[;{}\n\r]/.test(value)) fail(`${where}: invalid value for ${prop}`);
+  if (COLOR_RE.test(value) && !/^var\(--(?:vscode|ui)-/.test(value)) {
+    fail(`${where}: ${prop} carries a literal colour — use var(--vscode-*) / var(--ui-*)`);
+  }
+}
+
+export function validateRecipes(doc) {
+  if (!doc || typeof doc !== "object" || Array.isArray(doc)) fail("recipes document must be an object");
+  if (doc.version !== 1) fail(`unsupported recipes version ${JSON.stringify(doc.version)}`);
+  if (!Array.isArray(doc.recipes) || doc.recipes.length === 0) fail("recipes must be a non-empty array");
+  const seen = new Set();
+  for (const [ri, recipe] of doc.recipes.entries()) {
+    const where = `recipes[${ri}]`;
+    if (!recipe || typeof recipe !== "object" || Array.isArray(recipe)) fail(`${where}: must be an object`);
+    if (typeof recipe.name !== "string" || !/^ui-[\w-]+$/.test(recipe.name)) fail(`${where}: name must start with ui-`);
+    if (seen.has(recipe.name)) fail(`${where}: duplicate recipe ${recipe.name}`);
+    seen.add(recipe.name);
+    if (
+      typeof recipe.comment !== "string" ||
+      !recipe.comment.startsWith("/*") ||
+      !recipe.comment.endsWith("*/") ||
+      recipe.comment.slice(2, -2).includes("*/")
+    ) {
+      fail(`${where}: comment must be a non-empty /* ... */ comment without an inner terminator`);
+    }
+    if (!Array.isArray(recipe.rules) || recipe.rules.length === 0) fail(`${where}: rules must be a non-empty array`);
+    for (const [rri, rule] of recipe.rules.entries()) {
+      if (!rule || typeof rule.selector !== "string" || !rule.selector.trim() || /[{};\n\r]/.test(rule.selector)) {
+        fail(`${where}.rules[${rri}]: invalid selector`);
+      }
+      if (!Array.isArray(rule.declarations) || rule.declarations.length === 0) fail(`${where}.rules[${rri}]: declarations must be a non-empty array`);
+      for (const decl of rule.declarations) validateRecipeDeclaration(decl, `${where}.rules[${rri}]`);
+    }
+  }
+  return doc;
+}
+
+/** Renders the shared recipe CSS section (generic .ui-* classes, token/theme driven). */
+export function renderRecipeSection(doc) {
+  validateRecipes(doc);
+  const chunks = [];
+  for (const recipe of doc.recipes) {
+    const lines = [recipe.comment];
+    for (const rule of recipe.rules) {
+      lines.push(`${rule.selector} {`);
+      for (const [prop, value] of rule.declarations) lines.push(`  ${prop}: ${value};`);
+      lines.push("}");
+    }
+    chunks.push(lines.join("\n"));
+  }
+  return chunks.join("\n\n");
+}
+
+export function markedRecipeSection(doc) {
+  return `${RECIPES_START_MARKER}\n${renderRecipeSection(doc)}\n${RECIPES_END_MARKER}`;
+}
+
+/** Returns the recipe markup between markers (including the marker lines); null when absent. */
+export function extractRecipeBlock(css) {
+  const start = css.indexOf(RECIPES_START_MARKER);
+  const end = css.indexOf(RECIPES_END_MARKER);
+  if (start < 0 || end < 0 || end < start) return null;
+  return css.slice(start, end + RECIPES_END_MARKER.length);
+}
+
+export function replaceRecipeBlock(css, doc) {
+  const start = css.indexOf(RECIPES_START_MARKER);
+  const end = css.indexOf(RECIPES_END_MARKER);
+  if (start < 0 || end < 0 || end < start) {
+    fail(`media/viewer.css has no ${RECIPES_START_MARKER} / ${RECIPES_END_MARKER} markers`);
+  }
+  return css.slice(0, start) + markedRecipeSection(doc) + css.slice(end + RECIPES_END_MARKER.length);
+}
+
+export function checkRecipeCss(css, doc) {
+  const expected = markedRecipeSection(doc);
+  const actual = extractRecipeBlock(css);
+  if (actual === null) return { ok: false, message: "media/viewer.css is missing the GENERATED:UI_RECIPES markers" };
+  if (actual === expected) return { ok: true };
+  const firstDiff = [...actual].findIndex((ch, i) => ch !== expected[i]);
+  return {
+    ok: false,
+    message: `media/viewer.css recipes drifted from ${RECIPES_FILE} at char ${firstDiff} — run node scripts/ui-tokens.mjs --write`,
+  };
+}
+
 export async function run(argv, root = new URL("../", import.meta.url)) {
   const repoRoot = path.resolve(fileURLToPath(root));
   const canonicalPath = path.join(repoRoot, TOKENS_FILE);
@@ -141,14 +237,26 @@ export async function run(argv, root = new URL("../", import.meta.url)) {
     process.stdout.write(`${JSON.stringify(doc, null, 2)}\n`);
     return 0;
   }
+  const recipesPath = path.join(repoRoot, RECIPES_FILE);
+  const recipes = validateRecipes(JSON.parse(await readFile(recipesPath, "utf8")));
   if (argv.includes("--emit-css")) {
-    process.stdout.write(`${renderTokenSection(doc)}\n`);
+    process.stdout.write(`${renderTokenSection(doc)}\n\n${renderRecipeSection(recipes)}\n`);
+    return 0;
+  }
+  if (argv.includes("--emit-recipes-css")) {
+    process.stdout.write(`${renderRecipeSection(recipes)}\n`);
+    return 0;
+  }
+  if (argv.includes("--emit-recipes-json")) {
+    process.stdout.write(`${JSON.stringify(recipes, null, 2)}\n`);
     return 0;
   }
   if (argv.includes("--write")) {
-    const css = await readFile(cssPath, "utf8");
-    await writeFile(cssPath, replaceMarkedBlock(css, doc), "utf8");
-    console.log(`ui-tokens: wrote ${VIEWER_CSS_FILE} from ${TOKENS_FILE}`);
+    let css = await readFile(cssPath, "utf8");
+    css = replaceMarkedBlock(css, doc);
+    css = replaceRecipeBlock(css, recipes);
+    await writeFile(cssPath, css, "utf8");
+    console.log(`ui-tokens: wrote ${VIEWER_CSS_FILE} from ${TOKENS_FILE} + ${RECIPES_FILE}`);
     return 0;
   }
   const css = await readFile(cssPath, "utf8");
@@ -157,7 +265,12 @@ export async function run(argv, root = new URL("../", import.meta.url)) {
     console.error(`ui-tokens: ${result.message}`);
     return 1;
   }
-  console.log(`ui-tokens: ${VIEWER_CSS_FILE} matches ${TOKENS_FILE}`);
+  const recipeResult = checkRecipeCss(css, recipes);
+  if (!recipeResult.ok) {
+    console.error(`ui-tokens: ${recipeResult.message}`);
+    return 1;
+  }
+  console.log(`ui-tokens: ${VIEWER_CSS_FILE} matches ${TOKENS_FILE} + ${RECIPES_FILE}`);
   return 0;
 }
 
