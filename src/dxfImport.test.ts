@@ -128,10 +128,142 @@ describe("dxfImport", () => {
     expect(parseDxf(text).ops).toEqual([]);
   });
 
-  it("ignores INSERT and other unsupported entities", () => {
+  it("skips an INSERT with no block definition (with a warning) and other unsupported entities", () => {
     const text = entitiesSection("0","INSERT","2","BLOCK1","10","0","20","0","0","TEXT","10","0","20","0","1","hello","0","LINE","10","0","20","0","11","1","21","0");
-    const { ops } = parseDxf(text);
+    const { ops, warnings } = parseDxf(text);
     expect(ops).toEqual([{ op:"addLine", start:[0,0,0], end:[1,0,0] }]);
+    expect(warnings.some((w) => /INSERT "BLOCK1".*block definition not found/.test(w))).toBe(true);
+  });
+
+  it("expands a block INSERT with its base point, uniform scale and rotation", () => {
+    const text = dxf(
+      "0","SECTION","2","BLOCKS",
+      "0","BLOCK","2","B","10","1","20","2","70","0",
+      "0","LINE","10","1","20","2","11","11","21","2",
+      "0","CIRCLE","10","1","20","2","40","2",
+      "0","ARC","10","1","20","2","40","2","50","0","51","90",
+      "0","ENDBLK",
+      "0","ENDSEC",
+      "0","SECTION","2","ENTITIES",
+      "0","INSERT","8","0","2","B","10","10","20","0","41","2","42","2","50","90",
+      "0","ENDSEC","0","EOF"
+    );
+    const { ops, warnings } = parseDxf(text);
+    expect(warnings).toEqual([]);
+    expect(ops).toHaveLength(3);
+    const line = ops[0] as { op: "addLine"; start: [number, number, number]; end: [number, number, number] };
+    expect(line.op).toBe("addLine");
+    expect(line.start[0]).toBeCloseTo(10, 9);
+    expect(line.start[1]).toBeCloseTo(0, 9);
+    expect(line.end[0]).toBeCloseTo(10, 9);
+    expect(line.end[1]).toBeCloseTo(20, 9);
+    expect(ops[1]).toMatchObject({ op: "addCircleProfile", radius: 4 });
+    const circle = ops[1] as { center: [number, number, number] };
+    expect(circle.center[0]).toBeCloseTo(10, 9);
+    expect(circle.center[1]).toBeCloseTo(0, 9);
+    const arc = ops[2] as { op: "addArc"; center: [number, number, number]; radius: number; startAngleDeg: number; endAngleDeg: number };
+    expect(arc.op).toBe("addArc");
+    expect(arc.center[0]).toBeCloseTo(10, 9);
+    expect(arc.center[1]).toBeCloseTo(0, 9);
+    expect(arc.radius).toBeCloseTo(4, 9);
+    expect(arc.startAngleDeg).toBeCloseTo(90, 9);
+    expect(arc.endAngleDeg).toBeCloseTo(180, 9);
+  });
+
+  it("composes nested block transforms and reflects arcs correctly under a negative scale", () => {
+    const text = dxf(
+      "0","SECTION","2","BLOCKS",
+      "0","BLOCK","2","INNER","10","0","20","0","70","0",
+      "0","LINE","10","0","20","0","11","1","21","0",
+      "0","ARC","10","0","20","0","40","1","50","0","51","90",
+      "0","ENDBLK",
+      "0","BLOCK","2","OUTER","10","0","20","0","70","0",
+      "0","INSERT","2","INNER","10","5","20","0",
+      "0","ENDBLK",
+      "0","ENDSEC",
+      "0","SECTION","2","ENTITIES",
+      "0","INSERT","2","OUTER","10","0","20","0","41","-1","42","1","50","0",
+      "0","ENDSEC","0","EOF"
+    );
+    const { ops, warnings } = parseDxf(text);
+    expect(warnings).toEqual([]);
+    const line = ops[0] as { op: "addLine"; start: [number, number, number]; end: [number, number, number] };
+    expect(line.op).toBe("addLine");
+    expect(line.start[0]).toBeCloseTo(-5, 9);
+    expect(line.end[0]).toBeCloseTo(-6, 9);
+    const arc = ops[1] as { op: "addArc"; center: [number, number, number]; radius: number; startAngleDeg: number; endAngleDeg: number };
+    expect(arc.op).toBe("addArc");
+    expect(arc.center[0]).toBeCloseTo(-5, 9);
+    expect(arc.radius).toBeCloseTo(1, 9);
+    expect(arc.startAngleDeg).toBeCloseTo(90, 9);
+    expect(arc.endAngleDeg).toBeCloseTo(180, 9);
+  });
+
+  it("applies non-uniform INSERT scale to lines but skips circles with a warning", () => {
+    const text = dxf(
+      "0","SECTION","2","BLOCKS",
+      "0","BLOCK","2","B","10","0","20","0","70","0",
+      "0","LINE","10","0","20","0","11","2","21","1",
+      "0","CIRCLE","10","1","20","1","40","1",
+      "0","ENDBLK",
+      "0","ENDSEC",
+      "0","SECTION","2","ENTITIES",
+      "0","INSERT","2","B","10","0","20","0","41","2","42","1",
+      "0","ENDSEC","0","EOF"
+    );
+    const { ops, warnings } = parseDxf(text);
+    expect(ops).toEqual([{ op: "addLine", start: [0, 0, 0], end: [4, 1, 0] }]);
+    expect(warnings.some((w) => /Skipped CIRCLE.*non-uniformly scaled INSERT.*ellipse/.test(w))).toBe(true);
+  });
+
+  it("warns on MINSERT arrays, cycles and missing blocks without hanging", () => {
+    const arrayText = dxf(
+      "0","SECTION","2","BLOCKS",
+      "0","BLOCK","2","A","10","0","20","0","0","INSERT","2","B","10","0","20","0","0","ENDBLK",
+      "0","BLOCK","2","B","10","0","20","0","0","INSERT","2","A","10","0","20","0","0","ENDBLK",
+      "0","ENDSEC",
+      "0","SECTION","2","ENTITIES",
+      "0","INSERT","2","A","10","0","20","0","70","2","71","1","10","0","20","0",
+      "0","ENDSEC","0","EOF"
+    );
+    const r1 = parseDxf(arrayText);
+    expect(r1.ops).toEqual([]);
+    expect(r1.warnings.some((w) => /MINSERT arrays \(2 columns × 1 rows\)/.test(w))).toBe(true);
+    const cycleText = dxf(
+      "0","SECTION","2","BLOCKS",
+      "0","BLOCK","2","A","10","0","20","0","0","INSERT","2","B","10","0","20","0","0","ENDBLK",
+      "0","BLOCK","2","B","10","0","20","0","0","INSERT","2","A","10","0","20","0","0","ENDBLK",
+      "0","ENDSEC",
+      "0","SECTION","2","ENTITIES",
+      "0","INSERT","2","A","10","0","20","0",
+      "0","ENDSEC","0","EOF"
+    );
+    const r2 = parseDxf(cycleText);
+    expect(r2.ops).toEqual([]);
+    expect(r2.warnings.some((w) => /cyclic block reference/.test(w))).toBe(true);
+  });
+
+  it("transforms bulged polylines uniformly and skips them under a non-uniform scale", () => {
+    const bulgeDxf = (sx: string, sy: string) => dxf(
+      "0","SECTION","2","BLOCKS",
+      "0","BLOCK","2","B","10","0","20","0","70","0",
+      "0","LWPOLYLINE","70","0","10","0","20","0","42","1","10","2","20","0",
+      "0","ENDBLK",
+      "0","ENDSEC",
+      "0","SECTION","2","ENTITIES",
+      "0","INSERT","2","B","10","0","20","0","41",sx,"42",sy,
+      "0","ENDSEC","0","EOF"
+    );
+    const uniform = parseDxf(bulgeDxf("2","2"));
+    expect(uniform.warnings).toEqual([]);
+    const arc = uniform.ops[0] as { op: "addArc"; center: [number, number, number]; radius: number };
+    expect(arc.op).toBe("addArc");
+    expect(arc.center[0]).toBeCloseTo(2, 9);
+    expect(arc.center[1]).toBeCloseTo(0, 9);
+    expect(arc.radius).toBeCloseTo(2, 9);
+    const nonUniform = parseDxf(bulgeDxf("2","1"));
+    expect(nonUniform.ops).toEqual([]);
+    expect(nonUniform.warnings.some((w) => /Skipped LWPOLYLINE.*non-uniformly scaled INSERT.*ellipse/.test(w))).toBe(true);
   });
 
   it("handles HEADER before ENTITIES", () => {

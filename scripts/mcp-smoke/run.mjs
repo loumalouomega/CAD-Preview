@@ -9908,6 +9908,30 @@ try {
     );
     const dxfMesh = await call("import_dxf", { path: path.join(ROOT, "examples", "STL", "cube.stl"), dxfPath });
     assert(dxfMesh.supported === false, "import_dxf refuses a mesh-format source with supported:false");
+    // BLOCKS + INSERT: a unit block line inserted at (5,5), scale 2, 90° -> (5,5)->(5,7).
+    const blockDxfPath = path.join(dir, "block.dxf");
+    fs.writeFileSync(
+      blockDxfPath,
+      [
+        "0", "SECTION", "2", "BLOCKS",
+        "0", "BLOCK", "2", "B", "10", "0", "20", "0", "70", "0",
+        "0", "LINE", "10", "0", "20", "0", "11", "1", "21", "0",
+        "0", "ENDBLK", "0", "ENDSEC",
+        "0", "SECTION", "2", "ENTITIES",
+        "0", "INSERT", "2", "B", "10", "5", "20", "5", "41", "2", "42", "2", "50", "90",
+        "0", "ENDSEC", "0", "EOF",
+      ].join("\n"),
+      "utf8"
+    );
+    resetDxf();
+    const importedBlockDxf = await callWithCleanRetry("import_dxf", { path: dxfModel, dxfPath: blockDxfPath }, resetDxf);
+    assert(importedBlockDxf.supported === true && importedBlockDxf.entities === 1 && importedBlockDxf.warnings.length === 0, `import_dxf expands a block INSERT cleanly (got ${JSON.stringify(importedBlockDxf)})`);
+    const blockOp = JSON.parse(fs.readFileSync(`${dxfModel}.edits.json`, "utf8")).ops[0];
+    assert(
+      blockOp.op === "addLine" && Math.abs(blockOp.start[0] - 5) < 1e-9 && Math.abs(blockOp.start[1] - 5) < 1e-9 &&
+        Math.abs(blockOp.end[0] - 5) < 1e-9 && Math.abs(blockOp.end[1] - 7) < 1e-9,
+      `import_dxf applies the INSERT base/scale/rotation to block geometry (got ${JSON.stringify(blockOp)})`
+    );
   }
 
   // --- NACA four-digit sections and lofted wings (roadmap 2.4) ------------
