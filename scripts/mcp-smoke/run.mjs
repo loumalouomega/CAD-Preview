@@ -5044,11 +5044,13 @@ try {
     "the exported STEP file's own PRODUCT entities carry the part names, not generic placeholders"
   );
   // Per-Part colours ride the same XCAF path: red for BullBody, blue for TinyBox.
-  const colourRgbMatches = (xcafStepText.match(/COLOUR_RGB/g) ?? []).length;
+  // OCCT emits pure colours as DRAUGHTING_PRE_DEFINED_COLOUR('red'/'blue') and
+  // arbitrary ones as COLOUR_RGB(...); accept either representation, one per Part.
   const styledItems = (xcafStepText.match(/STYLED_ITEM/g) ?? []).length;
+  const colourEntries = [...xcafStepText.matchAll(/COLOUR_RGB\([^)]*\)|DRAUGHTING_PRE_DEFINED_COLOUR\([^)]*\)/g)].map((m) => m[0]);
   assert(
-    colourRgbMatches >= 2 && styledItems >= 2 && /COLOUR_RGB\('',1\.,0\.,0\.\)/.test(xcafStepText) && /COLOUR_RGB\('',0\.,0\.,1\.\)/.test(xcafStepText),
-    `the named-parts STEP carries both Part colours (COLOUR_RGB x${colourRgbMatches}, STYLED_ITEM x${styledItems})`
+    styledItems >= 2 && colourEntries.some((c) => /red/i.test(c)) && colourEntries.some((c) => /blue/i.test(c)),
+    `the named-parts STEP carries both Part colours (styles x${styledItems}, colours ${JSON.stringify(colourEntries)})`
   );
   // The file must actually CONTAIN the geometry. An earlier version of this
   // writer drove OCCT's multi-file mode (`Transfer_1(..., "")`), which wrote a
@@ -9936,7 +9938,7 @@ try {
         "0", "LINE", "10", "0", "20", "0", "11", "10", "21", "0",
         "0", "CIRCLE", "10", "2", "20", "3", "40", "5",
         "0", "ARC", "10", "0", "20", "0", "40", "5", "50", "0", "51", "90",
-        "0", "LWPOLYLINE", "70", "1", "10", "0", "20", "0", "10", "10", "20", "0", "10", "10", "20", "10", "10", "0", "20", "10",
+        "0", "LWPOLYLINE", "70", "1", "10", "20", "20", "0", "10", "30", "20", "0", "10", "30", "20", "10", "10", "20", "20", "10",
         "0", "ENDSEC", "0", "EOF",
       ].join("\n"),
       "utf8"

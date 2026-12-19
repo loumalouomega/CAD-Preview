@@ -16,8 +16,11 @@
  *          differs from the first;
  *       3. the same counter again in `NEXT_ASSEMBLY_USAGE_OCCURRENCE('1', ...)`
  *          ids (observed `'1'`/`'2'` then `'5'`/`'6'`).
- *     The XCAF (named-Part) path moves only the timestamp: its product names
- *     are the Part names.
+ *     The XCAF (named-Part) path moves the timestamp and, once per-Part colours
+ *     exist, the order of the per-solid style-representation blocks (OCCT
+ *     emits them in pointer-hash order); their entity ids are only referenced
+ *     inside those blocks, so the normaliser sorts the blocks canonically and
+ *     renumbers the contiguous style id range.
  *   - **IGES and BREP** — byte-identical across the two exports. The roadmap
  *     assumed IGES carries a date field that moves; in this build it does not.
  *     Nothing is normalised for them.
@@ -55,16 +58,128 @@ function unwrapMovingStatements(text: string): string {
   return text.replace(STATEMENT, (stmt) => (MOVING_STATEMENT.test(stmt) ? stmt.replace(/\r?\n {2}/g, "") : stmt));
 }
 
+const STYLE_ENTITY_TYPES = new Set([
+  "MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION",
+  "STYLED_ITEM",
+  "OVER_RIDING_STYLED_ITEM",
+  "PRESENTATION_STYLE_ASSIGNMENT",
+  "PRESENTATION_STYLE_BY_CONTEXT",
+  "SURFACE_STYLE_USAGE",
+  "SURFACE_SIDE_STYLE",
+  "SURFACE_STYLE_FILL_AREA",
+  "SURFACE_STYLE_RENDERING_WITH_PROPERTIES",
+  "SURFACE_STYLE_TRANSPARENT",
+  "CURVE_STYLE",
+  "FILL_AREA_STYLE",
+  "FILL_AREA_STYLE_COLOUR",
+  "COLOUR_RGB",
+  "DRAUGHTING_PRE_DEFINED_COLOUR",
+]);
+
+/**
+ * Sorts the per-solid `MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION`
+ * style blocks into a canonical order and renumbers their contiguous entity-id
+ * range in that order. OCCT emits these blocks in an allocation-dependent order
+ * once two or more solids carry distinct colours; everything inside the range
+ * is referenced only by other blocks in the range (verified here — bail out
+ * unchanged if an outside statement points into it or the range is not
+ * contiguous), so renumbering keeps the file valid while removing the drift.
+ */
+function canonicalizeXcafStyleBlocks(text: string): string {
+  const STATEMENT = /^#(\d+) = [^\r\n]*(?:\r?\n {2}[^\r\n]*)*/gm;
+  const matches = [...text.matchAll(STATEMENT)];
+  if (matches.length === 0) return text;
+  interface Stmt {
+    id: number;
+    raw: string;
+    start: number;
+    end: number;
+    type: string;
+    unwrapped: string;
+  }
+  const stmts: Stmt[] = [];
+  const byId = new Map<number, Stmt>();
+  for (const m of matches) {
+    const raw = m[0];
+    const unwrapped = raw.replace(/\r?\n\s+/g, "");
+    const type = /^#\d+ = ([A-Z0-9_]+)/.exec(unwrapped)?.[1] ?? "";
+    const st: Stmt = { id: Number(m[1]), raw, start: m.index ?? 0, end: (m.index ?? 0) + raw.length, type, unwrapped };
+    stmts.push(st);
+    byId.set(st.id, st);
+  }
+  const roots = stmts.filter((s) => s.type === "MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION");
+  if (roots.length < 2) return text;
+  const refsOf = (s: string): number[] => [...s.matchAll(/#(\d+)/g)].map((m) => Number(m[1]));
+  const styleIds = new Set<number>();
+  const blocks: Array<{ order: number[]; lines: string[] }> = [];
+  for (const root of roots) {
+    const order: number[] = [];
+    const seen = new Set<number>();
+    const visit = (id: number): void => {
+      if (seen.has(id)) return;
+      const st = byId.get(id);
+      if (!st) return;
+      seen.add(id);
+      order.push(id);
+      for (const r of refsOf(st.unwrapped)) {
+        if (seen.has(r)) continue;
+        const rs = byId.get(r);
+        if (rs && STYLE_ENTITY_TYPES.has(rs.type)) visit(r);
+      }
+    };
+    visit(root.id);
+    for (const id of order) if (styleIds.has(id)) return text; // shared style entities: leave untouched
+    for (const id of order) styleIds.add(id);
+    const tokens = new Map<number, string>();
+    order.forEach((id, i) => tokens.set(id, `@${i}@`));
+    const lines = order.map((id) => {
+      const st = byId.get(id)!;
+      return st.unwrapped.replace(/#(\d+)/g, (m, d: string) => tokens.get(Number(d)) ?? m);
+    });
+    blocks.push({ order, lines });
+  }
+  // External statements must not reference any style entity (they are standalone representations).
+  const styleStmtSet = stmts.filter((s) => styleIds.has(s.id));
+  for (const st of stmts) {
+    if (styleIds.has(st.id)) continue;
+    for (const r of refsOf(st.unwrapped)) if (styleIds.has(r)) return text;
+  }
+  // Require the style statements to occupy one contiguous entity-id range and one contiguous run in the file.
+  const ids = [...styleIds].sort((a, b) => a - b);
+  const minId = ids[0];
+  if (ids[ids.length - 1] - minId + 1 !== ids.length) return text;
+  const styleIndices = stmts.map((s, i) => (styleIds.has(s.id) ? i : -1)).filter((i) => i >= 0);
+  const firstIndex = styleIndices[0];
+  const lastIndex = styleIndices[styleIndices.length - 1];
+  if (lastIndex - firstIndex + 1 !== styleIndices.length) return text;
+  for (let i = firstIndex; i <= lastIndex; i++) if (!styleIds.has(stmts[i].id)) return text;
+  // Sort canonically by normalized text, then renumber the contiguous id range.
+  blocks.sort((a, b) => (a.lines.join("\n") < b.lines.join("\n") ? -1 : a.lines.join("\n") > b.lines.join("\n") ? 1 : 0));
+  let nextId = minId;
+  const outLines: string[] = [];
+  for (const b of blocks) {
+    const assigned = b.order.map(() => nextId++);
+    for (let li = 0; li < b.lines.length; li++) {
+      outLines.push(b.lines[li].replace(/@(\d+)@/g, (_m, i: string) => `#${assigned[Number(i)]}`));
+    }
+  }
+  if (outLines.length !== styleStmtSet.length) return text;
+  const spanStart = stmts[firstIndex].start;
+  const spanEnd = stmts[lastIndex].end;
+  return text.slice(0, spanStart) + outLines.join("\n") + text.slice(spanEnd);
+}
+
 /** Rewrites the moving fields of a STEP file written by this extension's OCCT build. */
 export function normalizeStepForDeterminism(text: string): string {
   let n = 0;
-  return unwrapMovingStatements(text)
+  const normalized = unwrapMovingStatements(text)
     .replace(FILE_NAME_TIMESTAMP, `$1${DETERMINISTIC_STEP_TIMESTAMP}$2`)
     .replace(TRANSLATOR_COUNTER, "$11")
     // The occurrence ids are free-form labels that nothing else references;
     // renumbering them in file order keeps them unique and independent of how
     // many occurrences earlier exports in the process consumed.
     .replace(NAUO_ID, (_m, pre: string, post: string) => `${pre}${++n}${post}`);
+  return canonicalizeXcafStyleBlocks(normalized);
 }
 
 /**

@@ -3086,7 +3086,7 @@ server.registerTool(
       "Sketch dimension tool that writes a document variable: creates or updates a variable (auto D1, D2, … or `variable`), adds a driving constraint whose `expr` is bound to that variable (numeric cache kept), and solves by default. Kinds: distance (line length, a+b), distanceX/distanceY (a+b signed), radius/diameter (arc/circle entity {op}), pointLineDistance (point a + line {op}), angle (two lines lineA+lineB, degrees); `value` is a number or expression over existing variables. A clean solve persists the variable, constraint and solved op numbers together; solve:false persists only the variable+constraint; dryRun reports without persisting. A malformed operand, failing expression or conflicting solve writes nothing. B-rep sketch ops only; the CAD source is never written.",
     inputSchema: {
       path: modelPath,
-      kind: z.enum(["distance", "distanceX", "distanceY", "radius", "angle"]).describe("Dimension kind"),
+      kind: z.enum(["distance", "distanceX", "distanceY", "radius", "diameter", "pointLineDistance", "angle"]).describe("Dimension kind"),
       a: z.looseObject({}).optional().describe("Point ref {op, at}: start/end/position/center"),
       b: z.looseObject({}).optional().describe("Second point ref for distance/distanceX/distanceY"),
       entity: z.looseObject({}).optional().describe("Radius/diameter target {op} (addArc/addCircleProfile)"),

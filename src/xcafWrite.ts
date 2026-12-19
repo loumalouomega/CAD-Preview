@@ -22,18 +22,17 @@ import { collectSolids } from "./occtOperations";
  * wins, same convention as names); invalid CSS hex values are skipped.
  *
  * **Assembly structure + names + colours are what this module ships.**
- * `shapeTool.AddShape(shape, makeAssembly, makePrepare)` (no `_N` suffix —
- * unlike almost every other OCCT class in this codebase, this method has
- * exactly one bound overload) on a multi-solid shape with `makeAssembly:
- * true` auto-decomposes it into one assembly label + one component label
- * per solid — **verified, not assumed, to walk components in the SAME
- * order `collectSolids`'s `TopExp_Explorer` gives** (a hand-built compound
- * of a box/sphere/cylinder, walked via `TDF_ChildIterator` after
- * `AddShape`, gave back volumes in the exact box/sphere/cylinder creation
- * order, matching a direct `TopExp_Explorer` pass over the same compound)
- * — this correlation is what lets `names[idx]` (from {@link namesForSolids})
- * below assign the right name to the right component with zero extra
- * geometric matching. `TDataStd_Name.Set_1(label, TCollection_ExtendedString)` works
+ * Each solid becomes its own simple-shape template label
+ * (`AddShape(solid, false, true)`) carrying that solid's Part name and
+ * colour, added as a component of one assembly label created with
+ * `shapeTool.NewShape()` + `AddComponent_1(topLabel, solidLabel, idLoc)`
+ * (then `UpdateAssemblies()`). The earlier `AddShape(shape, true, true)`
+ * auto-decomposition is avoided here: on a nested-compound shape (bull.stp
+ * plus an appended box) it produced a compound-kind component label whose
+ * colour style OCCT's STEP writer silently dropped while keeping its name;
+ * explicit per-solid templates keep every component a simple solid, in
+ * `collectSolids` order, so `names[idx]`/`colors[idx]` need no geometric
+ * matching. `TDataStd_Name.Set_1(label, TCollection_ExtendedString)` works
  * for writing (unlike the READ side's confirmed-dead `TCollection_
  * ExtendedString` → JS string extraction — this direction only ever
  * CONSTRUCTS one from a JS string, never reads one back).
@@ -148,26 +147,26 @@ export function buildXcafDocumentForExport(oc: any, shape: any, parts: Part[], c
     return docHandle;
   }
 
-  const topLabel = shapeTool.AddShape(shape, true, true);
+  // Build one simple-shape template per solid and compose them into an
+  // assembly with `NewShape` + `AddComponent_1`. The older
+  // `AddShape(shape, true, true)` auto-decomposition can hand back a nested
+  // compound label as one component; OCCT's STEP writer then drops that
+  // component's colour style (smoke's bull.stp + added box: both names exported,
+  // only the plain solid's colour survived). Explicit per-solid templates keep
+  // every component a simple solid, with names/colours on its own label in
+  // `collectSolids` order.
+  const topLabel = shapeTool.NewShape();
   cleanup.push(topLabel);
-  if (!oc.XCAFDoc_ShapeTool.IsAssembly(topLabel)) return null;
-
-  const it = new oc.TDF_ChildIterator_2(topLabel, false);
-  cleanup.push(it);
-  let idx = 0;
-  while (it.More()) {
-    const childLabel = it.Value();
-    const referredLabel = new oc.TDF_Label();
-    cleanup.push(referredLabel);
-    const hasReferred = oc.XCAFDoc_ShapeTool.GetReferredShape(childLabel, referredLabel);
-    const targetLabel = hasReferred ? referredLabel : childLabel;
-    if (idx < names.length && names[idx]) setName(targetLabel, names[idx] as string);
-    if (idx < colors.length) setColor(targetLabel, colors[idx]);
-    idx++;
-    it.Next();
+  const idLoc = new oc.TopLoc_Location_1();
+  cleanup.push(idLoc);
+  for (let idx = 0; idx < solids.length; idx++) {
+    const solidLabel = shapeTool.AddShape(solids[idx].solid, false, true);
+    cleanup.push(solidLabel);
+    if (idx < names.length && names[idx]) setName(solidLabel, names[idx] as string);
+    if (idx < colors.length) setColor(solidLabel, colors[idx]);
+    const comp = shapeTool.AddComponent_1(topLabel, solidLabel, idLoc);
+    if (comp && typeof comp.delete === "function") cleanup.push(comp);
   }
-  if (idx !== solids.length) return null;
-
   shapeTool.UpdateAssemblies();
   return docHandle;
 }
