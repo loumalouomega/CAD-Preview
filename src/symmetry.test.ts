@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { jacobiEigen, symmetryPlaneCandidates, type Mat3 } from "./symmetry";
+import { jacobiEigen, symmetryPlaneCandidates, symmetryPlaneName, SYMMETRY_CUT_RATIO, type Mat3 } from "./symmetry";
 
 describe("jacobiEigen", () => {
   it("diagonal tensor returns coordinate axes with the diagonal values", () => {
@@ -43,6 +43,19 @@ describe("jacobiEigen", () => {
         expect(got).toBeCloseTo(ax.value * ax.vector[r], 9);
       }
     }
+  });
+});
+
+describe("symmetry plane naming", () => {
+  it("names axis-aligned planes X/Y/Z (either sign) and disambiguates oblique/duplicate names", () => {
+    expect(symmetryPlaneName([1, 0, 0])).toBe("Symmetry X");
+    expect(symmetryPlaneName([0, -1, 0])).toBe("Symmetry Y");
+    expect(symmetryPlaneName([0, 0, 1])).toBe("Symmetry Z");
+    expect(symmetryPlaneName([0.7, 0.7, 0])).toBe("Symmetry plane 1");
+    const used = new Set<string>();
+    expect(symmetryPlaneName([1, 0, 0], 1, used)).toBe("Symmetry X");
+    expect(symmetryPlaneName([1, 0, 0], 2, used)).toBe("Symmetry X 2");
+    expect(SYMMETRY_CUT_RATIO).toBe(0.999);
   });
 });
 

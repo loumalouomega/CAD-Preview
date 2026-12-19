@@ -78,6 +78,23 @@ export interface SymmetryPlaneCandidate {
   eigenvalue: number;
 }
 
+/** A plane counts as an exact symmetry for Cut-to-half at this common-volume ratio (facts below are still reported). */
+export const SYMMETRY_CUT_RATIO = 0.999;
+
+/** Deterministic human-readable name for a symmetry plane: `Symmetry X/Y/Z` for axis-aligned normals, else `Symmetry plane N`. */
+export function symmetryPlaneName(normal: V3, ordinal = 1, used?: Set<string>): string {
+  const n = norm(normal);
+  let base = `Symmetry plane ${ordinal}`;
+  const ax = [Math.abs(n[0]), Math.abs(n[1]), Math.abs(n[2])];
+  const best = ax.indexOf(Math.max(...ax));
+  if (Math.max(...ax) >= 1 - 1e-6) base = `Symmetry ${["X", "Y", "Z"][best]}`;
+  if (!used) return base;
+  let name = base;
+  for (let k = 2; used.has(name); k++) name = `${base} ${k}`;
+  used.add(name);
+  return name;
+}
+
 /** The three principal planes through `centreOfMass` for a centroidal inertia tensor. */
 export function symmetryPlaneCandidates(centreOfMass: V3, inertia: Mat3): SymmetryPlaneCandidate[] {
   return jacobiEigen(inertia).map((ax) => ({

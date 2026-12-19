@@ -271,6 +271,19 @@ import { rankFileName, partitionManifestName, partitionManifestJson, partitionWa
 import { normalizeTessellationQuality, tessellationParamsFor, DEFAULT_TESSELLATION_QUALITY, type TessellationQuality } from "./tessellationQuality";
 import { buildPreviewPage, flattenPreviewGroups, PREVIEW_MAX_TRIANGLES, DEFAULT_PREVIEW_MAX_PAGE_BYTES, storePreviewPage } from "./mcpAppPreview";
 import { recommendedSizeFromHandoffJson, recommendedSizeInMm } from "./physicsSizeLadder";
+import { midSurfacePartsFromFact, midSurfacePartsNote } from "./midSurface";
+import { SYMMETRY_CUT_RATIO } from "./symmetry";
+import { prepareSketchDimension, type SketchDimensionRequest } from "./sketchDimension";
+import {
+  STARTER_FRAME_PROFILES,
+  mergeFrameProfileLibraries,
+  frameCutList,
+  frameCentrelineDxf,
+  frameSectionTableFromOps,
+  type FramePlanRecord,
+  type FrameCutList,
+  type FrameSectionTableRow,
+} from "./frameMembers";
 import {
   appendPoseOps,
   findNamedPose,
@@ -341,7 +354,7 @@ import {
   geoScriptPath,
   saveJournalPath,
 } from "./mcpSidecars";
-import { validateSketchConstraints, describeSketchConstraint, type SketchConstraint } from "./sketchConstraints";
+import { validateSketchConstraints, describeSketchConstraint, MAX_SKETCH_CONSTRAINTS, type SketchConstraint } from "./sketchConstraints";
 import { extendSketchOp, trimSketchOp } from "./sketchTrimExtend";
 import { currentRevision, revisionsOf } from "./mcpRevision";
 import {
@@ -787,6 +800,7 @@ function entitySummary(result: BRepResult) {
     pointCount: result.points.length,
     guideIds: (result as any).guideIds ?? [],
     opBuckets: (result as any).opBuckets ?? [],
+    ...(result.midSurfaceFacts && result.midSurfaceFacts.length > 0 ? { midSurfaceFacts: result.midSurfaceFacts } : {}),
     bbox: bboxOf(result),
   };
 }
@@ -914,6 +928,43 @@ async function maybeAutoCreateStepLayerParts(
     return { created: parts.length, warnings };
   } catch {
     return { created: 0, warnings: [] };
+  }
+}
+
+/**
+ * Mid-surface thickness Parts (roadmap "Mid-surface extraction", follow-up):
+ * creates one Part per distinct wall thickness into an EMPTY parts sidecar,
+ * carrying `thicknessMm` (persisted by both sidecar writers and copied into
+ * the handoff manifest). Only the latest fact whose op is the LAST replayed op
+ * is used — earlier fact face ids may have been renumbered by later ops. Same
+ * never-clobber/non-throwing rules as the CSG/STEP auto-creates.
+ */
+async function maybeAutoCreateMidSurfaceParts(
+  modelPath: string,
+  facts: readonly import("./midSurface").MidSurfaceOpFact[] | undefined,
+  lastTailOpIndex: number
+): Promise<number> {
+  try {
+    if (!facts || facts.length === 0) return 0;
+    const latest = [...facts].sort((a, b) => b.op - a.op).find((f) => f.op === lastTailOpIndex);
+    if (!latest) return 0;
+    if ((await readParts(modelPath)).length > 0) return 0;
+    const specs = midSurfacePartsFromFact(latest);
+    if (specs.length === 0) return 0;
+    const parts: Part[] = specs.map((s, i) => ({
+      id: randomUUID(),
+      name: s.name,
+      color: PART_COLORS[i % PART_COLORS.length],
+      volumes: [],
+      surfaces: s.surfaces,
+      lines: [],
+      points: [],
+      thicknessMm: s.thicknessMm,
+    }));
+    await writeParts(modelPath, parts);
+    return parts.length;
+  } catch {
+    return 0;
   }
 }
 
@@ -1155,7 +1206,13 @@ export async function loadModel(ctx: ToolContext, params: { path: string }) {
       if (r.created > 0) layerWarnings.push(xcafLayerPartsNote(r.created, facts.unmatchedShapes));
     }
   }
-  const sidecarsAfterLayers = layerPartsCreated > 0 ? await sidecarSummary(modelPath) : sidecarsAfter;
+  const midWarnings: string[] = [];
+  let midPartsCreated = 0;
+  if (result.midSurfaceFacts && result.midSurfaceFacts.length > 0) {
+    midPartsCreated = await maybeAutoCreateMidSurfaceParts(modelPath, result.midSurfaceFacts, ops.length - 1);
+    if (midPartsCreated > 0) midWarnings.push(midSurfacePartsNote(midPartsCreated));
+  }
+  const sidecarsAfterLayers = layerPartsCreated > 0 || midPartsCreated > 0 ? await sidecarSummary(modelPath) : sidecarsAfter;
   // One structured list for a `.scad` source: openscad's own diagnostics, then
   // the `.csg` importer's notes (skipped nodes, faceting) as severity warning.
   // Absent for every other source and for a quiet conversion, so those
@@ -1180,7 +1237,7 @@ export async function loadModel(ctx: ToolContext, params: { path: string }) {
     // ids; the agent needs to know the query was not honored). `.csg`
     // parse/build warnings (skipped hull/minkowski/2D, faceting
     // approximations) ride it too — same "never silent" rule.
-    warnings: [...opOutcomeWarnings(result.opOutcomes), ...(result.queryWarnings ?? []), ...pointRefRebindWarnings(result.pointRefs ?? [], ops), ...(result.warnings ?? []), ...colorWarnings, ...layerWarnings, ...warnings],
+    warnings: [...opOutcomeWarnings(result.opOutcomes), ...(result.queryWarnings ?? []), ...pointRefRebindWarnings(result.pointRefs ?? [], ops), ...(result.warnings ?? []), ...colorWarnings, ...layerWarnings, ...midWarnings, ...warnings],
   };
 }
 
@@ -1486,7 +1543,17 @@ export async function rebuildBrepFromSurfaceTool(
 export async function generateBomTool(
   ctx: ToolContext,
   params: { path: string }
-): Promise<{ format: CadFormat; supported: boolean; warnings: string[]; rows?: BomRow[]; bom?: string; totalMassGrams?: number | null; partsMissingDensity?: string[] }> {
+): Promise<{
+  format: CadFormat;
+  supported: boolean;
+  warnings: string[];
+  rows?: BomRow[];
+  bom?: string;
+  totalMassGrams?: number | null;
+  partsMissingDensity?: string[];
+  frameCutList?: FrameCutList;
+  frameSections?: FrameSectionTableRow[];
+}> {
   const modelPath = params.path;
   const route = requireRoute(modelPath);
 
@@ -1499,7 +1566,9 @@ export async function generateBomTool(
   }
 
   const parts = await readParts(modelPath);
-  if (parts.length === 0) {
+  const { ops, fullOps, bakedThrough } = await readEditsResolved(modelPath);
+  const hasFrameMembers = ops.some((o) => o.op === "frameMembers");
+  if (parts.length === 0 && !hasFrameMembers) {
     return {
       format: route.format,
       supported: true,
@@ -1509,7 +1578,6 @@ export async function generateBomTool(
     };
   }
 
-  const { ops } = await readEditsResolved(modelPath);
   const warnings: string[] = [];
   const src = await readOcctSource(ctx, modelPath, route, warnings);
   if (!src.ok) {
@@ -1519,8 +1587,113 @@ export async function generateBomTool(
   const result = await ctx.pipeline.computeBom(ctx.extensionPath, bytes, format as BRepFormat, ops, parts);
   const mass = totalMass(result.rows);
   const bomWarnings = [...warnings, ...result.warnings];
-  if (mass.missing.length > 0) bomWarnings.push(`No mass for part(s) without a density (or with no resolved solid): ${mass.missing.join(", ")} — totalMassGrams is null (set_part density/material).`);
-  return { format: route.format, supported: true, rows: result.rows, bom: bomTsv(result.rows), totalMassGrams: mass.total, partsMissingDensity: mass.missing, warnings: bomWarnings };
+  if (parts.length === 0) {
+    bomWarnings.unshift("No parts defined on this document — create parts first (set_part, or the extension's Parts panel).");
+  } else if (mass.missing.length > 0) {
+    bomWarnings.push(`No mass for part(s) without a density (or with no resolved solid): ${mass.missing.join(", ")} — totalMassGrams is null (set_part density/material).`);
+  }
+  const records: FramePlanRecord[] = (result.framePlans ?? []).map((r) => ({ ...r, opIndex: r.opIndex + bakedThrough }));
+  const cut = records.length > 0 ? frameCutList(records) : null;
+  const sections = frameSectionTableFromOps(fullOps);
+  const partTsv = bomTsv(result.rows);
+  const bom = [partTsv, ...(cut && cut.rows.length > 0 ? [cut.tsv] : [])].filter((s) => s !== "").join("\n\n");
+  return {
+    format: route.format,
+    supported: true,
+    rows: result.rows,
+    bom,
+    totalMassGrams: mass.total,
+    partsMissingDensity: mass.missing,
+    ...(cut && cut.rows.length > 0 ? { frameCutList: cut } : {}),
+    ...(sections.length > 0 ? { frameSections: sections } : {}),
+    warnings: bomWarnings,
+  };
+}
+
+/**
+ * Frame cut list / centreline export (roadmap "Frame members along wireframe
+ * edges" and "Section properties"): replays the edit history and resolves each
+ * `frameMembers` op's skeleton edges against the exact pre-op shape, returning
+ * per-member manufactured centreline lengths, endpoints, area and volume plus
+ * the frame profile section table. Optional `outputPath` writes a 3-D DXF of
+ * the centrelines (CENTERLINE layer). Read-only towards the source; B-rep only.
+ */
+export async function frameCutListTool(
+  ctx: ToolContext,
+  params: { path: string; opIndex?: number; outputPath?: string }
+): Promise<{
+  format: CadFormat;
+  supported: boolean;
+  warnings: string[];
+  opIndex?: number;
+  rows?: FrameCutList["rows"];
+  totalLengthMm?: number;
+  totalVolumeMm3?: number;
+  table?: string;
+  sectionTable?: FrameSectionTableRow[];
+  written?: string;
+}> {
+  const modelPath = path.resolve(params.path);
+  const route = requireRoute(modelPath);
+  if (route.strategy !== "occt") {
+    return {
+      format: route.format,
+      supported: false,
+      warnings: [`${route.format} is a mesh-format source — frame cut lists need the analytic B-rep skeleton edges, not available headless.`],
+    };
+  }
+  if (params.opIndex !== undefined && !(Number.isInteger(params.opIndex) && params.opIndex >= 0)) {
+    throw new Error("opIndex must be a non-negative integer.");
+  }
+  const { ops, fullOps, bakedThrough } = await readEditsResolved(modelPath);
+  const frameOpIndices = fullOps.map((o, i) => (o.op === "frameMembers" ? i : -1)).filter((i) => i >= 0);
+  if (frameOpIndices.length === 0) {
+    return {
+      format: route.format,
+      supported: true,
+      warnings: ["No frameMembers op in this model's edit history — apply one first (or call apply_edit_ops)."],
+    };
+  }
+  let selectedFullIndex = params.opIndex;
+  if (selectedFullIndex !== undefined && !frameOpIndices.includes(selectedFullIndex)) {
+    throw new Error(`opIndex ${selectedFullIndex} is not a frameMembers op — frame op(s) are ${frameOpIndices.join(", ")}.`);
+  }
+  const warnings: string[] = [];
+  const src = await readOcctSource(ctx, modelPath, route, warnings);
+  if (!src.ok) return { format: route.format, supported: false, warnings: [...warnings, src.reason] };
+  const result = await ctx.pipeline.computeBom(ctx.extensionPath, src.bytes, src.format as BRepFormat, ops, []);
+  let records: FramePlanRecord[] = (result.framePlans ?? []).map((r) => ({ ...r, opIndex: r.opIndex + bakedThrough }));
+  if (selectedFullIndex === undefined) selectedFullIndex = frameOpIndices[frameOpIndices.length - 1];
+  records = records.filter((r) => r.opIndex === selectedFullIndex);
+  if (records.length === 0) {
+    warnings.push(`frameMembers op ${selectedFullIndex} did not apply and has no cut list (see load_model's opOutcomes for its diagnostic).`);
+  }
+  const cut = frameCutList(records);
+  const sections = frameSectionTableFromOps(fullOps).filter((s) => s.opIndices.includes(selectedFullIndex!));
+  let written: string | undefined;
+  if (params.outputPath !== undefined) {
+    const outPath = path.resolve(params.outputPath);
+    assertNotSourcePath(modelPath, outPath);
+    try {
+      await fs.writeFile(outPath, frameCentrelineDxf(records), { encoding: "utf8", flag: "wx" });
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === "EEXIST") throw new Error(`Output already exists: ${outPath} (choose a new path).`);
+      throw err;
+    }
+    written = outPath;
+  }
+  return {
+    format: route.format,
+    supported: true,
+    opIndex: selectedFullIndex,
+    rows: cut.rows,
+    totalLengthMm: cut.totalLengthMm,
+    totalVolumeMm3: cut.totalVolumeMm3,
+    table: cut.tsv,
+    sectionTable: sections,
+    ...(written ? { written } : {}),
+    warnings: [...warnings, ...result.warnings],
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -5531,6 +5704,8 @@ export async function applyEditOps(
 
   let model = null;
   let notApplied = 0;
+  let midFactsForAuto: import("./midSurface").MidSurfaceOpFact[] | undefined;
+  let midTailLength = 0;
   if (!params.dryRun && accepted.length > 0 && route.strategy === "occt") {
     // Re-tessellate so the agent sees the post-replay entity inventory —
     // topology-changing ops renumber face-N/edge-N ids. Without an openscad
@@ -5543,8 +5718,13 @@ export async function applyEditOps(
       const { bytes, format } = src;
       // Tier 0: the baked prefix is already in the file — replay the tail.
       // `current.ops` IS the tail; outcome offsets below stay tail-relative.
-      const result = await ctx.pipeline.loadBRep(ctx.extensionPath, bytes, format as BRepFormat, replayTail(resolvedNewOps, current.bakedThrough));
+      const tailOps = replayTail(resolvedNewOps, current.bakedThrough);
+      const result = await ctx.pipeline.loadBRep(ctx.extensionPath, bytes, format as BRepFormat, tailOps);
       model = entitySummary(result);
+      if (result.midSurfaceFacts && result.midSurfaceFacts.length > 0) {
+        midFactsForAuto = result.midSurfaceFacts;
+        midTailLength = tailOps.length;
+      }
       await writebackPointRefs(modelPath, resolvedNewOps, current.variables, current.bakedThrough, result, warnings);
       // "Accepted" meant it passed validation — the replay outcome is what
       // actually happened. Merge each not-applied op's diagnostic/hint into its
@@ -5578,6 +5758,13 @@ export async function applyEditOps(
   const rebind = params.dryRun ? null : await maybeRebindParts(ctx, modelPath, route, current.fullOps, newOps, warnings, current.bakedThrough);
   if (rebind) {
     warnings.push(rebindWarningText(rebind, "after topology-changing op(s)"));
+  }
+  // Mid-surface thickness Parts name faces produced at the midSurface op's
+  // own state; create them AFTER the rebind pass so a non-empty pre-existing
+  // Part list never cascades them through the old→new id matcher.
+  if (!params.dryRun && midFactsForAuto) {
+    const created = await maybeAutoCreateMidSurfaceParts(modelPath, midFactsForAuto, midTailLength - 1);
+    if (created > 0) warnings.push(midSurfacePartsNote(created));
   }
 
   return {
@@ -6919,6 +7106,8 @@ export async function setPart(params: {
   role?: import("./protocol").PartRole | null;
   /** Name (or id) of a local coordinate system from `<model>.planes.json`; `null` clears. */
   axes?: string | null;
+  /** Shell/surface thickness in model mm; `null` clears. */
+  thicknessMm?: number | null;
   meshGrading?: MeshGrading | null;
   meshStructured?: MeshStructured | null;
   meshSwept?: MeshSwept | null;
@@ -7022,6 +7211,12 @@ export async function setPart(params: {
     const trimmed = params.axes.trim();
     resolvedAxes = trimmed.length > 0 ? trimmed : undefined;
   }
+  let resolvedThickness = existing?.thicknessMm;
+  if (params.thicknessMm === null) resolvedThickness = undefined;
+  else if (params.thicknessMm !== undefined) {
+    if (typeof params.thicknessMm === "number" && Number.isFinite(params.thicknessMm) && params.thicknessMm > 0) resolvedThickness = params.thicknessMm;
+    else warnings.push("thicknessMm must be a positive number — ignored.");
+  }
   const part: Part = {
     id: existing?.id ?? randomUUID(),
     name: effectiveName,
@@ -7065,6 +7260,7 @@ export async function setPart(params: {
     ...(resolvedMaterial ? { material: resolvedMaterial } : {}),
     ...(resolvedRole ? { role: resolvedRole } : {}),
     ...(resolvedAxes ? { axes: resolvedAxes } : {}),
+    ...(resolvedThickness !== undefined ? { thicknessMm: resolvedThickness } : {}),
   };
   if (typeof params.meshSize === "number" && !(Number.isFinite(params.meshSize) && params.meshSize > 0)) {
     warnings.push("meshSize must be a positive number — ignored.");
@@ -7105,6 +7301,7 @@ export async function setPart(params: {
       ...(p.material ? { material: p.material } : {}),
       ...(p.role ? { role: p.role } : {}),
       ...(p.axes ? { axes: p.axes } : {}),
+      thicknessMm: p.thicknessMm ?? null,
       meshSize: p.meshSize ?? null,
       meshGrading: p.meshGrading ?? null,
       meshBoundaryLayer: p.meshBoundaryLayer ?? null,
@@ -7934,6 +8131,121 @@ export async function findSymmetryTool(ctx: ToolContext, params: { path: string 
   };
 }
 
+/**
+ * Cut to a symmetric half (roadmap "Symmetry detection and cut", follow-up):
+ * finds an exact principal symmetry plane (or takes a `planeIndex`), appends a
+ * `splitByPlane keep:"positive"` op, and creates a Part named for the plane
+ * with role `"symmetry"` over the cut faces (the `splitByPlane` bucket's
+ * `cutFace` role). The Part carries the cumulative `symmetryFraction`
+ * (0.5 per successive half cut: 0.5, 0.25, …) so the handoff manifest can
+ * record how much of the full model the half/quarter represents. Refuses a
+ * non-exact plane by name and never touches the CAD source.
+ */
+export async function cutSymmetryHalfTool(
+  ctx: ToolContext,
+  params: { path: string; planeIndex?: number }
+): Promise<{
+  format: CadFormat;
+  supported: boolean;
+  warnings: string[];
+  reason?: string;
+  planeIndex?: number;
+  plane?: { name: string; normal: [number, number, number]; point: [number, number, number]; commonRatio: number };
+  opIndex?: number;
+  part?: { name: string; surfaces: string[]; role: "symmetry"; symmetryFraction: number };
+  symmetryFraction?: number;
+  model?: ReturnType<typeof entitySummary>;
+}> {
+  const modelPath = path.resolve(params.path);
+  const route = requireRoute(modelPath);
+  if (route.strategy !== "occt") {
+    return {
+      format: route.format,
+      supported: false,
+      warnings: [`${route.format} is a mesh-format source — exact symmetry cutting is B-rep only.`],
+    };
+  }
+  const warnings: string[] = [];
+  const src = await readOcctSource(ctx, modelPath, route, warnings);
+  if (!src.ok) return { format: route.format, supported: false, reason: src.reason, warnings: [...warnings, src.reason] };
+  const current = await readEditsResolved(modelPath);
+  const sym = await ctx.pipeline.computeSymmetry?.(ctx.extensionPath, src.bytes, src.format as BRepFormat, current.ops);
+  if (!sym) throw new Error("Symmetry detection is unavailable in this pipeline.");
+  if (!sym.supported) return { format: route.format, supported: false, reason: sym.reason, warnings: [...warnings, ...sym.warnings, sym.reason] };
+  if (params.planeIndex !== undefined) {
+    if (!Number.isInteger(params.planeIndex) || params.planeIndex < 0 || params.planeIndex >= sym.planes.length) {
+      throw new Error(`planeIndex must be an integer in 0..${sym.planes.length - 1} (got ${String(params.planeIndex)}).`);
+    }
+  }
+  const chosenIndex = params.planeIndex !== undefined
+    ? params.planeIndex
+    : sym.planes.reduce((best, p, i) => (p.commonRatio > sym.planes[best].commonRatio ? i : best), 0);
+  const chosen = sym.planes[chosenIndex];
+  if (chosen.commonRatio < SYMMETRY_CUT_RATIO) {
+    return {
+      format: route.format,
+      supported: false,
+      reason: `plane ${chosen.name} is not an exact symmetry (commonRatio ${chosen.commonRatio.toPrecision(4)} < ${SYMMETRY_CUT_RATIO}) — refusing to cut.`,
+      planeIndex: chosenIndex,
+      plane: chosen,
+      warnings: [...warnings, ...sym.warnings],
+    };
+  }
+  const before = await ctx.pipeline.loadBRep(ctx.extensionPath, src.bytes, src.format as BRepFormat, current.ops);
+  const targets = before.groups.map((g) => g.id).filter((id) => /^solid-\d+$/.test(id));
+  if (targets.length === 0) {
+    return { format: route.format, supported: false, reason: "the model has no solids to split.", warnings: [...warnings, ...sym.warnings] };
+  }
+  const splitOp: EditOp = {
+    op: "splitByPlane",
+    targets,
+    planePoint: chosen.point,
+    planeNormal: chosen.normal,
+    keep: "positive",
+  };
+  const newOps = [...current.fullOps, splitOp];
+  await writeEdits(modelPath, newOps, current.variables, current.bakedThrough);
+  const updated = await readEditsResolved(modelPath);
+  const after = await ctx.pipeline.loadBRep(ctx.extensionPath, src.bytes, src.format as BRepFormat, updated.ops);
+  const tailBucket = after.opBuckets.find((b) => b.op === updated.ops.length - 1);
+  const cutFaces = tailBucket?.roles.cutFace ?? [];
+  if (cutFaces.length === 0) {
+    warnings.push("The split applied but produced no cut faces on the symmetry plane — no symmetry Part was created.");
+  }
+  const parts = await readParts(modelPath);
+  const existingNames = new Set(parts.map((p) => p.name));
+  let partName = chosen.name;
+  for (let k = 2; existingNames.has(partName); k++) partName = `${chosen.name} ${k}`;
+  const prevFractions = parts
+    .filter((p) => p.role === "symmetry" && typeof p.symmetryFraction === "number" && Number.isFinite(p.symmetryFraction) && (p.symmetryFraction as number) > 0)
+    .map((p) => p.symmetryFraction as number);
+  const symmetryFraction = (prevFractions.length > 0 ? Math.min(...prevFractions) : 1) * 0.5;
+  const part: Part = {
+    id: randomUUID(),
+    name: partName,
+    color: PART_COLORS[parts.length % PART_COLORS.length],
+    volumes: [],
+    surfaces: [...cutFaces],
+    lines: [],
+    points: [],
+    role: "symmetry",
+    symmetryFraction,
+  };
+  if (cutFaces.length > 0) await writeParts(modelPath, [...parts, part]);
+  if (cutFaces.length > 0) warnings.push(`Created symmetry Part "${partName}" on ${cutFaces.length} cut face(s) with symmetryFraction ${symmetryFraction}.`);
+  return {
+    format: route.format,
+    supported: true,
+    planeIndex: chosenIndex,
+    plane: chosen,
+    opIndex: newOps.length - 1,
+    ...(cutFaces.length > 0 ? { part: { name: part.name, surfaces: part.surfaces, role: "symmetry" as const, symmetryFraction } } : {}),
+    symmetryFraction,
+    model: entitySummary(after),
+    warnings: [...warnings, ...sym.warnings, ...opOutcomeWarnings(after.opOutcomes)],
+  };
+}
+
 // ---------------------------------------------------------------------------
 // solve_sketch (roadmap "Constrained 2D sketches", Phase 1)
 //
@@ -7970,13 +8282,13 @@ export async function solveSketchTool(
   if (params.drag !== undefined) {
     const raw = params.drag as { point?: unknown; target?: unknown };
     const point = raw && typeof raw === "object" ? raw.point as { op?: unknown; at?: unknown } : undefined;
-    const atValues = ["start", "end", "position", "center"];
+    const atValues = ["start", "end", "position", "center", "focus"];
     const targetOk = Array.isArray(raw?.target) && raw.target.length === 3 && raw.target.every((n) => typeof n === "number" && Number.isFinite(n));
     if (
       !raw || typeof raw !== "object" || !point || typeof point.op !== "number" || !Number.isInteger(point.op) || point.op < 0 ||
       typeof point.at !== "string" || !atValues.includes(point.at) || !targetOk
     ) {
-      throw new Error("drag must be {point: {op, at}, target: [x, y, z]} with a finite target vector and at in start/end/position/center.");
+      throw new Error("drag must be {point: {op, at}, target: [x, y, z]} with a finite target vector and at in start/end/position/center/focus.");
     }
     drag = {
       at: { op: point.op, at: point.at as import("./sketchConstraints").SketchPointRef["at"] },
@@ -7995,7 +8307,7 @@ export async function solveSketchTool(
       warnings,
     };
   }
-  const result = await ctx.pipeline.solveSketch?.({ ops: current.fullOps, constraints, ...(drag ? { drag } : {}) });
+  const result = await ctx.pipeline.solveSketch?.({ ops: current.fullOps, constraints, values: documentValuesOf(current), ...(drag ? { drag } : {}) });
   if (!result) throw new Error("Sketch solving is unavailable in this pipeline.");
   const clean = result.supported && (result.report.status === 0 || result.report.status === 1) && result.report.conflicts.length === 0;
   let applied = false;
@@ -8015,6 +8327,124 @@ export async function solveSketchTool(
     report: result.report,
     skipped: result.skipped,
     applied,
+    warnings,
+  };
+}
+
+/**
+ * Sketch dimension tool (roadmap "Constrained 2D sketches", Phase 2): creates
+ * or updates a document variable and adds a value-bearing constraint driven by
+ * it (`expr: variableName`, with numeric cache), then solves by default. A
+ * clean solve persists the variable + constraint + solved op numbers in one
+ * write; `solve:false` persists only the variable + constraint; `dryRun`
+ * reports without persisting. Conflict/failed expression writes nothing.
+ */
+export async function sketchDimensionTool(
+  ctx: ToolContext,
+  params: {
+    path: string;
+    kind: SketchDimensionRequest["kind"];
+    a?: SketchDimensionRequest["a"];
+    b?: SketchDimensionRequest["b"];
+    entity?: SketchDimensionRequest["entity"];
+    lineA?: SketchDimensionRequest["lineA"];
+    lineB?: SketchDimensionRequest["lineB"];
+    value: number | string;
+    variable?: string;
+    solve?: boolean;
+    dryRun?: boolean;
+  }
+) {
+  const modelPath = path.resolve(params.path);
+  requireRoute(modelPath);
+  const warnings: string[] = [];
+  const current = await readEditsResolved(modelPath);
+  const request: SketchDimensionRequest = {
+    kind: params.kind,
+    ...(params.a ? { a: params.a } : {}),
+    ...(params.b ? { b: params.b } : {}),
+    ...(params.entity ? { entity: params.entity } : {}),
+    ...(params.lineA ? { lineA: params.lineA } : {}),
+    ...(params.lineB ? { lineB: params.lineB } : {}),
+    value: params.value,
+    ...(params.variable !== undefined ? { variable: params.variable } : {}),
+  };
+  const prepared = prepareSketchDimension(request, current.variables);
+  if (!prepared.ok) {
+    return {
+      supported: false as const,
+      reason: prepared.reason,
+      applied: false,
+      constraints: current.sketchConstraints.map((c, index) => ({ index, description: describeSketchConstraint(c) })),
+      report: null,
+      skipped: [] as Array<{ index: number; reason: string }>,
+      warnings: [...warnings, prepared.reason],
+    };
+  }
+  if (current.sketchConstraints.length >= MAX_SKETCH_CONSTRAINTS) {
+    return {
+      supported: false as const,
+      reason: `the sketch already has the maximum ${MAX_SKETCH_CONSTRAINTS} constraints`,
+      applied: false,
+      constraints: current.sketchConstraints.map((c, index) => ({ index, description: describeSketchConstraint(c) })),
+      report: null,
+      skipped: [] as Array<{ index: number; reason: string }>,
+      warnings,
+    };
+  }
+  const nextConstraints = [...current.sketchConstraints, prepared.constraint];
+  const described = nextConstraints.map((c, index) => ({ index, description: describeSketchConstraint(c) }));
+  const newIndex = nextConstraints.length - 1;
+  if (params.solve === false) {
+    const applied = !params.dryRun;
+    if (applied) {
+      await writeEdits(modelPath, current.fullOps, prepared.variables, current.bakedThrough, undefined, nextConstraints);
+    } else {
+      warnings.push("dryRun: variable + constraint were not persisted.");
+    }
+    return {
+      supported: true as const,
+      applied,
+      variable: { name: prepared.variableName, value: prepared.numericValue },
+      constraint: described[newIndex],
+      constraints: described,
+      report: null,
+      skipped: [] as Array<{ index: number; reason: string }>,
+      warnings,
+    };
+  }
+  const result = await ctx.pipeline.solveSketch?.({ ops: current.fullOps, constraints: nextConstraints, values: prepared.values });
+  if (!result) throw new Error("Sketch solving is unavailable in this pipeline.");
+  const clean =
+    result.supported &&
+    (result.report.status === 0 || result.report.status === 1) &&
+    result.report.conflicts.length === 0 &&
+    !result.skipped.some((s) => s.index === newIndex);
+  let applied = false;
+  if (clean && !params.dryRun) {
+    await writeEdits(modelPath, result.ops, prepared.variables, current.bakedThrough, undefined, nextConstraints);
+    applied = true;
+  } else if (clean && params.dryRun) {
+    warnings.push("dryRun: solved numbers, variable and constraint were not persisted.");
+  } else {
+    warnings.push(
+      result.report.conflicts.length > 0
+        ? `conflicting constraint(s): ${result.report.conflicts.join(", ")} — nothing was persisted.`
+        : `dimension did not solve${result.reason ? `: ${result.reason}` : ""} — nothing was persisted.`
+    );
+  }
+  for (const s of result.skipped) {
+    warnings.push(`constraint ${s.index} (${described[s.index]?.description ?? "?"}): skipped — ${s.reason}`);
+  }
+  return {
+    supported: result.supported,
+    ...(result.reason ? { reason: result.reason } : {}),
+    applied,
+    variable: { name: prepared.variableName, value: prepared.numericValue },
+    constraint: described[newIndex],
+    constraints: described,
+    report: result.report,
+    skipped: result.skipped,
     warnings,
   };
 }
@@ -8253,6 +8683,36 @@ export async function saveMeshPreset(params: {
  * file and is injected by `mcpServer.ts` (never part of the tool schema);
  * without it only the caller file is read.
  */
+/**
+ * Frame-profile discovery: bundled starter profiles unioned with caller
+ * profile-library JSON files (same schema `parseFrameProfilesJson` accepts;
+ * later files win name collisions). Kernel-free and model-free — the
+ * interactive Frame form reads the same merged table from the
+ * `cadPreview.frameProfileLibraryPaths` setting.
+ */
+export async function listFrameProfiles(params: { libraryPaths?: string[] }) {
+  const requested = Array.isArray(params.libraryPaths)
+    ? params.libraryPaths.filter((p): p is string => typeof p === "string" && p.trim() !== "")
+    : [];
+  const sources = await Promise.all(
+    requested.map(async (raw) => {
+      const resolved = path.resolve(raw);
+      try {
+        return { path: resolved, text: await fs.readFile(resolved, "utf8") };
+      } catch {
+        return { path: resolved, text: null };
+      }
+    })
+  );
+  const { profiles, warnings } = mergeFrameProfileLibraries(sources);
+  return {
+    bundled: STARTER_FRAME_PROFILES.map((p) => p.name),
+    libraryPaths: sources.map((s) => s.path),
+    profiles,
+    warnings,
+  };
+}
+
 export async function listMeshPresets(params: { libraryPath?: string; extensionPath?: string }) {
   const user = params.libraryPath ? await readMeshPresetLibrary(params.libraryPath) : {};
   const bundled = params.extensionPath ? await readBundledMeshPresetLibrary(params.extensionPath) : {};

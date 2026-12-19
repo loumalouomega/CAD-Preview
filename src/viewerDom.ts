@@ -464,6 +464,11 @@ export function viewerBodyHtml(): string {
             <button id="sketch-solve" title="Solve the sketch constraints (PlaneGCS). A clean solve writes the numbers back into the ops; conflicts are named and nothing is written.">Solve</button>
           </div>
         </div>
+        <div id="sketch-dim-row">
+          <input id="sketch-dim-value" type="text" placeholder="value / expr" size="9" title="Dimension value (model mm, or degrees for angle) or an expression over document variables" aria-label="Dimension value or expression" />
+          <input id="sketch-dim-variable" type="text" placeholder="variable (auto)" size="8" title="Document variable to create/update for this dimension; empty = next free D1, D2, …" aria-label="Dimension variable name" />
+          <button id="sketch-dimension" title="Add a driving dimension over the selected sketch geometry, create/update its document variable and solve (one line = length, arc/circle = radius, two lines = angle)">Dimension</button>
+        </div>
         <div id="sketch-body"></div>
       </div>
       <div id="sheet-panel" class="side-section" hidden>

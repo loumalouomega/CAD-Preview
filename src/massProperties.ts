@@ -2,13 +2,14 @@ import { getOcct, readShape, wrapOcctFault } from "./occtService";
 import { applyEditsBRep, bboxExtent, collectSolids, collectFaces, collectEdges, faceSurfaceInfo } from "./occtOperations";
 import { volumePropertiesAdaptive, surfacePropertiesAdaptive } from "./brepGProp";
 import { sectionPropertiesFromInertia } from "./sectionProperties";
-import { symmetryPlaneCandidates, type SymmetryPlaneCandidate } from "./symmetry";
+import { symmetryPlaneCandidates, symmetryPlaneName, type SymmetryPlaneCandidate } from "./symmetry";
 import type { CadFormat } from "./fileRouter";
 import type { EditOp, OpOutcome } from "./editOps";
 import type { Part } from "./protocol";
 import type { BomRow } from "./bomExport";
 import { massGrams } from "./materialDensity";
 import { groupCylindricalFaces, type CylindricalFaceFacts, type HoleTableRow } from "./holeTable";
+import type { FramePlanRecord } from "./frameMembers";
 
 export type BRepFormat = Extract<CadFormat, "step" | "iges" | "brep" | "csg">;
 
@@ -193,6 +194,8 @@ function solidProperties(oc: any, shape: any, cleanup: Array<{ delete(): void }>
 }
 
 export interface SymmetryPlaneFact {
+  /** Deterministic plane name (`Symmetry X/Y/Z` for axis-aligned normals, else `Symmetry plane N`) — also the cut Part's name. */
+  name: string;
   normal: [number, number, number];
   point: [number, number, number];
   eigenvalueMm5: number;
@@ -258,6 +261,7 @@ export async function computeSymmetry(
     ];
     const candidates: SymmetryPlaneCandidate[] = symmetryPlaneCandidates(centerOfMass, tensor);
     const planes: SymmetryPlaneFact[] = [];
+    const usedNames = new Set<string>();
     for (const cand of candidates) {
       const ax2 = keep(new oc.gp_Ax2_3(
         keep(new oc.gp_Pnt_3(cand.point[0], cand.point[1], cand.point[2])),
@@ -273,7 +277,7 @@ export async function computeSymmetry(
         volumePropertiesAdaptive(oc, keep(common.Shape()), cprops);
         ratio = Math.min(1, Math.abs(cprops.Mass() as number) / volume);
       }
-      planes.push({ normal: cand.normal, point: cand.point, eigenvalueMm5: cand.eigenvalue, commonRatio: ratio });
+      planes.push({ name: symmetryPlaneName(cand.normal, planes.length + 1, usedNames), normal: cand.normal, point: cand.point, eigenvalueMm5: cand.eigenvalue, commonRatio: ratio });
     }
     return { supported: true, volumeMm3: volume, centreOfMass: centerOfMass, planes, warnings };
   } catch (err) {
@@ -339,16 +343,17 @@ export async function computeBom(
   format: BRepFormat,
   ops: EditOp[],
   parts: Part[]
-): Promise<{ rows: BomRow[]; warnings: string[] }> {
+): Promise<{ rows: BomRow[]; warnings: string[]; framePlans: FramePlanRecord[] }> {
   const oc = await getOcct(extensionPath);
   const tmpName = `/bom.${format}`;
   oc.FS.writeFile(tmpName, bytes);
 
   const cleanup: Array<{ delete(): void }> = [];
   const warnings: string[] = [];
+  const framePlans: FramePlanRecord[] = [];
   try {
     const baseShape = readShape(oc, tmpName, format, cleanup);
-    const shape = applyEditsBRep(oc, baseShape, ops, cleanup);
+    const shape = applyEditsBRep(oc, baseShape, ops, cleanup, undefined, undefined, undefined, undefined, undefined, framePlans);
     const solids = collectSolids(oc, shape, cleanup);
     // NOTE: byId maps id → the RAW solid handle (s.solid), exactly like
     // entityFacts.ts's checkInterference — `solid` here IS the TopoDS_Shape.
@@ -405,7 +410,7 @@ export async function computeBom(
       };
     });
 
-    return { rows, warnings };
+    return { rows, warnings, framePlans };
   } catch (err) {
     throw wrapOcctFault(err);
   } finally {

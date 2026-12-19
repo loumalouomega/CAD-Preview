@@ -70,7 +70,10 @@ import { readAnnotations, writeAnnotations, annotationsSidecarUri } from "./anno
 import { readPlanes, writePlanes, planesSidecarUri } from "./planesStore";
 import { readScadOverrides, writeScadOverrides, scadOverridesSidecarUri } from "./scadOverridesStore";
 import { readEdits, writeEdits, editsSidecarUri } from "./editsStore";
-import { describeSketchConstraint, type SketchConstraint } from "./sketchConstraints";
+import { describeSketchConstraint, MAX_SKETCH_CONSTRAINTS, type SketchConstraint } from "./sketchConstraints";
+import { prepareSketchDimension } from "./sketchDimension";
+import { mergeFrameProfileLibraries } from "./frameMembers";
+import { midSurfacePartsFromFact, midSurfacePartsNote, type MidSurfaceOpFact } from "./midSurface";
 import { extendSketchOp, trimSketchOp } from "./sketchTrimExtend";
 import type { SketchSolveReport } from "./sketchSolver";
 import { assertNotDirty } from "./dirtyGuard";
@@ -1761,6 +1764,40 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
     };
 
     /**
+     * Roadmap "Mid-surface extraction" follow-up: one auto-created Part per
+     * distinct wall thickness, carrying `thicknessMm`, only into a still-empty
+     * parts sidecar and only when the mid-surface op is the LAST replayed tail
+     * op (its recorded face ids are valid at that step; a later op may renumber
+     * them). Twin of mcpTools.ts's `maybeAutoCreateMidSurfaceParts`.
+     */
+    const autoCreateMidSurfaceParts = async (fact: MidSurfaceOpFact | undefined): Promise<void> => {
+      if (!fact) return;
+      try {
+        await partsHydration;
+        if (currentParts.length > 0 || (await readParts(document.uri)).length > 0) return;
+        const specs = midSurfacePartsFromFact(fact);
+        if (specs.length === 0) return;
+        const parts: Part[] = specs.map((s, i) => ({
+          id: randomUUID(),
+          name: s.name,
+          color: PALETTE[i % PALETTE.length],
+          volumes: [],
+          surfaces: s.surfaces,
+          lines: [],
+          points: [],
+          thicknessMm: s.thicknessMm,
+        }));
+        currentParts = parts;
+        await writeParts(document.uri, parts);
+        revisions.noteSynced("parts", await diskFingerprint("parts"));
+        post({ type: "parts", parts });
+        post({ type: "status", text: midSurfacePartsNote(parts.length) });
+      } catch (err) {
+        post({ type: "status", text: `Could not create mid-surface Parts: ${(err as Error).message}` });
+      }
+    };
+
+    /**
      * Roadmap "Read PMI, layers, materials and colours from STEP" (layers/
      * materials increment) — the interactive twin of `mcpTools.ts`'s
      * `maybeAutoCreateStepLayerParts`. Same rules as `autoCreateCsgColorParts`
@@ -1838,12 +1875,14 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
               const outcome = await this.handleBRep(document.uri, format, post, resolvedEdits, documentKey, generation, brepLoadGeneration, autoFit, progress, currentBakedThrough, currentEdits.slice(0, currentBakedThrough).map((o) => o.op));
               await autoCreateCsgColorParts(outcome?.csgColors);
               await autoCreateStepLayerParts(outcome?.stepLayerFacts);
+              await autoCreateMidSurfaceParts(outcome?.midSurfaceFact);
             }
           );
         } else {
           void this.handleBRep(document.uri, format, post, resolvedEdits, documentKey, generation, brepLoadGeneration, autoFit, undefined, currentBakedThrough, currentEdits.slice(0, currentBakedThrough).map((o) => o.op)).then(async (outcome) => {
             await autoCreateCsgColorParts(outcome?.csgColors);
             await autoCreateStepLayerParts(outcome?.stepLayerFacts);
+            await autoCreateMidSurfaceParts(outcome?.midSurfaceFact);
           });
         }
       }
@@ -2601,6 +2640,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
           });
         }
         this.sendViewerDefaults(post);
+        void this.sendFrameProfiles(document.uri, post);
         void this.sendMacros(document.uri, post);
         void this.sendMeshPresets(document.uri, post);
         if (this.camerasLinked) {
@@ -4356,7 +4396,8 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
 
       if (msg.type === "sketchSolveRequest") {
         try {
-          const result = await docPipeline.solveSketch({ ops: currentEdits, constraints: currentSketchConstraints });
+          const { values: sketchValues } = evaluateVariables(effectiveVariables(currentVariables, configState()).variables);
+          const result = await docPipeline.solveSketch({ ops: currentEdits, constraints: currentSketchConstraints, values: sketchValues });
           lastSketchReport = result.report;
           lastSketchSkipped = result.skipped;
           const clean = result.supported && (result.report.status === 0 || result.report.status === 1) && result.report.conflicts.length === 0;
@@ -4374,6 +4415,53 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
           }
         } catch (err) {
           postSketchState(`Solve failed: ${(err as Error).message}`);
+        }
+        return;
+      }
+
+      if (msg.type === "sketchDimensionRequest") {
+        try {
+          const prepared = prepareSketchDimension(msg.request, currentVariables);
+          if (!prepared.ok) {
+            postSketchState(`Dimension refused — ${prepared.reason}`);
+            post({ type: "status", text: `Sketch dimension refused — ${prepared.reason}`, });
+            return;
+          }
+          if (currentSketchConstraints.length >= MAX_SKETCH_CONSTRAINTS) {
+            postSketchState(`Dimension refused — the sketch already has the maximum ${MAX_SKETCH_CONSTRAINTS} constraints.`);
+            return;
+          }
+          const nextConstraints = [...currentSketchConstraints, prepared.constraint];
+          const result = await docPipeline.solveSketch({ ops: currentEdits, constraints: nextConstraints, values: prepared.values });
+          lastSketchReport = result.report;
+          lastSketchSkipped = result.skipped;
+          const newIndex = nextConstraints.length - 1;
+          const clean =
+            result.supported &&
+            (result.report.status === 0 || result.report.status === 1) &&
+            result.report.conflicts.length === 0 &&
+            !result.skipped.some((s) => s.index === newIndex);
+          if (clean) {
+            currentEdits = result.ops;
+            currentVariables = prepared.variables;
+            currentSketchConstraints = nextConstraints;
+            await writeEdits(document.uri, currentEdits, currentVariables, currentBakedThrough, configState(), currentSketchConstraints);
+            postEdits();
+            if (route?.strategy === "occt") loadModel();
+            post({
+              type: "status",
+              text: `Sketch dimension ${prepared.variableName} = ${prepared.numericValue} — ${result.report.fullyConstrained ? "fully constrained" : "under-constrained"}; variable + constraint saved.`,
+            });
+          } else {
+            postSketchState(
+              result.report.conflicts.length > 0
+                ? `Dimension conflicted — conflicting constraint(s): ${result.report.conflicts.map((i) => `${i} (${describeSketchConstraint(nextConstraints[i])})`).join(", ")}. Nothing was saved.`
+                : `Dimension could not be solved${result.reason ? ` — ${result.reason}` : ""}. Nothing was saved.`
+            );
+            post({ type: "status", text: `Sketch dimension NOT applied — nothing was saved.`, });
+          }
+        } catch (err) {
+          postSketchState(`Dimension failed: ${(err as Error).message}`);
         }
         return;
       }
@@ -4496,7 +4584,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
               supported: true,
               volumeMm3: result.volumeMm3,
               centreOfMass: result.centreOfMass,
-              planes: result.planes.map((p) => ({ normal: p.normal, point: p.point, commonRatio: p.commonRatio })),
+              planes: result.planes.map((p) => ({ name: p.name, normal: p.normal, point: p.point, commonRatio: p.commonRatio })),
             });
           }
         } catch (err) {
@@ -4674,7 +4762,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
      */
     bakedThrough = 0,
     bakedKinds: EditOpKind[] = []
-  ): Promise<{ csgColors: CsgColorGroup[] | undefined; stepLayerFacts: XcafLayerFactsReport | null } | undefined> {
+  ): Promise<{ csgColors: CsgColorGroup[] | undefined; stepLayerFacts: XcafLayerFactsReport | null; midSurfaceFact: MidSurfaceOpFact | undefined } | undefined> {
     try {
       post({ type: "status", text: `Loading ${format.toUpperCase()} kernel…` });
       progress?.report({ message: `Loading ${format.toUpperCase()} kernel…` });
@@ -4732,12 +4820,17 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
       const rebasedSketches = bakedThrough > 0 && sketchEntities
         ? sketchEntities.map((s) => ({ ...s, op: s.op + bakedThrough }))
         : sketchEntities;
+      const rebasedMidSurfaceFacts = bakedThrough > 0 && result.midSurfaceFacts
+        ? result.midSurfaceFacts.map((f) => ({ ...f, op: f.op + bakedThrough }))
+        : result.midSurfaceFacts;
+      const latestMidFact = result.midSurfaceFacts?.find((f) => f.op === ops.length - 1);
       post({
         type: "geometry",
         autoFit,
         opOutcomes: rebasedOutcomes,
         guideIds,
         opBuckets: rebasedBuckets,
+        ...(rebasedMidSurfaceFacts && rebasedMidSurfaceFacts.length > 0 ? { midSurfaceFacts: rebasedMidSurfaceFacts } : {}),
         ...(rebasedSketches && rebasedSketches.length > 0 ? { sketchEntities: rebasedSketches } : {}),
         meshes: groups.flatMap((g) =>
           g.faces.map((f) => ({
@@ -4835,7 +4928,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
       }
       // `.csg`/`.scad` colour groups (undefined for every other source): the
       // caller decides whether to turn them into Parts.
-      return { csgColors: result.csgColors, stepLayerFacts };
+      return { csgColors: result.csgColors, stepLayerFacts, midSurfaceFact: latestMidFact };
     } catch (err) {
       if (generation !== genHolder.current) return; // superseded or cancelled — see doc comment above
       if (err instanceof JobCancelledError) return; // this document's kernel work was cancelled (Cancel, or the tab closed)
@@ -5168,6 +5261,37 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
       }))
       .sort((a, b) => a.name.localeCompare(b.name));
     post({ type: "meshingPresets", presets });
+  }
+
+  /**
+   * Posts the merged frame-profile table for the current document: bundled
+   * starters unioned with the caller's `cadPreview.frameProfileLibraryPaths`
+   * (relative paths resolve beside the model, later files win same-name
+   * collisions). A missing or malformed file is warned and skipped, never an
+   * error — the starter table still reaches the form.
+   */
+  private async sendFrameProfiles(uri: vscode.Uri, post: (msg: HostToWebview) => void): Promise<void> {
+    const configured = vscode.workspace.getConfiguration("cadPreview").get<string[]>("frameProfileLibraryPaths", []);
+    const paths = Array.isArray(configured) ? configured.filter((p): p is string => typeof p === "string" && p.trim() !== "") : [];
+    if (paths.length === 0) {
+      post({ type: "frameProfiles", profiles: mergeFrameProfileLibraries([]).profiles });
+      return;
+    }
+    const baseDir = path.dirname(uri.fsPath);
+    const sources = await Promise.all(
+      paths.map(async (raw) => {
+        const resolved = path.isAbsolute(raw) ? raw : path.resolve(baseDir, raw);
+        try {
+          const bytes = await vscode.workspace.fs.readFile(vscode.Uri.file(resolved));
+          return { path: resolved, text: Buffer.from(bytes).toString("utf8") };
+        } catch {
+          return { path: resolved, text: null };
+        }
+      })
+    );
+    const { profiles, warnings } = mergeFrameProfileLibraries(sources);
+    post({ type: "frameProfiles", profiles, ...(warnings.length > 0 ? { warnings } : {}) });
+    for (const w of warnings) post({ type: "status", text: w });
   }
 
   private sendViewerDefaults(post: (msg: HostToWebview) => void): void {

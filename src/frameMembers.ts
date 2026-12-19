@@ -83,11 +83,121 @@ export function mergeFrameProfiles(caller: FrameProfile[]): FrameProfile[] {
   return [...byName.values()];
 }
 
+/** One caller profile-library file already read by its consumer (`null` = unreadable/missing). */
+export interface FrameProfileLibrarySource {
+  path: string;
+  text: string | null;
+}
+
+/**
+ * Merges caller frame-profile libraries in order on top of the bundled starter
+ * table. Later files win same-name collisions (a file can override an earlier
+ * file or a starter); unreadable or empty files warn and are skipped, never
+ * failing the whole list — the shared rule for the VS Code setting and the
+ * headless `list_frame_profiles` tool.
+ */
+export function mergeFrameProfileLibraries(sources: readonly FrameProfileLibrarySource[]): {
+  profiles: FrameProfile[];
+  warnings: string[];
+} {
+  let caller: FrameProfile[] = [];
+  const warnings: string[] = [];
+  for (const source of sources) {
+    if (source.text === null) {
+      warnings.push(`Frame profile library "${source.path}" could not be read — skipped.`);
+      continue;
+    }
+    const parsed = parseFrameProfilesJson(source.text);
+    if (parsed.length === 0) {
+      warnings.push(`Frame profile library "${source.path}" contains no valid profiles — skipped.`);
+      continue;
+    }
+    for (const p of parsed) caller = [...caller.filter((x) => x.name !== p.name), p];
+  }
+  return { profiles: mergeFrameProfiles(caller), warnings };
+}
+
 /** Section cross-area (mm²): tube annulus, bar rectangle, angle L. */
 export function frameProfileSectionArea(p: FrameProfile): number {
   if (p.section === "bar") return p.widthMm * p.heightMm;
   if (p.section === "tube") return p.widthMm * p.heightMm - (p.widthMm - 2 * p.wallMm) * (p.heightMm - 2 * p.wallMm);
   return p.wallMm * p.widthMm + (p.heightMm - p.wallMm) * p.wallMm;
+}
+
+export interface FrameSectionProperties {
+  areaMm2: number;
+  /** Centroid in profile-local (width, height) mm coordinates. */
+  centroid: [number, number];
+  /** Smaller / larger centroidal principal second moments (mm⁴). */
+  principalMinMm4: number;
+  principalMaxMm4: number;
+  /** Direction of the max principal axis from profile width +X, degrees in (−90°, 90°]. */
+  principalAngleDeg: number;
+  /** Thin-walled torsion estimate is not computed for a swept profile snapshot; null, matching a bare face. */
+  torsionEstimateMm4: null;
+}
+
+interface PolyMoment {
+  area: number;
+  cx: number;
+  cy: number;
+  ixx: number;
+  iyy: number;
+  ixy: number;
+}
+
+/** Raw polygon moments (about the origin) with a positive signed winding. */
+function polygonMoment(points: Array<[number, number]>): PolyMoment {
+  let a2 = 0, sx = 0, sy = 0, ixx = 0, iyy = 0, ixy = 0;
+  for (let i = 0; i < points.length; i++) {
+    const [x0, y0] = points[i];
+    const [x1, y1] = points[(i + 1) % points.length];
+    const cross = x0 * y1 - x1 * y0;
+    a2 += cross;
+    sx += (x0 + x1) * cross;
+    sy += (y0 + y1) * cross;
+    ixx += (y0 * y0 + y0 * y1 + y1 * y1) * cross;
+    iyy += (x0 * x0 + x0 * x1 + x1 * x1) * cross;
+    ixy += (x0 * y1 + 2 * x0 * y0 + 2 * x1 * y1 + x1 * y0) * cross;
+  }
+  const area = a2 / 2;
+  return { area, cx: sx / (6 * area), cy: sy / (6 * area), ixx: ixx / 12, iyy: iyy / 12, ixy: ixy / 24 };
+}
+
+/**
+ * Exact centroidal principal section properties of a frame profile, from its
+ * analytic outer/inner polygons (tube annulus, bar rectangle, angle L) — the
+ * same convention as `get_mass_properties`' planar-face `section` block:
+ * profile width is +X (Iyy = ∫x²), height is +Y (Ixx = ∫y²), and the
+ * principal angle is the MAX-axis direction from +X in (−90°, 90°].
+ */
+export function frameProfileSectionProperties(p: FrameProfile): FrameSectionProperties {
+  const { outer, inner } = frameSectionPolygons(p);
+  const o = polygonMoment(outer);
+  const i = inner ? polygonMoment(inner) : null;
+  const area = o.area - (i?.area ?? 0);
+  const sx = o.area * o.cx - (i?.area ?? 0) * (i?.cx ?? 0);
+  const sy = o.area * o.cy - (i?.area ?? 0) * (i?.cy ?? 0);
+  const cx = sx / area, cy = sy / area;
+  const rawIxx = o.ixx - (i?.ixx ?? 0);
+  const rawIyy = o.iyy - (i?.iyy ?? 0);
+  const rawIxy = o.ixy - (i?.ixy ?? 0);
+  // Parallel-axis shift to the combined centroid; tensor off-diagonal is -∫xy.
+  const ixx = rawIxx - area * cy * cy;
+  const iyy = rawIyy - area * cx * cx;
+  const ixyCentroid = rawIxy - area * cx * cy;
+  const ixy = ixyCentroid === 0 ? 0 : -ixyCentroid;
+  const mean = (ixx + iyy) / 2;
+  const radius = Math.hypot((ixx - iyy) / 2, ixy);
+  const principalAngleDeg = (0.5 * Math.atan2(2 * ixy, ixx - iyy) * 180) / Math.PI;
+  return {
+    areaMm2: area,
+    centroid: [cx, cy],
+    principalMinMm4: mean - radius,
+    principalMaxMm4: mean + radius,
+    principalAngleDeg,
+    torsionEstimateMm4: null,
+  };
 }
 
 /**
@@ -180,6 +290,153 @@ export interface FrameMemberPlan {
 export type FramePlan =
   | { ok: true; members: FrameMemberPlan[] }
   | { ok: false; reason: string };
+
+/** One resolved `frameMembers` op's full plan, keyed to its replay op index. */
+export interface FramePlanRecord {
+  opIndex: number;
+  edgeIds: string[];
+  profile: FrameProfile;
+  angleDeg: number;
+  corner: "mitre" | "butt";
+  plan: FramePlan;
+}
+
+export interface FrameCutRow {
+  opIndex: number;
+  edgeId: string;
+  from: V3;
+  to: V3;
+  cutLengthMm: number;
+  sectionAreaMm2: number;
+  volumeMm3: number;
+}
+
+export interface FrameCutList {
+  rows: FrameCutRow[];
+  totalLengthMm: number;
+  totalVolumeMm3: number;
+  tsv: string;
+}
+
+const cNum = (n: number): string => String(Number(n.toFixed(4)));
+
+/** Per-member cut list (length, centreline endpoints, area, volume) over every successful frame op plan. */
+export function frameCutList(records: readonly FramePlanRecord[]): FrameCutList {
+  const rows: FrameCutRow[] = [];
+  for (const rec of records) {
+    if (!rec.plan.ok) continue;
+    const area = frameProfileSectionArea(rec.profile);
+    for (const m of rec.plan.members) {
+      rows.push({
+        opIndex: rec.opIndex,
+        edgeId: m.edgeId,
+        from: [...m.from] as V3,
+        to: [...m.to] as V3,
+        cutLengthMm: m.cutLengthMm,
+        sectionAreaMm2: area,
+        volumeMm3: m.cutLengthMm * area,
+      });
+    }
+  }
+  const totalLengthMm = rows.reduce((s, r) => s + r.cutLengthMm, 0);
+  const totalVolumeMm3 = rows.reduce((s, r) => s + r.volumeMm3, 0);
+  const header = ["Op", "Member", "CutLength_mm", "FromX", "FromY", "FromZ", "ToX", "ToY", "ToZ", "SectionArea_mm2", "Volume_mm3"];
+  const lines = rows.map((r) =>
+    [
+      String(r.opIndex),
+      r.edgeId,
+      cNum(r.cutLengthMm),
+      cNum(r.from[0]), cNum(r.from[1]), cNum(r.from[2]),
+      cNum(r.to[0]), cNum(r.to[1]), cNum(r.to[2]),
+      cNum(r.sectionAreaMm2), cNum(r.volumeMm3),
+    ].join("\t")
+  );
+  return {
+    rows,
+    totalLengthMm,
+    totalVolumeMm3,
+    tsv: [header.join("\t"), ...lines].join("\n"),
+  };
+}
+
+/**
+ * 3-D centrelines DXF: one line per planned member from its final spine `from`
+ * to `to` on a custom `CENTERLINE` layer, world coordinates unprojected
+ * (true 3-D, unlike the 2-D drawing exports). Pure text writer so the MCP
+ * tool can write it without touching the kernel.
+ */
+export function frameCentrelineDxf(records: readonly FramePlanRecord[], title = "CAD Preview frame centrelines"): string {
+  const f = (n: number): string => {
+    if (!Number.isFinite(n)) return "0";
+    return String(Number(n.toFixed(6))).replace(/\.0+$/, "").replace(/\.$/, "") || "0";
+  };
+  const out: string[] = [];
+  const p = (code: number, value: string | number) => out.push(String(code), String(value));
+  p(0, "SECTION"); p(2, "HEADER"); p(9, "$ACADVER"); p(1, "AC1015");
+  p(9, "$COMMENTS"); p(1, title); p(0, "ENDSEC");
+  p(0, "SECTION"); p(2, "TABLES"); p(0, "TABLE"); p(2, "LAYER"); p(70, 1);
+  p(0, "LAYER"); p(2, "CENTERLINE"); p(70, 0); p(62, 3); p(6, "Continuous");
+  p(0, "ENDTAB"); p(0, "ENDSEC");
+  p(0, "SECTION"); p(2, "ENTITIES");
+  for (const rec of records) {
+    if (!rec.plan.ok) continue;
+    for (const m of rec.plan.members) {
+      p(0, "LINE"); p(8, "CENTERLINE");
+      p(10, f(m.from[0])); p(20, f(m.from[1])); p(30, f(m.from[2]));
+      p(11, f(m.to[0])); p(21, f(m.to[1])); p(31, f(m.to[2]));
+    }
+  }
+  p(0, "ENDSEC"); p(0, "EOF");
+  return out.join("\n") + "\n";
+}
+
+/** Distinct frame-profile section table (sorted by section + dimensions) for the handoff manifest. */
+export interface FrameSectionTableRow extends FrameSectionProperties {
+  section: FrameSectionKind;
+  widthMm: number;
+  heightMm: number;
+  wallMm: number;
+  opIndices: number[];
+  memberCount: number;
+}
+
+export function frameSectionTableFromOps(ops: readonly unknown[]): FrameSectionTableRow[] {
+  const byKey = new Map<string, FrameSectionTableRow>();
+  ops.forEach((raw, index) => {
+    if (!raw || typeof raw !== "object") return;
+    const op = raw as { op?: string };
+    if (op.op !== "frameMembers") return;
+    const f = raw as { edgeIds?: string[]; profile?: { section?: string; widthMm?: number; heightMm?: number; wallMm?: number } };
+    const p = validateFrameProfile({
+      name: "op",
+      section: f.profile?.section,
+      widthMm: f.profile?.widthMm,
+      heightMm: f.profile?.heightMm,
+      wallMm: f.profile?.wallMm,
+    });
+    if (!p) return;
+    const key = `${p.section}:${p.widthMm}:${p.heightMm}:${p.wallMm}`;
+    const existing = byKey.get(key);
+    if (existing) {
+      existing.opIndices.push(index);
+      existing.memberCount += f.edgeIds?.length ?? 0;
+    } else {
+      const props = frameProfileSectionProperties(p);
+      byKey.set(key, {
+        section: p.section,
+        widthMm: p.widthMm,
+        heightMm: p.heightMm,
+        wallMm: p.wallMm,
+        ...props,
+        opIndices: [index],
+        memberCount: f.edgeIds?.length ?? 0,
+      });
+    }
+  });
+  return [...byKey.values()].sort((a, b) =>
+    a.section.localeCompare(b.section) || a.widthMm - b.widthMm || a.heightMm - b.heightMm || a.wallMm - b.wallMm
+  );
+}
 
 const keyOf = (p: V3): string => `${p[0].toFixed(4)},${p[1].toFixed(4)},${p[2].toFixed(4)}`;
 

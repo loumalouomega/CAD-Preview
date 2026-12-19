@@ -153,6 +153,14 @@ export interface Part {
   role?: PartRole;
   /** Name (or id) of a local coordinate system from `<model>.planes.json`. */
   axes?: string;
+  /** Optional shell/surface thickness in model millimetres (roadmap "Mid-surface extraction"):
+   * auto-created mid-surface Parts carry their wall thickness here and the handoff
+   * manifest writes it beside the Part for shell-property hand-off. Absent for solid Parts. */
+  thicknessMm?: number;
+  /** Fraction of the full mirror-symmetric model retained after Cut-to-half (0.5 for one
+   * cut, 0.25 for two). Set on the symmetry-role cut-face Part and copied into the handoff
+   * manifest so integrated results can be scaled back. */
+  symmetryFraction?: number;
 }
 
 export const PART_ROLES = [
@@ -510,6 +518,8 @@ export type HostToWebview =
       /** Per-op mapping of final free `face-N` and `edge-N` ids to the
        * sketch/2D op that produced them, for individual Browser sketch rows. */
       sketchEntities?: SketchOpEntities[];
+      /** Per-op mid-surface thickness groups (face ids valid at that op's step). */
+      midSurfaceFacts?: import("./midSurface").MidSurfaceOpFact[];
       /**
        * When `false`, the viewer must always re-frame the new model, even if
        * its bounds would otherwise be considered contained by the last framing
@@ -808,6 +818,8 @@ export type HostToWebview =
   | { type: "meshSweepError"; requestId: string; message: string }
   | { type: "meshingJobSettled"; requestId: string }
   | ({ type: "viewerDefaults"; /** Active UI display locale (vscode.env.language); absent = en-US. */ uiLocale?: string } & ViewerDefaults)
+  /** Merged frame-profile table (bundled starters ∪ `cadPreview.frameProfileLibraryPaths`, caller wins) for the Frame form's Profile select. */
+  | { type: "frameProfiles"; profiles: import("./frameMembers").FrameProfile[]; warnings?: string[] }
   /** What the menubar's document chip shows: which file this is, what format it
    * routed as, and whether it carries unsaved edits. Nothing else carried any of
    * this to the webview before — the tab title and dirty dot are VS Code's own
@@ -1053,7 +1065,7 @@ export type HostToWebview =
       reason?: string;
       volumeMm3?: number;
       centreOfMass?: [number, number, number];
-      planes?: Array<{ normal: [number, number, number]; point: [number, number, number]; commonRatio: number }>;
+      planes?: Array<{ name?: string; normal: [number, number, number]; point: [number, number, number]; commonRatio: number }>;
     }
   | { type: "symmetryError"; requestId: string; message: string }
   /** FE Mesh quality gate (roadmap "meshio++ check_quality as a caller-supplied quality gate"):
@@ -1433,6 +1445,9 @@ export type WebviewToHost =
    * with the selected cutter curves (host-side pure intersection maths; writes
    * only the target op's numeric fields in the edits sidecar, then replays). */
   | { type: "sketchTrimExtendRequest"; action: "trim" | "extend"; targetOp: number; cutterOps: number[]; end: "start" | "end" }
+  /** Sketch panel Dimension tool: create/update a document variable, add a
+   * variable-driven constraint and solve it host-side (clean only persists). */
+  | { type: "sketchDimensionRequest"; request: import("./sketchDimension").SketchDimensionRequest }
   /** Sheet-metal panel check: develop the flat pattern at the caller's K-factor (B-rep only). */
   | { type: "sheetRequest"; requestId: string; kFactor: number }
   /** Symmetry panel check: principal-plane reflection ratios host-side (B-rep only). */

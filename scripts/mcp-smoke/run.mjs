@@ -384,8 +384,8 @@ try {
   assert(capsText.length > 100, "resources/read cad-preview://capabilities returns JSON text");
 
   const tools = (await request("tools/list", {})).tools.map((t) => t.name);
-  assert(tools.length === 135, `tools/list exposes 135 tools (got ${tools.length}: ${tools.join(", ")})`);
-  for (const t of ["select_entities", "check_draft", "check_printability", "list_workspace_models", "check_interference_all", "check_pose_sweep", "recommended_mesh_size", "find_interfaces", "generate_bom", "generate_hole_table", "find_small_features", "add_text", "render_ops_prefix", "check_tolerance", "inspect_meshio_fields", "pin_annotation", "import_svg", "save_mesh_preset", "list_mesh_presets", "apply_mesh_preset", "compare_mesh_refinement", "export_tessellated_stl", "estimate_mesh_budget", "analyze_passages", "measure_mesh_deviation", "save_sheet_template", "list_sheet_templates", "batch_export", "check_handoff_manifest", "generate_prep_report", "job_status", "job_cancel", "check_brep_health", "list_scad_parameters", "convert_scad", "list_layers", "set_layer", "assign_layer", "segment_mesh_surface", "fit_mesh_to_cad", "mesh_cad_surface", "check_mesh_conformity", "find_mesh_intersections", "measure_mesh_thickness", "select_mesh_region", "analyze_surface_geometry", "mesh_adjacency", "register_meshes", "measure_mesh", "analyze_deviation", "register_landmarks", "find_symmetry_plane", "auto_align_scan", "mesh_sections", "mesh_silhouette", "fit_mesh_curves", "clip_mesh", "offset_mesh_surface", "flip_mesh_normals", "remove_mesh_islands", "constrain_primitives", "write_step_elements", "profile_to_solid", "fit_cad_iterate", "project_to_cad", "grow_prism_layers", "iga_sample", "iga_refine", "iga_evaluate", "check_mesh_quality", "set_configuration", "naca_section", "wing_from_sections", "create_wake_region", "inspect_step_pmi", "extract_flow_volume", "check_curvature", "unfold_sheet_metal", "find_symmetry", "solve_sketch", "set_named_pose", "delete_named_pose", "set_joint", "delete_joint", "trim_extend_sketch", "rebuild_brep_from_surface", "show_preview"]) {
+  assert(tools.length === 139, `tools/list exposes 139 tools (got ${tools.length}: ${tools.join(", ")})`);
+  for (const t of ["select_entities", "check_draft", "check_printability", "list_workspace_models", "check_interference_all", "check_pose_sweep", "recommended_mesh_size", "find_interfaces", "generate_bom", "frame_cut_list", "generate_hole_table", "find_small_features", "add_text", "render_ops_prefix", "check_tolerance", "inspect_meshio_fields", "pin_annotation", "import_svg", "save_mesh_preset", "list_frame_profiles", "list_mesh_presets", "apply_mesh_preset", "compare_mesh_refinement", "export_tessellated_stl", "estimate_mesh_budget", "analyze_passages", "measure_mesh_deviation", "save_sheet_template", "list_sheet_templates", "batch_export", "check_handoff_manifest", "generate_prep_report", "job_status", "job_cancel", "check_brep_health", "list_scad_parameters", "convert_scad", "list_layers", "set_layer", "assign_layer", "segment_mesh_surface", "fit_mesh_to_cad", "mesh_cad_surface", "check_mesh_conformity", "find_mesh_intersections", "measure_mesh_thickness", "select_mesh_region", "analyze_surface_geometry", "mesh_adjacency", "register_meshes", "measure_mesh", "analyze_deviation", "register_landmarks", "find_symmetry_plane", "auto_align_scan", "mesh_sections", "mesh_silhouette", "fit_mesh_curves", "clip_mesh", "offset_mesh_surface", "flip_mesh_normals", "remove_mesh_islands", "constrain_primitives", "write_step_elements", "profile_to_solid", "fit_cad_iterate", "project_to_cad", "grow_prism_layers", "iga_sample", "iga_refine", "iga_evaluate", "check_mesh_quality", "set_configuration", "naca_section", "wing_from_sections", "create_wake_region", "inspect_step_pmi", "extract_flow_volume", "check_curvature", "unfold_sheet_metal", "find_symmetry", "cut_to_symmetry_half", "solve_sketch", "sketch_dimension", "set_named_pose", "delete_named_pose", "set_joint", "delete_joint", "trim_extend_sketch", "rebuild_brep_from_surface", "show_preview"]) {
     assert(tools.includes(t), `tools/list exposes ${t}`);
   }
 
@@ -10159,6 +10159,11 @@ try {
       corner,
     });
     const frameVolume = async () => (await call("get_mass_properties", { path: frameModel, entityId: "solid-0" })).volume;
+    const profileLib = path.join(dir, "caller-frame-profiles.json");
+    fs.writeFileSync(profileLib, JSON.stringify({ version: 1, profiles: { "custom-bar": { section: "bar", widthMm: 12, heightMm: 8, wallMm: 0 }, "tube-20x20x2": { section: "tube", widthMm: 22, heightMm: 22, wallMm: 2 } } }));
+    const profiles = await call("list_frame_profiles", { libraryPaths: [profileLib, path.join(dir, "no-such-profile-lib.json")] });
+    assert(profiles.profiles.some((p) => p.name === "custom-bar" && p.widthMm === 12) && profiles.profiles.find((p) => p.name === "tube-20x20x2")?.widthMm === 22 && profiles.profiles.some((p) => p.name === "bar-20x20"), `list_frame_profiles merges caller library over starters (got ${JSON.stringify(profiles.profiles.map((p) => p.name))})`);
+    assert(profiles.warnings.some((w) => /no-such-profile-lib/.test(w)), "list_frame_profiles warns on an unreadable library file");
 
     resetFrame();
     const lines = await callWithCleanRetry("apply_edit_ops", { path: frameModel, ops: lineOps }, resetFrame);
@@ -10167,6 +10172,16 @@ try {
     assert(mitre.applied === 1 && mitre.rejected === 0, `mitre frameMembers applies (got ${JSON.stringify(mitre).slice(0, 160)})`);
     const mitreVol = await frameVolume();
     assert(Math.abs(mitreVol - 46080) / 46080 < 1e-9, `mitre frame volume exact (got ${mitreVol})`);
+    const cut = await call("frame_cut_list", { path: frameModel, outputPath: path.join(dir, "frame-centres.dxf") });
+    assert(cut.supported === true && cut.rows?.length === 4 && Math.abs(cut.totalLengthMm - 320) < 1e-6 && Math.abs(cut.totalVolumeMm3 - 46080) < 1e-3, `frame_cut_list returns four members totalling 320 mm / 46080 mm3 (got ${JSON.stringify({ rows: cut.rows?.length, total: cut.totalLengthMm, vol: cut.totalVolumeMm3 })})`);
+    assert(cut.sectionTable?.[0]?.areaMm2 === 144 && Math.abs(cut.sectionTable[0].principalMaxMm4 - (20 ** 4 - 16 ** 4) / 12) < 1e-6, `frame_cut_list carries the exact tube section table (got ${JSON.stringify(cut.sectionTable?.[0])})`);
+    assert(cut.written && fs.readFileSync(cut.written, "utf8").includes("CENTERLINE"), "frame_cut_list writes the centreline DXF");
+    const frameBom = await call("generate_bom", { path: frameModel });
+    assert(frameBom.frameCutList?.rows?.length === 4 && frameBom.frameSections?.[0]?.areaMm2 === 144 && /CutLength_mm/.test(frameBom.bom ?? ""), "generate_bom embeds the frame cut list and section table");
+    const frameManifest = await call("export_mesh", { path: frameModel, format: "mdpaElements", outputPath: path.join(dir, "frame-handoff.mdpa"), options: { sizeMin: 0, sizeMax: 30, dimension: 3 }, manifest: true });
+    const frameManifestJson = JSON.parse(fs.readFileSync(frameManifest.manifest, "utf8"));
+    assert(frameManifestJson.sections?.length === 1 && frameManifestJson.sections[0].areaMm2 === 144 && Math.abs(frameManifestJson.sections[0].principalMaxMm4 - 7872) < 1e-6 && frameManifestJson.sections[0].memberCount === 4,
+      `the handoff manifest carries the frame section table (got ${JSON.stringify(frameManifestJson.sections)})`);
 
     resetFrame();
     await callWithCleanRetry("apply_edit_ops", { path: frameModel, ops: lineOps }, resetFrame);
@@ -10353,6 +10368,17 @@ try {
     resetMid();
     const midApplied = await callWithCleanRetry("apply_edit_ops", { path: midModel, ops: [{ op: "midSurface" }] }, resetMid);
     assert(midApplied.applied === 1 && midApplied.rejected === 0, `midSurface applies on the L-bracket (got ${JSON.stringify(midApplied).slice(0, 160)})`);
+    const midFact = midApplied.model?.midSurfaceFacts?.find((f) => f.op === 0);
+    assert(midFact && midFact.groups.length === 1 && Math.abs(midFact.groups[0].thicknessMm - 2) < 1e-6 && midFact.groups[0].faces.length === 3, `midSurface reports per-face thickness groups (got ${JSON.stringify(midFact)})`);
+    const midState = await call("get_state", { path: midModel });
+    assert(midState.parts?.some((p) => p.name === "Mid-surface 2 mm" && p.thicknessMm === 2 && p.surfaces?.length === 3), `midSurface auto-creates one Part per distinct thickness (got ${JSON.stringify(midState.parts)})`);
+    const midMesh = await call("generate_mesh", { path: midModel, options: { dimension: 2, sizeMin: 0, sizeMax: 20 } });
+    assert(midMesh.nodeCount > 0 && midMesh.elementCount > 0 && (midMesh.elementGroups ?? []).some((g) => g.name === "Mid-surface 2 mm"),
+      `the auto-created mid-surface Part is a 2-D meshing physical group (got ${JSON.stringify({ n: midMesh.nodeCount, e: midMesh.elementCount, groups: midMesh.elementGroups })})`);
+    const midManifestPath = path.join(dir, "mid-l.msh");
+    const midExport = await call("export_mesh", { path: midModel, format: "msh", outputPath: midManifestPath, options: { dimension: 2, sizeMin: 0, sizeMax: 20 }, manifest: true });
+    const midManifest = JSON.parse(fs.readFileSync(midExport.manifest, "utf8"));
+    assert(midManifest.parts.find((p) => p.name === "Mid-surface 2 mm")?.thicknessMm === 2, "the handoff manifest keeps the mid-surface Part thicknessMm");
     let sheetArea = 0;
     const sheetAreas = [];
     for (const fid of ["face-10", "face-11", "face-12"]) {
@@ -10417,6 +10443,20 @@ try {
     fs.copyFileSync(path.join(ROOT, "examples", "STP", "block.stp"), symBlockPath);
     const symBlock = await call("find_symmetry", { path: symBlockPath });
     assert(symBlock.supported === true && symBlock.planes.every((p) => Math.abs(p.commonRatio - 1) < 1e-9), `block is symmetric about all principal planes (got ${symBlock.planes?.map((p) => p.commonRatio)})`);
+    assert(symBlock.planes.every((p) => /^Symmetry (X|Y|Z|plane \d+)/.test(p.name ?? "")), `find_symmetry names each principal plane (got ${JSON.stringify(symBlock.planes.map((p) => p.name))})`);
+    const symBefore = fs.readFileSync(symBlockPath);
+    const symCut = await call("cut_to_symmetry_half", { path: symBlockPath });
+    assert(symCut.supported === true && symCut.symmetryFraction === 0.5 && symCut.part?.role === "symmetry" && symCut.part.surfaces.length > 0, `cut_to_symmetry_half creates the cut-face symmetry Part (got ${JSON.stringify(symCut).slice(0, 300)})`);
+    assert(symCut.part.name === symCut.plane.name, `the symmetry Part is named for the plane (${symCut.part?.name} vs ${symCut.plane?.name})`);
+    const symHalfVol = await call("get_mass_properties", { path: symBlockPath });
+    assert(Math.abs(symHalfVol.volume - 30) < 1e-6, `cut_to_symmetry_half leaves exactly half the block volume (got ${symHalfVol.volume})`);
+    assert(Buffer.compare(fs.readFileSync(symBlockPath), symBefore) === 0, "cut_to_symmetry_half never writes the CAD source");
+    const symState = await call("get_state", { path: symBlockPath });
+    assert(symState.parts?.some((p) => p.role === "symmetry" && p.symmetryFraction === 0.5), "get_state exposes the symmetry Part + fraction");
+    const symExport = await call("export_mesh", { path: symBlockPath, format: "mdpaElements", outputPath: path.join(dir, "sym-half.mdpa"), options: { sizeMin: 0, sizeMax: 20, dimension: 3 }, manifest: true });
+    const symManifest = JSON.parse(fs.readFileSync(symExport.manifest, "utf8"));
+    assert(symManifest.symmetryFraction === 0.5 && symManifest.parts.find((p) => p.role === "symmetry")?.symmetryFraction === 0.5,
+      `the handoff manifest hoists the symmetry fraction and carries it on the Part (got ${JSON.stringify({ top: symManifest.symmetryFraction, part: symManifest.parts.find((p) => p.role === "symmetry")?.symmetryFraction })})`);
 
     const symBull = await call("find_symmetry", { path: path.join(ROOT, "examples", "STP", "bull.stp") });
     assert(symBull.supported === true && Math.max(...symBull.planes.map((p) => p.commonRatio)) < 0.1, `bull has no symmetric principal plane (got ${symBull.planes?.map((p) => p.commonRatio)})`);
@@ -11460,7 +11500,7 @@ try {
   {
     const hm = path.join(dir, "handoff-block.stp");
     fs.copyFileSync(path.join(ROOT, "examples", "STP", "block.stp"), hm);
-    await call("set_part", { path: hm, name: "Inlet", surfaces: ["face-0"] });
+    await call("set_part", { path: hm, name: "Inlet", surfaces: ["face-0"], thicknessMm: 2.5 });
     await call("set_part", { path: hm, name: "Ghost", surfaces: ["face-99"] });
     await call("set_part", { path: hm, name: "Empty" });
     const out = path.join(dir, "handoff.mdpa");
@@ -11479,6 +11519,7 @@ try {
     assert(m.notes.filter((n) => /scaled by/.test(n)).length === 1, "…and stated exactly once");
     const status = Object.fromEntries(m.parts.map((p) => [p.name, p.status]));
     assert(status.Inlet === "resolved" && status.Ghost === "unresolved" && status.Empty === "empty", `each Part's status is a fact (${JSON.stringify(status)})`);
+    assert(m.parts.find((p) => p.name === "Inlet")?.thicknessMm === 2.5, "the handoff manifest carries a Part's shell thicknessMm");
     assert(m.coverage.unassignedSurfaceCount === 5, `five of the block's six faces are in no surface group (${m.coverage.unassignedSurfaceCount})`);
     assert(m.kernels["@loumalouomega/gmsh-wasm"] && m.kernels["opencascade.js"], `kernel versions are stamped (${JSON.stringify(m.kernels)})`);
     // The manifest's SubModelPart sizes must equal what the MDPA file itself says.
@@ -11930,6 +11971,51 @@ try {
     const trimAgain = await call("trim_extend_sketch", { path: sketchTrim, action: "trim", targetOp: 0, cutterOps: [1], end: "start" });
     assert(trimAgain.supported === false && trimAgain.applied === false && /nothing to trim/.test(trimAgain.reason ?? ""), `trim refuses when no interior intersection remains (got ${JSON.stringify(trimAgain).slice(0, 200)})`);
     assert(Buffer.compare(fs.readFileSync(sketchTrim), sketchOriginal) === 0, "trim/extend: CAD source byte-identical");
+
+    // Phase 2 dimension-variable slice: sketch_dimension creates a document
+    // variable + driven constraint; changing the variable and re-solving moves
+    // the geometry.
+    const sketchDim = path.join(dir, "sketchDim.stp");
+    fs.writeFileSync(sketchDim, sketchOriginal);
+    const dimBaseCons = [
+      { kind: "fixed", at: { op: 0, at: "start" } },
+      { kind: "horizontal", line: { op: 0 } },
+    ];
+    await callWithCleanRetry("apply_edit_ops", { path: sketchDim, ops: [{ op: "addLine", start: [0, 0, 0], end: [5, 1, 0] }], sketchConstraints: dimBaseCons }, () => resetSketchFile(sketchDim));
+    const dimRes = await call("sketch_dimension", { path: sketchDim, kind: "distance", a: { op: 0, at: "start" }, b: { op: 0, at: "end" }, value: 12, variable: "L" });
+    assert(dimRes.supported === true && dimRes.applied === true && dimRes.variable?.name === "L" && dimRes.variable?.value === 12, `sketch_dimension creates variable L=12 and solves (got ${JSON.stringify(dimRes).slice(0, 240)})`);
+    let dimSidecar = JSON.parse(fs.readFileSync(`${sketchDim}.edits.json`, "utf8"));
+    assert(dimSidecar.variables?.find((v) => v.name === "L")?.value === 12 && dimSidecar.sketchConstraints?.at(-1)?.expr === "L", "sketch_dimension persists the variable + expr-bound constraint");
+    assert(Math.abs(dimSidecar.ops[0].end[0] - 12) < 1e-5 && Math.abs(dimSidecar.ops[0].end[1]) < 1e-5, `sketch_dimension solves line length to 12 (end=${JSON.stringify(dimSidecar.ops[0].end)})`);
+    await call("set_variables", { path: sketchDim, variables: [{ name: "L", expr: "20", value: 20 }] });
+    const dimResolve = await call("solve_sketch", { path: sketchDim });
+    assert(dimResolve.supported === true && dimResolve.applied === true, `re-solving with L=20 is clean (got ${JSON.stringify(dimResolve).slice(0, 180)})`);
+    dimSidecar = JSON.parse(fs.readFileSync(`${sketchDim}.edits.json`, "utf8"));
+    assert(Math.abs(dimSidecar.ops[0].end[0] - 20) < 1e-5, `the expr-bound constraint follows variable L=20 (end=${JSON.stringify(dimSidecar.ops[0].end)})`);
+    assert(Buffer.compare(fs.readFileSync(sketchDim), sketchOriginal) === 0, "sketch_dimension: CAD source byte-identical");
+
+    // Phase 2 ellipse-arc slice: addEllipseArc + pointOnEllipse + center/focus/base slots.
+    const sketchEllipse = path.join(dir, "sketchEllipse.stp");
+    fs.writeFileSync(sketchEllipse, sketchOriginal);
+    const ellipseOps = [
+      { op: "addEllipseArc", center: [0, 0, 0], normal: [0, 0, 1], up: [1, 0, 0], radiusX: 10, radiusY: 5, startAngleDeg: 0, endAngleDeg: 90 },
+      { op: "addPoint", position: [3, 1, 0] },
+    ];
+    const ellipseCons = [
+      { kind: "fixed", at: { op: 0, at: "center" } },
+      { kind: "fixed", at: { op: 0, at: "focus" } },
+      { kind: "fixed", at: { op: 0, at: "start" } },
+      { kind: "fixed", at: { op: 0, at: "end" } },
+      { kind: "pointOnEllipse", point: { op: 1, at: "position" }, curve: { op: 0 } },
+      { kind: "distanceX", a: { op: 0, at: "center" }, b: { op: 1, at: "position" }, value: 4 },
+    ];
+    await callWithCleanRetry("apply_edit_ops", { path: sketchEllipse, ops: ellipseOps, sketchConstraints: ellipseCons }, () => resetSketchFile(sketchEllipse));
+    const ellipseSolved = await call("solve_sketch", { path: sketchEllipse });
+    assert(ellipseSolved.supported === true && ellipseSolved.applied === true && ellipseSolved.report.conflicts.length === 0, `ellipse-arc constraints solve cleanly (got ${JSON.stringify(ellipseSolved).slice(0, 240)})`);
+    const ellipseOpsOut = JSON.parse(fs.readFileSync(`${sketchEllipse}.edits.json`, "utf8")).ops;
+    const ep = ellipseOpsOut[1].position;
+    assert(Math.abs(ep[0] - 4) < 1e-5 && Math.abs((ep[0] / 10) ** 2 + (ep[1] / 5) ** 2 - 1) < 1e-5, `pointOnEllipse lands the point on the ellipse at x=4 (got ${JSON.stringify(ep)})`);
+    assert(Math.abs(ellipseOpsOut[0].radiusX - 10) < 1e-5 && Math.abs(ellipseOpsOut[0].radiusY - 5) < 1e-5, `ellipse arc keeps its solved radii (got ${JSON.stringify({ rx: ellipseOpsOut[0].radiusX, ry: ellipseOpsOut[0].radiusY })})`);
   }
 
   // Narrow-region passage sizing (physics-calibrated size presets, remainder):

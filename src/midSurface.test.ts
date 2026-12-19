@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { pairMidFaces, type MidFaceFact, type V3 } from "./midSurface";
+import { pairMidFaces, midSurfacePartsFromFact, midSurfacePartsNote, type MidFaceFact, type V3 } from "./midSurface";
 
 const rectZ = (z: number, x0: number, x1: number, y0: number, y1: number): V3[] =>
   [[x0, y0, z], [x1, y0, z], [x1, y1, z], [x0, y1, z]];
@@ -64,6 +64,22 @@ describe("pairMidFaces", () => {
     ];
     const pairs = pairMidFaces(faces, { min: [0, 0, 0], max: [50, 20, 40] });
     expect(pairs.map((p) => p.thicknessMm).sort()).toEqual([2, 3]);
+  });
+
+  it("builds one auto-Part spec per distinct thickness group", () => {
+    const specs = midSurfacePartsFromFact({
+      op: 1,
+      groups: [
+        { thicknessMm: 2, faces: ["face-10", "face-11"] },
+        { thicknessMm: 2.5, faces: ["face-12"] },
+      ],
+      faceThickness: { "face-10": 2, "face-11": 2, "face-12": 2.5 },
+    });
+    expect(specs).toEqual([
+      { name: "Mid-surface 2 mm", surfaces: ["face-10", "face-11"], thicknessMm: 2 },
+      { name: "Mid-surface 2.5 mm", surfaces: ["face-12"], thicknessMm: 2.5 },
+    ]);
+    expect(midSurfacePartsNote(2)).toMatch(/Auto-created 2 mid-surface Part/);
   });
 
   it("multi-wire faces never pair (tube end annuli)", () => {

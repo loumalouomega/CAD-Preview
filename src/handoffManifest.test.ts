@@ -83,6 +83,37 @@ describe("buildHandoffManifest", () => {
     expect(build().boundaryLayers).toBeUndefined();
   });
 
+  it("carries frame-member section table derived from the op history", () => {
+    const ops = [{ op: "frameMembers", edgeIds: ["edge-0", "edge-1"], profile: { section: "tube", widthMm: 20, heightMm: 20, wallMm: 2 } }];
+    const m = build({ ops });
+    expect(m.sections).toHaveLength(1);
+    expect(m.sections![0]).toMatchObject({ section: "tube", widthMm: 20, heightMm: 20, wallMm: 2, areaMm2: 144, memberCount: 2, opIndices: [0] });
+    expect(m.sections![0].principalMinMm4).toBeCloseTo((20 ** 4 - 16 ** 4) / 12, 8);
+    expect(build().sections).toBeUndefined();
+  });
+
+  it("records Part thicknessMm and hoists the symmetryFraction from symmetry-role Parts", () => {
+    const m = build({
+      parts: [
+        { ...part("Shell 2 mm", ["face-1"]), thicknessMm: 2, role: "wall" },
+        { ...part("Symmetry Y", ["face-2"]), role: "symmetry", symmetryFraction: 0.5 },
+      ],
+    });
+    expect(m.parts[0].thicknessMm).toBe(2);
+    expect(m.parts[1]).toMatchObject({ role: "symmetry", symmetryFraction: 0.5 });
+    expect(m.symmetryFraction).toBe(0.5);
+    // A non-symmetry Part's number is not hoisted; multiple symmetry cuts take the smallest surviving fraction.
+    const twoCuts = build({
+      parts: [
+        { ...part("Symmetry X", ["face-1"]), role: "symmetry", symmetryFraction: 0.5 },
+        { ...part("Symmetry Y", ["face-2"]), role: "symmetry", symmetryFraction: 0.25 },
+        { ...part("Plain", ["face-3"]), role: "wall", symmetryFraction: 0.1 },
+      ],
+    });
+    expect(twoCuts.symmetryFraction).toBe(0.25);
+    expect(build().symmetryFraction).toBeUndefined();
+  });
+
   it("records a unit conversion exactly once", () => {
     const m = build({ unit: "in", scaleFactor: 1 / 25.4 });
     expect(m.unit).toEqual({ unit: "in", scaleFactor: 1 / 25.4 });

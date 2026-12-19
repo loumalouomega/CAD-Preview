@@ -77,6 +77,8 @@ interface Part {
   meshBoundaryLayer?: MeshBoundaryLayer   // optional anisotropic boundary layer along the part's edges (2-D meshes, B-rep only)
   selector?: SelectorQuery   // re-executable query naming surfaces; host re-resolves it (annotation+cache)
   selectorOpKind?: string    // producing op's kind at synthesis time (stale-index guard)
+  thicknessMm?: number       // optional shell/surface thickness in model mm (mid-surface Parts, set_part)
+  symmetryFraction?: number  // optional symmetry-role cut-face Part fraction (0 < f <= 1; 0.5 per half cut)
 }
 ```
 
@@ -442,7 +444,7 @@ interface MeshioOpSpec {              // src/meshioOps.ts — one panel Run = on
 
 ```typescript
 type HostToWebview =
-  | { type: 'geometry'; meshes: EncodedMesh[]; edges: EncodedEdge[]; points: EncodedPoint[]; opOutcomes?: OpOutcome[]; guideIds?: string[]; opBuckets?: OpBucket[]; sketchEntities?: SketchOpEntities[]; autoFit?: boolean }
+  | { type: 'geometry'; meshes: EncodedMesh[]; edges: EncodedEdge[]; points: EncodedPoint[]; opOutcomes?: OpOutcome[]; guideIds?: string[]; opBuckets?: OpBucket[]; sketchEntities?: SketchOpEntities[]; midSurfaceFacts?: MidSurfaceOpFact[]; autoFit?: boolean }
   | { type: 'tree';     root: TreeNode; sourceUnit?: string; upgrade?: boolean }
   | { type: 'faceColours'; colours: Array<{ faceId: string; rgb: number }> }
   | { type: 'undo' }
@@ -497,6 +499,7 @@ type HostToWebview =
   | { type: 'meshSweepError'; requestId: string; message: string }
   | { type: 'meshingJobSettled'; requestId: string }
   | ({ type: 'viewerDefaults'; uiLocale?: string } & ViewerDefaults)
+  | { type: 'frameProfiles'; profiles: FrameProfile[]; warnings?: string[] }
   | { type: 'screenshotRequest'; requestId: string }
   | { type: 'standardPartsSearchResult'; requestId: string; items: StandardPart[]; page: number; totalPages: number; total: number }
   | { type: 'standardPartsSearchError'; requestId: string; message: string }
@@ -572,6 +575,8 @@ The optional `opOutcomes` array (roadmap "A failed edit op is indistinguishable 
 The optional `autoFit` flag (roadmap "Render on demand, not every frame") controls whether `Viewer.setModel()` may skip its auto-reframe: `false` forces a full reframe (a genuine file load / file swap), absent or `true` is containment-eligible (an edit-driven rebuild — `Viewer` skips framing when the new bounds already fit inside the last padded fit sphere so the camera stops twitching on every small edit).
 
 The optional `guideIds` array (the "Cheap thin-wrapper ops" construction-geometry feature) lists the `face-N`/`edge-N`/`point-N` ids whose creating op carried `guide: true` — construction geometry. The webview dims them (a 0.35 opacity multiplicand) and refuses them as operands for the six profile-resolution ops; absent/empty when no guide ops exist.
+
+The optional `midSurfaceFacts` array carries per-op mid-surface thickness groups for a document with a `midSurface` op — `{op, groups: [{thicknessMm, faces}], faceThickness}` with face ids valid at that op's step; it lets the host auto-create one `thicknessMm` Part per distinct wall thickness into an empty parts sidecar when the op is the last replayed tail op (the host creates them after any Parts rebind, so they are never dropped by the old→new id matcher).
 
 The optional `opBuckets` array (roadmap "Selector synthesis" Phase 1) carries one bucket per topology-changing op that produced faces — `{op, kind, roles}` where `roles` maps role names to `face-N` id arrays. `extrude` gets the canonical three-way split (`startCap` via `MakePrism`'s `Copy=false` identity reuse, `endCap` farthest along the extrusion direction, `side` the rest); every other kind names its whole produced set from `PRODUCED_ROLE` (`band`/`inner`/`wall`/`cutFace`/`sectionFace`/`copies`/`body`), or the generic `produced` when the table has no entry. **Recorded ids are valid against the model state at their own op's step** — later ops may renumber them; the Edits-history chip tooltip says so. A gracefully-skipped op produces no bucket. See `src/opBuckets.ts`.
 
@@ -877,6 +882,14 @@ Sent once, alongside `parts`/`meshingOptions` in the `ready` handshake, reading 
 
 ```json
 { "type": "viewerDefaults", "background": "#1e1e1e", "meshSizePreset": "medium", "showGridAndAxes": true, "upAxis": "y", "singleKeyCommands": false, "ribbon": true, "tessellationQuality": "standard", "keymap": {}, "uiLocale": "en-US" }
+```
+
+### `frameProfiles`
+
+Host → webview. The merged frame-profile table for the Edits panel's Frame form (**Profile** select), sent during the `ready` handshake: bundled `STARTER_FRAME_PROFILES` with caller files from `cadPreview.frameProfileLibraryPaths` merged on top (relative paths resolve beside the model, later files win same-name collisions, unreadable/empty files are skipped and reported in `warnings`, which the host also posts as status lines). An empty `profiles` list falls back to the starters in the webview. The `frameMembers` op still snapshots the chosen profile's dimensions at apply time.
+
+```json
+{ "type": "frameProfiles", "profiles": [{ "name": "custom-bar", "section": "bar", "widthMm": 12, "heightMm": 8, "wallMm": 0 }], "warnings": [] }
 ```
 
 ### `documentInfo`
@@ -1287,6 +1300,7 @@ type WebviewToHost =
   | { type: 'remeshRequest'; requestId: string; source: 'file' | 'generated'; options: object; meshOptions: MeshOptions; stl?: string }
   | { type: 'opPreviewRequest'; requestId: string; op: EditOp }
   | { type: 'sketchTrimExtendRequest'; action: 'trim' | 'extend'; targetOp: number; cutterOps: number[]; end: 'start' | 'end' }
+  | { type: 'sketchDimensionRequest'; request: SketchDimensionRequest }
 ```
 ### `partsChanged`
 
@@ -1714,16 +1728,23 @@ Sent from the Draft panel (roadmap "Draft and undercut analysis") — the intera
 { "type": "draftRequest", "requestId": "1234-0.56", "pull": "+Z", "minDraftDeg": 2, "twoSided": false }
 ```
 
-### `sketchState` / `sketchSolveRequest` / `sketchTrimExtendRequest`
+### `sketchState` / `sketchSolveRequest` / `sketchTrimExtendRequest` / `sketchDimensionRequest`
 
 The Sketch panel (roadmap "Constrained 2D sketches", Phase 1 + Phase 2 slices) — the interactive half of `solve_sketch` and `trim_extend_sketch`. `sketchState` is host → webview, posted with every edits post, after an edit-op change and after a solve: `constraints` is the edits sidecar's constraint list described by name (`{index, description}`), `report` the last PlaneGCS solve (`status`, `dof`, `fullyConstrained`, `planeMode` (`"xy"` for shared-Z sketches or `"plane"` for a derived plane-local frame on a tilted coplanar sketch), `conflicts`/`redundant`/`partiallyRedundant` constraint indices, `solveMs`; `null` until a solve runs — and cleared host-side when the ops change), `skipped` the constraints whose op/slot is unsupported (e.g. non-coplanar or collinear referenced points), `curves` the `{op, kind}` sketch curve ops (`addLine`/`addArc`/`addCircleProfile`) eligible for trim/extend, and optional `message` an error line. The panel is hidden only when both `constraints` and `curves` are empty; with curves but no constraints it shows the trim/extend hint and disables Solve, and with constraints it lists rows plus **Solve**. `sketchSolveRequest` (webview → host, parameter-free) asks the host to solve the current ops + constraints in the kernel worker; a clean solve writes the numbers back into the ops (on a tilted plane along the derived frame: u = world +X projected onto the plane, v = n × u with the normal sign chosen so v points toward +Z where possible), persists the sidecar and replays (B-rep) — a conflicted solve changes nothing and names the conflicting constraints in `report.conflicts` (also posted as a status line).
 
-`sketchTrimExtendRequest` (webview → host) carries `action` (`"trim"`/`"extend"`), `targetOp`, `cutterOps` and `end` (`"start"`/`"end"`): the webview maps the first-selected Line-mode sketch curve edge to `targetOp` (via `sketchEntities`) and the remaining selected curve edges to the distinct `cutterOps`; the host runs the pure intersection maths (`src/sketchTrimExtend.ts`), updates only the target op's numeric fields on success, persists the edits sidecar (keeping constraints/configurations) and replays, posting the result message as a status line, or reports the refusal through `sketchState.message`. Both requests stay sidecar-only — the CAD source is never written.
+`sketchTrimExtendRequest` (webview → host) carries `action` (`"trim"`/`"extend"`), `targetOp`, `cutterOps` and `end` (`"start"`/`"end"`): the webview maps the first-selected Line-mode sketch curve edge to `targetOp` (via `sketchEntities`) and the remaining selected curve edges to the distinct `cutterOps`; the host runs the pure intersection maths (`src/sketchTrimExtend.ts`), updates only the target op's numeric fields on success, persists the edits sidecar (keeping constraints/configurations) and replays, posting the result message as a status line, or reports the refusal through `sketchState.message`.
+
+`sketchDimensionRequest` (webview → host) carries a `SketchDimensionRequest` (`src/sketchDimension.ts`): `kind` (`distance`/`distanceX`/`distanceY`/`radius`/`angle`), the operand refs (one sketch line → `distance` start/end, arc/circle → `radius` entity, two lines → `angle` `lineA`/`lineB`), `value` (number or expression string) and optional `variable`. The host creates/updates the document variable, adds the `expr`-bound driving constraint and solves with the resolved variable values; a clean solve persists variable, constraint and solved op numbers together and replays, while refusals/conflicts write nothing and report through `sketchState.message` + status. All three requests stay sidecar-only — the CAD source is never written.
 
 ```json
 { "type": "sketchSolveRequest" }
 { "type": "sketchTrimExtendRequest", "action": "trim", "targetOp": 0, "cutterOps": [1], "end": "start" }
+{ "type": "sketchDimensionRequest", "request": { "kind": "distance", "a": { "op": 0, "at": "start" }, "b": { "op": 0, "at": "end" }, "value": "2*L", "variable": "Len" } }
 ```
+
+### `symmetryRequest` / `symmetryResult` / `symmetryError`
+
+Sent by the Symmetry panel's **Check** button (B-rep sources only): `symmetryRequest` is `{requestId}`; the host runs `computeSymmetry` and replies `symmetryResult` with `{requestId, supported, reason?, volumeMm3?, centreOfMass?, planes?: [{name?, normal, point, commonRatio}]}` where each plane now carries a deterministic `name` (`Symmetry X`/`Y`/`Z` for axis-aligned normals, else `Symmetry plane N`) and `commonRatio = |common volume| / volume` facts. A failure or non-B-rep route answers `symmetryError {requestId, message}`. A stale `requestId` reply is ignored. The panel's **Cut to half** action (only offered for a plane whose ratio is ≥ 0.999) posts an ordinary `editsChanged` appending `splitByPlane keep:"positive"` and, when the next `geometry` message carries that op's bucket, creates the symmetry-role Part over the bucket's `cutFace` faces with the cumulative `symmetryFraction` (posted through `partsChanged`).
 
 ### `qualityGateRequest` / `qualityGateResult` / `qualityGateError`
 

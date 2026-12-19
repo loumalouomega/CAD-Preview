@@ -66,6 +66,7 @@ import {
   loadModel,
   getMassProperties,
   generateBomTool,
+  frameCutListTool,
   generateHoleTableTool,
   findSmallFeaturesTool,
   inspectEntity,
@@ -90,6 +91,7 @@ import {
   screenshotShapeTool,
   type SnapshotView,
   listParametricScripts,
+  listFrameProfiles,
   listMeshPresets,
   listScadParameters,
   convertScadTool,
@@ -163,7 +165,9 @@ import {
   checkCurvatureTool,
   unfoldSheetMetalTool,
   findSymmetryTool,
+  cutSymmetryHalfTool,
   solveSketchTool,
+  sketchDimensionTool,
   trimExtendSketchTool,
   generateMeshTool,
   exportMeshTool,
@@ -702,10 +706,24 @@ server.registerTool(
   "generate_bom",
   {
     description:
-      "One bill-of-materials row per Part: name, entity counts, and volume/area (SUM of member solids' individual volumes — sum-of-parts procurement convention, NOT a combined-solid volume; overlapping members count their overlap twice). Also returns `bom`, a ready-to-paste tab-separated string with a header row for spreadsheet handoff. Facts only — unresolvable ids are reported per row (unresolvedIds) and in warnings, never silently dropped; an empty parts sidecar returns zero rows with a warning. Read-only. B-rep sources only headless.",
+      "One bill-of-materials row per Part: name, entity counts, and volume/area (SUM of member solids' individual volumes — sum-of-parts procurement convention, NOT a combined-solid volume; overlapping members count their overlap twice). Also returns `bom`, a ready-to-paste tab-separated string with a header row for spreadsheet handoff. When the edit history contains `frameMembers` ops, the result also carries `frameCutList` (per-member cut lengths, centreline endpoints, section area/volume and totals plus a TSV block appended to `bom`) and `frameSections` (exact analytic profile area and centroidal principal second moments). Facts only — unresolvable ids are reported per row (unresolvedIds) and in warnings, never silently dropped; an empty parts sidecar returns zero rows with a warning. Read-only. B-rep sources only headless.",
     inputSchema: { path: modelPath },
   },
   wrap((args: { path: string }) => generateBomTool(ctx, args))
+);
+
+server.registerTool(
+  "frame_cut_list",
+  {
+    description:
+      "Resolve one `frameMembers` op's skeleton edges against the exact pre-op shape and return the per-member manufacture cut list (edgeId, final centreline from/to, cutLengthMm, sectionAreaMm2, volumeMm3) with totals, a ready-to-paste TSV `table`, and the exact analytic profile `sectionTable` (area, centroid, principal Imin/Imax, principal angle). `opIndex` selects a frameMembers op by 0-based sidecar index (default: last one). Optional `outputPath` writes a 3-D DXF of the member centrelines on a CENTERLINE layer (refuses an existing file and never writes the CAD source). Read-only; B-rep sources only.",
+    inputSchema: {
+      path: modelPath,
+      opIndex: z.number().int().optional().describe("0-based index into the FULL edit history; must name a frameMembers op (default: the last one)"),
+      outputPath: z.string().optional().describe("Optional .dxf path for the member centreline export (must not exist)"),
+    },
+  },
+  wrap((args: { path: string; opIndex?: number; outputPath?: string }) => frameCutListTool(ctx, args))
 );
 
 server.registerTool(
@@ -2639,6 +2657,7 @@ server.registerTool(
         .optional()
         .describe("Simulation boundary/domain role for downstream case builders; null clears"),
       axes: z.string().nullable().optional().describe("Name (or id) of a local coordinate system from <model>.planes.json; null clears"),
+      thicknessMm: z.number().positive().nullable().optional().describe("Shell/surface thickness in model millimetres (e.g. a mid-surface Part); null clears"),
       meshGrading: z
         .object({
           sizeAtWall: z.number().describe("Element size at/within distNear of the part's entities (> 0)"),
@@ -2692,6 +2711,7 @@ server.registerTool(
       material?: string | null;
       role?: import("./protocol").PartRole | null;
       axes?: string | null;
+      thicknessMm?: number | null;
       meshGrading?: { sizeAtWall: number; sizeFar: number; distNear: number; distFar: number } | null;
       meshStructured?: { divisions: number; grading?: number } | null;
       meshBoundaryLayer?: { wallSize: number; growthRatio: number; thickness: number; quads?: boolean } | null;
@@ -3014,21 +3034,56 @@ server.registerTool(
 );
 
 server.registerTool(
+  "cut_to_symmetry_half",
+  {
+    description:
+      "Cut the model to a symmetric half on one of its exact principal symmetry planes (default: the plane with the largest common-volume ratio; planeIndex selects another) by appending a splitByPlane keep:\"positive\" op. Creates a Part named for the plane (Symmetry X/Y/Z or Symmetry plane N) with role \"symmetry\" over the cut faces and a cumulative symmetryFraction (0.5 for one half cut, 0.25 for two) that the handoff manifest carries so integrated results can be scaled back. Refuses a plane whose commonRatio is below 0.999 rather than cutting on an approximate plane. B-rep sources only; never writes the CAD source.",
+    inputSchema: {
+      path: modelPath,
+      planeIndex: z.number().int().optional().describe("0-based index into find_symmetry's planes (default: the highest commonRatio plane)"),
+    },
+  },
+  wrap((args: { path: string; planeIndex?: number }) => cutSymmetryHalfTool(ctx, args))
+);
+
+server.registerTool(
   "solve_sketch",
   {
     description:
-      "Solve the model's sketch constraints (roadmap 'Constrained 2D sketches', Phase 1 + Phase 2) over its sketched ops (addLine/addPoint, plus addArc/addCircleProfile curves) with FreeCAD's PlaneGCS, in the kernel worker. Reports facts: solver status (0 success, 1 converged, 2 failed, 3 invalid), degrees of freedom, fully-constrained flag, `planeMode` ('xy' when all referenced points share one Z, 'plane' for a derived plane-local frame on a tilted coplanar sketch), and the conflicting/redundant/partially-redundant constraint indices named by description — the verdict is yours. On a clean solve the solved coordinates/radii/angles are written back into the ops' own numeric fields and persisted to the edits sidecar (applied:true); a conflicting sketch is reported and left untouched; an expression-bound field counts as fixed and is never overwritten. Constraints come from the `constraints` parameter when supplied (kinds: coincident/horizontal/vertical/horizontalPoints/verticalPoints/distanceX/distanceY/distance ({kind,a:{op,at},b:{op,at},value}), equalLength/parallel/perpendicular/angle ({kind,a:{op},b:{op},value?} — angle in degrees), pointOnLine ({kind,point:{op,at},line:{op}}), radius ({kind,entity:{op},value}), equalRadius/tangent ({kind,a:{op},b:{op}}), pointOnCircle ({kind,point:{op,at},curve:{op}}), fixed ({kind,at:{op,at}}); `op` indexes the FULL op list, `at` is start/end/center for addLine/addArc/addCircleProfile as applicable and position for addPoint), else from the sidecar list carried by apply_edit_ops. Non-identical Z still solves when the geometry is coplanar: plane-local u is world +X projected onto the fitted plane (world +Y when the normal is parallel to +X), v = n x u with the normal sign chosen so v points toward +Z where possible, and horizontal/vertical/distanceX/distanceY/angle/tangency/radius mean that local frame; non-coplanar or collinear geometry returns supported:false with the reason. Optional `drag` ({point:{op,at}, target:[x,y,z]}) temporarily fixes that sketch point at the projected target and solves the rest, so a caller can evaluate a dragged pose without rewriting the ops; an expression-bound point refuses the drag. dryRun reports without persisting. Writes the edits sidecar only — never the CAD source (pass expectedRevision like other edits writes).",
+      "Solve the model's sketch constraints (roadmap 'Constrained 2D sketches', Phase 1 + Phase 2) over its sketched ops (addLine/addPoint, plus addArc/addCircleProfile/addEllipseArc curves) with FreeCAD's PlaneGCS, in the kernel worker. Reports facts: solver status (0 success, 1 converged, 2 failed, 3 invalid), degrees of freedom, fully-constrained flag, `planeMode` ('xy' when all referenced points share one Z, 'plane' for a derived plane-local frame on a tilted coplanar sketch), and the conflicting/redundant/partially-redundant constraint indices named by description — the verdict is yours. On a clean solve the solved coordinates/radii/angles are written back into the ops' own numeric fields and persisted to the edits sidecar (applied:true); a conflicting sketch is reported and left untouched; an expression-bound field counts as fixed and is never overwritten. Constraints come from the `constraints` parameter when supplied (kinds: coincident/horizontal/vertical/horizontalPoints/verticalPoints/distanceX/distanceY/distance ({kind,a:{op,at},b:{op,at},value}), equalLength/parallel/perpendicular/angle ({kind,a:{op},b:{op},value?} — angle in degrees), pointOnLine ({kind,point:{op,at},line:{op}}), radius ({kind,entity:{op},value}), equalRadius/tangent ({kind,a:{op},b:{op}}), pointOnCircle ({kind,point:{op,at},curve:{op}}), pointOnEllipse ({kind,point:{op,at},curve:{op}}), fixed ({kind,at:{op,at}}); value-bearing kinds accept optional expr resolved against the document variables before solving; `op` indexes the FULL op list, `at` is start/end/center for addLine/addArc/addCircleProfile, start/end/center/focus for addEllipseArc, and position for addPoint), else from the sidecar list carried by apply_edit_ops. Non-identical Z still solves when the geometry is coplanar: plane-local u is world +X projected onto the fitted plane (world +Y when the normal is parallel to +X), v = n x u with the normal sign chosen so v points toward +Z where possible, and horizontal/vertical/distanceX/distanceY/angle/tangency/radius mean that local frame; non-coplanar or collinear geometry returns supported:false with the reason. Optional `drag` ({point:{op,at}, target:[x,y,z]}) temporarily fixes that sketch point at the projected target and solves the rest, so a caller can evaluate a dragged pose without rewriting the ops; an expression-bound point refuses the drag. dryRun reports without persisting. Writes the edits sidecar only — never the CAD source (pass expectedRevision like other edits writes).",
     inputSchema: {
       path: modelPath,
       constraints: z.array(z.looseObject({})).optional().describe("Constraint list to solve instead of the sidecar's (validated like ops; malformed entries dropped and reported)"),
       dryRun: z.boolean().optional().describe("Report only — do not persist solved numbers (default false)"),
       drag: z.object({
-        point: z.object({ op: z.number().int().nonnegative(), at: z.enum(["start", "end", "position", "center"]) }),
+        point: z.object({ op: z.number().int().nonnegative(), at: z.enum(["start", "end", "position", "center", "focus"]) }),
         target: z.tuple([z.number(), z.number(), z.number()]),
       }).optional().describe("Temporarily fix one sketch point at the projected target and solve the remaining geometry"),
     },
   },
   wrap((args: { path: string; constraints?: Array<Record<string, unknown>>; dryRun?: boolean; drag?: unknown }) => solveSketchTool(ctx, args))
+);
+
+server.registerTool(
+  "sketch_dimension",
+  {
+    description:
+      "Sketch dimension tool that writes a document variable: creates or updates a variable (auto D1, D2, … or `variable`), adds a driving constraint whose `expr` is bound to that variable (numeric cache kept), and solves by default. Kinds: distance (line length, a+b), distanceX/distanceY (a+b signed), radius (arc/circle entity {op}), angle (two lines lineA+lineB, degrees); `value` is a number or expression over existing variables. A clean solve persists the variable, constraint and solved op numbers together; solve:false persists only the variable+constraint; dryRun reports without persisting. A malformed operand, failing expression or conflicting solve writes nothing. B-rep sketch ops only; the CAD source is never written.",
+    inputSchema: {
+      path: modelPath,
+      kind: z.enum(["distance", "distanceX", "distanceY", "radius", "angle"]).describe("Dimension kind"),
+      a: z.looseObject({}).optional().describe("Point ref {op, at}: start/end/position/center"),
+      b: z.looseObject({}).optional().describe("Second point ref for distance/distanceX/distanceY"),
+      entity: z.looseObject({}).optional().describe("Radius target {op} (addArc/addCircleProfile)"),
+      lineA: z.looseObject({}).optional().describe("First line ref {op} for angle"),
+      lineB: z.looseObject({}).optional().describe("Second line ref {op} for angle"),
+      value: z.union([z.number(), z.string()]).describe("Numeric dimension value or expression over document variables"),
+      variable: z.string().optional().describe("Document variable to create or update (default: next free D1, D2, …)"),
+      solve: z.boolean().optional().describe("Solve immediately and write solved numbers back (default true); false only adds the variable + constraint"),
+      dryRun: z.boolean().optional().describe("Report without persisting anything"),
+    },
+  },
+  wrap((args) => sketchDimensionTool(ctx, args as unknown as Parameters<typeof sketchDimensionTool>[1]))
 );
 
 server.registerTool(
@@ -3102,6 +3157,18 @@ server.registerTool(
   wrap((args: { libraryPath: string; name: string; options: Record<string, unknown>; unit?: string; engine?: string; description?: string; overwrite?: boolean }) =>
     saveMeshPreset({ ...args, options: args.options as Partial<MeshOptions> })
   )
+);
+
+server.registerTool(
+  "list_frame_profiles",
+  {
+    description:
+      "List available frame profiles for the `frameMembers` op: the bundled starter table (tube-20x20x2, tube-40x40x3, tube-30x20x2, bar-20x20, angle-20x20x2) unioned with caller profile-library JSON files. Each profile has {name, section: tube|bar|angle, widthMm, heightMm, wallMm, description?}; later libraryPaths win same-name collisions over earlier files and starters. A missing or empty file is warned and skipped, never an error. Pass the chosen profile's dimensions into the `frameMembers` op (`profile` is snapshotted at apply time). Kernel-free, touches no model.",
+    inputSchema: {
+      libraryPaths: z.array(z.string()).optional().describe("Absolute or cwd-relative frame-profile library JSON files, applied in order on top of the bundled starters"),
+    },
+  },
+  wrap((args: { libraryPaths?: string[] }) => listFrameProfiles(args))
 );
 
 server.registerTool(

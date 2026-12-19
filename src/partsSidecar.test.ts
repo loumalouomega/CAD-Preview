@@ -254,6 +254,24 @@ describe("named poses in the parts sidecar", () => {
   });
 });
 
+describe("thicknessMm and symmetryFraction in the parts sidecar", () => {
+  it("round-trips valid values, omits invalid ones, and keeps absent fields byte-stable", () => {
+    const parts: Part[] = [
+      { name: "Shell", color: "#fff", volumes: [], surfaces: ["face-1"], lines: [], points: [], thicknessMm: 2.5, role: "wall" },
+      { name: "Symmetry Y", color: "#000", volumes: [], surfaces: ["face-2"], lines: [], points: [], role: "symmetry", symmetryFraction: 0.5 },
+    ];
+    expect(parsePartsFile(serializePartsJson("m.step", parts)).parts).toEqual(parts);
+    const bad = parsePartsFile(JSON.stringify({
+      version: 1, source: "m.step",
+      parts: [{ name: "A", color: "#fff", volumes: [], surfaces: [], lines: [], points: [], thicknessMm: 0, symmetryFraction: 2 }],
+    })).parts;
+    expect(bad[0].thicknessMm).toBeUndefined();
+    expect(bad[0].symmetryFraction).toBeUndefined();
+    expect(serializePartsJson("m.step", [{ name: "P", color: "#fff", volumes: [], surfaces: [], lines: [], points: [] }])).not.toContain("thicknessMm");
+    expect(serializePartsJson("m.step", [{ name: "P", color: "#fff", volumes: [], surfaces: [], lines: [], points: [] }])).not.toContain("symmetryFraction");
+  });
+});
+
 describe("joints in the parts sidecar", () => {
   it("round-trips joints, keeps joint-free files byte-identical, and preserves poses + joints together", () => {
     const parts: Part[] = [{ name: "Lid", color: "#fff", volumes: ["solid-1"], surfaces: [], lines: [], points: [] }];

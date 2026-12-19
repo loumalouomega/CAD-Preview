@@ -19,6 +19,7 @@ import type { KernelVersions } from "./kernelVersions";
 import type { MeshOptions, OctreeStats, OctreeMeshStats, MeshCadStats, MeshioppStats } from "./meshOptions";
 import type { ConstructionPlane, CoordSystemType, Part, PartMaterial, PartRole } from "./protocol";
 import { coordSystemAxes } from "./planeFrame";
+import { frameSectionTableFromOps, type FrameSectionTableRow } from "./frameMembers";
 
 export const HANDOFF_MANIFEST_VERSION = 1;
 export const HANDOFF_MANIFEST_SUFFIX = ".handoff.json";
@@ -39,6 +40,10 @@ export interface ManifestPart {
   material?: PartMaterial;
   role?: PartRole;
   axes?: string;
+  /** Shell/surface thickness in model mm (auto-created mid-surface Parts). */
+  thicknessMm?: number;
+  /** Fraction of the full mirror-symmetric model retained after Cut-to-half. */
+  symmetryFraction?: number;
 }
 
 export interface ManifestCoordinateSystem {
@@ -89,6 +94,14 @@ export interface HandoffManifest {
    * retry happened. */
   retry?: { centres: number };
   parts: ManifestPart[];
+  /** Distinct frame-member profiles in the edit history, with exact analytic
+   * section properties (area, centroid, principal second moments, angle) for
+   * beam-section hand-off. Absent when the model has no `frameMembers` ops. */
+  sections?: FrameSectionTableRow[];
+  /** Fraction of the full mirror-symmetric model retained after Cut-to-half
+   * (0.5 for one cut, 0.25 for two) so integrated results can be scaled back.
+   * Derived from symmetry-role Parts' `symmetryFraction`; absent when none exist. */
+  symmetryFraction?: number;
   /** Named local coordinate systems (from `<model>.planes.json`), with origins scaled to export units. */
   coordinateSystems?: ManifestCoordinateSystem[];
   coverage: {
@@ -144,6 +157,8 @@ export function buildHandoffManifest(input: ManifestInput): HandoffManifest {
       ...(p.material ? { material: p.material } : {}),
       ...(p.role ? { role: p.role } : {}),
       ...(p.axes ? { axes: p.axes } : {}),
+      ...(typeof p.thicknessMm === "number" && Number.isFinite(p.thicknessMm) && p.thicknessMm > 0 ? { thicknessMm: p.thicknessMm } : {}),
+      ...(typeof p.symmetryFraction === "number" && Number.isFinite(p.symmetryFraction) && p.symmetryFraction > 0 && p.symmetryFraction <= 1 ? { symmetryFraction: p.symmetryFraction } : {}),
       ...(smp ? { subModelPart: { nodeCount: smp.nodeCount, volumeCellCount: smp.volumeCellCount, surfaceCellCount: smp.surfaceCellCount } } : {}),
     };
   });
@@ -175,6 +190,11 @@ export function buildHandoffManifest(input: ManifestInput): HandoffManifest {
   if (input.scaleFactor !== 1) {
     notes.push(`Geometry and mesh sizes were scaled by ${input.scaleFactor} (mm → ${input.unit}) at export; meshOptions are recorded in native mm.`);
   }
+  const sections = frameSectionTableFromOps(input.ops);
+  const symmetryFractions = input.parts
+    .filter((p) => p.role === "symmetry" && typeof p.symmetryFraction === "number" && Number.isFinite(p.symmetryFraction) && p.symmetryFraction > 0 && p.symmetryFraction <= 1)
+    .map((p) => p.symmetryFraction as number);
+  const symmetryFraction = symmetryFractions.length > 0 ? Math.min(...symmetryFractions) : undefined;
   const coordinateSystems: ManifestCoordinateSystem[] = [];
   for (const pl of input.planes ?? []) {
     const axes = coordSystemAxes(pl);
@@ -218,6 +238,8 @@ export function buildHandoffManifest(input: ManifestInput): HandoffManifest {
     ...(facts.sizeField ? { sizeField: facts.sizeField } : {}),
     ...(facts.retry ? { retry: facts.retry } : {}),
     parts,
+    ...(sections.length > 0 ? { sections } : {}),
+    ...(symmetryFraction !== undefined ? { symmetryFraction } : {}),
     ...(coordinateSystems.length > 0 ? { coordinateSystems } : {}),
     coverage: {
       emptyParts: parts.filter((p) => p.status === "empty").map((p) => p.name),
