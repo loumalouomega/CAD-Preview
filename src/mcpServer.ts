@@ -140,6 +140,7 @@ import {
   getState,
   applyEditOps,
   importSvgTool,
+  importDxfTool,
   addTextTool,
   nacaSectionTool,
   wingFromSectionsTool,
@@ -2288,6 +2289,20 @@ server.registerTool(
     (args: { path: string; svgPath: string; scale?: number; origin?: [number, number, number]; buildSurfaces?: boolean; dryRun?: boolean }) =>
       importSvgTool(ctx, args)
   )
+);
+
+server.registerTool(
+  "import_dxf",
+  {
+    description:
+      "Import an ASCII DXF file's model-space ENTITIES (LINE, LWPOLYLINE with bulge arcs, POLYLINE/VERTEX, CIRCLE, ARC and SPLINE control points) as sketch edit ops (addLine/addPolyline/addCircleProfile/addArc/addSpline), flat in the XY plane at z=0 with Y-up coordinates (1 DXF unit = 1 mm). Blocks, INSERT, TEXT, DIMENSION and HATCH are ignored; unsupported/malformed entities are reported in warnings, never guessed. B-rep sources only; the headless twin of File ▸ Import DXF… shares dxfImport.ts's parser. Persists to <model>.edits.json via apply_edit_ops; dryRun previews the entity/kind counts without writing. The CAD source is never modified.",
+    inputSchema: {
+      path: modelPath,
+      dxfPath: z.string().describe("Absolute path to the .dxf file to import (must not be the model's own path)"),
+      dryRun: z.boolean().optional().describe("Report the parsed entity/kind counts without persisting ops"),
+    },
+  },
+  wrap((args: { path: string; dxfPath: string; dryRun?: boolean }) => importDxfTool(ctx, args))
 );
 
 server.registerTool(

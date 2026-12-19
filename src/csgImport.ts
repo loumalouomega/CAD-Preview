@@ -34,8 +34,7 @@
  *   the operation would be confidently-wrong geometry, not a graceful
  *   subset): `hull`/`minkowski` (no OCCT equivalent), `text`/`import`/
  *   `surface` (external files / fonts the reference WASM itself ships
- *   without), standalone 2D (`square`/`circle`/`polygon` outside an extrude),
- *   `linear_extrude` with `twist`/`scale`, `polygon` with `paths` (holes),
+ *   without), and standalone 2D (`square`/`circle`/`polygon` outside an extrude);
  *   multi/union 2D extrude children, `offset`/`projection`, `resize`/`render`
  *   (see below), and any unknown statement.
  * - `render` is transparent (a no-op for import); `color`'s `%`/`#`
@@ -78,6 +77,9 @@ export interface CsgNode {
    * polyhedron or the scan found nothing (kernel skips with a warning).
    */
   faces?: number[][];
+  /** Nested `paths=[[..],[..]]` index loops for `polygon()` (captured by the
+   * parser before flat vector values would lose the row boundaries). */
+  paths?: number[][];
 }
 
 export type CsgValue = number | boolean | string | number[] | null;
@@ -221,10 +223,13 @@ class Parser {
     if (!head || head.t !== "ident") return null;
     const name = head.v;
     let params: Record<string, CsgValue> = {};
+    let paths: number[][] | undefined;
     const open = this.peek();
     if (open?.t === "punc" && open.v === "(") {
       this.pos++;
-      params = this.parseParams();
+      const parsedParams = this.parseParams();
+      params = parsedParams.params;
+      paths = parsedParams.paths;
       if (!this.expectPunc(")")) {
         this.warnings.push(`unbalanced params on ${name} — skipping statement`);
         return null;
@@ -245,11 +250,12 @@ class Parser {
     } else {
       this.expectPunc(";"); // terminal — tolerate a missing ;
     }
-    return { name, modifier, params, children };
+    return { name, modifier, params, children, ...(paths !== undefined ? { paths } : {}) };
   }
 
-  parseParams(): Record<string, CsgValue> {
+  parseParams(): { params: Record<string, CsgValue>; paths?: number[][] } {
     const out: Record<string, CsgValue> = {};
+    let paths: number[][] | undefined;
     let positional = 0;
     while (true) {
       const t = this.peek();
@@ -259,12 +265,82 @@ class Parser {
       if (t.t === "ident" && this.toks[this.pos + 1]?.t === "punc" && (this.toks[this.pos + 1] as { v: string }).v === "=") {
         const key = t.v;
         this.pos += 2;
-        out[key] = this.parseValue();
+        if (key === "paths") {
+          const nested = this.parsePathsValue();
+          if (nested !== null) {
+            paths = nested;
+            out[key] = nested.flat();
+          } else {
+            out[key] = this.parseValue();
+          }
+        } else {
+          out[key] = this.parseValue();
+        }
       } else {
         out[`#${positional++}`] = this.parseValue(); // positional (rare)
       }
     }
-    return out;
+    return { params: out, ...(paths !== undefined ? { paths } : {}) };
+  }
+
+  /** Parses a nested `[[0,1,2],[3,4,5]]` (or a single flat `[0,1,2]`) path
+   * list, preserving row boundaries that `parseValue` would flatten away. */
+  parsePathsValue(): number[][] | null {
+    if (!this.expectPunc("[")) return null;
+    const paths: number[][] = [];
+    if (this.expectPunc("]")) return paths;
+    const first = this.peek();
+    if (first?.t === "punc" && first.v === "[") {
+      while (true) {
+        if (this.peek()?.t === "punc" && (this.peek() as { v: string }).v === ",") { this.pos++; continue; }
+        if (this.expectPunc("]")) break;
+        const inner = this.peek();
+        if (inner?.t === "punc" && inner.v === "[") {
+          const row = this.parseFlatNumberVector();
+          if (row) paths.push(row);
+          continue;
+        }
+        this.warnings.push(`unexpected paths entry — skipping`);
+        this.pos++;
+      }
+      return paths;
+    }
+    // A single flat path is accepted as a one-row list.
+    const row: number[] = [];
+    while (true) {
+      if (this.expectPunc("]")) break;
+      const t = this.peek();
+      if (!t) break;
+      if (t.t === "punc" && t.v === ",") { this.pos++; continue; }
+      if (t.t === "num") { row.push(t.v); this.pos++; continue; }
+      if (t.t === "punc" && t.v === "-") {
+        const d = this.toks[this.pos + 1];
+        if (d?.t === "num") { row.push(-d.v); this.pos += 2; continue; }
+      }
+      this.warnings.push(`unexpected vector entry — skipping`);
+      this.pos++;
+    }
+    paths.push(row);
+    return paths;
+  }
+
+  parseFlatNumberVector(): number[] | null {
+    if (!this.expectPunc("[")) return null;
+    const row: number[] = [];
+    while (true) {
+      if (this.expectPunc("]")) break;
+      const t = this.peek();
+      if (!t) break;
+      if (t.t === "punc" && t.v === ",") { this.pos++; continue; }
+      if (t.t === "num") { row.push(t.v); this.pos++; continue; }
+      if (t.t === "punc" && t.v === "-") {
+        const d = this.toks[this.pos + 1];
+        if (d?.t === "num") { row.push(-d.v); this.pos += 2; continue; }
+      }
+      this.warnings.push(`unexpected vector entry — skipping`);
+      this.pos++;
+    }
+    return row;
   }
 
   parseValue(): CsgValue {

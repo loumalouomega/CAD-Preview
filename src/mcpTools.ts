@@ -35,6 +35,7 @@ import { evaluateVariables, resolveEditOps, validateVariables, dimensionIssues, 
 import { resolvePlaneRefs } from "./planeRefs";
 import { applyPointRefWriteback, pointRefRebindWarnings, type PointRefHit } from "./pointRefCache";
 import { parseSvgDocument, svgSubpathsToPolylineOps } from "./svgImport";
+import { parseDxf } from "./dxfImport";
 import { nestLoops } from "./loopNesting";
 import {
   allocateLayerId,
@@ -5973,6 +5974,75 @@ export async function importSvgTool(
  * (sketch polylines plus one `addSurfaceFromLines` per region, so counters
  * such as "O" holes are ready to extrude). B-rep sources only.
  */
+/** Counts DXF-derived ops by their edit-op kind, for the `import_dxf` report. */
+function dxfOpCounts(ops: readonly EditOp[]): { lines: number; polylines: number; circles: number; arcs: number; splines: number } {
+  const counts = { lines: 0, polylines: 0, circles: 0, arcs: 0, splines: 0 };
+  for (const op of ops) {
+    if (op.op === "addLine") counts.lines++;
+    else if (op.op === "addPolyline") counts.polylines++;
+    else if (op.op === "addCircleProfile") counts.circles++;
+    else if (op.op === "addArc") counts.arcs++;
+    else if (op.op === "addSpline") counts.splines++;
+  }
+  return counts;
+}
+
+/**
+ * Headless import of ASCII DXF model-space ENTITIES as sketch edit ops — the
+ * MCP twin of the webview's File ▸ Import DXF… (`importDxfPaths` in main.ts),
+ * sharing `parseDxf` from `dxfImport.ts` so the two can never disagree about
+ * what a DXF file means. B-rep sources only (`addPolyline`/profile/curve ops
+ * are BREP_ONLY). Persists through `applyEditOps` (edits sidecar only; the
+ * CAD source is never written); `dryRun` previews counts without writing.
+ */
+export async function importDxfTool(
+  ctx: ToolContext,
+  params: { path: string; dxfPath: string; dryRun?: boolean }
+): Promise<{
+  supported: boolean;
+  entities: number;
+  counts: { lines: number; polylines: number; circles: number; arcs: number; splines: number };
+  report?: unknown[];
+  model?: ReturnType<typeof entitySummary> | null;
+  dryRun: boolean;
+  warnings: string[];
+}> {
+  const modelPath = params.path;
+  const route = requireRoute(modelPath);
+  const dryRun = params.dryRun === true;
+  if (route.strategy !== "occt") {
+    return {
+      supported: false,
+      entities: 0,
+      counts: { lines: 0, polylines: 0, circles: 0, arcs: 0, splines: 0 },
+      dryRun,
+      warnings: [`${route.format} sources have no sketch/exact topology for imported DXF primitives — open a STEP/IGES/BREP source.`],
+    };
+  }
+  if (path.resolve(params.dxfPath) === path.resolve(modelPath)) {
+    throw new Error("dxfPath must not be the model file itself.");
+  }
+  const warnings: string[] = [];
+  const dxfText = await fs.readFile(params.dxfPath, "utf8");
+  const parsed = parseDxf(dxfText);
+  warnings.push(...parsed.warnings);
+  if (parsed.ops.length === 0) {
+    if (warnings.length === 0) warnings.push("No usable DXF entities found (supported: LINE, LWPOLYLINE, POLYLINE, CIRCLE, ARC, SPLINE).");
+    return { supported: true, entities: 0, counts: { lines: 0, polylines: 0, circles: 0, arcs: 0, splines: 0 }, dryRun, warnings };
+  }
+  const result = await applyEditOps(ctx, { path: modelPath, ops: parsed.ops, dryRun });
+  warnings.push(...result.warnings);
+  return {
+    supported: true,
+    entities: parsed.ops.length,
+    counts: dxfOpCounts(parsed.ops),
+    report: result.report,
+    model: result.model ?? null,
+    dryRun,
+    warnings,
+  };
+}
+
 export async function addTextTool(
   ctx: ToolContext,
   params: {

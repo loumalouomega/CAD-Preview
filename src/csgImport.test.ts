@@ -144,6 +144,15 @@ describe("parseCsg", () => {
     expect(r.roots[0].params["points"]).toEqual([0, 0, 10, 0, 10, 6, 0, 6]);
   });
 
+  it("captures polygon paths= as nested index rows (row boundaries preserved)", () => {
+    const r = parseCsg(
+      `polygon(points = [[0, 0], [10, 0], [10, 10], [0, 10], [2, 2], [8, 2], [8, 8], [2, 8]], paths = [[0, 1, 2, 3], [4, 5, 6, 7]]);`
+    );
+    expect(r.warnings).toEqual([]);
+    expect(r.roots[0].paths).toEqual([[0, 1, 2, 3], [4, 5, 6, 7]]);
+    expect(r.roots[0].params["paths"]).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+  });
+
   it("keeps a vector scale= as an array (identity check is kernel-side)", () => {
     const r = parseCsg(`linear_extrude(height = 5, scale = [1, 1]) { square(size = [4, 4]); }`);
     expect(r.roots[0].params["scale"]).toEqual([1, 1]);

@@ -84,6 +84,7 @@ import {
   getState,
   applyEditOps,
   importSvgTool,
+  importDxfTool,
   addTextTool,
   nacaSectionTool,
   wingFromSectionsTool,
@@ -3465,6 +3466,53 @@ describe("import_svg", () => {
     expect(result.polylines).toBe(0);
     expect(result.surfaces).toBe(0);
     expect(result.warnings[0]).toMatch(/No usable paths found/);
+  });
+});
+
+describe("import_dxf", () => {
+  const entities = (...lines: string[]) => ["0", "SECTION", "2", "ENTITIES", ...lines, "0", "ENDSEC", "0", "EOF"].join("\n");
+  it("imports LINE/CIRCLE/ARC/LWPOLYLINE/SPLINE as sketch ops, counts kinds, and persists through the edits sidecar", async () => {
+    const dxfPath = path.join(dir, "shape.dxf");
+    await fs.writeFile(
+      dxfPath,
+      entities(
+        "0", "LINE", "10", "0", "20", "0", "11", "10", "21", "0",
+        "0", "CIRCLE", "10", "2", "20", "3", "40", "5",
+        "0", "ARC", "10", "0", "20", "0", "40", "5", "50", "0", "51", "90",
+        "0", "LWPOLYLINE", "70", "1", "10", "0", "20", "0", "10", "10", "20", "0", "10", "10", "20", "10", "10", "0", "20", "10"
+      )
+    );
+    const c = ctx();
+    const result = await importDxfTool(c, { path: stpModel, dxfPath });
+    expect(result.supported).toBe(true);
+    expect(result.entities).toBe(4);
+    expect(result.counts).toEqual({ lines: 1, polylines: 1, circles: 1, arcs: 1, splines: 0 });
+    expect(result.warnings).toEqual([]);
+    const edits = await readEdits(stpModel);
+    expect(edits.ops.map((o) => o.op)).toEqual(["addLine", "addCircleProfile", "addArc", "addPolyline"]);
+    expect(edits.ops[3]).toMatchObject({ op: "addPolyline", closed: true });
+  });
+  it("dryRun previews counts without writing; empty DXF warns and writes nothing", async () => {
+    const dxfPath = path.join(dir, "one.dxf");
+    await fs.writeFile(dxfPath, entities("0", "LINE", "10", "0", "20", "0", "11", "3", "21", "4"));
+    const dry = await importDxfTool(ctx(), { path: stpModel, dxfPath, dryRun: true });
+    expect(dry.dryRun).toBe(true);
+    expect(dry.entities).toBe(1);
+    expect((await readEdits(stpModel)).ops).toHaveLength(0);
+    const empty = path.join(dir, "empty.dxf");
+    await fs.writeFile(empty, "0\nSECTION\n2\nHEADER\n0\nENDSEC\n0\nEOF\n");
+    const noEnt = await importDxfTool(ctx(), { path: stpModel, dxfPath: empty });
+    expect(noEnt.supported).toBe(true);
+    expect(noEnt.entities).toBe(0);
+    expect(noEnt.warnings.some((w) => /ENTITIES/.test(w))).toBe(true);
+  });
+  it("refuses a mesh source and rejects dxfPath equal to the model path", async () => {
+    const dxfPath = path.join(dir, "shape2.dxf");
+    await fs.writeFile(dxfPath, entities("0", "LINE", "10", "0", "20", "0", "11", "1", "21", "0"));
+    const mesh = await importDxfTool(ctx(), { path: stlModel, dxfPath });
+    expect(mesh.supported).toBe(false);
+    expect(mesh.warnings[0]).toMatch(/no sketch\/exact topology/);
+    await expect(importDxfTool(ctx(), { path: stpModel, dxfPath: stpModel })).rejects.toThrow(/must not be the model file itself/);
   });
 });
 

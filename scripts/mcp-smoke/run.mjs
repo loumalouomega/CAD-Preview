@@ -384,8 +384,8 @@ try {
   assert(capsText.length > 100, "resources/read cad-preview://capabilities returns JSON text");
 
   const tools = (await request("tools/list", {})).tools.map((t) => t.name);
-  assert(tools.length === 139, `tools/list exposes 139 tools (got ${tools.length}: ${tools.join(", ")})`);
-  for (const t of ["select_entities", "check_draft", "check_printability", "list_workspace_models", "check_interference_all", "check_pose_sweep", "recommended_mesh_size", "find_interfaces", "generate_bom", "frame_cut_list", "generate_hole_table", "find_small_features", "add_text", "render_ops_prefix", "check_tolerance", "inspect_meshio_fields", "pin_annotation", "import_svg", "save_mesh_preset", "list_frame_profiles", "list_mesh_presets", "apply_mesh_preset", "compare_mesh_refinement", "export_tessellated_stl", "estimate_mesh_budget", "analyze_passages", "measure_mesh_deviation", "save_sheet_template", "list_sheet_templates", "batch_export", "check_handoff_manifest", "generate_prep_report", "job_status", "job_cancel", "check_brep_health", "list_scad_parameters", "convert_scad", "list_layers", "set_layer", "assign_layer", "segment_mesh_surface", "fit_mesh_to_cad", "mesh_cad_surface", "check_mesh_conformity", "find_mesh_intersections", "measure_mesh_thickness", "select_mesh_region", "analyze_surface_geometry", "mesh_adjacency", "register_meshes", "measure_mesh", "analyze_deviation", "register_landmarks", "find_symmetry_plane", "auto_align_scan", "mesh_sections", "mesh_silhouette", "fit_mesh_curves", "clip_mesh", "offset_mesh_surface", "flip_mesh_normals", "remove_mesh_islands", "constrain_primitives", "write_step_elements", "profile_to_solid", "fit_cad_iterate", "project_to_cad", "grow_prism_layers", "iga_sample", "iga_refine", "iga_evaluate", "check_mesh_quality", "set_configuration", "naca_section", "wing_from_sections", "create_wake_region", "inspect_step_pmi", "extract_flow_volume", "check_curvature", "unfold_sheet_metal", "find_symmetry", "cut_to_symmetry_half", "solve_sketch", "sketch_dimension", "set_named_pose", "delete_named_pose", "set_joint", "delete_joint", "trim_extend_sketch", "rebuild_brep_from_surface", "show_preview"]) {
+  assert(tools.length === 140, `tools/list exposes 140 tools (got ${tools.length}: ${tools.join(", ")})`);
+  for (const t of ["select_entities", "check_draft", "check_printability", "list_workspace_models", "check_interference_all", "check_pose_sweep", "recommended_mesh_size", "find_interfaces", "generate_bom", "frame_cut_list", "generate_hole_table", "find_small_features", "add_text", "render_ops_prefix", "check_tolerance", "inspect_meshio_fields", "pin_annotation", "import_svg", "import_dxf", "save_mesh_preset", "list_frame_profiles", "list_mesh_presets", "apply_mesh_preset", "compare_mesh_refinement", "export_tessellated_stl", "estimate_mesh_budget", "analyze_passages", "measure_mesh_deviation", "save_sheet_template", "list_sheet_templates", "batch_export", "check_handoff_manifest", "generate_prep_report", "job_status", "job_cancel", "check_brep_health", "list_scad_parameters", "convert_scad", "list_layers", "set_layer", "assign_layer", "segment_mesh_surface", "fit_mesh_to_cad", "mesh_cad_surface", "check_mesh_conformity", "find_mesh_intersections", "measure_mesh_thickness", "select_mesh_region", "analyze_surface_geometry", "mesh_adjacency", "register_meshes", "measure_mesh", "analyze_deviation", "register_landmarks", "find_symmetry_plane", "auto_align_scan", "mesh_sections", "mesh_silhouette", "fit_mesh_curves", "clip_mesh", "offset_mesh_surface", "flip_mesh_normals", "remove_mesh_islands", "constrain_primitives", "write_step_elements", "profile_to_solid", "fit_cad_iterate", "project_to_cad", "grow_prism_layers", "iga_sample", "iga_refine", "iga_evaluate", "check_mesh_quality", "set_configuration", "naca_section", "wing_from_sections", "create_wake_region", "inspect_step_pmi", "extract_flow_volume", "check_curvature", "unfold_sheet_metal", "find_symmetry", "cut_to_symmetry_half", "solve_sketch", "sketch_dimension", "set_named_pose", "delete_named_pose", "set_joint", "delete_joint", "trim_extend_sketch", "rebuild_brep_from_surface", "show_preview"]) {
     assert(tools.includes(t), `tools/list exposes ${t}`);
   }
 
@@ -513,27 +513,33 @@ try {
       `mixed.csg surfaces the hull-skip and faceted-sphere warnings (got ${JSON.stringify(mixed.warnings)})`
     );
     // extrude.csg (the .csg node-coverage extension): linear_extrude of a polygon, a
-    // centered square and a faceted circle, plus rotate_extrude full and
-    // half — each placed disjointly — with twist=/paths= refusals. Volumes
-    // are analytic: 300 + 128 + 96*pi + 48*pi + 135 = ~1015.3893, asserted
-    // ±0.5 (absolute, the bracket precedent) rather than relatively: the
-    // translated revolve solids read ~4e-5 low (the gp_GTrsf copy all
-    // transforms go through converts analytic curved faces to BSplines —
-    // pre-existing importer machinery, measured live, not a defect).
+    // centered square and a faceted circle, rotate_extrude full and half, plus a
+    // twisted linear_extrude (twist=30, slices=10) and a polygon(paths=) washer —
+    // each placed disjointly. Volumes are analytic: 300 + 128 + 96*pi + 48*pi + 135
+    // + 305.7944 + 320 = ~1641.1837, asserted ±0.5 (absolute, the bracket
+    // precedent) rather than relatively: the translated revolve solids read ~4e-5
+    // low (the gp_GTrsf copy all transforms go through converts analytic curved
+    // faces to BSplines — pre-existing importer machinery, measured live, not a
+    // defect).
     const extrudeCsg = path.join(dir, "extrude.csg");
     fs.copyFileSync(path.join(ROOT, "examples", "OpenSCAD", "extrude.csg"), extrudeCsg);
     const extruded = await call("load_model", { path: extrudeCsg });
-    assert(extruded.solids.length === 5, `extrude.csg builds all 5 extrusion solids (got ${extruded.solids.length})`);
+    assert(extruded.solids.length === 7, `extrude.csg builds all 7 extrusion solids (got ${extruded.solids.length})`);
     assert(
-      extruded.warnings.some((w) => /twist=30.*later phase/.test(w)) &&
-        extruded.warnings.some((w) => /paths=.*later phase/.test(w)) &&
-        extruded.warnings.some((w) => /faceted in OpenSCAD/.test(w)),
-      `extrude.csg surfaces the twist/paths/faceted-circle warnings (got ${JSON.stringify(extruded.warnings)})`
+      extruded.warnings.some((w) => /faceted in OpenSCAD/.test(w)) &&
+        !extruded.warnings.some((w) => /twist|paths/i.test(w)),
+      `extrude.csg surfaces only the faceted-circle warning (got ${JSON.stringify(extruded.warnings)})`
     );
     const extrudeMass = await call("get_mass_properties", { path: extrudeCsg });
     assert(
-      extrudeMass.supported === true && Math.abs(extrudeMass.volume - 1015.3893) < 0.5,
-      `extrude.csg mass matches the analytic 300+128+96pi+48pi+135 total (got ${extrudeMass.volume})`
+      extrudeMass.supported === true && Math.abs(extrudeMass.volume - 1641.1837) < 0.5,
+      `extrude.csg mass matches the analytic 300+128+96pi+48pi+135+305.7944+320 total (got ${extrudeMass.volume})`
+    );
+    const twistMass = await call("get_mass_properties", { path: extrudeCsg, entityId: "solid-5" });
+    const washerMass = await call("get_mass_properties", { path: extrudeCsg, entityId: "solid-6" });
+    assert(
+      Math.abs(twistMass.volume - 305.7944) < 0.01 && Math.abs(washerMass.volume - 320) < 0.01,
+      `extrude.csg twisted and holed solids match OpenSCAD volumes (twist ${twistMass.volume}, washer ${washerMass.volume})`
     );
   }
 
@@ -9817,6 +9823,46 @@ try {
     fs.writeFileSync(meshSvgPath, `<svg><rect x="0" y="0" width="4" height="4"/></svg>`, "utf8");
     const meshRefused = await call("import_svg", { path: path.join(ROOT, "examples", "STL", "cube.stl"), svgPath: meshSvgPath });
     assert(meshRefused.supported === false, `import_svg refuses a mesh-format source (got ${JSON.stringify(meshRefused)})`);
+  }
+
+  // --- Headless DXF import: import_dxf mirrors File ▸ Import DXF… ----------
+  {
+    const dxfModel = path.join(dir, "dxf-import.brep");
+    const dxfPath = path.join(dir, "profile.dxf");
+    const resetDxf = () => {
+      fs.copyFileSync(path.join(ROOT, "examples", "BREP", "blank.brep"), dxfModel);
+      fs.rmSync(`${dxfModel}.edits.json`, { force: true });
+    };
+    fs.writeFileSync(
+      dxfPath,
+      [
+        "0", "SECTION", "2", "ENTITIES",
+        "0", "LINE", "10", "0", "20", "0", "11", "10", "21", "0",
+        "0", "CIRCLE", "10", "2", "20", "3", "40", "5",
+        "0", "ARC", "10", "0", "20", "0", "40", "5", "50", "0", "51", "90",
+        "0", "LWPOLYLINE", "70", "1", "10", "0", "20", "0", "10", "10", "20", "0", "10", "10", "20", "10", "10", "0", "20", "10",
+        "0", "ENDSEC", "0", "EOF",
+      ].join("\n"),
+      "utf8"
+    );
+    resetDxf();
+    const dryDxf = await callWithCleanRetry("import_dxf", { path: dxfModel, dxfPath, dryRun: true }, resetDxf);
+    assert(
+      dryDxf.supported === true && dryDxf.entities === 4 && dryDxf.dryRun === true &&
+        dryDxf.counts.lines === 1 && dryDxf.counts.polylines === 1 && dryDxf.counts.circles === 1 && dryDxf.counts.arcs === 1,
+      `import_dxf dryRun parses the 4-entity DXF and predicts per-kind counts (got ${JSON.stringify(dryDxf)})`
+    );
+    assert(!fs.existsSync(`${dxfModel}.edits.json`), "import_dxf dryRun persists no sidecar");
+    const importedDxf = await callWithCleanRetry("import_dxf", { path: dxfModel, dxfPath }, resetDxf);
+    assert(importedDxf.supported === true && importedDxf.entities === 4 && importedDxf.warnings.length === 0, `import_dxf imports all 4 entities with no warnings (got ${JSON.stringify(importedDxf)})`);
+    const dxfEdits = JSON.parse(fs.readFileSync(`${dxfModel}.edits.json`, "utf8"));
+    assert(
+      dxfEdits.ops.map((o) => o.op).join(",") === "addLine,addCircleProfile,addArc,addPolyline" &&
+        dxfEdits.ops[3].closed === true,
+      `import_dxf persists one op per entity in order, with the closed LWPOLYLINE flagged closed (got ${JSON.stringify(dxfEdits.ops.map((o) => o.op))})`
+    );
+    const dxfMesh = await call("import_dxf", { path: path.join(ROOT, "examples", "STL", "cube.stl"), dxfPath });
+    assert(dxfMesh.supported === false, "import_dxf refuses a mesh-format source with supported:false");
   }
 
   // --- NACA four-digit sections and lofted wings (roadmap 2.4) ------------

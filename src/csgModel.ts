@@ -192,13 +192,34 @@ function buildNgonPrism(
 // a union (or at top level) stays skipped, same as before.
 // ---------------------------------------------------------------------------
 
-/** 2D point pairs for a polygon/square/circle node, or null (warning already
- * issued). `paths=` (holes) is a v1 refusal: importing the outer contour
- * alone would be a confidently-wrong disk where OpenSCAD cuts a washer. */
-function profilePoints2D(node: CsgNode, warn: (m: string) => void, useMaxFN: number): Array<[number, number]> | null {
+type Point2 = [number, number];
+type Vec3 = [number, number, number];
+
+interface ProfileLoops2D {
+  outer: Point2[];
+  holes: Point2[][];
+}
+
+function signedArea2(loop: ReadonlyArray<Point2>): number {
+  let a = 0;
+  for (let i = 0; i < loop.length; i++) {
+    const [x0, y0] = loop[i];
+    const [x1, y1] = loop[(i + 1) % loop.length];
+    a += x0 * y1 - x1 * y0;
+  }
+  return a / 2;
+}
+
+function normalizeLoop(loop: Point2[]): Point2[] {
+  return signedArea2(loop) < 0 ? [...loop].reverse() : loop;
+}
+
+/** 2D profile loops for a polygon/square/circle node: outer boundary plus any
+ * `polygon(paths=...)` holes, or null (warning already issued). The first
+ * path is the outline and the rest are holes, the OpenSCAD convention. */
+function profileLoops2D(node: CsgNode, warn: (m: string) => void, useMaxFN: number): ProfileLoops2D | null {
   const p = node.params;
   if (node.name === "polygon") {
-    if ("paths" in p) { warn(`polygon() with paths= (holes) is a later phase — skipping`); return null; }
     const raw = p["points"];
     if (!Array.isArray(raw) || raw.length < 6 || raw.length % 2 !== 0) {
       warn(`polygon() with <3 points — skipping`);
@@ -208,9 +229,31 @@ function profilePoints2D(node: CsgNode, warn: (m: string) => void, useMaxFN: num
       warn(`polygon() with non-numeric points — skipping`);
       return null;
     }
-    const pts: Array<[number, number]> = [];
-    for (let i = 0; i + 1 < raw.length; i += 2) pts.push([raw[i] as number, raw[i + 1] as number]);
-    return pts;
+    const points: Point2[] = [];
+    for (let i = 0; i + 1 < raw.length; i += 2) points.push([raw[i] as number, raw[i + 1] as number]);
+    if (node.paths !== undefined) {
+      if (node.paths.length === 0) { warn(`polygon() with empty paths= — skipping`); return null; }
+      const loops: Point2[][] = [];
+      for (let pi = 0; pi < node.paths.length; pi++) {
+        const path = node.paths[pi];
+        if (!Array.isArray(path) || path.length < 3) {
+          warn(`polygon() paths[${pi}] has <3 indices — skipping`);
+          return null;
+        }
+        const loop: Point2[] = [];
+        for (const idx of path) {
+          if (!Number.isInteger(idx) || idx < 0 || idx >= points.length) {
+            warn(`polygon() paths[${pi}] index ${String(idx)} is out of range — skipping`);
+            return null;
+          }
+          loop.push(points[idx]);
+        }
+        loops.push(normalizeLoop(loop));
+      }
+      return { outer: loops[0], holes: loops.slice(1) };
+    }
+    if ("paths" in p) { warn(`polygon() paths= could not be parsed — skipping`); return null; }
+    return { outer: normalizeLoop(points), holes: [] };
   }
   if (node.name === "square") {
     const s = p["size"];
@@ -225,7 +268,7 @@ function profilePoints2D(node: CsgNode, warn: (m: string) => void, useMaxFN: num
     const centered = p["center"] === true;
     const x0 = centered ? -w / 2 : 0;
     const y0 = centered ? -h / 2 : 0;
-    return [[x0, y0], [x0 + w, y0], [x0 + w, y0 + h], [x0, y0 + h]];
+    return { outer: normalizeLoop([[x0, y0], [x0 + w, y0], [x0 + w, y0 + h], [x0, y0 + h]]), holes: [] };
   }
   if (node.name === "circle") {
     const r = num(p["r"]) ?? (num(p["d"]) !== undefined ? (num(p["d"]) as number) / 2 : undefined);
@@ -235,12 +278,12 @@ function profilePoints2D(node: CsgNode, warn: (m: string) => void, useMaxFN: num
     // at +X, the `buildCylinder` convention above.
     const n = resolveSegments(r, num(p["$fn"]), num(p["$fa"]), num(p["$fs"]));
     warn(`circle(r=${r}, $fn=${num(p["$fn"]) ?? 0} → ${n} segments) is faceted in OpenSCAD — importing N-gon (chord error ${(r * (1 - Math.cos(Math.PI / n))).toPrecision(3)}mm)`);
-    const pts: Array<[number, number]> = [];
+    const pts: Point2[] = [];
     for (let i = 0; i < n; i++) {
       const a = (2 * Math.PI * i) / n;
       pts.push([r * Math.cos(a), r * Math.sin(a)]);
     }
-    return pts;
+    return { outer: normalizeLoop(pts), holes: [] };
   }
   return null;
 }
@@ -266,14 +309,121 @@ function extrudeChild(node: CsgNode, op: string, warn: (m: string) => void): Csg
   return child;
 }
 
-/** `true` unless `scale` is present and differs from the identity (a number
- * `!== 1`, or a vector with any component `!== 1`): real `.csg` files always
- * carry the default `scale = 1`, which must not trip the later-phase refusal. */
-function isIdentityScale(v: unknown): boolean {
-  if (v === undefined || v === null) return true;
-  if (typeof v === "number") return v === 1;
-  if (Array.isArray(v)) return v.length > 0 && v.every((x) => x === 1);
-  return false;
+function prismLoop(oc: Oc, loop: Point2[], height: number, cleanup: Cleanup): Shape | null {
+  const face = buildFlatFace(oc, loop.map(([x, y]): [number, number, number] => [x, y, 0]), cleanup);
+  if (!face || face.IsNull()) return null;
+  const vec = keep(cleanup, new oc.gp_Vec_4(0, 0, height));
+  try {
+    const solid = keep(cleanup, keep(cleanup, new oc.BRepPrimAPI_MakePrism_1(face, vec, false, true)).Shape());
+    if (typeof solid.IsNull === "function" && solid.IsNull()) return null;
+    return orientPositive(oc, solid, cleanup);
+  } catch {
+    return null;
+  }
+}
+
+/** Closed triangulated loft through `slices + 1` transformed copies of one
+ * closed CCW loop, replicating OpenSCAD's `linear_extrude` twist/scale
+ * semantics: each cross-section applies the linear scale and rotate-then-
+ * scale twist (negative about +Z), and consecutive sections are joined by
+ * triangulated side quads (diagonal lower-i -> upper-i+1, matching OpenSCAD's
+ * `PolySet` triangulation so volumes agree rather than merely converging).
+ * Caps stay single planar faces; the quilt is sewn and solidified. */
+function loftLoop(
+  oc: Oc, loop: Point2[], height: number, twistDeg: number, sx: number, sy: number, slices: number, cleanup: Cleanup
+): Shape | null {
+  const n = loop.length;
+  if (n < 3) return null;
+  const points: Array<[number, number, number]> = [];
+  for (let k = 0; k <= slices; k++) {
+    const t = k / slices;
+    const a = (-twistDeg * t * Math.PI) / 180;
+    const ca = Math.cos(a), sa = Math.sin(a);
+    const sxt = 1 + (sx - 1) * t;
+    const syt = 1 + (sy - 1) * t;
+    for (const [x, y] of loop) {
+      points.push([
+        sxt * (x * ca - y * sa),
+        syt * (x * sa + y * ca),
+        height * t,
+      ]);
+    }
+  }
+  const idx = (k: number, i: number): number => k * n + i;
+  try {
+    const gpPts = points.map((q) => pnt(oc, q, cleanup));
+    const faces: Shape[] = [];
+    const addFace = (ids: number[]): boolean => {
+      const wireMk = keep(cleanup, new oc.BRepBuilderAPI_MakeWire_1());
+      for (let p = 0; p < ids.length; p++) {
+        const a = ids[p], b = ids[(p + 1) % ids.length];
+        const e = keep(cleanup, new oc.BRepBuilderAPI_MakeEdge_3(gpPts[a], gpPts[b]));
+        wireMk.Add_1(e.Edge());
+      }
+      if (!wireMk.IsDone()) return false;
+      const face = keep(cleanup, new oc.BRepBuilderAPI_MakeFace_15(wireMk.Wire(), true)).Face();
+      if (typeof face.IsNull === "function" && face.IsNull()) return false;
+      faces.push(face);
+      return true;
+    };
+    // Caps: bottom reversed (outward -Z), top forward (outward +Z).
+    const bottom: number[] = [];
+    const top: number[] = [];
+    for (let i = n - 1; i >= 0; i--) bottom.push(idx(0, i));
+    for (let i = 0; i < n; i++) top.push(idx(slices, i));
+    if (!addFace(bottom) || !addFace(top)) return null;
+    for (let k = 0; k < slices; k++) {
+      for (let i = 0; i < n; i++) {
+        const j = (i + 1) % n;
+        const A = idx(k, i), B = idx(k, j), A2 = idx(k + 1, i), B2 = idx(k + 1, j);
+        if (!addFace([A, B, B2]) || !addFace([A, B2, A2])) return null;
+      }
+    }
+    const sew = keep(cleanup, new oc.BRepBuilderAPI_Sewing(SEW_TOL, true, true, true, false));
+    for (const f of faces) sew.Add(f);
+    sew.Perform(keep(cleanup, new oc.Handle_Message_ProgressIndicator_1()));
+    if (sew.NbFreeEdges() > 0) return null;
+    const exp = keep(cleanup, new oc.TopExp_Explorer_2(sew.SewedShape(), oc.TopAbs_ShapeEnum.TopAbs_SHELL, oc.TopAbs_ShapeEnum.TopAbs_SHAPE));
+    if (!exp.More()) return null;
+    const solid = keep(cleanup, new oc.BRepBuilderAPI_MakeSolid_3(oc.TopoDS.Shell_1(exp.Current())).Solid());
+    if (typeof solid.IsNull === "function" && solid.IsNull()) return null;
+    return orientPositive(oc, solid, cleanup);
+  } catch {
+    return null;
+  }
+}
+
+function subtractHoleSolids(
+  oc: Oc, base: Shape, holeSolids: Shape[], cleanup: Cleanup, warn: (m: string) => void, opName: string
+): Shape | null {
+  let acc = base;
+  for (const hole of holeSolids) {
+    const r = booleanOf(oc, "subtract", acc, hole, cleanup);
+    if (!r) {
+      warn(`${opName}() cut-hole boolean did not complete — skipping`);
+      return null;
+    }
+    acc = r;
+  }
+  return acc;
+}
+
+function parseExtrudeScale(v: unknown, warn: (m: string) => void): [number, number] | null {
+  if (v === undefined || v === null) return [1, 1];
+  if (typeof v === "number") {
+    if (!Number.isFinite(v) || v <= 0) { warn(`linear_extrude() with non-positive/unparseable scale=${String(v)} — skipping`); return null; }
+    return [v, v];
+  }
+  if (Array.isArray(v) && v.length === 2) {
+    const sx = num(v[0]), sy = num(v[1]);
+    if (sx === undefined || sy === undefined || sx <= 0 || sy <= 0) {
+      warn(`linear_extrude() with non-positive/unparseable scale=[${String(v[0])}, ${String(v[1])}] — skipping`);
+      return null;
+    }
+    return [sx, sy];
+  }
+  warn(`linear_extrude() with unparseable scale — skipping`);
+  return null;
 }
 
 function buildLinearExtrude(oc: Oc, node: CsgNode, cleanup: Cleanup, warn: (m: string) => void, useMaxFN: number): Shape | null {
@@ -282,21 +432,30 @@ function buildLinearExtrude(oc: Oc, node: CsgNode, cleanup: Cleanup, warn: (m: s
   if (!child) return null;
   const h = num(p["height"]) ?? num(p["h"]);
   if (!(h !== undefined && h > 0)) { warn(`linear_extrude() with non-positive/unparseable height — skipping`); return null; }
-  if (num(p["twist"])) { warn(`linear_extrude() with twist=${num(p["twist"])} (a later phase) — skipping`); return null; }
-  if (!isIdentityScale(p["scale"])) { warn(`linear_extrude() with non-identity scale (a later phase) — skipping`); return null; }
-  const pts2d = profilePoints2D(child, warn, useMaxFN);
-  if (!pts2d) return null;
-  // slices/convexity are preview-only (OpenSCAD ignores them at render too).
-  const face = buildFlatFace(oc, pts2d.map(([x, y]): [number, number, number] => [x, y, 0]), cleanup);
-  if (!face || face.IsNull()) { warn(`linear_extrude() profile failed to face — skipping`); return null; }
-  const vec = keep(cleanup, new oc.gp_Vec_4(0, 0, h));
-  let solid: Shape;
-  try {
-    solid = keep(cleanup, keep(cleanup, new oc.BRepPrimAPI_MakePrism_1(face, vec, false, true)).Shape());
-  } catch (e) {
-    warn(`linear_extrude() build threw (${e instanceof Error ? e.message : String(e)}) — skipping`);
-    return null;
+  const loops = profileLoops2D(child, warn, useMaxFN);
+  if (!loops) return null;
+  const twist = num(p["twist"]) ?? 0;
+  const scale = parseExtrudeScale(p["scale"], warn);
+  if (!scale) return null;
+  const slicesRaw = num(p["slices"]) ?? 1;
+  const slices = Number.isFinite(slicesRaw) ? Math.max(1, Math.min(128, Math.floor(slicesRaw))) : 1;
+  const twisted = Math.abs(twist) > 1e-12;
+  const scaled = Math.abs(scale[0] - 1) > 1e-12 || Math.abs(scale[1] - 1) > 1e-12;
+  let solid: Shape | null;
+  if (!twisted && !scaled) {
+    const outer = prismLoop(oc, loops.outer, h, cleanup);
+    if (!outer) { warn(`linear_extrude() profile failed to build — skipping`); return null; }
+    const holeSolids = loops.holes.map((hole) => prismLoop(oc, hole, h, cleanup));
+    if (holeSolids.some((x) => x === null)) { warn(`linear_extrude() hole profile failed to build — skipping`); return null; }
+    solid = subtractHoleSolids(oc, outer, holeSolids as Shape[], cleanup, warn, "linear_extrude");
+  } else {
+    const outer = loftLoop(oc, loops.outer, h, twist, scale[0], scale[1], slices, cleanup);
+    if (!outer) { warn(`linear_extrude() twisted/scaled loft failed to build — skipping`); return null; }
+    const holeSolids = loops.holes.map((hole) => loftLoop(oc, hole, h, twist, scale[0], scale[1], slices, cleanup));
+    if (holeSolids.some((x) => x === null)) { warn(`linear_extrude() hole loft failed to build — skipping`); return null; }
+    solid = subtractHoleSolids(oc, outer, holeSolids as Shape[], cleanup, warn, "linear_extrude");
   }
+  if (!solid) return null;
   if (p["center"] === true) {
     const moved = applyMatrix(oc, [solid], translateMatrix([0, 0, -h / 2]), cleanup, warn);
     if (!moved) return null;
@@ -316,22 +475,30 @@ function buildRotateExtrude(oc: Oc, node: CsgNode, cleanup: Cleanup, warn: (m: s
     warn(`rotate_extrude() with non-finite/zero angle — skipping`);
     return null;
   }
-  const pts2d = profilePoints2D(child, warn, useMaxFN);
-  if (!pts2d) return null;
+  const loops = profileLoops2D(child, warn, useMaxFN);
+  if (!loops) return null;
   // OpenSCAD reads profile (x, y) as (radius, height): the profile plane must
   // CONTAIN the revolve axis, so (x, y) maps to (x, 0, y) revolved about Z —
   // revolving the raw XY face about Z would spin it in place (volume 0,
   // verified live). Partial angles sweep CCW from +X, matching OpenSCAD.
-  const face = buildFlatFace(oc, pts2d.map(([x, y]): [number, number, number] => [x, 0, y]), cleanup);
-  if (!face || face.IsNull()) { warn(`rotate_extrude() profile failed to face — skipping`); return null; }
-  const ax = keep(cleanup, new oc.gp_Ax1_2(pnt(oc, [0, 0, 0], cleanup), keep(cleanup, new oc.gp_Dir_4(0, 0, 1))));
-  let solid: Shape;
-  try {
-    solid = keep(cleanup, keep(cleanup, new oc.BRepPrimAPI_MakeRevol_1(face, ax, (angleDeg * Math.PI) / 180, false)).Shape());
-  } catch (e) {
-    warn(`rotate_extrude() build threw (${e instanceof Error ? e.message : String(e)}) — skipping`);
-    return null;
-  }
+  const revolveLoop = (loop: Point2[]): Shape | null => {
+    const face = buildFlatFace(oc, loop.map(([x, y]): [number, number, number] => [x, 0, y]), cleanup);
+    if (!face || face.IsNull()) return null;
+    const ax = keep(cleanup, new oc.gp_Ax1_2(pnt(oc, [0, 0, 0], cleanup), keep(cleanup, new oc.gp_Dir_4(0, 0, 1))));
+    try {
+      const solid = keep(cleanup, keep(cleanup, new oc.BRepPrimAPI_MakeRevol_1(face, ax, (angleDeg * Math.PI) / 180, false)).Shape());
+      if (typeof solid.IsNull === "function" && solid.IsNull()) return null;
+      return orientPositive(oc, solid, cleanup);
+    } catch {
+      return null;
+    }
+  };
+  const outer = revolveLoop(loops.outer);
+  if (!outer) { warn(`rotate_extrude() profile failed to build — skipping`); return null; }
+  const holeSolids = loops.holes.map(revolveLoop);
+  if (holeSolids.some((x) => x === null)) { warn(`rotate_extrude() hole profile failed to build — skipping`); return null; }
+  let solid = subtractHoleSolids(oc, outer, holeSolids as Shape[], cleanup, warn, "rotate_extrude");
+  if (!solid) return null;
   const oriented = orientPositive(oc, solid, cleanup);
   if (!oriented) { warn(`rotate_extrude() collapsed to zero volume — skipping`); return null; }
   return oriented;
