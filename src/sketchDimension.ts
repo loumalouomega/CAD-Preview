@@ -13,7 +13,7 @@ import { evaluateVariables, type ParamVariable } from "./editVariables";
 import { isValidVariableName } from "./paramExpr";
 import type { SketchConstraint, SketchLineRef, SketchPointRef } from "./sketchConstraints";
 
-export type SketchDimensionKind = "distance" | "distanceX" | "distanceY" | "radius" | "angle";
+export type SketchDimensionKind = "distance" | "distanceX" | "distanceY" | "radius" | "diameter" | "pointLineDistance" | "angle";
 
 export interface SketchDimensionRequest {
   kind: SketchDimensionKind;
@@ -21,6 +21,8 @@ export interface SketchDimensionRequest {
   b?: SketchPointRef;
   /** Radius target (`addArc` / `addCircleProfile` op index). */
   entity?: { op: number };
+  /** Point-to-line distance target line (`addLine` op index). */
+  line?: { op: number };
   /** Angle operands (two `addLine` op indices). */
   lineA?: { op: number };
   lineB?: { op: number };
@@ -123,6 +125,16 @@ export function prepareSketchDimension(
       if (!validRef(request.entity)) return { ok: false, reason: "radius needs entity {op}" };
       if (!(numericValue > 0)) return { ok: false, reason: "radius must be positive" };
       constraint = { kind: "radius", entity: { op: request.entity.op }, value: numericValue, expr: variableName };
+      break;
+    case "diameter":
+      if (!validRef(request.entity)) return { ok: false, reason: "diameter needs entity {op}" };
+      if (!(numericValue > 0)) return { ok: false, reason: "diameter must be positive" };
+      constraint = { kind: "diameter", entity: { op: request.entity.op }, value: numericValue, expr: variableName };
+      break;
+    case "pointLineDistance":
+      if (!validPoint(request.a) || !validRef(request.line)) return { ok: false, reason: "pointLineDistance needs point ref a and line {op}" };
+      if (!(numericValue > 0)) return { ok: false, reason: "pointLineDistance must be positive" };
+      constraint = { kind: "pointLineDistance", point: request.a, line: { op: request.line.op }, value: numericValue, expr: variableName };
       break;
     case "angle":
       if (!validRef(request.lineA) || !validRef(request.lineB)) return { ok: false, reason: "angle needs lineA and lineB {op}" };

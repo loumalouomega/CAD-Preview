@@ -5275,6 +5275,27 @@ describe("solve_sketch", () => {
     const side2 = JSON.parse(await fs.readFile(editsSidecarPath(stpModel), "utf8")) as { variables: Array<{ name: string }>; sketchConstraints: unknown[] };
     expect(side2.variables.map((v) => v.name)).toEqual(["D1"]);
     expect(side2.sketchConstraints).toHaveLength(1);
+
+    // New diameter / pointLineDistance kinds pass their operand refs through.
+    await fs.rm(editsSidecarPath(stpModel), { force: true });
+    await writeEdits(stpModel, [
+      { op: "addLine", start: [0, 0, 0], end: [10, 0, 0] },
+      { op: "addPoint", position: [2, 3, 0] },
+      { op: "addCircleProfile", center: [0, 0, 0], normal: [0, 0, 1], radius: 4 },
+    ], [], 0);
+    const pld = await sketchDimensionTool(ctx(fakePipeline()), {
+      path: stpModel, kind: "pointLineDistance", a: { op: 1, at: "position" }, line: { op: 0 }, value: 5, variable: "H", solve: false,
+    });
+    expect(pld).toMatchObject({ supported: true, applied: true });
+    const dia = await sketchDimensionTool(ctx(fakePipeline()), {
+      path: stpModel, kind: "diameter", entity: { op: 2 }, value: 9, variable: "DIA", solve: false,
+    });
+    expect(dia).toMatchObject({ supported: true, applied: true });
+    const side3 = JSON.parse(await fs.readFile(editsSidecarPath(stpModel), "utf8")) as { sketchConstraints: unknown[] };
+    expect(side3.sketchConstraints).toEqual([
+      { kind: "pointLineDistance", point: { op: 1, at: "position" }, line: { op: 0 }, value: 5, expr: "H" },
+      { kind: "diameter", entity: { op: 2 }, value: 9, expr: "DIA" },
+    ]);
   });
 
   it("does not persist on a conflicted solve and names it", async () => {

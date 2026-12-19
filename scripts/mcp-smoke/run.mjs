@@ -12100,6 +12100,51 @@ try {
     const ep = ellipseOpsOut[1].position;
     assert(Math.abs(ep[0] - 4) < 1e-5 && Math.abs((ep[0] / 10) ** 2 + (ep[1] / 5) ** 2 - 1) < 1e-5, `pointOnEllipse lands the point on the ellipse at x=4 (got ${JSON.stringify(ep)})`);
     assert(Math.abs(ellipseOpsOut[0].radiusX - 10) < 1e-5 && Math.abs(ellipseOpsOut[0].radiusY - 5) < 1e-5, `ellipse arc keeps its solved radii (got ${JSON.stringify({ rx: ellipseOpsOut[0].radiusX, ry: ellipseOpsOut[0].radiusY })})`);
+
+    // Phase 2 further constraints: pointLineDistance, symmetric about a line,
+    // and diameter on both a circle profile and an arc; sketch_dimension adds
+    // the diameter and pointLineDistance kinds.
+    const sketchExtra = path.join(dir, "sketchExtra.stp");
+    fs.writeFileSync(sketchExtra, sketchOriginal);
+    const extraOps = [
+      { op: "addLine", start: [0, 0, 0], end: [10, 0, 0] },
+      { op: "addPoint", position: [5, 1, 0] },
+      { op: "addPoint", position: [3, 2, 0] },
+      { op: "addCircleProfile", center: [2, 3, 0], normal: [0, 0, 1], radius: 5 },
+      { op: "addArc", center: [1, 2, 0], normal: [0, 0, 1], radius: 3, startAngleDeg: 0, endAngleDeg: 120 },
+      { op: "addPoint", position: [1, 1, 0] },
+    ];
+    const extraCons = [
+      { kind: "fixed", at: { op: 0, at: "start" } },
+      { kind: "fixed", at: { op: 0, at: "end" } },
+      { kind: "fixed", at: { op: 2, at: "position" } },
+      { kind: "fixed", at: { op: 3, at: "center" } },
+      { kind: "fixed", at: { op: 4, at: "center" } },
+      { kind: "pointLineDistance", point: { op: 1, at: "position" }, line: { op: 0 }, value: 4 },
+      { kind: "symmetric", a: { op: 2, at: "position" }, b: { op: 5, at: "position" }, line: { op: 0 } },
+      { kind: "diameter", entity: { op: 3 }, value: 12 },
+      { kind: "diameter", entity: { op: 4 }, value: 10 },
+    ];
+    await callWithCleanRetry("apply_edit_ops", { path: sketchExtra, ops: extraOps, sketchConstraints: extraCons }, () => resetSketchFile(sketchExtra));
+    const extraSolved = await call("solve_sketch", { path: sketchExtra });
+    assert(extraSolved.supported === true && extraSolved.applied === true && extraSolved.report.conflicts.length === 0 && extraSolved.skipped.length === 0, `pointLineDistance/symmetric/diameter constraints solve cleanly (got ${JSON.stringify(extraSolved).slice(0, 260)})`);
+    const extraOut = JSON.parse(fs.readFileSync(`${sketchExtra}.edits.json`, "utf8")).ops;
+    assert(Math.abs(extraOut[1].position[1] - 4) < 1e-5, `pointLineDistance moves the point to y=4 (got ${JSON.stringify(extraOut[1].position)})`);
+    assert(Math.abs(extraOut[5].position[0] - 3) < 1e-5 && Math.abs(extraOut[5].position[1] + 2) < 1e-5, `symmetric mirrors [3,2] about y=0 to [3,-2] (got ${JSON.stringify(extraOut[5].position)})`);
+    assert(Math.abs(extraOut[3].radius - 6) < 1e-5 && Math.abs(extraOut[4].radius - 5) < 1e-5, `diameter 12/10 solves circle radius 6 and arc radius 5 (got ${JSON.stringify({ cr: extraOut[3].radius, ar: extraOut[4].radius })})`);
+    assert(Buffer.compare(fs.readFileSync(sketchExtra), sketchOriginal) === 0, "sketch extra constraints: CAD source byte-identical");
+
+    const sketchDia = path.join(dir, "sketchDia.stp");
+    fs.writeFileSync(sketchDia, sketchOriginal);
+    await callWithCleanRetry("apply_edit_ops", {
+      path: sketchDia,
+      ops: [{ op: "addCircleProfile", center: [0, 0, 0], normal: [0, 0, 1], radius: 5 }],
+      sketchConstraints: [{ kind: "fixed", at: { op: 0, at: "center" } }],
+    }, () => resetSketchFile(sketchDia));
+    const diaRes = await call("sketch_dimension", { path: sketchDia, kind: "diameter", entity: { op: 0 }, value: 14, variable: "DIA" });
+    assert(diaRes.supported === true && diaRes.applied === true && diaRes.variable?.name === "DIA" && diaRes.variable?.value === 14, `sketch_dimension diameter creates DIA=14 and solves (got ${JSON.stringify(diaRes).slice(0, 220)})`);
+    const diaSidecar = JSON.parse(fs.readFileSync(`${sketchDia}.edits.json`, "utf8"));
+    assert(diaSidecar.sketchConstraints?.at(-1)?.kind === "diameter" && diaSidecar.sketchConstraints?.at(-1)?.expr === "DIA" && Math.abs(diaSidecar.ops[0].radius - 7) < 1e-5, `sketch_dimension diameter persists expr DIA and circle radius 7 (got ${JSON.stringify({ c: diaSidecar.sketchConstraints?.at(-1), r: diaSidecar.ops[0].radius })})`);
   }
 
   // Narrow-region passage sizing (physics-calibrated size presets, remainder):

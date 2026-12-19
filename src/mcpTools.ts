@@ -8417,6 +8417,7 @@ export async function sketchDimensionTool(
     a?: SketchDimensionRequest["a"];
     b?: SketchDimensionRequest["b"];
     entity?: SketchDimensionRequest["entity"];
+    line?: SketchDimensionRequest["line"];
     lineA?: SketchDimensionRequest["lineA"];
     lineB?: SketchDimensionRequest["lineB"];
     value: number | string;
@@ -8434,6 +8435,7 @@ export async function sketchDimensionTool(
     ...(params.a ? { a: params.a } : {}),
     ...(params.b ? { b: params.b } : {}),
     ...(params.entity ? { entity: params.entity } : {}),
+    ...(params.line ? { line: params.line } : {}),
     ...(params.lineA ? { lineA: params.lineA } : {}),
     ...(params.lineB ? { lineB: params.lineB } : {}),
     value: params.value,

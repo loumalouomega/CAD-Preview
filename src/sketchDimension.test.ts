@@ -32,11 +32,21 @@ describe("prepareSketchDimension", () => {
     expect(angle.ok && angle.constraint).toEqual({ kind: "angle", a: { op: 0 }, b: { op: 1 }, value: 45, expr: "D1" });
     const dx = prepareSketchDimension({ kind: "distanceX", a: { op: 0, at: "start" }, b: { op: 0, at: "end" }, value: -4 }, []);
     expect(dx.ok && dx.constraint).toMatchObject({ kind: "distanceX", value: -4, expr: "D1" });
+
+    const dia = prepareSketchDimension({ kind: "diameter", entity: line, value: "2*L*0.5" }, vars);
+    expect(dia.ok && dia.constraint).toEqual({ kind: "diameter", entity: { op: 0 }, value: 10, expr: "D1" });
+    expect(dia.ok && describeSketchConstraint(dia.constraint)).toBe("diameter op0 = D1 (10)");
+    const pld = prepareSketchDimension({ kind: "pointLineDistance", a: { op: 1, at: "position" }, line, value: 4 }, vars);
+    expect(pld.ok && pld.constraint).toEqual({ kind: "pointLineDistance", point: { op: 1, at: "position" }, line: { op: 0 }, value: 4, expr: "D1" });
+    expect(pld.ok && validateSketchConstraints([pld.constraint])).toEqual([pld.ok ? pld.constraint : null]);
   });
 
   it("refuses invalid names, failing expressions and non-positive dimensions without changing variables", () => {
     expect(prepareSketchDimension({ kind: "distance", a: { op: 0, at: "start" }, b: { op: 0, at: "end" }, value: 0 }, [])).toMatchObject({ ok: false });
     expect(prepareSketchDimension({ kind: "radius", entity: line, value: -2 }, [])).toMatchObject({ ok: false });
+    expect(prepareSketchDimension({ kind: "diameter", entity: line, value: 0 }, [])).toMatchObject({ ok: false });
+    expect(prepareSketchDimension({ kind: "pointLineDistance", a: { op: 1, at: "position" }, value: 4 }, [])).toMatchObject({ ok: false });
+    expect(prepareSketchDimension({ kind: "pointLineDistance", a: { op: 1, at: "position" }, line, value: -4 }, [])).toMatchObject({ ok: false });
     expect(prepareSketchDimension({ kind: "distance", a: { op: 0, at: "start" }, b: { op: 0, at: "end" }, value: "Nope*2" }, vars)).toMatchObject({ ok: false });
     expect(prepareSketchDimension({ kind: "distance", a: { op: 0, at: "start" }, b: { op: 0, at: "end" }, value: 5, variable: "1bad" }, vars)).toMatchObject({ ok: false });
     // A variable may not reference itself (define-above rule).

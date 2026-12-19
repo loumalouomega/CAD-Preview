@@ -5,7 +5,9 @@ import type { EditOp } from "./editOps";
  * a list stored additively in the edits sidecar, referencing the sketched ops
  * by index + point slot. Phase 2 adds parallel/perpendicular/angle/pointOnLine,
  * plane-local solving, arcs/circles through `radius`/`equalRadius`/`tangent`/
- * `pointOnCircle`, and point dragging via `solve_sketch`'s `drag` argument.
+ * `pointOnCircle`, and point dragging via `solve_sketch`'s `drag` argument;
+ * the follow-up constraint slice adds point-to-line distance, line symmetry
+ * and circle/arc diameter.
  * The replay kernel never sees these constraints — they only steer the solver
  * (`solve_sketch`), which writes numbers back into the ops' own fields. A
  * document with constraints opens identically in a build without the solver;
@@ -49,6 +51,12 @@ export type SketchConstraint =
   | { kind: "pointOnCircle"; point: SketchPointRef; curve: SketchCurveRef }
   /** Point lies on an elliptical arc's underlying ellipse (addEllipseArc; the full ellipse in PlaneGCS). */
   | { kind: "pointOnEllipse"; point: SketchPointRef; curve: SketchCurveRef }
+  /** Point-to-line distance (PlaneGCS p2l_distance); `value` is the signed/magnitude distance in the sketch frame. */
+  | { kind: "pointLineDistance"; point: SketchPointRef; line: SketchLineRef; value: number; expr?: string }
+  /** Two points symmetric about a line (PlaneGCS p2p_symmetric_ppl). */
+  | { kind: "symmetric"; a: SketchPointRef; b: SketchPointRef; line: SketchLineRef }
+  /** Diameter driving constraint for a circle profile or arc (PlaneGCS circle_diameter / arc_diameter). */
+  | { kind: "diameter"; entity: SketchCurveRef; value: number; expr?: string }
   | { kind: "fixed"; at: SketchPointRef };
 
 /** Hard cap per document (each becomes a solver primitive set). */
@@ -165,6 +173,26 @@ export function validateSketchConstraints(raw: unknown): SketchConstraint[] | un
         if (at && c) out.push({ kind: "pointOnEllipse", point: at, curve: c });
         break;
       }
+      case "pointLineDistance": {
+        const at = pointRef(e.point);
+        const l = lineRef(e.line);
+        const expr = typeof e.expr === "string" && e.expr.trim() !== "" ? e.expr.trim().slice(0, 256) : undefined;
+        if (at && l && isFiniteNum(e.value)) out.push({ kind: "pointLineDistance", point: at, line: l, value: e.value, ...(expr ? { expr } : {}) });
+        break;
+      }
+      case "symmetric": {
+        const sa = pointRef(e.a);
+        const sb = pointRef(e.b);
+        const l = lineRef(e.line);
+        if (sa && sb && l) out.push({ kind: "symmetric", a: sa, b: sb, line: l });
+        break;
+      }
+      case "diameter": {
+        const entity = curveRef(e.entity);
+        const expr = typeof e.expr === "string" && e.expr.trim() !== "" ? e.expr.trim().slice(0, 256) : undefined;
+        if (entity && isFiniteNum(e.value) && e.value > 0) out.push({ kind: "diameter", entity, value: e.value, ...(expr ? { expr } : {}) });
+        break;
+      }
       case "fixed": {
         const at = pointRef(e.at);
         if (at) out.push({ kind: "fixed", at });
@@ -200,6 +228,9 @@ export function describeSketchConstraint(c: SketchConstraint): string {
     case "tangent": return `tangent ${L(c.a)}–${L(c.b)}`;
     case "pointOnCircle": return `point ${P(c.point)} on circle ${L(c.curve)}`;
     case "pointOnEllipse": return `point ${P(c.point)} on ellipse ${L(c.curve)}`;
+    case "pointLineDistance": return `dist ${P(c.point)}–${L(c.line)} = ${c.expr ? `${c.expr} (${c.value})` : c.value}`;
+    case "symmetric": return `symmetric ${P(c.a)} = ${P(c.b)} about ${L(c.line)}`;
+    case "diameter": return `diameter ${L(c.entity)} = ${c.expr ? `${c.expr} (${c.value})` : c.value}`;
     case "fixed": return `fixed ${P(c.at)}`;
   }
 }
