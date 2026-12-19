@@ -262,11 +262,13 @@ See `.github/workflows/ci.yml`. Two jobs:
 2. `npm ci` — clean install
 3. `.github/actions/build-cad-core` — install the pinned Rust toolchain and the official matching `wasm-bindgen` release CLI, run `npm run build:cad-wasm`, and fail unless `src/wasm/` is byte-identical to the commit
 4. `npm run build` — bundle + type-check
-5. `npm test` — unit tests (including the `doc/**` example-compile, op-coverage, and no-ordinal-roadmap-citation gates)
+5. `npm test` — unit tests (including the `doc/**` example-compile, op-coverage, no-ordinal-roadmap-citation and `src/l10n.test.ts` catalogue gates)
+   - `src/l10n.test.ts` structurally checks that every `%key%` in `package.json` exists in both `package.nls.json` and `package.nls.es.json`, and that every literal `vscode.l10n.t("…")` key in `src/` exists in both `l10n/bundle.l10n{,.es}.json` with identical placeholders in the Spanish translation.
 6. `npm run docs:build` — VitePress build, which is also the only dead-link check over `doc/**`
-   - Then `npm run ui:drift` (`scripts/ui-drift-check.mjs`): informational — it fetches VSCode-MDPA-Preview's `webview/design-system.css` and `src/toolbarIcons.ts` and prints the `--ui-*` token and icon-id differences against this repository. It exits 0 on drift and prints "skipped" when the sibling is unreachable; the icon sets differ by design (each extension has its own surfaces), so read it for the shared tokens.
+   - `npm run ui:tokens` (`scripts/ui-tokens.mjs`): checks that the `GENERATED:UI_TOKENS` section in `media/viewer.css` matches canonical `design/ui-tokens.json` AND that the `GENERATED:UI_RECIPES` section matches canonical `design/ui-recipes.json` (also enforced by `scripts/ui-tokens.test.mjs` in `npm test`). Edit either JSON file and run `npm run ui:tokens -- --write`; `--emit-css` prints both generated sections for a consumer repo, and `--emit-recipes-css`/`--emit-recipes-json` emit the recipe half alone.
+   - Then `npm run ui:drift` (`scripts/ui-drift-check.mjs`): fetches VSCode-MDPA-Preview's `webview/design-system.css` and `src/toolbarIcons.ts` and prints the `--ui-*` token and icon-id differences against this repository. Unallowed `--ui-*` drift exits 1 (a missing/unreachable remote prints "skipped" and exits 0); icon sets differ by design (each extension has its own surfaces), so only the tokens gate.
 7. `npm run test:webview` — Playwright assertions over the real viewer bundle (under `xvfb-run`)
-8. `npm run test:integration` — the host-side suite in a real VS Code (under `xvfb-run`, retried on network flakes)
+8. `npm run test:integration` — the host-side suite in a real VS Code (under `xvfb-run`, retried on network flakes). The optional multilingual gate runs with the Spanish language pack installed into the test extensions dir: `code --extensions-dir .vscode-test/extensions --install-extension ms-ceintl.vscode-language-pack-es`, then `CAD_PREVIEW_TEST_LOCALE=es npm run test:integration` (the launcher seeds the fresh user-data dir's `languagepacks.json` from that pack and passes `--locale=es`; without the pack the l10n case asserts English).
 9. `npm run package` — produce `.vsix`
 10. `npm run compat:vsix` — assert the packaged archive holds every runtime file the kernel loaders resolve (derived from `.vscodeignore`'s carve-outs) and no dev/test file
 11. Upload `.vsix` as a workflow artifact

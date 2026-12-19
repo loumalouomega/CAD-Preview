@@ -1,23 +1,36 @@
 import type { EditOp, Vec3 } from "./editOps";
-import type { SketchConstraint, SketchPointRef, SketchLineRef } from "./sketchConstraints";
+import type { SketchConstraint, SketchPointRef } from "./sketchConstraints";
 import { pointSlotOf } from "./sketchConstraints";
 import { importRuntimePackage } from "./runtimePackage";
 
 /**
- * Sketch solver service (roadmap "Constrained 2D sketches", Phase 1): wraps
- * FreeCAD's PlaneGCS (via @salusoft89/planegcs, LGPL-2.0-or-later) in the
- * kernel worker. Geometry comes from existing ops (`addLine`/`addPoint` —
- * the Phase-1 sketched entities); constraints come from the edits sidecar.
- * Solving reads the ops' CURRENT resolved numbers, treats an
- * expression-bound component as fixed (framing rule), and writes solved
- * coordinates back into the ops' own numeric fields — but only on a clean
- * solve (status Success/Converged and no named conflicts): a conflicting
- * sketch keeps its numbers untouched and reports the conflict instead.
+ * Sketch solver service (roadmap "Constrained 2D sketches", Phase 1 + Phase 2):
+ * wraps FreeCAD's PlaneGCS (via @salusoft89/planegcs, LGPL-2.0-or-later) in the
+ * kernel worker. Geometry comes from existing ops (`addLine`/`addPoint`, plus
+ * `addArc` and `addCircleProfile` for the Phase 2 arc/circle increment);
+ * constraints come from the edits sidecar. Solving reads the ops' CURRENT
+ * resolved numbers, treats an expression-bound component as fixed (framing
+ * rule), and writes solved coordinates/radii/angles back into the ops' own
+ * numeric fields — but only on a clean solve (status Success/Converged and no
+ * named conflicts): a conflicting sketch keeps its numbers untouched and
+ * reports the conflict instead.
  *
- * Phase-1 planar scope: all referenced points must share one Z (within
- * 1e-6) — sketches authored on XY. Plane-local (construction-plane)
- * solving is a later increment; unsupported input reports `supported:
- * false` with a reason instead of guessing a projection.
+ * Plane-local scope: points that all share one Z solve in the world XY frame,
+ * any other coplanar point/curve set derives a plane-local frame (u = world
+ * +X projected onto the fitted plane — world +Y when the plane normal is
+ * parallel to +X; v = n × u) and solves there, so horizontal/vertical/
+ * distanceX/distanceY/angle and curve tangency/radius are interpreted in that
+ * local frame and the solved values are written back in 3-D on the plane.
+ * Arc angles are converted through the same gp_Ax2 default basis OCCT's
+ * `addArc` uses (projected X direction from the normal). Non-coplanar or
+ * collinear sets report `supported: false` with a reason instead of guessing
+ * a projection.
+ *
+ * Phase 2 adds parallel/perpendicular/angle/pointOnLine, radius/equalRadius/
+ * tangent/pointOnCircle over lines, arcs and circle profiles, and an optional
+ * `drag` target (a temporary fixed point that lets a caller solve a dragged
+ * point without rewriting the op list); direct click-to-place creation, trim/
+ * extend and the viewer-level drag interaction remain later increments.
  */
 
 export interface SketchSolveReport {
@@ -25,11 +38,18 @@ export interface SketchSolveReport {
   status: number;
   dof: number | null;
   fullyConstrained: boolean;
+  /** "xy" keeps the world-XY frame (shared Z); "plane" is a derived plane-local frame for a tilted coplanar sketch. */
+  planeMode?: "xy" | "plane";
   /** Constraint indices (into the input list) the solver names as conflicting. */
   conflicts: number[];
   redundant: number[];
   partiallyRedundant: number[];
   solveMs: number;
+}
+
+export interface SketchDragRequest {
+  at: SketchPointRef;
+  target: Vec3;
 }
 
 export interface SketchSolveResult {
@@ -38,7 +58,7 @@ export interface SketchSolveResult {
   /** Ops with solved coordinates written back (clones; unchanged unless the solve was clean). */
   ops: EditOp[];
   report: SketchSolveReport;
-  /** Constraints skipped because their op/slot is outside Phase-1 geometry. */
+  /** Constraints skipped because their op/slot is unsupported in this build. */
   skipped: Array<{ index: number; reason: string }>;
 }
 
@@ -72,12 +92,185 @@ interface PointBuild {
   z: number;
   fixed: boolean;
   opIndex: number;
+  field: "start" | "end" | "position" | "center";
+  /** Synthetic arc endpoints are written through the arc's angle fields, not a point field. */
+  synthetic?: { arcOp: number; which: "start" | "end" };
+}
+
+interface ArcBuild {
+  opIndex: number;
+  centerKey: string;
+  startKey: string;
+  endKey: string;
+  radius: number;
+  radiusFixed: boolean;
+  normal: Vec3;
+  xAxis: Vec3;
+  yAxis: Vec3;
+  startAngleDeg: number;
+  endAngleDeg: number;
+}
+
+interface CircleBuild {
+  opIndex: number;
+  centerKey: string;
+  radius: number;
+  radiusFixed: boolean;
+}
+
+interface PlaneFrame {
+  origin: Vec3;
+  u: Vec3;
+  v: Vec3;
+  normal: Vec3;
+  mode: "xy" | "plane";
+}
+
+type CurveKind = "line" | "circle" | "arc";
+interface ResolvedCurve {
+  op: number;
+  kind: CurveKind;
+}
+
+const sub3 = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const dot3 = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross3 = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const len3 = (a: Vec3): number => Math.hypot(a[0], a[1], a[2]);
+const scale3 = (a: Vec3, s: number): Vec3 => [a[0] * s, a[1] * s, a[2] * s];
+const add3 = (a: Vec3, b: Vec3): Vec3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+const norm3 = (a: Vec3): Vec3 => {
+  const l = len3(a);
+  return l > 0 ? scale3(a, 1 / l) : [0, 0, 0];
+};
+const finiteVec3 = (v: unknown): v is Vec3 =>
+  Array.isArray(v) && v.length === 3 && v.every((n) => typeof n === "number" && Number.isFinite(n));
+const to2 = (frame: PlaneFrame, p: Vec3): { x: number; y: number } => {
+  const d = sub3(p, frame.origin);
+  return { x: dot3(d, frame.u), y: dot3(d, frame.v) };
+};
+const from2 = (frame: PlaneFrame, x: number, y: number): Vec3 =>
+  add3(frame.origin, add3(scale3(frame.u, x), scale3(frame.v, y)));
+
+/** Exact port of OCCT gp_Ax2(P, N)'s default XDirection (gp_Ax2.cxx V7_4_0), so addArc's angle conventions round-trip. */
+function gpAx2Basis(normalRaw: Vec3): { normal: Vec3; xAxis: Vec3; yAxis: Vec3 } {
+  const normal = norm3(normalRaw);
+  const A = normal[0], B = normal[1], C = normal[2];
+  const Aabs = Math.abs(A), Babs = Math.abs(B), Cabs = Math.abs(C);
+  let d: Vec3;
+  if (Babs <= Aabs && Babs <= Cabs) {
+    d = Aabs > Cabs ? [-C, 0, A] : [C, 0, -A];
+  } else if (Aabs <= Babs && Aabs <= Cabs) {
+    d = Babs > Cabs ? [0, -C, B] : [0, C, -B];
+  } else {
+    d = Aabs > Babs ? [-B, A, 0] : [B, -A, 0];
+  }
+  const xAxis = norm3(d);
+  const yAxis = norm3(cross3(normal, xAxis));
+  return { normal, xAxis, yAxis };
+}
+
+/** Fits a plane through the referenced points / curve normals, or returns an error reason. */
+function derivePlaneFrame(points: readonly PointBuild[], normals: readonly Vec3[]): { frame: PlaneFrame } | { error: string } {
+  const first = points[0];
+  const firstPt: Vec3 = [first.x, first.y, first.z];
+  let maxPointDist = 0;
+  for (const p of points) maxPointDist = Math.max(maxPointDist, len3(sub3([p.x, p.y, p.z], firstPt)));
+  const planeTol = 1e-6 * Math.max(1, maxPointDist);
+
+  if (normals.length > 0) {
+    const n0 = norm3(normals[0]);
+    for (const n of normals.slice(1)) {
+      if (Math.abs(dot3(n0, norm3(n))) < 1 - 1e-6) {
+        return { error: "referenced circles/arcs do not share one sketch plane (their normals differ)" };
+      }
+    }
+    const zParallel = Math.abs(n0[2]) > 1 - 1e-9;
+    if (zParallel) {
+      for (const p of points) {
+        if (Math.abs(p.z - first.z) > planeTol) {
+          return { error: "referenced points are not coplanar with the sketch plane" };
+        }
+      }
+      return { frame: { origin: [0, 0, first.z], u: [1, 0, 0], v: [0, 1, 0], normal: [0, 0, 1], mode: "xy" } };
+    }
+    // Canonical plane-local axes: u = world +X projected onto the plane (world +Y when normal ∥ X), v = n × u.
+    let u = sub3([1, 0, 0], scale3(n0, dot3([1, 0, 0], n0)));
+    if (len3(u) < 1e-6) u = sub3([0, 1, 0], scale3(n0, dot3([0, 1, 0], n0)));
+    u = norm3(u);
+    let v = norm3(cross3(n0, u));
+    let normal = n0;
+    if (v[2] < -1e-9 || (Math.abs(v[2]) <= 1e-9 && normal[2] < 0)) {
+      normal = scale3(normal, -1);
+      v = scale3(v, -1);
+    }
+    for (const p of points) {
+      if (Math.abs(dot3(sub3([p.x, p.y, p.z], firstPt), normal)) > planeTol) {
+        return { error: "referenced points are not coplanar — plane-local solving needs one flat sketch plane" };
+      }
+    }
+    return { frame: { origin: firstPt, u, v, normal, mode: "plane" } };
+  }
+
+  const sameZ = points.every((p) => Math.abs(p.z - first.z) <= 1e-6);
+  if (sameZ) {
+    return { frame: { origin: [0, 0, first.z], u: [1, 0, 0], v: [0, 1, 0], normal: [0, 0, 1], mode: "xy" } };
+  }
+  // Farthest point from p0 gives a stable baseline; a third point farthest from that line gives the normal.
+  let p1: Vec3 | null = null;
+  let maxD = 0;
+  for (const p of points.slice(1)) {
+    const q: Vec3 = [p.x, p.y, p.z];
+    const d = len3(sub3(q, firstPt));
+    if (d > maxD) {
+      maxD = d;
+      p1 = q;
+    }
+  }
+  if (!p1 || maxD <= 1e-9) return { error: "referenced points are coincident — cannot determine a sketch plane" };
+  const dir1 = norm3(sub3(p1, firstPt));
+  let normal = [0, 0, 0] as Vec3;
+  let bestDist = 0;
+  for (const p of points.slice(1)) {
+    const q: Vec3 = [p.x, p.y, p.z];
+    const d = sub3(q, firstPt);
+    const off = sub3(d, scale3(dir1, dot3(d, dir1)));
+    const l = len3(off);
+    if (l > bestDist) {
+      bestDist = l;
+      normal = norm3(cross3(dir1, d));
+    }
+  }
+  if (!(bestDist > 1e-9)) return { error: "referenced points are collinear — cannot determine a sketch plane" };
+  for (const p of points) {
+    const q: Vec3 = [p.x, p.y, p.z];
+    if (Math.abs(dot3(sub3(q, firstPt), normal)) > planeTol) {
+      return { error: "referenced points are not coplanar — plane-local solving needs one flat sketch plane" };
+    }
+  }
+  // Local u is world +X projected onto the plane (world +Y when the plane is
+  // normal to X); v = n x u. Canonicalise the normal's sign from the point
+  // order so v points toward world +Z where possible, giving one stable
+  // plane-local horizontal/vertical frame for a sketch rather than one that
+  // flips with the first three points' winding.
+  let u = sub3([1, 0, 0], scale3(normal, dot3([1, 0, 0], normal)));
+  if (len3(u) < 1e-6) u = sub3([0, 1, 0], scale3(normal, dot3([0, 1, 0], normal)));
+  u = norm3(u);
+  let v = norm3(cross3(normal, u));
+  if (v[2] < -1e-9 || (Math.abs(v[2]) <= 1e-9 && normal[2] < 0)) {
+    normal = scale3(normal, -1);
+    v = scale3(v, -1);
+  }
+  return { frame: { origin: firstPt, u, v, normal, mode: "plane" } };
 }
 
 function exprBound(op: EditOp, field: string): boolean[] {
   const e = (op as { exprs?: Record<string, string> }).exprs;
   if (!e) return [false, false, false];
   return [0, 1, 2].map((i) => e[`${field}[${i}]`] !== undefined);
+}
+function scalarExprBound(op: EditOp, field: string): boolean {
+  const e = (op as { exprs?: Record<string, string> }).exprs;
+  return !!e && e[field] !== undefined;
 }
 
 const emptyReport = (status: number, solveMs = 0): SketchSolveReport => ({
@@ -87,53 +280,213 @@ const emptyReport = (status: number, solveMs = 0): SketchSolveReport => ({
 export async function solveSketch(input: {
   ops: readonly EditOp[];
   constraints: readonly SketchConstraint[];
+  drag?: SketchDragRequest;
 }): Promise<SketchSolveResult> {
-  const { ops, constraints } = input;
-  const skipped: Array<{ index: number; reason: string }> = [];
+  const { ops, constraints, drag } = input;
+  const skipMap = new Map<number, string>();
+  const skip = (index: number, reason: string): void => {
+    if (index >= 0 && !skipMap.has(index)) skipMap.set(index, reason);
+  };
+  const skippedList = (): Array<{ index: number; reason: string }> =>
+    [...skipMap.entries()].sort((a, b) => a[0] - b[0]).map(([index, reason]) => ({ index, reason }));
+
   const points = new Map<string, PointBuild>();
   const lines = new Map<number, { a: string; b: string }>();
+  const circles = new Map<number, CircleBuild>();
+  const arcs = new Map<number, ArcBuild>();
+  const normals: Vec3[] = [];
   const fixedKeys = new Set<string>();
 
-  const pointKeyFor = (ref: SketchPointRef, constraintIndex: number): string | null => {
-    const op = ops[ref.op];
-    if (!op || !pointSlotOf(op, ref.at)) {
-      skipped.push({ index: constraintIndex, reason: `op${ref.op} (${op?.op ?? "missing"}) has no "${ref.at}" point` });
-      return null;
-    }
-    const key = `${ref.op}:${ref.at}`;
+  const cloneOps = (): EditOp[] => ops.map((o) => ({ ...o })) as EditOp[];
+
+  const createPoint = (
+    opIndex: number,
+    field: PointBuild["field"],
+    key: string,
+    vec: Vec3,
+    frozen: boolean,
+    synthetic?: PointBuild["synthetic"]
+  ): string => {
     if (!points.has(key)) {
-      const vec: Vec3 = ref.at === "position" ? (op as { position: Vec3 }).position
-        : ref.at === "start" ? (op as { start: Vec3 }).start
-        : (op as { end: Vec3 }).end;
-      const bound = exprBound(op, ref.at);
       points.set(key, {
         id: `p${points.size}`,
         x: vec[0], y: vec[1], z: vec[2],
-        fixed: bound[0] || bound[1],
-        opIndex: ref.op,
+        fixed: frozen,
+        opIndex,
+        field,
+        ...(synthetic ? { synthetic } : {}),
       });
     }
     return key;
   };
-  const lineEntryFor = (ref: SketchLineRef, constraintIndex: number): { a: string; b: string } | null => {
-    if (lines.has(ref.op)) return lines.get(ref.op)!;
-    const op = ops[ref.op];
+
+  const ensureLine = (opIndex: number, constraintIndex: number): { a: string; b: string } | null => {
+    if (lines.has(opIndex)) return lines.get(opIndex)!;
+    const op = ops[opIndex] as AnyObj;
     if (!op || op.op !== "addLine") {
-      skipped.push({ index: constraintIndex, reason: `op${ref.op} (${op?.op ?? "missing"}) is not an addLine` });
+      skip(constraintIndex, `op${opIndex} (${op?.op ?? "missing"}) is not an addLine`);
       return null;
     }
-    const a = pointKeyFor({ op: ref.op, at: "start" }, constraintIndex);
-    const b = pointKeyFor({ op: ref.op, at: "end" }, constraintIndex);
-    if (!a || !b) return null;
+    const startVec = op.start as Vec3;
+    const endVec = op.end as Vec3;
+    if (!finiteVec3(startVec) || !finiteVec3(endVec)) {
+      skip(constraintIndex, `op${opIndex} addLine has no finite start/end coordinates`);
+      return null;
+    }
+    const bStart = exprBound(op, "start");
+    const bEnd = exprBound(op, "end");
+    const a = createPoint(opIndex, "start", `${opIndex}:start`, startVec, bStart[0] || bStart[1] || bStart[2]);
+    const b = createPoint(opIndex, "end", `${opIndex}:end`, endVec, bEnd[0] || bEnd[1] || bEnd[2]);
     const entry = { a, b };
-    lines.set(ref.op, entry);
+    lines.set(opIndex, entry);
     return entry;
   };
 
-  // Pass 1 — collect every referenced point/line (and `fixed` marks) BEFORE
-  // pushing primitives: constraint building must not discover new points.
+  const ensureCenter = (opIndex: number, op: AnyObj, constraintIndex: number, label: string): string | null => {
+    const center = op.center as Vec3;
+    if (!finiteVec3(center)) {
+      skip(constraintIndex, `op${opIndex} ${label} has no resolved finite center`);
+      return null;
+    }
+    const b = exprBound(op, "center");
+    return createPoint(opIndex, "center", `${opIndex}:center`, center, b[0] || b[1] || b[2]);
+  };
+
+  const ensureCircle = (opIndex: number, constraintIndex: number): boolean => {
+    if (circles.has(opIndex)) return true;
+    const op = ops[opIndex] as AnyObj;
+    if (!op || op.op !== "addCircleProfile") {
+      skip(constraintIndex, `op${opIndex} (${op?.op ?? "missing"}) is not an addCircleProfile`);
+      return false;
+    }
+    const radius = op.radius;
+    if (typeof radius !== "number" || !Number.isFinite(radius) || radius <= 0) {
+      skip(constraintIndex, `op${opIndex} addCircleProfile has no positive finite radius`);
+      return false;
+    }
+    const centerKey = ensureCenter(opIndex, op, constraintIndex, "addCircleProfile");
+    if (!centerKey) return false;
+    if (finiteVec3(op.normal) && len3(op.normal) > 1e-12) normals.push(norm3(op.normal));
+    circles.set(opIndex, { opIndex, centerKey, radius, radiusFixed: scalarExprBound(op, "radius") });
+    return true;
+  };
+
+  const ensureArc = (opIndex: number, constraintIndex: number): boolean => {
+    if (arcs.has(opIndex)) return true;
+    const op = ops[opIndex] as AnyObj;
+    if (!op || op.op !== "addArc") {
+      skip(constraintIndex, `op${opIndex} (${op?.op ?? "missing"}) is not an addArc`);
+      return false;
+    }
+    const radius = op.radius;
+    const startDeg = op.startAngleDeg;
+    const endDeg = op.endAngleDeg;
+    if (typeof radius !== "number" || !Number.isFinite(radius) || radius <= 0) {
+      skip(constraintIndex, `op${opIndex} addArc has no positive finite radius`);
+      return false;
+    }
+    if (typeof startDeg !== "number" || !Number.isFinite(startDeg) || typeof endDeg !== "number" || !Number.isFinite(endDeg)) {
+      skip(constraintIndex, `op${opIndex} addArc has no finite startAngleDeg/endAngleDeg`);
+      return false;
+    }
+    if (!finiteVec3(op.normal) || len3(op.normal) <= 1e-12) {
+      skip(constraintIndex, `op${opIndex} addArc has no finite non-zero normal`);
+      return false;
+    }
+    if (scalarExprBound(op, "startAngleDeg") || scalarExprBound(op, "endAngleDeg")) {
+      skip(constraintIndex, `op${opIndex} addArc angle expressions are not supported by the sketch solver`);
+      return false;
+    }
+    const centerKey = ensureCenter(opIndex, op, constraintIndex, "addArc");
+    if (!centerKey) return false;
+    const center = (op.center as Vec3);
+    const basis = gpAx2Basis(op.normal as Vec3);
+    const pointAt = (deg: number): Vec3 => {
+      const a = (deg * Math.PI) / 180;
+      return add3(center, add3(scale3(basis.xAxis, radius * Math.cos(a)), scale3(basis.yAxis, radius * Math.sin(a))));
+    };
+    const startKey = createPoint(opIndex, "start", `${opIndex}:start`, pointAt(startDeg), false, { arcOp: opIndex, which: "start" });
+    const endKey = createPoint(opIndex, "end", `${opIndex}:end`, pointAt(endDeg), false, { arcOp: opIndex, which: "end" });
+    normals.push(basis.normal);
+    arcs.set(opIndex, {
+      opIndex,
+      centerKey,
+      startKey,
+      endKey,
+      radius,
+      radiusFixed: scalarExprBound(op, "radius"),
+      normal: basis.normal,
+      xAxis: basis.xAxis,
+      yAxis: basis.yAxis,
+      startAngleDeg: startDeg,
+      endAngleDeg: endDeg,
+    });
+    return true;
+  };
+
+  const pointKeyFor = (ref: SketchPointRef, constraintIndex: number): string | null => {
+    const op = ops[ref.op] as AnyObj;
+    if (!op || !pointSlotOf(op as EditOp, ref.at)) {
+      skip(constraintIndex, `op${ref.op} (${op?.op ?? "missing"}) has no "${ref.at}" point`);
+      return null;
+    }
+    const key = `${ref.op}:${ref.at}`;
+    if (op.op === "addLine") {
+      return ensureLine(ref.op, constraintIndex) ? key : null;
+    }
+    if (op.op === "addPoint") {
+      const vec = op.position as Vec3;
+      if (!finiteVec3(vec)) {
+        skip(constraintIndex, `op${ref.op} addPoint has no finite position`);
+        return null;
+      }
+      const b = exprBound(op, "position");
+      return createPoint(ref.op, "position", key, vec, b[0] || b[1] || b[2]);
+    }
+    if (op.op === "addCircleProfile") {
+      if (!ensureCircle(ref.op, constraintIndex)) return null;
+      return points.has(key) ? key : null;
+    }
+    if (op.op === "addArc") {
+      if (!ensureArc(ref.op, constraintIndex)) return null;
+      return points.has(key) ? key : null;
+    }
+    return null;
+  };
+
+  const resolveCurve = (ref: { op: number }, constraintIndex: number): ResolvedCurve | null => {
+    const op = ops[ref.op] as AnyObj;
+    if (!op) {
+      skip(constraintIndex, `op${ref.op} (missing) is not a line, arc or circle`);
+      return null;
+    }
+    if (op.op === "addLine") {
+      return ensureLine(ref.op, constraintIndex) ? { op: ref.op, kind: "line" } : null;
+    }
+    if (op.op === "addCircleProfile") {
+      return ensureCircle(ref.op, constraintIndex) ? { op: ref.op, kind: "circle" } : null;
+    }
+    if (op.op === "addArc") {
+      return ensureArc(ref.op, constraintIndex) ? { op: ref.op, kind: "arc" } : null;
+    }
+    skip(constraintIndex, `op${ref.op} (${op.op}) is not a line, arc or circle`);
+    return null;
+  };
+
+  const lineEntryFor = (ref: { op: number }, constraintIndex: number): { a: string; b: string } | null => {
+    const op = ops[ref.op] as AnyObj;
+    if (!op || op.op !== "addLine") {
+      skip(constraintIndex, `op${ref.op} (${op?.op ?? "missing"}) is not an addLine`);
+      return null;
+    }
+    return ensureLine(ref.op, constraintIndex);
+  };
+
+  // Pass 1 — collect every referenced point/line/curve (and `fixed` marks)
+  // BEFORE pushing primitives: constraint building must not discover new points.
   interface Resolved {
     a?: string; b?: string; line?: number; lineB?: number; value?: number;
+    curve?: ResolvedCurve; curveA?: ResolvedCurve; curveB?: ResolvedCurve;
   }
   const resolved: Resolved[] = constraints.map((c, i): Resolved => {
     switch (c.kind) {
@@ -157,10 +510,37 @@ export async function solveSketch(input: {
         const l = lineEntryFor(c.line, i);
         return l ? { line: c.line.op } : {};
       }
-      case "equalLength": {
+      case "equalLength":
+      case "parallel":
+      case "perpendicular":
+      case "angle": {
         const la = lineEntryFor(c.a, i);
         const lb = lineEntryFor(c.b, i);
-        return { line: la ? c.a.op : undefined, lineB: lb ? c.b.op : undefined };
+        return {
+          line: la ? c.a.op : undefined,
+          lineB: lb ? c.b.op : undefined,
+          value: "value" in c ? c.value : undefined,
+        };
+      }
+      case "pointOnLine": {
+        const a = pointKeyFor(c.point, i) ?? undefined;
+        const l = lineEntryFor(c.line, i);
+        return { a, line: l ? c.line.op : undefined };
+      }
+      case "radius": {
+        const curve = resolveCurve(c.entity, i) ?? undefined;
+        return { curve, value: c.value };
+      }
+      case "equalRadius":
+      case "tangent": {
+        const curveA = resolveCurve(c.a, i) ?? undefined;
+        const curveB = resolveCurve(c.b, i) ?? undefined;
+        return { curveA, curveB };
+      }
+      case "pointOnCircle": {
+        const a = pointKeyFor(c.point, i) ?? undefined;
+        const curve = resolveCurve(c.curve, i) ?? undefined;
+        return { a, curve };
       }
     }
   });
@@ -168,38 +548,150 @@ export async function solveSketch(input: {
   if (points.size === 0) {
     return {
       supported: false,
-      reason: "no sketched geometry: constraints reference no addLine/addPoint point",
-      ops: ops.map((o) => ({ ...o })),
+      reason: "no sketched geometry: constraints reference no addLine/addPoint/addArc/addCircleProfile point",
+      ops: cloneOps(),
       report: emptyReport(3),
-      skipped,
+      skipped: skippedList(),
     };
   }
 
-  // Planarity gate (Phase 1: XY sketches only).
-  let z0: number | null = null;
-  for (const p of points.values()) {
-    if (z0 === null) z0 = p.z;
-    else if (Math.abs(p.z - z0) > 1e-6) {
+  let dragKey: string | null = null;
+  let dragLocal: { x: number; y: number } | null = null;
+
+  // Planarity gate: shared-Z sketches keep the world XY frame; tilted
+  // coplanar sketches get a derived plane-local frame; non-coplanar or
+  // collinear points/curves are refused with a reason.
+  const solved = derivePlaneFrame([...points.values()], normals);
+  if ("error" in solved) {
+    return {
+      supported: false,
+      reason: solved.error,
+      ops: cloneOps(),
+      report: emptyReport(2),
+      skipped: skippedList(),
+    };
+  }
+  const frame = solved.frame;
+
+  if (drag) {
+    if (!drag.at || typeof drag.at.op !== "number" || !Number.isInteger(drag.at.op) || drag.at.op < 0 || !finiteVec3(drag.target)) {
       return {
         supported: false,
-        reason: `referenced points are not coplanar in XY (z ${z0} vs ${p.z}) — plane-local sketch solving is not in Phase 1`,
-        ops: ops.map((o) => ({ ...o })),
-        report: emptyReport(2),
-        skipped,
+        reason: "drag must be {at: {op, at}, target: [x,y,z]} with a finite target vector",
+        ops: cloneOps(),
+        report: emptyReport(3),
+        skipped: skippedList(),
       };
     }
+    const key = pointKeyFor(drag.at, -1);
+    if (!key) {
+      return {
+        supported: false,
+        reason: `drag point op${drag.at.op}.${drag.at.at} does not resolve to a sketch point`,
+        ops: cloneOps(),
+        report: emptyReport(3),
+        skipped: skippedList(),
+      };
+    }
+    const point = points.get(key)!;
+    if (fixedKeys.has(key)) {
+      return {
+        supported: false,
+        reason: `drag point op${drag.at.op}.${drag.at.at} is marked fixed; remove the fixed constraint first`,
+        ops: cloneOps(),
+        report: emptyReport(3),
+        skipped: skippedList(),
+      };
+    }
+    if (!point.synthetic) {
+      const bound = exprBound(ops[point.opIndex], point.field);
+      if (bound[0] || bound[1] || bound[2]) {
+        return {
+          supported: false,
+          reason: `drag point op${drag.at.op}.${drag.at.at} is expression-bound; change the expression/variable instead`,
+          ops: cloneOps(),
+          report: emptyReport(3),
+          skipped: skippedList(),
+        };
+      }
+    }
+    dragKey = key;
+    dragLocal = to2(frame, drag.target);
   }
 
   // Pass 2 — primitives, then constraints (ids `c<index>` map back to list indices).
   const prims: AnyObj[] = [];
+  const localPoint = (p: PointBuild): { x: number; y: number } => {
+    const l = to2(frame, [p.x, p.y, p.z]);
+    return l;
+  };
   for (const [key, p] of points) {
-    prims.push({ id: p.id, type: "point", x: p.x, y: p.y, fixed: p.fixed || fixedKeys.has(key) });
+    const local = localPoint(p);
+    prims.push({
+      id: p.id,
+      type: "point",
+      x: local.x,
+      y: local.y,
+      fixed: p.fixed || fixedKeys.has(key),
+    });
   }
   for (const [opIndex, l] of lines) {
     prims.push({ id: `l${opIndex}`, type: "line", p1_id: points.get(l.a)!.id, p2_id: points.get(l.b)!.id });
   }
+  for (const [opIndex, c] of circles) {
+    prims.push({ id: `c${opIndex}`, type: "circle", c_id: points.get(c.centerKey)!.id, radius: c.radius });
+    if (c.radiusFixed) {
+      prims.push({ id: `fix_r${opIndex}`, type: "circle_radius", c_id: `c${opIndex}`, radius: c.radius });
+    }
+  }
+  for (const [opIndex, a] of arcs) {
+    const centerP = points.get(a.centerKey)!;
+    const startP = points.get(a.startKey)!;
+    const endP = points.get(a.endKey)!;
+    const c2 = to2(frame, [centerP.x, centerP.y, centerP.z]);
+    const s2 = to2(frame, [startP.x, startP.y, startP.z]);
+    const e2 = to2(frame, [endP.x, endP.y, endP.z]);
+    const startAngle = Math.atan2(s2.y - c2.y, s2.x - c2.x);
+    const endAngle = Math.atan2(e2.y - c2.y, e2.x - c2.x);
+    prims.push({
+      id: `a${opIndex}`,
+      type: "arc",
+      c_id: centerP.id,
+      start_id: startP.id,
+      end_id: endP.id,
+      radius: a.radius,
+      start_angle: startAngle,
+      end_angle: endAngle,
+    });
+    prims.push({ id: `rules_a${opIndex}`, type: "arc_rules", a_id: `a${opIndex}` });
+    if (a.radiusFixed) {
+      prims.push({ id: `fix_r${opIndex}`, type: "arc_radius", a_id: `a${opIndex}`, radius: a.radius });
+    }
+  }
+
   const constraintIdToIndex = new Map<string, number>();
   const pid = (key: string | undefined): string => points.get(key!)!.id;
+  const tangentPrim = (id: string, ca: ResolvedCurve, cb: ResolvedCurve): AnyObj | null => {
+    const a = ca.kind, b = cb.kind;
+    if (a === "line" && b === "circle") return { id, type: "tangent_lc", l_id: `l${ca.op}`, c_id: `c${cb.op}` };
+    if (a === "circle" && b === "line") return { id, type: "tangent_lc", l_id: `l${cb.op}`, c_id: `c${ca.op}` };
+    if (a === "line" && b === "arc") return { id, type: "tangent_la", l_id: `l${ca.op}`, a_id: `a${cb.op}` };
+    if (a === "arc" && b === "line") return { id, type: "tangent_la", l_id: `l${cb.op}`, a_id: `a${ca.op}` };
+    if (a === "circle" && b === "circle") return { id, type: "tangent_cc", c1_id: `c${ca.op}`, c2_id: `c${cb.op}` };
+    if (a === "circle" && b === "arc") return { id, type: "tangent_ca", c_id: `c${ca.op}`, a_id: `a${cb.op}` };
+    if (a === "arc" && b === "circle") return { id, type: "tangent_ca", c_id: `c${cb.op}`, a_id: `a${ca.op}` };
+    if (a === "arc" && b === "arc") return { id, type: "tangent_aa", a1_id: `a${ca.op}`, a2_id: `a${cb.op}` };
+    return null;
+  };
+  const equalRadiusPrim = (id: string, ca: ResolvedCurve, cb: ResolvedCurve): AnyObj | null => {
+    const a = ca.kind, b = cb.kind;
+    if (a === "circle" && b === "circle") return { id, type: "equal_radius_cc", c1_id: `c${ca.op}`, c2_id: `c${cb.op}` };
+    if (a === "arc" && b === "arc") return { id, type: "equal_radius_aa", a1_id: `a${ca.op}`, a2_id: `a${cb.op}` };
+    if (a === "circle" && b === "arc") return { id, type: "equal_radius_ca", c1_id: `c${ca.op}`, a2_id: `a${cb.op}` };
+    if (a === "arc" && b === "circle") return { id, type: "equal_radius_ca", c1_id: `c${cb.op}`, a2_id: `a${ca.op}` };
+    return null;
+  };
+
   constraints.forEach((c, i) => {
     if (c.kind === "fixed") return;
     const r = resolved[i];
@@ -233,12 +725,52 @@ export async function solveSketch(input: {
       case "equalLength":
         if (r.line !== undefined && r.lineB !== undefined) prim = { id, type: "equal_length", l1_id: `l${r.line}`, l2_id: `l${r.lineB}` };
         break;
+      case "parallel":
+        if (r.line !== undefined && r.lineB !== undefined) prim = { id, type: "parallel", l1_id: `l${r.line}`, l2_id: `l${r.lineB}` };
+        break;
+      case "perpendicular":
+        if (r.line !== undefined && r.lineB !== undefined) prim = { id, type: "perpendicular_ll", l1_id: `l${r.line}`, l2_id: `l${r.lineB}` };
+        break;
+      case "angle":
+        if (r.line !== undefined && r.lineB !== undefined) prim = { id, type: "l2l_angle_ll", l1_id: `l${r.line}`, l2_id: `l${r.lineB}`, angle: (r.value ?? 0) * Math.PI / 180 };
+        break;
+      case "pointOnLine":
+        if (r.a && r.line !== undefined) prim = { id, type: "point_on_line_pl", p_id: pid(r.a), l_id: `l${r.line}` };
+        break;
+      case "radius":
+        if (r.curve?.kind === "circle") prim = { id, type: "circle_radius", c_id: `c${r.curve.op}`, radius: r.value };
+        else if (r.curve?.kind === "arc") prim = { id, type: "arc_radius", a_id: `a${r.curve.op}`, radius: r.value };
+        else if (r.curve) skip(i, `radius needs an arc or circle, got addLine op${r.curve.op}`);
+        break;
+      case "equalRadius":
+        if (r.curveA && r.curveB) {
+          prim = equalRadiusPrim(id, r.curveA, r.curveB);
+          if (!prim) skip(i, "equalRadius needs two arcs/circles");
+        }
+        break;
+      case "tangent":
+        if (r.curveA && r.curveB) {
+          prim = tangentPrim(id, r.curveA, r.curveB);
+          if (!prim) skip(i, "tangent needs at least one arc or circle");
+        }
+        break;
+      case "pointOnCircle":
+        if (r.a && r.curve?.kind === "circle") prim = { id, type: "point_on_circle", p_id: pid(r.a), c_id: `c${r.curve.op}` };
+        else if (r.a && r.curve?.kind === "arc") prim = { id, type: "point_on_arc", p_id: pid(r.a), a_id: `a${r.curve.op}` };
+        else if (r.curve) skip(i, `pointOnCircle needs an arc or circle, got addLine op${r.curve.op}`);
+        break;
     }
     if (prim) {
       prims.push(prim);
       constraintIdToIndex.set(id, i);
     }
   });
+
+  if (dragKey && dragLocal) {
+    const p = points.get(dragKey)!;
+    prims.push({ id: "drag_x", type: "coordinate_x", p_id: p.id, x: dragLocal.x });
+    prims.push({ id: "drag_y", type: "coordinate_y", p_id: p.id, y: dragLocal.y });
+  }
 
   const wrapper = await getWrapper();
   wrapper.clear_data();
@@ -257,34 +789,76 @@ export async function solveSketch(input: {
   }
   const mapIds = (ids: string[]): number[] =>
     ids.map((cid) => constraintIdToIndex.get(cid)).filter((v): v is number => v !== undefined).sort((x, y) => x - y);
+  const rawConflicts = (wrapper.get_gcs_conflicting_constraints() ?? []) as string[];
+  const dragConflict = !!dragKey && rawConflicts.some((cid) => cid === "drag_x" || cid === "drag_y");
+  const rawStatus = Number(status);
   const report: SketchSolveReport = {
-    status: Number(status),
+    status: dragConflict && (rawStatus === 0 || rawStatus === 1) ? 2 : rawStatus,
     dof,
     fullyConstrained: dof === 0,
-    conflicts: mapIds(wrapper.get_gcs_conflicting_constraints() ?? []),
+    planeMode: frame.mode,
+    conflicts: mapIds(rawConflicts),
     redundant: mapIds(wrapper.get_gcs_redundant_constraints() ?? []),
     partiallyRedundant: mapIds(wrapper.get_gcs_partially_redundant_constraints() ?? []),
     solveMs,
   };
 
-  const outOps = ops.map((o) => ({ ...o })) as EditOp[];
+  const outOps = cloneOps();
   // Write back only on a clean solve; a conflict/failure leaves numbers as-is.
   if ((report.status === 0 || report.status === 1) && report.conflicts.length === 0) {
     wrapper.apply_solution();
     const solvedAfter = wrapper.sketch_index.get_primitives() as AnyObj[];
-    const byId = new Map<string, AnyObj>(solvedAfter.filter((p) => p.type === "point").map((p) => [p.id, p]));
-    for (const [key, p] of points) {
-      const solved = byId.get(p.id) ?? solvedById.get(p.id);
-      if (!solved) continue;
-      const field = key.split(":")[1] as SketchPointRef["at"];
+    const solvedPoints = new Map<string, AnyObj>(solvedAfter.filter((p) => p.type === "point").map((p) => [p.id, p]));
+    const solvedCircles = new Map<string, AnyObj>(solvedAfter.filter((p) => p.type === "circle").map((p) => [p.id, p]));
+    const solvedArcs = new Map<string, AnyObj>(solvedAfter.filter((p) => p.type === "arc").map((p) => [p.id, p]));
+
+    for (const p of points.values()) {
+      if (p.synthetic) continue;
+      const s = solvedPoints.get(p.id) ?? solvedById.get(p.id);
+      if (!s) continue;
+      const field = p.field;
       const op = outOps[p.opIndex] as AnyObj;
       const bound = exprBound(ops[p.opIndex], field);
-      const cur = [...op[field]] as Vec3;
-      if (!bound[0]) cur[0] = solved.x;
-      if (!bound[1]) cur[1] = solved.y;
+      const cur = [...(op[field] as Vec3)] as Vec3;
+      if (frame.mode === "xy") {
+        if (!bound[0]) cur[0] = s.x;
+        if (!bound[1]) cur[1] = s.y;
+      } else {
+        const world = from2(frame, s.x, s.y);
+        if (!bound[0]) cur[0] = world[0];
+        if (!bound[1]) cur[1] = world[1];
+        if (!bound[2]) cur[2] = world[2];
+      }
       op[field] = cur;
+    }
+    for (const c of circles.values()) {
+      const sc = solvedCircles.get(`c${c.opIndex}`);
+      if (!sc || c.radiusFixed) continue;
+      const op = outOps[c.opIndex] as AnyObj;
+      op.radius = Math.abs(sc.radius);
+    }
+    const normalizeDeg = (deg: number): number => ((deg % 360) + 360) % 360;
+    for (const a of arcs.values()) {
+      const op = outOps[a.opIndex] as AnyObj;
+      const centerP = points.get(a.centerKey)!;
+      const startP = points.get(a.startKey)!;
+      const endP = points.get(a.endKey)!;
+      const sc = solvedPoints.get(centerP.id);
+      const ss = solvedPoints.get(startP.id);
+      const se = solvedPoints.get(endP.id);
+      const solvedArc = solvedArcs.get(`a${a.opIndex}`);
+      if (!sc || !ss || !se) continue;
+      if (!a.radiusFixed && solvedArc) op.radius = Math.abs(solvedArc.radius);
+      const angleOf = (s: AnyObj): number => {
+        const dx = s.x - sc.x;
+        const dy = s.y - sc.y;
+        const worldVec = add3(scale3(frame.u, dx), scale3(frame.v, dy));
+        return (Math.atan2(dot3(worldVec, a.yAxis), dot3(worldVec, a.xAxis)) * 180) / Math.PI;
+      };
+      op.startAngleDeg = normalizeDeg(angleOf(ss));
+      op.endAngleDeg = normalizeDeg(angleOf(se));
     }
   }
 
-  return { supported: true, ops: outOps, report, skipped };
+  return { supported: true, ops: outOps, report, skipped: skippedList() };
 }

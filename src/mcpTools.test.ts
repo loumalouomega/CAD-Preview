@@ -4,6 +4,7 @@ import * as os from "os";
 import * as path from "path";
 import { createHash } from "node:crypto";
 import { hashBytes, parseSaveJournal, serializeSaveJournal } from "./saveJournal";
+import { clearPreviewPages, readPreviewPage } from "./mcpAppPreview";
 import { buildSmallFeatureReport } from "./smallFeatures";
 import { summarizeInterfaceReport } from "./interfaces";
 import {
@@ -13,6 +14,7 @@ import {
   loadModel,
   getMassProperties,
   checkBrepHealthTool,
+  rebuildBrepFromSurfaceTool,
   generateBomTool,
   generateHoleTableTool,
   findSmallFeaturesTool,
@@ -41,9 +43,14 @@ import {
   checkToleranceTool,
   checkInterferenceTool,
   checkInterferenceAllTool,
+  checkPoseSweepTool,
+  setNamedPose,
+  deleteNamedPose,
+  recommendedMeshSize,
   resolveSelectorTool,
   synthesizeSelectorTool,
   renderSnapshotTool,
+  showPreviewTool,
   renderOpsPrefixTool,
   screenshotShapeTool,
   hitTestTool,
@@ -542,6 +549,19 @@ const FAKE_REPAIR_RESULT = {
   elementCount: 99,
 };
 
+const FAKE_REBUILD_RESULT = {
+  stepBytes: new TextEncoder().encode("ISO-10303-21;REBUILT"),
+  report: {
+    baseline: FAKE_BREP_HEALTH,
+    skinStlBytes: 1234,
+    repair: { nodeCount: 42, elementCount: 99, stlBytes: 4321 },
+    fit: FAKE_FIT_RESULT.report,
+    rebuilt: { ...FAKE_BREP_HEALTH, valid: true, issues: [], issueCount: 0 },
+    volumeRatioWithinHalfPercent: true,
+    elapsedMs: 2500,
+  },
+};
+
 function fakePipeline(overrides: Partial<Pipeline> = {}): Pipeline {
   return {
     loadBRep: vi.fn(async () => FAKE_BREP_RESULT),
@@ -563,6 +583,7 @@ function fakePipeline(overrides: Partial<Pipeline> = {}): Pipeline {
     exportGeoUnrolled: vi.fn(async () => ({ text: 'Merge "/out.geo_unrolled.xao";\n', xao: new Uint8Array([9]) })),
     computeMassProperties: vi.fn(async () => FAKE_MASS_PROPERTIES),
     checkBrepHealth: vi.fn(async () => FAKE_BREP_HEALTH),
+    rebuildBrepFromSurface: vi.fn(async () => FAKE_REBUILD_RESULT),
     computeBom: vi.fn(async (_ext: string, _bytes: Uint8Array, _format: string, _ops: unknown[], parts: Array<{ name: string; color: string; volumes: string[]; surfaces: string[]; lines: string[]; points: string[] }>) => ({
       rows: parts.map((p) => ({
         name: p.name,
@@ -1371,6 +1392,108 @@ describe("check_brep_health", () => {
     vi.mocked(c.pipeline.checkBrepHealth).mockResolvedValueOnce({ ...FAKE_BREP_HEALTH, issueCount: 500 });
     const result = await checkBrepHealthTool(c, { path: stpModel });
     expect(result.warnings.some((w) => /first 1 of 500/.test(w))).toBe(true);
+  });
+});
+
+describe("rebuild_brep_from_surface", () => {
+  it("refits a B-rep source's edited model, writes the new STEP and spreads the facts", async () => {
+    const c = ctx();
+    await applyEditOps(c, { path: stpModel, ops: [{ op: "addBox", center: [0, 0, 0], size: [1, 1, 1] }] });
+    const outputPath = path.join(dir, "rebuilt.step");
+    const result = await rebuildBrepFromSurfaceTool(c, { path: stpModel, outputPath, refineSegmentation: true, refineTolerance: 0.002, cadTolerance: 0.05, maxDemotionRounds: 2 });
+    const call = vi.mocked(c.pipeline.rebuildBrepFromSurface).mock.lastCall!;
+    expect(call[0]).toBe(dir);
+    expect(call[1]).toBeInstanceOf(Uint8Array);
+    expect(call[2]).toBe("step");
+    expect(call[3]).toHaveLength(1);
+    expect(call[4]).toEqual({ refineSegmentation: true, refineTolerance: 0.002, cadTolerance: 0.05, maxDemotionRounds: 2 });
+    expect(result).toMatchObject({
+      supported: true,
+      written: outputPath,
+      bytes: FAKE_REBUILD_RESULT.stepBytes.byteLength,
+      volumeRatioWithinHalfPercent: true,
+      elapsedMs: 2500,
+    });
+    expect(result.warnings.some((w) => /edited model/.test(w))).toBe(true);
+    expect(await fs.readFile(outputPath, "utf8")).toContain("REBUILT");
+  });
+
+  it("warns about faceted faces and an invalid rebuild, and refuses the source path or a non-STEP target before the kernel", async () => {
+    const c = ctx();
+    vi.mocked(c.pipeline.rebuildBrepFromSurface).mockResolvedValueOnce({
+      stepBytes: new TextEncoder().encode("X"),
+      report: {
+        ...FAKE_REBUILD_RESULT.report,
+        fit: { ...FAKE_FIT_RESULT.report, valid: false, numFacetedFaces: 3, warnings: ["fit warning"] },
+        rebuilt: { ...FAKE_BREP_HEALTH, valid: false, issueCount: 1 },
+      },
+    });
+    const outputPath = path.join(dir, "bad.step");
+    const result = await rebuildBrepFromSurfaceTool(c, { path: stpModel, outputPath });
+    expect(result.warnings.some((w) => /failed OpenCASCADE/.test(w))).toBe(true);
+    expect(result.warnings.some((w) => /3 of 6 rebuilt face/.test(w))).toBe(true);
+    expect(result.warnings).toContain("fit warning");
+
+    await expect(rebuildBrepFromSurfaceTool(c, { path: stpModel, outputPath: path.join(dir, "x.brep") })).rejects.toThrow(/must be a \.step/);
+    await expect(rebuildBrepFromSurfaceTool(c, { path: stpModel, outputPath: stpModel })).rejects.toThrow(/overwrite the CAD source/);
+    expect(c.pipeline.rebuildBrepFromSurface).toHaveBeenCalledTimes(1);
+  });
+
+  it("declines a mesh source without touching the kernel", async () => {
+    const c = ctx();
+    const result = await rebuildBrepFromSurfaceTool(c, { path: stlModel, outputPath: path.join(dir, "r.step") });
+    expect(result.supported).toBe(false);
+    expect(result.warnings[0]).toMatch(/fit_mesh_to_cad/);
+    expect(c.pipeline.rebuildBrepFromSurface).not.toHaveBeenCalled();
+  });
+});
+
+describe("show_preview", () => {
+  beforeEach(() => clearPreviewPages());
+  it("builds a self-contained resource page, links it in _meta, and reports its facts", async () => {
+    const c = ctx();
+    const result = await showPreviewTool(c, { path: stpModel, tessellationQuality: "draft" });
+    const call = vi.mocked(c.pipeline.loadBRep).mock.lastCall!;
+    expect(call[2]).toBe("step");
+    expect(call[4]).toEqual({ linearDeflection: 0.2, angularDeflectionRad: 0.6 });
+    expect(result.supported).toBe(true);
+    expect(result.mode).toBe("resource");
+    expect(result._mcpMeta).toEqual({
+      "ui/resourceUri": result.resourceUri,
+      "cad-preview/preview-data": expect.any(String),
+    });
+    expect(JSON.parse(String(result._mcpMeta!["cad-preview/preview-data"]))).toMatchObject({
+      vertexCount: 4,
+      triangleCount: 1,
+      indexType: "u16",
+    });
+    expect(result.tessellation).toEqual({ quality: "draft", linearDeflection: 0.2, angularDeflectionRad: 0.6, triangleCount: 1 });
+    expect(result.triangleCount).toBe(1);
+    const id = result.resourceUri!.split("/").pop()!;
+    expect(readPreviewPage(id)).toContain('id="preview-data"');
+    expect(result.warnings.some((w) => /not one of/.test(w))).toBe(false);
+  });
+
+  it("warns on an unrecognized quality and falls back to render_snapshot images over the page cap", async () => {
+    const c = ctx();
+    const result = await showPreviewTool(c, { path: stpModel, tessellationQuality: "potato", maxPageBytes: 1024 });
+    expect(result.supported).toBe(true);
+    expect(result.mode).toBe("images");
+    expect(result.images).toHaveLength(4);
+    expect(result.warnings.some((w) => /not one of draft\/standard\/fine/.test(w))).toBe(true);
+    expect(result.warnings.some((w) => /PNG images instead/.test(w))).toBe(true);
+  });
+
+  it("rejects a bad maxPageBytes, declines meshes, and returns supported:false if fallback render is unavailable", async () => {
+    const c = ctx();
+    await expect(showPreviewTool(c, { path: stpModel, maxPageBytes: 10 })).rejects.toThrow(/maxPageBytes/);
+    const mesh = await showPreviewTool(c, { path: stlModel });
+    expect(mesh.supported).toBe(false);
+    expect(mesh.warnings[0]).toMatch(/render_snapshot/);
+    const c2 = ctx(fakePipeline({ renderSnapshot: vi.fn(async () => ({ supported: false, reason: "no browser", images: [] })) }));
+    const fallback = await showPreviewTool(c2, { path: stpModel, maxPageBytes: 1024 });
+    expect(fallback.supported).toBe(false);
+    expect(fallback.warnings.join(" ")).toMatch(/fallback also unavailable/);
   });
 });
 
@@ -5047,6 +5170,26 @@ describe("solve_sketch", () => {
     expect(result.warnings.join(" ")).toMatch(/dryRun/);
     await expect(fs.stat(editsSidecarPath(stpModel))).rejects.toThrow();
   });
+
+  it("forwards a validated drag request and refuses malformed drag shapes before pipeline work", async () => {
+    const spy = vi.fn(async (input: { ops: readonly EditOp[]; constraints: readonly SketchConstraint[]; drag?: import("./sketchSolver").SketchDragRequest }): Promise<import("./sketchSolver").SketchSolveResult> => ({
+      supported: true,
+      ops: [...input.ops],
+      report: { status: 0, dof: 0, fullyConstrained: true, conflicts: [], redundant: [], partiallyRedundant: [], solveMs: 1 },
+      skipped: [],
+    }));
+    const pipeline = fakePipeline({ solveSketch: spy });
+    const ok = await solveSketchTool(ctx(pipeline), {
+      path: stpModel,
+      constraints: oneFixed,
+      drag: { point: { op: 0, at: "end" }, target: [3, 4, 0] },
+    });
+    expect(ok.supported).toBe(true);
+    expect(spy).toHaveBeenCalledWith(expect.objectContaining({ drag: { at: { op: 0, at: "end" }, target: [3, 4, 0] } }));
+    await expect(
+      solveSketchTool(ctx(pipeline), { path: stpModel, constraints: oneFixed, drag: { point: { op: 0, at: "end" }, target: [3, 4] } })
+    ).rejects.toThrow(/drag must be/);
+  });
 });
 
 describe("mesh presets (save/list/apply)", () => {
@@ -6559,6 +6702,290 @@ describe("find_small_features", () => {
     expect((result as { candidates?: unknown[] }).candidates).toHaveLength(1);
     expect((result as { note?: string }).note).toMatch(/geometric proxy/);
     expect(c.pipeline.findSmallFeatures).toHaveBeenCalledWith(dir, expect.any(Uint8Array), "step", [], { sizeMax: 5 });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Kinematic poses on the interference tools + check_pose_sweep
+
+describe("kinematic pose transforms on interference tools", () => {
+  it("check_interference appends rotate then translate ops for this call only and never writes the sidecar", async () => {
+    const c = ctx();
+    const baseOp = { op: "addBox", center: [0, 0, 0], size: [1, 1, 1] };
+    await writeEdits(stpModel, [baseOp as unknown as EditOp], [], 0);
+    await setPart({ path: stpModel, name: "A", volumes: ["solid-0"] });
+    await setPart({ path: stpModel, name: "B", volumes: ["solid-1"] });
+    const result = await checkInterferenceTool(c, {
+      path: stpModel,
+      partA: "A",
+      partB: "B",
+      pose: {
+        A: {
+          rotate: { axisPoint: [0, 0, 0], axisDir: [0, 0, 1], angleDeg: 90 },
+          translate: [5, 0, 0],
+        },
+      },
+    });
+    expect(result.supported).toBe(true);
+    const ops = vi.mocked(c.pipeline.checkInterference).mock.lastCall![3] as EditOp[];
+    expect(ops).toEqual([
+      baseOp,
+      { op: "rotate", targets: ["solid-0"], axisPoint: [0, 0, 0], axisDir: [0, 0, 1], angleDeg: 90 },
+      { op: "translate", targets: ["solid-0"], vec: [5, 0, 0] },
+    ]);
+    expect((await readEdits(stpModel)).ops).toEqual([baseOp]);
+  });
+
+  it("check_interference warns and skips unknown or empty pose Parts, and rejects malformed poses before the kernel", async () => {
+    const c = ctx();
+    await setPart({ path: stpModel, name: "A", volumes: ["solid-0"] });
+    await setPart({ path: stpModel, name: "Empty", volumes: [] });
+    const result = await checkInterferenceTool(c, {
+      path: stpModel,
+      partA: "A",
+      b: ["solid-1"],
+      pose: { Ghost: { translate: [0, 0, 1] }, Empty: { translate: [0, 0, 1] } },
+    });
+    expect(result.warnings.join("\n")).toMatch(/Pose: Part "Ghost" not found/);
+    expect(result.warnings.join("\n")).toMatch(/Pose: Part "Empty" has no assigned solids/);
+    expect(vi.mocked(c.pipeline.checkInterference).mock.lastCall![3]).toEqual([]);
+
+    vi.mocked(c.pipeline.checkInterference).mockClear();
+    await expect(
+      checkInterferenceTool(c, {
+        path: stpModel,
+        a: ["solid-0"],
+        b: ["solid-1"],
+        pose: { A: { rotate: { axisPoint: [0, 0, 0], axisDir: [0, 0, 0], angleDeg: 10 } } },
+      })
+    ).rejects.toThrow(/non-zero/);
+    expect(c.pipeline.checkInterference).not.toHaveBeenCalled();
+  });
+
+  it("check_interference_all applies the pose to every compared operand while keeping names in C(n,2) order", async () => {
+    const c = ctx();
+    await setPart({ path: stpModel, name: "A", volumes: ["solid-0"] });
+    await setPart({ path: stpModel, name: "B", volumes: ["solid-1"] });
+    const result = await checkInterferenceAllTool(c, {
+      path: stpModel,
+      pose: { B: { translate: [0, 0, 2] } },
+    });
+    expect(result.pairs).toHaveLength(1);
+    expect(result.pairs![0]).toMatchObject({ partA: "A", partB: "B" });
+    const ops = vi.mocked(c.pipeline.checkInterferenceAll).mock.lastCall![3] as EditOp[];
+    expect(ops).toEqual([{ op: "translate", targets: ["solid-1"], vec: [0, 0, 2] }]);
+
+    await expect(
+      checkInterferenceAllTool(c, { path: stpModel, pose: { A: { translate: [1, 2] } } })
+    ).rejects.toThrow(/three finite numbers/);
+  });
+
+  it("sweeps a translating Part, posts interpolated ops per pose, and reports the first colliding pose/pair", async () => {
+    const seen: unknown[][] = [];
+    const base = fakePipeline();
+    const pipeline = fakePipeline({
+      checkInterferenceAll: vi.fn(async (_ext: string, _bytes: Uint8Array, _format: string, ops: unknown[], groups: string[][]) => {
+        seen.push(ops);
+        const z = ((ops[ops.length - 1] as { vec?: number[] } | undefined)?.vec ?? [0, 0, 0])[2] ?? 0;
+        const pairs = [
+          {
+            a: groups[0],
+            b: groups[1],
+            hasOverlap: z === 10,
+            overlapVolume: z === 10 ? 4 : 0,
+            unresolvedA: [],
+            unresolvedB: [],
+            unchecked: false,
+          },
+        ];
+        return { pairs, warnings: [], totalPairs: 1, checkedPairs: 1, screenedPairs: 0, uncheckedCount: 0 };
+      }),
+    });
+    void base;
+    const c = ctx(pipeline);
+    await setPart({ path: stpModel, name: "A", volumes: ["solid-0"] });
+    await setPart({ path: stpModel, name: "B", volumes: ["solid-1"] });
+    const result = await checkPoseSweepTool(c, {
+      path: stpModel,
+      movingPart: "B",
+      translate: { from: [0, 0, 0], to: [0, 0, 20] },
+      steps: 3,
+    });
+    expect(seen).toEqual([
+      [{ op: "translate", targets: ["solid-1"], vec: [0, 0, 0] }],
+      [{ op: "translate", targets: ["solid-1"], vec: [0, 0, 10] }],
+      [{ op: "translate", targets: ["solid-1"], vec: [0, 0, 20] }],
+    ]);
+    expect(result).toMatchObject({
+      supported: true,
+      movingPart: "B",
+      poseCount: 3,
+      steps: 3,
+      firstCollision: { index: 1, t: 0.5, parameter: [0, 0, 10], partA: "A", partB: "B", overlapVolume: 4 },
+    });
+    expect(result.poses).toHaveLength(3);
+    expect(result.poses![1]).toMatchObject({ index: 1, t: 0.5, parameter: [0, 0, 10], partial: false });
+    expect(result.poses![1].pairs[0]).toMatchObject({ partA: "A", partB: "B", hasOverlap: true, overlapVolume: 4 });
+    expect(typeof result.elapsedMs).toBe("number");
+  });
+
+  it("sweeps a rotating Part with degree samples and forwards the per-pose budget/clearance options", async () => {
+    const c = ctx();
+    await setPart({ path: stpModel, name: "A", volumes: ["solid-0"] });
+    await setPart({ path: stpModel, name: "B", volumes: ["solid-1"] });
+    const result = await checkPoseSweepTool(c, {
+      path: stpModel,
+      movingPart: "A",
+      rotate: { axisPoint: [0, 0, 0], axisDir: [0, 0, 1], fromDeg: 0, toDeg: 90 },
+      steps: 3,
+      minClearance: 0.5,
+    });
+    expect(result.poses!.map((p) => p.parameter)).toEqual([0, 45, 90]);
+    expect(result.firstCollision).toBeNull();
+    const lastOps = vi.mocked(c.pipeline.checkInterferenceAll).mock.lastCall![3] as EditOp[];
+    expect(lastOps).toEqual([{ op: "rotate", targets: ["solid-0"], axisPoint: [0, 0, 0], axisDir: [0, 0, 1], angleDeg: 90 }]);
+    expect(vi.mocked(c.pipeline.checkInterferenceAll).mock.lastCall![5]).toEqual({
+      maxPairs: undefined,
+      maxBooleans: undefined,
+      minClearance: 0.5,
+    });
+  });
+
+  it("validates movingPart/sweep args and returns supported:false for mesh sources", async () => {
+    const c = ctx();
+    await setPart({ path: stpModel, name: "A", volumes: ["solid-0"] });
+    await setPart({ path: stpModel, name: "B", volumes: ["solid-1"] });
+    await expect(checkPoseSweepTool(c, { path: stpModel, movingPart: "Ghost", translate: { from: [0, 0, 0], to: [0, 0, 1] } })).rejects.toThrow(/was not found/);
+    await expect(checkPoseSweepTool(c, { path: stpModel, movingPart: "A", parts: ["B"], translate: { from: [0, 0, 0], to: [0, 0, 1] } })).rejects.toThrow(/must be among the compared parts/);
+    await expect(
+      checkPoseSweepTool(c, {
+        path: stpModel,
+        movingPart: "A",
+        rotate: { axisPoint: [0, 0, 0], axisDir: [0, 0, 1], fromDeg: 0, toDeg: 90 },
+        translate: { from: [0, 0, 0], to: [0, 0, 1] },
+      })
+    ).rejects.toThrow(/exactly one/);
+    await expect(checkPoseSweepTool(c, { path: stpModel, movingPart: "A", translate: { from: [0, 0, 0], to: [0, 0, 1] }, steps: 1 })).rejects.toThrow(/steps/);
+    expect(c.pipeline.checkInterferenceAll).not.toHaveBeenCalled();
+
+    const mesh = await checkPoseSweepTool(c, { path: stlModel, movingPart: "A", translate: { from: [0, 0, 0], to: [0, 0, 1] } });
+    expect(mesh.supported).toBe(false);
+    expect(mesh.warnings[0]).toMatch(/mesh-format source/);
+  });
+
+  it("reports nothing to compare when the selected filter leaves one usable Part", async () => {
+    const c = ctx();
+    await setPart({ path: stpModel, name: "A", volumes: ["solid-0"] });
+    const result = await checkPoseSweepTool(c, {
+      path: stpModel,
+      movingPart: "A",
+      parts: ["A"],
+      translate: { from: [0, 0, 0], to: [1, 0, 0] },
+    });
+    expect(result).toMatchObject({ supported: true, poseCount: 0, poses: [], firstCollision: null });
+    expect(result.warnings.join("\n")).toMatch(/Fewer than two usable parts/);
+    expect(c.pipeline.checkInterferenceAll).not.toHaveBeenCalled();
+  });
+});
+
+describe("recommended_mesh_size (handoff manifest recommendation)", () => {
+  it("reads the flat sibling spelling and converts using the manifest's unit scaleFactor", async () => {
+    const manifest = path.join(dir, "mesh.mdpa.handoff.json");
+    await fs.writeFile(
+      manifest,
+      JSON.stringify({ recommendedElementSize: 0.005, recommendedSizeRule: "wall-y-plus", unit: { unit: "m", scaleFactor: 0.001 } }),
+      "utf8"
+    );
+    await expect(recommendedMeshSize({ path: manifest })).resolves.toEqual({
+      path: manifest,
+      value: 5,
+      rawValue: 0.005,
+      rule: "wall-y-plus",
+      source: null,
+      unit: "m",
+      scaleFactor: 0.001,
+      unitConverted: true,
+    });
+  });
+
+  it("reads nested recommendedSize {value, rule, source} and leaves null metadata absent", async () => {
+    const manifest = path.join(dir, "nested.json");
+    await fs.writeFile(manifest, JSON.stringify({ recommendedSize: { value: 2.5, rule: "wavelength", source: "case" } }), "utf8");
+    await expect(recommendedMeshSize({ path: manifest })).resolves.toMatchObject({
+      value: 2.5,
+      rawValue: 2.5,
+      rule: "wavelength",
+      source: "case",
+      unit: null,
+      scaleFactor: null,
+      unitConverted: false,
+    });
+  });
+
+  it("throws a clear error when the manifest carries no positive recommendation", async () => {
+    const manifest = path.join(dir, "empty.json");
+    await fs.writeFile(manifest, JSON.stringify({ recommendedElementSize: -1 }), "utf8");
+    await expect(recommendedMeshSize({ path: manifest })).rejects.toThrow(/No positive recommendedElementSize/);
+  });
+});
+
+describe("named poses stored in the parts sidecar", () => {
+  it("upserts/deletes a pose, resolves Part ids and survives a Part rename when used by namedPose", async () => {
+    const c = ctx();
+    await setPart({ path: stpModel, name: "A", volumes: ["solid-0"] });
+    await setPart({ path: stpModel, name: "B", volumes: ["solid-1"] });
+    const created = await setNamedPose({
+      path: stpModel,
+      name: " shifted ",
+      pose: { B: { translate: [0, 0, 20] }, Ghost: { translate: [1, 0, 0] } },
+    });
+    expect(created.created).toBe(true);
+    expect(created.name).toBe("shifted");
+    expect(created.parts).toEqual(["B", "Ghost"]);
+    expect(Object.keys(created.partIds)).toEqual(["B"]);
+    expect(created.warnings.join("\n")).toMatch(/Ghost/);
+
+    const state = await getState({ path: stpModel });
+    expect(state.namedPoses.map((p) => p.name)).toEqual(["shifted"]);
+    expect(typeof state.revisions.parts).toBe("string");
+
+    await setPart({ path: stpModel, name: "B", newName: "Hinge" });
+    const result = await checkInterferenceTool(c, { path: stpModel, partA: "A", partB: "Hinge", namedPose: "shifted" });
+    expect(result.supported).toBe(true);
+    const ops = vi.mocked(c.pipeline.checkInterference).mock.lastCall![3] as EditOp[];
+    expect(ops).toEqual([{ op: "translate", targets: ["solid-1"], vec: [0, 0, 20] }]);
+    expect(result.warnings.join("\n")).toMatch(/Ghost/);
+
+    await expect(
+      checkInterferenceTool(c, { path: stpModel, partA: "A", partB: "Hinge", pose: { A: { translate: [1, 0, 0] } }, namedPose: "shifted" })
+    ).rejects.toThrow(/either pose or namedPose/);
+    await expect(
+      checkInterferenceTool(c, { path: stpModel, partA: "A", partB: "Hinge", namedPose: "missing" })
+    ).rejects.toThrow(/known named poses: shifted/);
+
+    const deleted = await deleteNamedPose({ path: stpModel, name: "shifted" });
+    expect(deleted.deleted).toBe(true);
+    expect(deleted.poses).toEqual([]);
+    const again = await deleteNamedPose({ path: stpModel, name: "shifted" });
+    expect(again.deleted).toBe(false);
+    expect(again.warnings.join("\n")).toMatch(/not found/);
+  });
+
+  it("check_interference_all resolves a namedPose and skips a deleted mapped Part with a warning", async () => {
+    const c = ctx();
+    await setPart({ path: stpModel, name: "A", volumes: ["solid-0"] });
+    await setPart({ path: stpModel, name: "B", volumes: ["solid-1"] });
+    await setNamedPose({ path: stpModel, name: "slide", pose: { B: { translate: [0, 0, 2] } } });
+    const result = await checkInterferenceAllTool(c, { path: stpModel, namedPose: "slide" });
+    expect(result.supported).toBe(true);
+    expect(vi.mocked(c.pipeline.checkInterferenceAll).mock.lastCall![3]).toEqual([
+      { op: "translate", targets: ["solid-1"], vec: [0, 0, 2] },
+    ]);
+    await setPart({ path: stpModel, name: "B", remove: true });
+    await setPart({ path: stpModel, name: "B", volumes: ["solid-2"] });
+    const skipped = await checkInterferenceAllTool(c, { path: stpModel, namedPose: "slide" });
+    expect(skipped.warnings.join("\n")).toMatch(/no longer exists/);
+    expect(vi.mocked(c.pipeline.checkInterferenceAll).mock.lastCall![3]).toEqual([]);
   });
 });
 

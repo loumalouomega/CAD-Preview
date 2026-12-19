@@ -39,6 +39,7 @@ import * as path from "path";
 import * as vscode from "vscode";
 import { installModalStubs, setInfoButtonAnswer, pick, save, cancel, input, open as openAnswer, waitForFile, waitFor, type ModalAnswer } from "./modalStubs";
 import { unzipSync, strFromU8 } from "fflate";
+import { spawn } from "child_process";
 import { writeParts } from "../../../src/partsStore";
 import { serializeEditsJson } from "../../../src/editsSidecar";
 import { hashBytes, serializeSaveJournal } from "../../../src/saveJournal";
@@ -75,6 +76,72 @@ async function saveTestApi(): Promise<SaveTestApi | undefined> {
   const ext = vscode.extensions.getExtension(EXTENSION_ID);
   if (ext && !ext.isActive) await ext.activate();
   return ext?.exports as SaveTestApi | undefined;
+}
+
+/**
+ * Calls one headless MCP tool from a freshly spawned `dist/mcp-server.js`
+ * through the real IDE executable with `ELECTRON_RUN_AS_NODE=1` (the launch
+ * recipe the registration snippet uses), so a live-WASM tool can be asserted
+ * end to end from inside the extension host without touching any UI state.
+ */
+async function callMcpToolFromExtensionHost(extensionPath: string, name: string, args: Record<string, unknown>): Promise<any> {
+  const server = path.join(extensionPath, "dist", "mcp-server.js");
+  const child = spawn(process.execPath, [server], {
+    stdio: ["pipe", "pipe", "pipe"],
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
+  });
+  let stderr = "";
+  child.stderr.on("data", (c) => { stderr = (stderr + c.toString("utf8")).slice(-4000); });
+  let buffer = "";
+  let nextId = 1;
+  const pending = new Map<number, { resolve: (v: any) => void; reject: (e: Error) => void }>();
+  child.stdout.on("data", (chunk) => {
+    buffer += chunk.toString("utf8");
+    let nl: number;
+    while ((nl = buffer.indexOf("\n")) !== -1) {
+      const line = buffer.slice(0, nl).trim();
+      buffer = buffer.slice(nl + 1);
+      if (!line) continue;
+      let msg: any;
+      try {
+        msg = JSON.parse(line);
+      } catch {
+        for (const p of pending.values()) p.reject(new Error(`non-JSON stdout from mcp-server: ${line.slice(0, 200)}`));
+        pending.clear();
+        continue;
+      }
+      if (msg.id != null && pending.has(msg.id)) {
+        const waiter = pending.get(msg.id)!;
+        pending.delete(msg.id);
+        if (msg.error) waiter.reject(new Error(`MCP error: ${JSON.stringify(msg.error)}`));
+        else waiter.resolve(msg.result);
+      }
+    }
+  });
+  const request = (method: string, params: unknown, timeoutMs = 120000): Promise<any> => {
+    const id = nextId++;
+    child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n");
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(`${method} timed out after ${timeoutMs} ms${stderr ? ` — ${stderr}` : ""}`)), timeoutMs);
+      pending.set(id, {
+        resolve: (v) => { clearTimeout(timer); resolve(v); },
+        reject: (e) => { clearTimeout(timer); reject(e); },
+      });
+    });
+  };
+  try {
+    await request("initialize", {
+      protocolVersion: "2025-06-18",
+      capabilities: {},
+      clientInfo: { name: "cad-preview-integration", version: "0" },
+    });
+    child.stdin.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) + "\n");
+    const result = await request("tools/call", { name, arguments: args });
+    if (result?.isError) throw new Error(result.content?.[0]?.text ?? `${name} returned isError`);
+    return JSON.parse(result.content?.[0]?.text ?? "null");
+  } finally {
+    try { child.kill(); } catch { /* already gone */ }
+  }
 }
 
 /** Smallest x-coordinate across every mesh of the last `geometry` post seen. */
@@ -285,25 +352,62 @@ test("the extension is installed, activates, and registers its commands", async 
   }
 });
 
-test("l10n: bundle resolves in the launched locale (roadmap 5.2 probe step 2)", async () => {
+test("l10n: host bundle and manifest resolve in the launched locale (multilingual UI probe step 2)", async () => {
   const ext = vscode.extensions.getExtension(EXTENSION_ID);
   assert(!!ext, "the extension is installed");
   if (ext && !ext.isActive) await ext.activate();
-  // The es assertion only runs when the launcher was asked for es
-  // (CAD_PREVIEW_TEST_LOCALE=es); elsewhere the English source string is the
-  // expected resolution. NOTE (2026-12-15 probe): in this sandbox the test
-  // VS Code launches in "en" regardless (no es language pack available to
-  // download), so the es branch is currently unverifiable here — see 5.2.
+  // The es branch runs when the launcher was asked for es
+  // (CAD_PREVIEW_TEST_LOCALE=es with `ms-ceintl.vscode-language-pack-es`
+  // installed under .vscode-test/extensions; see test/integration/runTest.ts
+  // for the languagepacks.json seed); elsewhere the English source strings are
+  // the expected resolution and keep the suite runnable without a pack.
   const wantEs = process.env.CAD_PREVIEW_TEST_LOCALE === "es";
-  if (wantEs) {
-    assert(vscode.l10n.locale === "es", `vscode.l10n.locale is "es" (got "${vscode.l10n.locale}"; env.language=${vscode.env.language})`);
-  }
-  const text = vscode.l10n.t("SpaceMouse disconnected.");
-  assert(text === (wantEs ? "SpaceMouse desconectado." : "SpaceMouse disconnected."), `l10n.t resolves in locale (got "${text}")`);
-  // Manifest localisation is applied by the workbench UI layer (not API-visible);
-  // the raw packageJSON carries the %key% reference the nls files resolve.
+  assert(
+    vscode.env.language === (wantEs ? "es" : "en"),
+    `vscode.env.language is "${wantEs ? "es" : "en"}" (got "${vscode.env.language}")`
+  );
+  // `vscode.l10n` is bound to the calling extension, so the test runner's own
+  // namespace cannot resolve this extension's l10n bundle — drive the real
+  // command handler in the extension (spaceMouseDisconnect calls l10n.t) and
+  // assert the notification text the user would see.
+  const record = await withModals([], async () => {
+    await vscode.commands.executeCommand("cad-preview.spaceMouseDisconnect");
+  });
+  const wantText = wantEs ? "SpaceMouse desconectado." : "SpaceMouse disconnected.";
+  assert(
+    record.infos.includes(wantText),
+    `l10n.t resolves in the extension's bundle (expected ${JSON.stringify(wantText)}; got ${JSON.stringify(record.infos)})`
+  );
+  // Manifest localisation: package.nls resolves to a {value, original} pair
+  // under a non-default locale (plain string when the value is not localised).
   const cmd = ext?.packageJSON?.contributes?.commands?.find((c: { command: string }) => c.command === "cad-preview.openSample");
-  assert(cmd?.title === (wantEs ? "CAD Preview: Abrir muestra…" : "CAD Preview: Open Sample…"), `manifest title resolves through package.nls (got ${cmd?.title})`);
+  const title = typeof cmd?.title === "string" ? cmd.title : cmd?.title?.value;
+  const wantTitle = wantEs ? "CAD Preview: Abrir muestra…" : "CAD Preview: Open Sample…";
+  assert(title === wantTitle, `manifest title resolves through package.nls (expected ${JSON.stringify(wantTitle)}, got ${JSON.stringify(cmd?.title)})`);
+});
+
+test("inspect_step_pmi reads committed NIST AP242 CTC-01 PMI facts end to end", async () => {
+  const ext = vscode.extensions.getExtension(EXTENSION_ID);
+  assert(!!ext, "the extension is installed");
+  if (ext && !ext.isActive) await ext.activate();
+  const fixture = path.join(ext!.extensionPath, "examples", "STP", "nist-ctc-01-ap242.stp");
+  assert(fs.existsSync(fixture), `the committed NIST CTC-01 AP242 fixture ships (${fixture})`);
+  const before = fs.readFileSync(fixture);
+  const result = await callMcpToolFromExtensionHost(ext!.extensionPath, "inspect_step_pmi", { path: fixture });
+  assert(result.supported === true, `inspect_step_pmi supports the AP242 fixture (got ${JSON.stringify(result).slice(0, 300)})`);
+  assert(result.dimensionCount === 12, `CTC-01 carries 12 PMI dimensions (got ${result.dimensionCount})`);
+  assert(result.datumCount === 11, `CTC-01 carries 11 datum labels (got ${result.datumCount})`);
+  assert(
+    Array.isArray(result.datums) && ["A", "B", "C"].every((d) => result.datums.includes(d)),
+    `datum names resolve through the datum object (got ${JSON.stringify(result.datums)})`
+  );
+  assert(result.geometricToleranceCount === 6, `CTC-01 carries 6 geometric-tolerance labels (got ${result.geometricToleranceCount})`);
+  const texts = (result.dimensions as Array<{ text: string }>).map((d) => d.text);
+  assert(texts.includes("60 +0.5/0.5"), `the angular dimension reads its tolerance band (got ${JSON.stringify(texts)})`);
+  assert(texts.includes("35 +0/0.2 mm"), `the 35 mm diameter dimension reads its band (got ${JSON.stringify(texts)})`);
+  assert(texts.includes("25 +0.15/0.15 mm"), `the 25 mm diameter dimension reads its band (got ${JSON.stringify(texts)})`);
+  assert(texts.filter((t) => t === "unclassified dimension").length === 4, `the four value-0/type-0 dimensions report unclassified (got ${JSON.stringify(texts)})`);
+  assert(Buffer.compare(before, fs.readFileSync(fixture)) === 0, "the AP242 fixture is untouched");
 });
 
 test("Connect an agent copies a registration snippet naming the installed MCP server", async () => {
@@ -1180,6 +1284,37 @@ test("Copy BOM host half: a simulated bomRequest returns the Part rows; a mesh s
     assert(err?.type === "bomError" && /B-rep/.test(err.message ?? ""), `a mesh source is refused by name (got ${JSON.stringify(err)})`);
   } finally {
     sub2.dispose();
+    await closeAll();
+  }
+});
+
+test("FE Mesh recommended-size host half: a simulated recommendedSizeRequest reads the manifest and answers native mm", async () => {
+  const api = await saveTestApi();
+  assert(!!api?.simulateWebviewMessage && !!api?.onDidPostMessage, "the webview seams are available");
+  const staged = stage(STEP_FIXTURE);
+  assert(await openDocument(staged), "the STEP fixture opens");
+  const manifest = path.join(tempDir(), "recommended.handoff.json");
+  fs.writeFileSync(
+    manifest,
+    JSON.stringify({ recommendedElementSize: 0.005, recommendedSizeRule: "wall-y-plus", unit: { unit: "m", scaleFactor: 0.001 } })
+  );
+  const replies: Array<{ type: string; requestId?: string; ok?: boolean; value?: number; rawValue?: number; rule?: string; unit?: string; scaleFactor?: number; path?: string }> = [];
+  const sub = api!.onDidPostMessage!((m) => {
+    if (m.type === "recommendedSizeResult") replies.push(m as never);
+  });
+  try {
+    const record = await withModals([openAnswer(manifest)], async () => {
+      await api!.simulateWebviewMessage!(vscode.Uri.file(staged), { type: "recommendedSizeRequest", requestId: "rec-it-1" });
+    });
+    assert(record.openDialogs[0]?.openLabel === "Use recommended size", `the host opens a manifest picker (got ${JSON.stringify(record.openDialogs[0])})`);
+    assert(await waitFor(() => replies.length >= 1, 30000), "the host answers the recommendedSizeRequest");
+    const result = replies[0];
+    assert(
+      result.ok === true && result.value === 5 && result.rawValue === 0.005 && result.rule === "wall-y-plus" && result.unit === "m" && result.scaleFactor === 0.001 && result.path === manifest,
+      `0.005 m converts to 5 mm with the manifest's unit metadata (got ${JSON.stringify(result)})`
+    );
+  } finally {
+    sub.dispose();
     await closeAll();
   }
 });

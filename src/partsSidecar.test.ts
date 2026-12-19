@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { parsePartsJson, serializePartsJson, SIDECAR_VERSION } from "./partsSidecar";
+import { parsePartsFile, parsePartsJson, serializePartsFile, serializePartsJson, SIDECAR_VERSION } from "./partsSidecar";
 import type { Part } from "./protocol";
 
 describe("parsePartsJson", () => {
@@ -224,5 +224,32 @@ describe("serializePartsJson", () => {
     }];
     const text = serializePartsJson("model.step", parts);
     expect(parsePartsJson(text)).toEqual(parts);
+  });
+});
+
+describe("named poses in the parts sidecar", () => {
+  it("round-trips poses and keeps pose-free files byte-identical to serializePartsJson", () => {
+    const parts: Part[] = [{ name: "Lid", color: "#fff", volumes: ["solid-1"], surfaces: [], lines: [], points: [] }];
+    const poses = [{ name: "open", pose: { Lid: { translate: [0, 0, 10] as [number, number, number] } }, partIds: { Lid: "lid-id" } }];
+    const withPoses = serializePartsFile("m.step", parts, poses);
+    expect(parsePartsFile(withPoses)).toEqual({ parts, poses });
+    expect(parsePartsFile(serializePartsJson("m.step", parts)).poses).toEqual([]);
+    expect(serializePartsFile("m.step", parts, [])).toBe(serializePartsJson("m.step", parts));
+  });
+
+  it("tolerantly drops malformed named pose entries without losing parts", () => {
+    const text = JSON.stringify({
+      version: 1,
+      source: "m.step",
+      parts: [{ name: "Lid", color: "#fff", volumes: [], surfaces: [], lines: [], points: [] }],
+      poses: [
+        { name: "open", pose: { Lid: { translate: [0, 0, 5] } } },
+        { name: "", pose: { Lid: { translate: [0, 0, 5] } } },
+        { name: "broken", pose: { Lid: { translate: [0, 0] } } },
+      ],
+    });
+    const parsed = parsePartsFile(text);
+    expect(parsed.parts).toHaveLength(1);
+    expect(parsed.poses).toEqual([{ name: "open", pose: { Lid: { translate: [0, 0, 5] } } }]);
   });
 });

@@ -58,6 +58,7 @@ import {
 import { checkMeshHealth, promoteMeshToBrep } from "./meshHeal";
 import { coarsenStlBoundary } from "./mmgCoarsen";
 import { checkBrepHealth } from "./brepHealth";
+import { rebuildBrepFromSurface } from "./brepRefit";
 import { readStepFaceColoursForBytes } from "./xcafColours";
 import { readStepLayerFactsForBytes } from "./xcafLayerRead";
 import { readStepPmiFactsForBytes } from "./xcafPmiRead";
@@ -229,6 +230,7 @@ const handlers: Record<keyof DocumentPipeline, Handler> = {
   readMeshioFieldValues: readMeshioFieldValues as Handler,
   checkMeshHealth: checkMeshHealth as Handler,
   checkBrepHealth: checkBrepHealth as Handler,
+  rebuildBrepFromSurface: rebuildBrepFromSurface as Handler,
   recognizePrimitives: recognizePrimitives as Handler,
   fitMeshRegion: fitMeshRegion as Handler,
   segmentMeshSurface: segmentMeshSurface as Handler,

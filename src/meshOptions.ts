@@ -556,6 +556,24 @@ export interface MeshOptions {
    */
   growthRate?: number;
   /**
+   * Curvature-based sizing (roadmap "Physics-calibrated size presets"): the
+   * Gmsh `Mesh.MeshSizeFromCurvature` element count per full 2π (a positive
+   * integer, e.g. 21 ≈ COMSOL's 0.3 curvature factor via
+   * `curvatureElementsForFactor`). Gmsh engine only; other engines refuse it
+   * by name / warn, and it is ignored on sources with no curvature. Optional:
+   * absent or 0 keeps the old forced 0 (byte-stable sidecar).
+   */
+  curvatureElements?: number;
+  /**
+   * Narrow-region element count (roadmap "Physics-calibrated size presets"): for every
+   * annular or facing-plane passage `analyze_passages` finds on a B-rep, request at
+   * least this many elements across it (Gmsh Constant fields of width / count on both
+   * faces, composed into the shared Min background). Positive integer, Gmsh engine
+   * only; other engines refuse it by name or warn. Optional: absent = off, byte-stable
+   * sidecar.
+   */
+  narrowRegionCells?: number;
+  /**
    * Partitioned Kratos MDPA export (roadmap "KaHIP partitioning"): the number
    * of MPI ranks to split the domain cells over, one `<stem>_<rank>.mdpa` per
    * rank plus a `<stem>.partition.json` manifest. Only the two MDPA export
@@ -740,19 +758,29 @@ export function validatePeriodicPairs(raw: unknown): PeriodicPair[] {
  */
 export interface MeshStructured {
   divisions: number; // nodes per edge (>= 2; 2 degenerates to one element per edge)
+  /**
+   * Optional non-uniform edge grading: Gmsh's `"Progression"` coefficient on
+   * every transfinite curve (`> 0`, not 1; 1 is the same as absent). Omitted
+   * means uniform divisions, so existing sidecars stay byte-identical.
+   */
+  grading?: number;
 }
 
 /**
  * Validates one raw value into a clean {@link MeshStructured}, or `undefined`
  * — all-or-nothing like {@link validateMeshGrading} (a fractional or sub-2
  * count has no sensible reading), same tolerant-parse convention: a `Part`
- * with an invalid value keeps everything except the structuring.
+ * with an invalid value keeps everything except the structuring. A malformed
+ * `grading` drops the whole struct (never half-applies a uniform fallback).
  */
 export function validateMeshStructured(raw: unknown): MeshStructured | undefined {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
-  const divisions = (raw as Record<string, unknown>).divisions;
+  const o = raw as Record<string, unknown>;
+  const divisions = o.divisions;
   if (typeof divisions !== "number" || !Number.isInteger(divisions) || divisions < 2) return undefined;
-  return { divisions };
+  if (o.grading === undefined) return { divisions };
+  if (typeof o.grading !== "number" || !Number.isFinite(o.grading) || o.grading <= 0 || Math.abs(o.grading - 1) < 1e-12) return undefined;
+  return { divisions, grading: o.grading };
 }
 
 /**
@@ -962,7 +990,7 @@ export const NO_BEHAVIOUR_CHANGE_FIELDS: readonly (keyof MeshOptions)[] = [
   "stlAngle", "engine", "ftetwildEpsRel", "ftetwildManifoldSurface", "ftetwildCoarsen", "ftetwildDisableFiltering",
   "octreeMaxLevel", "octreeSnap", "octreeTransition", "mpcVariables", "octreeMeshOutput", "octreeMeshMaxSize",
   "octreeMeshLevels", "meshcadMinAngle", "meshcadSmoothIterations", "meshcadCurvatureDeviation",
-  "meshcadCellsAcrossGaps", "meshcadGrading", "growthRate",
+  "meshcadCellsAcrossGaps", "meshcadGrading", "growthRate", "curvatureElements", "narrowRegionCells",
 ];
 
 /**
@@ -1134,6 +1162,12 @@ export function validateMeshOptions(raw: unknown): MeshOptions | null {
   // Optional and omitted when absent, so an untouched sidecar stays byte-stable.
   if (isFiniteNumber(o.budgetElements) && o.budgetElements >= 1) out.budgetElements = Math.round(o.budgetElements);
   if (isFiniteNumber(o.growthRate) && o.growthRate > 1) out.growthRate = o.growthRate;
+  if (isFiniteNumber(o.curvatureElements) && o.curvatureElements >= 1 && o.curvatureElements <= 10000) {
+    out.curvatureElements = Math.round(o.curvatureElements);
+  }
+  if (isFiniteNumber(o.narrowRegionCells) && o.narrowRegionCells >= 1 && o.narrowRegionCells <= 100) {
+    out.narrowRegionCells = Math.round(o.narrowRegionCells);
+  }
   const periodic = validatePeriodicPairs(o.periodic);
   if (periodic.length > 0) out.periodic = periodic;
   const sizeField = validateSizeField(o.sizeField);

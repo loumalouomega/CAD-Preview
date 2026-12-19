@@ -1,3 +1,26 @@
 {
-  "cadPreview.openSample.title": "CAD Preview: Open Sample…"
+  "cadPreview.openSample.title": "CAD Preview: Open Sample…",
+  "cadPreview.command.open.title": "CAD Preview: Open File…",
+  "cadPreview.command.new.title": "CAD Preview: New Blank Model…",
+  "cadPreview.command.refreshModels.title": "CAD Preview: Refresh Models",
+  "cadPreview.command.save.title": "CAD Preview: Save",
+  "cadPreview.command.saveAs.title": "CAD Preview: Save As / Export…",
+  "cadPreview.command.export.title": "CAD Preview: Export…",
+  "cadPreview.command.savePreprocess.title": "CAD Preview: Save Preprocess (.zip)…",
+  "cadPreview.command.loadPreprocess.title": "CAD Preview: Load Preprocess (.zip)…",
+  "cadPreview.command.reportIssue.title": "CAD Preview: Report Issue…",
+  "cadPreview.command.whatsNew.title": "CAD Preview: Show What's New",
+  "cadPreview.command.screenshot.title": "CAD Preview: Screenshot to PNG…",
+  "cadPreview.command.exportSvg.title": "CAD Preview: Export Silhouette SVG…",
+  "cadPreview.command.exportDxf.title": "CAD Preview: Export Silhouette DXF…",
+  "cadPreview.command.exportDrawing.title": "CAD Preview: Export Technical Drawing…",
+  "cadPreview.command.exportSheet.title": "CAD Preview: Export Drawing Sheet…",
+  "cadPreview.command.exportMesh.title": "CAD Preview: Export FE Mesh…",
+  "cadPreview.command.zoomToSelection.title": "CAD Preview: Zoom to Selection",
+  "cadPreview.command.compareModels.title": "CAD Preview: Compare Models…",
+  "cadPreview.command.batchExport.title": "CAD Preview: Batch Export…",
+  "cadPreview.command.prepReport.title": "CAD Preview: Preparation Report…",
+  "cadPreview.command.spaceMouseConnect.title": "CAD Preview: Connect SpaceMouse",
+  "cadPreview.command.spaceMouseDisconnect.title": "CAD Preview: Disconnect SpaceMouse",
+  "cadPreview.command.connectAgent.title": "CAD Preview: Connect an agent…"
 }

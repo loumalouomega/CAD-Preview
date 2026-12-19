@@ -111,6 +111,7 @@ body.vscode-high-contrast-light {
  * `default-src 'none'` with no `font-src`, so a font could not load anyway.
  * `font-variant-numeric: tabular-nums` (see `.ui-num`) gives aligned digits with
  * no download. */
+/* GENERATED:UI_TOKENS:START — design/ui-tokens.json; run node scripts/ui-tokens.mjs --write */
 :root {
   /* Radii — replace the literal 3/4/5/6px scattered through this file. */
   --ui-r-xs: 3px; /* swatches, ticks, inline chips */
@@ -176,13 +177,64 @@ body.vscode-high-contrast-light {
   --ui-elev-2: 0 2px 8px rgba(0, 0, 0, 0.16);
   --ui-elev-3: 0 6px 20px rgba(0, 0, 0, 0.22);
 }
+/* GENERATED:UI_TOKENS:END */
 
+/* GENERATED:UI_RECIPES:START — design/ui-recipes.json; run node scripts/ui-tokens.mjs --write */
 /* Aligned digits with no font download. Used on every numeric readout so a
  * changing value does not reflow its row. */
 .ui-num {
   font-family: var(--ui-font-mono);
   font-variant-numeric: tabular-nums;
 }
+
+/* Hand-authored line glyphs (src/uiGlyphs.ts). Sized in px, not em: they sit in
+ * buttons of very different font sizes and must read the same everywhere. */
+.ui-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  vertical-align: middle;
+}
+.ui-glyph svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* A small pill for a short code (a format, a count). Colours are the theme's own
+ * badge variables, so it follows light and high-contrast for free. */
+.ui-badge {
+  flex-shrink: 0;
+  padding: 0 var(--ui-s-2);
+  border-radius: var(--ui-r-pill);
+  font-size: var(--ui-fs-micro);
+  font-weight: 600;
+  line-height: 1.6;
+  text-transform: uppercase;
+  letter-spacing: var(--ui-track-caps);
+  background: var(--vscode-badge-background, #4d4d4d);
+  color: var(--vscode-badge-foreground, #fff);
+}
+.ui-badge:empty {
+  display: none;
+}
+
+/* Small status dots: unsaved (yellow), ok (green), accent (focus). No
+ * animation — nothing here may be rAF- or timer-driven, because exact-pixel
+ * tests compare captures taken seconds apart. */
+.ui-dot {
+  flex-shrink: 0;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--vscode-gitDecoration-modifiedResourceForeground, var(--vscode-charts-yellow, #e2c08d));
+}
+.ui-dot-ok {
+  background: var(--vscode-testing-iconPassed, var(--vscode-charts-green, #73c991));
+}
+.ui-dot-accent {
+  background: var(--vscode-focusBorder, #3b82f6);
+}
+/* GENERATED:UI_RECIPES:END */
 
 html,
 body {
@@ -804,36 +856,6 @@ body.sidebar-resizing {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-/* A small pill for a short code (a format, a count). Colours are the theme's own
- * badge variables, so it follows light and high-contrast for free. */
-.ui-badge {
-  flex-shrink: 0;
-  padding: 0 var(--ui-s-2);
-  border-radius: var(--ui-r-pill);
-  font-size: var(--ui-fs-micro);
-  font-weight: 600;
-  line-height: 1.6;
-  text-transform: uppercase;
-  letter-spacing: var(--ui-track-caps);
-  background: var(--vscode-badge-background, #4d4d4d);
-  color: var(--vscode-badge-foreground, #fff);
-}
-
-/* A null format has no code to show — do not leave an empty pill behind. */
-.ui-badge:empty {
-  display: none;
-}
-
-/* "Unsaved edits". No animation: nothing here may be rAF- or timer-driven, and
- * a pulsing dot would make the exact-pixel test families nondeterministic. */
-.ui-dot {
-  flex-shrink: 0;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--vscode-gitDecoration-modifiedResourceForeground, var(--vscode-charts-yellow, #e2c08d));
 }
 
 .tb-dropdown {
@@ -4394,28 +4416,6 @@ button.edit-report:hover { text-decoration: underline; }
  * `[hidden]` override in the same rule group — the defect class this file
  * documents several times over. */
 
-/* Hand-authored line glyphs (src/uiGlyphs.ts). Sized in px, not em: they sit in
- * buttons of very different font sizes and must read the same everywhere. */
-.ui-glyph {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  vertical-align: middle;
-}
-.ui-glyph svg {
-  width: 14px;
-  height: 14px;
-}
-
-/* Small status dots. `.ui-dot` (the unsaved-edits yellow) is defined above; these
- * are the other two meanings. */
-.ui-dot-ok {
-  background: var(--vscode-testing-iconPassed, var(--vscode-charts-green, #73c991));
-}
-.ui-dot-accent {
-  background: var(--vscode-focusBorder, #3b82f6);
-}
-
 /* ── Tree & part chevrons ──────────────────────────────────────────────── */
 
 .tree-chevron,
@@ -6418,6 +6418,9 @@ body.ribbon-compact #ribbon .ribbon-more-item .ribbon-label {
   flex: 1;
   margin-top: 0;
   white-space: nowrap;
+}
+#meshing-recommended-apply[hidden] {
+  display: none;
 }
 .meshing-size-map-controls .meshing-reset:disabled {
   opacity: 0.4;

@@ -18,6 +18,7 @@
     "Other"
   ],
   "main": "./dist/extension.js",
+  "l10n": "./l10n",
   "contributes": {
     "customEditors": [
       {
@@ -231,12 +232,12 @@
     "commands": [
       {
         "command": "cad-preview.open",
-        "title": "CAD Preview: Open File…",
+        "title": "%cadPreview.command.open.title%",
         "icon": "$(folder-opened)"
       },
       {
         "command": "cad-preview.new",
-        "title": "CAD Preview: New Blank Model…",
+        "title": "%cadPreview.command.new.title%",
         "icon": "$(new-file)"
       },
       {
@@ -246,89 +247,89 @@
       },
       {
         "command": "cad-preview.refreshModels",
-        "title": "CAD Preview: Refresh Models",
+        "title": "%cadPreview.command.refreshModels.title%",
         "icon": "$(refresh)"
       },
       {
         "command": "cad-preview.save",
-        "title": "CAD Preview: Save"
+        "title": "%cadPreview.command.save.title%"
       },
       {
         "command": "cad-preview.saveAs",
-        "title": "CAD Preview: Save As / Export…"
+        "title": "%cadPreview.command.saveAs.title%"
       },
       {
         "command": "cad-preview.export",
-        "title": "CAD Preview: Export…"
+        "title": "%cadPreview.command.export.title%"
       },
       {
         "command": "cad-preview.savePreprocess",
-        "title": "CAD Preview: Save Preprocess (.zip)…"
+        "title": "%cadPreview.command.savePreprocess.title%"
       },
       {
         "command": "cad-preview.loadPreprocess",
-        "title": "CAD Preview: Load Preprocess (.zip)…"
+        "title": "%cadPreview.command.loadPreprocess.title%"
       },
       {
         "command": "cad-preview.reportIssue",
-        "title": "CAD Preview: Report Issue…"
+        "title": "%cadPreview.command.reportIssue.title%"
       },
       {
         "command": "cad-preview.whatsNew",
-        "title": "CAD Preview: Show What's New"
+        "title": "%cadPreview.command.whatsNew.title%"
       },
       {
         "command": "cad-preview.screenshot",
-        "title": "CAD Preview: Screenshot to PNG…"
+        "title": "%cadPreview.command.screenshot.title%"
       },
       {
         "command": "cad-preview.exportSvg",
-        "title": "CAD Preview: Export Silhouette SVG…"
+        "title": "%cadPreview.command.exportSvg.title%"
       },
       {
         "command": "cad-preview.exportDxf",
-        "title": "CAD Preview: Export Silhouette DXF…"
+        "title": "%cadPreview.command.exportDxf.title%"
       },
       {
         "command": "cad-preview.exportDrawing",
-        "title": "CAD Preview: Export Technical Drawing…",
+        "title": "%cadPreview.command.exportDrawing.title%",
         "category": "CAD Preview"
       },
       {
         "command": "cad-preview.exportSheet",
-        "title": "CAD Preview: Export Drawing Sheet…"
+        "title": "%cadPreview.command.exportSheet.title%"
       },
       {
         "command": "cad-preview.exportMesh",
-        "title": "CAD Preview: Export FE Mesh…"
+        "title": "%cadPreview.command.exportMesh.title%"
       },
       {
         "command": "cad-preview.zoomToSelection",
-        "title": "CAD Preview: Zoom to Selection"
+        "title": "%cadPreview.command.zoomToSelection.title%"
       },
       {
         "command": "cad-preview.compareModels",
-        "title": "CAD Preview: Compare Models…"
+        "title": "%cadPreview.command.compareModels.title%"
       },
       {
         "command": "cad-preview.batchExport",
-        "title": "CAD Preview: Batch Export…"
+        "title": "%cadPreview.command.batchExport.title%"
       },
       {
         "command": "cad-preview.prepReport",
-        "title": "CAD Preview: Preparation Report…"
+        "title": "%cadPreview.command.prepReport.title%"
       },
       {
         "command": "cad-preview.spaceMouseConnect",
-        "title": "CAD Preview: Connect SpaceMouse"
+        "title": "%cadPreview.command.spaceMouseConnect.title%"
       },
       {
         "command": "cad-preview.spaceMouseDisconnect",
-        "title": "CAD Preview: Disconnect SpaceMouse"
+        "title": "%cadPreview.command.spaceMouseDisconnect.title%"
       },
       {
         "command": "cad-preview.connectAgent",
-        "title": "CAD Preview: Connect an agent…"
+        "title": "%cadPreview.command.connectAgent.title%"
       }
     ],
     "mcpServerDefinitionProviders": [
@@ -610,6 +611,7 @@
     "docs:dev": "vitepress dev doc",
     "docs:gen": "node scripts/generate-doc-refs.mjs",
     "ui:drift": "node scripts/ui-drift-check.mjs",
+    "ui:tokens": "node scripts/ui-tokens.mjs",
     "icons:check": "node icons/icon-sheet.mjs --no-write",
     "icons:sheet": "node icons/icon-sheet.mjs",
     "docs:build": "vitepress build doc",

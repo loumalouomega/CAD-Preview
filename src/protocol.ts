@@ -705,6 +705,22 @@ export type HostToWebview =
       warnings: string[];
     }
   | { type: "sizeMapFileResult"; requestId: string; ok: false; cancelled?: boolean; message: string }
+  /** FE Mesh panel's "Manifest…" pick (recommendedSizeRequest):
+   * `ok: true` carries the parsed recommendation converted to native mm
+   * (`value`), plus the raw manifest `rawValue`, rule, source and path. */
+  | {
+      type: "recommendedSizeResult";
+      requestId: string;
+      ok: true;
+      path: string;
+      value: number;
+      rawValue: number;
+      rule: string;
+      source?: string;
+      unit?: string;
+      scaleFactor?: number;
+    }
+  | { type: "recommendedSizeResult"; requestId: string; ok: false; cancelled?: boolean; message: string }
 
   /** The saved meshing-preset library for this document's folder (roadmap
    * Tier 1 "Reusable meshing presets"). Sent unprompted on `ready` and after
@@ -780,7 +796,7 @@ export type HostToWebview =
   | { type: "meshSweepResult"; requestId: string; runs: MeshSweepRun[]; cancelled: boolean; warnings: string[]; note: string; outputDir: string | null }
   | { type: "meshSweepError"; requestId: string; message: string }
   | { type: "meshingJobSettled"; requestId: string }
-  | ({ type: "viewerDefaults" } & ViewerDefaults)
+  | ({ type: "viewerDefaults"; /** Active UI display locale (vscode.env.language); absent = en-US. */ uiLocale?: string } & ViewerDefaults)
   /** What the menubar's document chip shows: which file this is, what format it
    * routed as, and whether it carries unsaved edits. Nothing else carried any of
    * this to the webview before — the tab title and dirty dot are VS Code's own
@@ -1234,6 +1250,10 @@ export type WebviewToHost =
    * scalar `point_data` array through meshio++ (clamped to the supplied
    * `sizeMin`/`sizeMax`) and answers `sizeMapFileResult`. */
   | { type: "sizeMapFileRequest"; requestId: string; sizeMin: number; sizeMax: number }
+  /** FE Mesh panel's "Manifest…" pick: the host opens a manifest
+   * JSON, parses recommendedElementSize/recommendedSizeRule and answers
+   * `recommendedSizeResult` (native mm). */
+  | { type: "recommendedSizeRequest"; requestId: string }
 
   | { type: "meshingGenerate"; requestId: string; options: MeshOptions; stl?: string }
   /** Extract the flow volume as a new STEP file (host prompts for the destination). External margins are in body diagonals. */
@@ -1265,6 +1285,8 @@ export type WebviewToHost =
    * closed. */
   | { type: "fitMeshToCadButtonClicked" }
   | { type: "repairMeshButtonClicked" }
+  /** B-rep Health panel's **Rebuild valid solid…** button: one-shot export of the edited B-rep as a new valid STEP via skin + fTetWild + fitCad (host owns save dialog; never overwrites the source). */
+  | { type: "rebuildBrepButtonClicked" }
   /** Primitives panel (Tier 1 "Primitive-recognition panel"): one-shot
    * actions over the last recognized report. Like `promoteToBrepButtonClicked`,
    * the host owns the whole flow from here (for Export: format quick-pick →

@@ -336,6 +336,18 @@ describe("meshcad prism layers gating", () => {
   });
 });
 
+describe("narrowRegionCells engine gates", () => {
+  it("is silent for defaults and refused by name by every non-Gmsh engine", () => {
+    expect(octreeUnsupportedOptions(DEFAULT_MESH_OPTIONS, []).refuse).toEqual([]);
+    expect(meshcadUnsupportedOptions(DEFAULT_MESH_OPTIONS, []).refuse).toEqual([]);
+    expect(meshioppUnsupportedOptions(DEFAULT_MESH_OPTIONS, []).refuse).toEqual([]);
+    const withNarrow = { ...DEFAULT_MESH_OPTIONS, narrowRegionCells: 3 };
+    expect(octreeUnsupportedOptions(withNarrow, []).refuse.join(" ")).toMatch(/narrowRegionCells 3/);
+    expect(meshcadUnsupportedOptions(withNarrow, []).refuse.join(" ")).toMatch(/narrowRegionCells/);
+    expect(meshioppUnsupportedOptions(withNarrow, []).refuse.join(" ")).toMatch(/narrowRegionCells/);
+  });
+});
+
 describe("meshcadUnsupportedOptions", () => {
   it("is silent for defaults and no Parts", () => {
     expect(meshcadUnsupportedOptions(DEFAULT_MESH_OPTIONS, [])).toEqual({ refuse: [], ignored: [] });

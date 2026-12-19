@@ -114,7 +114,13 @@ export async function runBatchExportCommand(
   showBatchReport(result.rows, result.summary, `Batch export → ${TARGET_LABELS[result.target]}`, result.warnings);
   const s = result.summary;
   void vscode.window.showInformationMessage(
-    `Batch export: ${s.ok} ok, ${s.failed} failed, ${s.skipped} skipped${s.cancelled ? `, ${s.cancelled} cancelled` : ""}.`
+    vscode.l10n.t(
+      "Batch export: {0} ok, {1} failed, {2} skipped{3}.",
+      s.ok,
+      s.failed,
+      s.skipped,
+      s.cancelled ? vscode.l10n.t(", {0} cancelled", s.cancelled) : ""
+    )
   );
   return result;
 }

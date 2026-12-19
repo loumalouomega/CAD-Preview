@@ -11,6 +11,7 @@ import { summarizeBrepHealth } from "../brepHealthReport";
 
 export interface BrepHealthPanelCallbacks {
   onCheck: () => void;
+  onRebuild: () => void;
   onHighlight: (entity: { entityType: "surface" | "line" | "volume"; entityId: string } | null) => void;
 }
 
@@ -24,12 +25,15 @@ function entityFor(id: string): { entityType: "surface" | "line" | "volume"; ent
 export class BrepHealthPanel {
   private readonly body: HTMLElement;
   private readonly checkButton: HTMLButtonElement | null;
+  private readonly rebuildButton: HTMLButtonElement | null;
   private readonly selfxCheckbox: HTMLInputElement | null;
 
   constructor(private readonly panel: HTMLElement, private readonly cb: BrepHealthPanelCallbacks) {
     this.body = panel.querySelector("#brep-health-body")!;
     this.checkButton = panel.querySelector("#brep-health-check");
+    this.rebuildButton = panel.querySelector("#brep-health-rebuild");
     this.checkButton?.addEventListener("click", () => cb.onCheck());
+    this.rebuildButton?.addEventListener("click", () => cb.onRebuild());
     this.selfxCheckbox = panel.querySelector("#brep-health-selfx");
   }
 
@@ -42,6 +46,7 @@ export class BrepHealthPanel {
 
   setBusy(busy: boolean): void {
     if (this.checkButton) this.checkButton.disabled = busy;
+    if (this.rebuildButton) this.rebuildButton.disabled = busy;
   }
 
   renderMessage(text: string, isError = false): void {

@@ -1,4 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, afterEach } from "vitest";
+import { setDisplayLocale } from "../localeFormat";
+
+afterEach(() => setDisplayLocale("en-US"));
 import { inspectorContent, hoverContent, num, summaryLine } from "./entityExplain";
 import type { EntityFacts } from "../entityFacts";
 
@@ -82,6 +85,10 @@ describe("num", () => {
     expect(num(1e-9)).toBe("1.000e-9");
     expect(num(1e9)).toBe("1.000e+9");
     expect(num(0)).toBe("0");
+  });
+
+  it("never prints a negative zero as -0", () => {
+    expect(num(-0)).toBe("0");
   });
 
   it("never prints NaN or Infinity as a number", () => {
@@ -221,5 +228,13 @@ describe("summaryLine", () => {
 
   it("omits the measure when the facts carry none rather than inventing one", () => {
     expect(summaryLine({ ...base, surfaceType: "cylinder" }).measure).toBe("");
+  });
+
+  it("formats the pill and detail numbers in the active display locale", () => {
+    setDisplayLocale("es");
+    const l = summaryLine({ ...base, entityId: "face-12", surfaceType: "plane", area: 1840 });
+    expect(l.measure).toBe("1840,00 mm²");
+    expect(num(3.5)).toBe("3,5");
+    expect(summaryLine({ ...base, entityId: "point-0", kind: "point", center: [1.5, 2, 3] }).measure).toBe("1,5, 2, 3");
   });
 });

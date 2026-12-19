@@ -34,7 +34,7 @@ The extension host is a Node.js process. These modules run there — never in th
 | `src/tessellationQuality.ts` | `draft`/`standard`/`fine` B-rep tessellation presets + `normalizeTessellationQuality` tolerance gate, backing `cadPreview.tessellationQuality` (vscode-free) |
 | `src/meshExtract.ts` | Extract WebGL geometry (faces + edges) from OCCT shapes |
 | `src/viewerDefaults.ts` | The `cadPreview.*` settings bag + `normalizeViewerDefaults` tolerance gate (vscode-free) |
-| `src/partsStore.ts` | Read/write the `<model>.parts.json` sidecar (vscode fs) |
+| `src/partsStore.ts` | Read/write the `<model>.parts.json` sidecar (vscode fs); omitting `poses` on a write preserves the stored named poses (both this store and `src/mcpSidecars.ts`) |
 | `src/layersStore.ts` | Read/write the `<model>.layers.json` sidecar (vscode fs) — presentation/drawing layers |
 | `src/dirtyGuard.ts` | Refuses a sidecar write that would discard unsaved editor changes (fails open) |
 | `src/viewDirections.ts` | The shared named-view vocabulary (6 cardinal + 8 isometric octants), aliases, and orbit math (pure, unit-tested) |
@@ -43,7 +43,7 @@ The extension host is a Node.js process. These modules run there — never in th
 | `src/hitTestService.ts` | `hit_test`'s host-side pipeline function: loadBRep + rayPick, no browser |
 | `src/scriptLibrary.ts` | Saved-script (macro) library parse/serialize + parameter-override merge (pure, unit-tested) |
 | `src/holeStandards.ts` | ISO metric / UNC / UNF tapped-hole and clearance sizes (pure, unit-tested) |
-| `src/partsSidecar.ts` | Pure parse/serialize for the parts sidecar (vscode-free, unit-tested) |
+| `src/partsSidecar.ts` | Pure parse/serialize for the parts sidecar, including the additive named `poses` list (vscode-free, unit-tested) |
 | `src/layersSidecar.ts` | Pure parse/serialize + `nextId` allocation counter + lock-operand check + drawing-filter resolver for the layers sidecar (vscode-free, unit-tested) |
 | `src/annotationsStore.ts` | Read/write the `<model>.annotations.json` sidecar (vscode fs) — pinned measurements |
 | `src/annotationsSidecar.ts` | Pure parse/serialize for the annotations sidecar (vscode-free, unit-tested) |
@@ -75,6 +75,11 @@ The extension host is a Node.js process. These modules run there — never in th
 | `src/gmshElementTypes.ts` | Single source of truth for gmsh element types: stride/faces/Kratos mapping + pure overlay-triangulation helpers (vscode/WASM-free, unit-tested) |
 | `src/mdpaWriter.ts` | Pure Kratos MDPA serializer over the generic `MdpaCell` catalogue (vscode/WASM-free, unit-tested); `writeMdpa`'s optional `MdpaRankView` writes one rank of a partitioned export |
 | `src/meshOptions.ts` | The `MeshOptions` bag + `validateMeshOptions` tolerance gate + `gmshShapeOptions` (vscode-free) |
+| `src/sketchSolver.ts` / `src/sketchConstraints.ts` | PlaneGCS sketch solver in the kernel worker (Phase 1 + Phase 2: parallel/perpendicular/angle/pointOnLine, plane-local frame, arcs/circles + radius/equalRadius/tangent/pointOnCircle, one-shot drag target) and the tolerant constraint sidecar parser/describer (vscode-free) |
+| `src/physicsSizeLadder.ts` | Pure nine-level physics size ladder, flow halving, acoustic/curvature/narrow-region helpers and tolerant handoff `recommendedSize` parser + `recommendedSizeInMm` unit conversion (vscode/WASM-free, unit-tested) |
+| `src/poseTransforms.ts` | Pure kinematic pose validation/op building/sweep sampling and named-pose validation/id-first resolution (`validateNamedPose(s)`, `resolveNamedPose`, `findNamedPose`) backing `pose`/`namedPose` on the interference tools and `check_pose_sweep` (vscode/WASM-free, unit-tested) |
+| `src/localeFormat.ts` | Pure lock-free display-locale state + cached `Intl.NumberFormat` grouped/fixed formatters (`en-US` fallback), shared by host/webview display text and seeded by `viewerDefaults.uiLocale` (unit-tested) |
+| `src/mcpAppPreview.ts` | Pure quantised inline preview page builder (u16 positions + u16/u32 indices), static MCP Apps shell (`buildPreviewAppShell`) + bounded LRU resource store (vscode/WASM-free, unit-tested) |
 | `src/meshOptionsStore.ts` | Read/write the `<model>.mesh.json` sidecar + generated `<model>.geo` (vscode fs) |
 | `src/meshOptionsSidecar.ts` | Pure parse/serialize for the mesh-options sidecar + `.geo` script generation (vscode-free, unit-tested) |
 | `src/viewStateStore.ts` | Read/write the `<model>.view.json` sidecar (vscode fs) |
@@ -335,6 +340,18 @@ function normalizeViewerDefaults(raw: unknown): ViewerDefaults
 ```
 
 `normalizeViewerDefaults` is the single tolerance gate, same clamp-per-field style as `validateMeshOptions` — each field individually falls back to its default rather than rejecting the whole object. `provider.ts`'s `sendViewerDefaults` reads `workspace.getConfiguration("cadPreview")`, passes it through this function, and posts the result as a `viewerDefaults` message in the `ready` handshake. These are **defaults only** — a persisted per-document `.mesh.json` value or the toolbar Grid toggle always wins once set; see [Webview API](./webview-api.md)'s `Viewer.applyDefaults`.
+
+---
+
+## `src/brepRefit.ts`
+
+B-rep repair by refit (roadmap "B-rep repair by refit"), the one-shot export behind `rebuild_brep_from_surface` and the B-rep Health panel's **Rebuild valid solid…** button.
+
+```ts
+function rebuildBrepFromSurface(extensionPath: string, bytes: Uint8Array, format: BRepFormat, ops?: EditOp[], options?: RebuildBrepOptions): Promise<RebuildBrepResult>
+```
+
+Runs `checkBrepHealth` (baseline) → `brepSkinStlBytes(extensionPath, bytes, format, ops)` (fine host-OCCT tessellation, welded ASCII STL) → `repairMesh(..., "stl")` (fTetWild) → `fitMeshToCad(repaired.stlBytes, "stl", { backend: "occt", faceDeviation: true, … })` → `checkBrepHealth(stepBytes, "step", [])` (rebuilt). Returns NEW AP214 `stepBytes` and a report carrying `baseline`, `skinStlBytes`, `repair {nodeCount, elementCount, stlBytes}`, `fit` (fitCad's own report: `valid`, volumes, `volumeRatio`, `maxDeviation`, `faceHausdorffMax/Rms`, face counts), `rebuilt`, `volumeRatioWithinHalfPercent` and `elapsedMs`. Options `{refineSegmentation?, refineTolerance?, cadTolerance?, maxDemotionRounds?}` validate up front. The chain never writes the source. Probe facts: a clean `block.stp` rebuilds valid (6 faces, volume ≈ 60, ~2.9 s); `daratech.stp` (7 BRepCheck issues) becomes valid with volume ratio 0.99905 but 2 912 faces (2 824 faceted triangles + 26 B-splines) against 175 analytic source faces — fTetWild re-triangulates without the source face boundaries, so this is a rebuild from the healed surface, never an analytic repair; `piston.stp`'s open shell heals non-manifold and `fitCad` refuses it with its own open-edge message. Wired through the kernel-worker `Pipeline` (`rebuildBrepFromSurface` key, kernels `["occt","ftetwild","gmsh","meshio"]`), consumed by the MCP tool and `provider.ts`'s `rebuildBrepButtonClicked` handler. `octreeService.ts`'s `brepSkinStlBytes` accepts optional `format`/`ops` (defaults keep existing STEP callers byte-identical).
 
 ---
 
@@ -1534,7 +1551,7 @@ Three WASM-free modules that let the extension host and the MCP server share mes
 
 The FE-mesh options model and its sidecar pair, mirroring the parts/edits trios (see [GMSH Integration](./gmsh-integration.md) for the feature-level write-up).
 
-`src/meshOptions.ts` is **vscode-free** and holds the flat `MeshOptions` bag plus:
+`src/meshOptions.ts` is **vscode-free** and holds the flat `MeshOptions` bag plus (beyond the core fields) optional `growthRate`, `curvatureElements` (Gmsh `Mesh.MeshSizeFromCurvature` elements per 2π; absent = off, validated integer 1–10000 and rejected by non-Gmsh engines), and `Part.meshStructured`'s optional `grading` (Gmsh `Progression` coefficient > 0 and ≠ 1; `validateMeshStructured` drops the whole struct if malformed):
 
 ```typescript
 const DEFAULT_MESH_OPTIONS: MeshOptions

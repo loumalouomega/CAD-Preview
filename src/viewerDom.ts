@@ -281,6 +281,7 @@ export function viewerBodyHtml(): string {
           <span id="brep-health-title" class="panel-title">B-rep Health</span>
           <div id="brep-health-actions">
             <button id="brep-health-check" title="Read-only diagnostic: run OCCT's validity checker (BRepCheck) on the edited model and list every flagged solid, shell, face and edge — repairs nothing">${icon("generate")} Check</button>
+            <button id="brep-health-rebuild" title="Rebuild this B-rep as a new valid solid: tessellate it, heal the skin with fTetWild, refit it with meshio++ fitCad and save a brand-new STEP file — the source is never overwritten. Honest limitation: fTetWild re-triangulates without the source face boundaries, so the result is mostly faceted triangles + freeform B-splines, not analytic faces">${icon("fitCad")} Rebuild valid solid…</button>
             <label id="brep-health-selfx-label" title="Also run the sampled self-intersection check over the viewer-tolerance tessellation (meshio++ exact triangle-triangle tests): reports same-solid face pairs that cross, with cross-solid interference and coplanar contacts excluded. Sampled, never proof of absence."><input type="checkbox" id="brep-health-selfx"> Self-intersection</label>
           </div>
         </div>

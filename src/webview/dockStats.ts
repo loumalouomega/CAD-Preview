@@ -9,17 +9,16 @@
  */
 
 import { convertLength, type DisplayUnit } from "./units";
+import { formatDisplayNumber, formatFixedNumber } from "../localeFormat";
 
 /**
- * Grouped digits with a FIXED locale. `toLocaleString()` with no argument follows
- * the host machine's locale, which would make the same document read "1,248" for
- * one user and "1.248" for another — and make a test that compares text depend on
- * where it runs.
+ * Grouped digits follow the active display locale (`viewerDefaults.uiLocale`
+ * from `vscode.env.language`, default `en-US`), so a Spanish VS Code renders
+ * "12.480" while existing English tests keep "12,480". The locale is never the
+ * host machine's implicit one — the state is explicit and seeded by the host.
  */
-const GROUPED = new Intl.NumberFormat("en-US");
-
 function count(n: number, singular: string, plural: string): string {
-  return `${GROUPED.format(n)} ${n === 1 ? singular : plural}`;
+  return `${formatDisplayNumber(n)} ${n === 1 ? singular : plural}`;
 }
 
 export interface EntityCounts {
@@ -60,9 +59,9 @@ export interface MeshStats {
  * guaranteed-to-drift duplicate of it.
  */
 export function formatMeshStats(m: MeshStats): string {
-  const parts = [`mesh ${GROUPED.format(m.elements)} el`];
+  const parts = [`mesh ${formatDisplayNumber(m.elements)} el`];
   if (typeof m.minQuality === "number" && Number.isFinite(m.minQuality)) {
-    parts.push(`min SICN ${m.minQuality.toFixed(3)}`);
+    parts.push(`min SICN ${formatFixedNumber(m.minQuality, 3)}`);
   }
   return parts.join(" · ");
 }
@@ -72,7 +71,7 @@ export function formatMeshStats(m: MeshStats): string {
 export function formatMeshStatsLong(m: MeshStats): string {
   const parts = [count(m.nodes, "node", "nodes"), count(m.elements, "element", "elements")];
   if (typeof m.minQuality === "number" && Number.isFinite(m.minQuality)) {
-    parts.push(`min SICN ${m.minQuality.toFixed(3)}`);
+    parts.push(`min SICN ${formatFixedNumber(m.minQuality, 3)}`);
   }
   return parts.join(" · ");
 }
@@ -84,7 +83,7 @@ export function formatMeshStatsLong(m: MeshStats): string {
  * status bar.
  */
 export function formatMeshHeaderStat(m: MeshStats): string {
-  return `${GROUPED.format(m.elements)} el`;
+  return `${formatDisplayNumber(m.elements)} el`;
 }
 
 /** "3 unsaved edits" for the document chip; "" when there are none. */
@@ -103,9 +102,10 @@ export function unsavedEditsLabel(n: number): string {
  * the same way it drives Mass Properties and Measurement.
  *
  * Two decimals: this is a hover readout of a triangulated surface, and a third
- * decimal only showed tessellation noise. Plain hyphen-minus rather than U+2212:
- * a coordinate is something people copy into other tools, and a typographic minus
- * does not parse there.
+ * decimal only showed tessellation noise. Dot-decimal and plain hyphen-minus are
+ * deliberate (the one display-number exception in this file): a coordinate is
+ * something people copy into other tools, and neither a decimal comma nor U+2212
+ * parses there (multilingual UI probe's contract boundary).
  */
 export function formatCursor(mmPoint: readonly [number, number, number] | null, unit: DisplayUnit): string {
   if (!mmPoint) return "";

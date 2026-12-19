@@ -134,7 +134,7 @@ export async function runCompareModelsCommand(
     const [resolvedA, resolvedB] = await Promise.all([resolveCompareSource(uriA, decodeGltf, wasm), resolveCompareSource(uriB, decodeGltf, wasm)]);
     if (!resolvedA.source || !resolvedB.source) {
       const message = [resolvedA.warning, resolvedB.warning].filter(Boolean).join(" ");
-      void vscode.window.showErrorMessage(`Compare Models: ${message}`);
+      void vscode.window.showErrorMessage(vscode.l10n.t("Compare Models: {0}", message));
       return;
     }
 
@@ -151,7 +151,7 @@ export async function runCompareModelsCommand(
 
     showModelDiffPanel(uriA, uriB, diff, warnings, imagesA, imagesB);
   } catch (err) {
-    void vscode.window.showErrorMessage(`Compare Models failed: ${(err as Error).message}`);
+    void vscode.window.showErrorMessage(vscode.l10n.t("Compare Models failed: {0}", (err as Error).message));
   }
 }
 

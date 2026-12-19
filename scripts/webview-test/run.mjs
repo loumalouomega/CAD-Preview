@@ -165,7 +165,12 @@ async function pickCentreIntoNewPart(page) {
 // Each is { name, run(page) }. A fresh page per case (capture.mjs's own
 // convention) so one case's UI state can never leak into the next.
 const CASES = [];
-const test = (name, run) => CASES.push({ name, run });
+// Optional development filter: CAD_PREVIEW_WEBVIEW_FILTER=<substring> runs only
+// matching test titles (unset in CI, where every case runs).
+const CASE_FILTER = process.env.CAD_PREVIEW_WEBVIEW_FILTER ?? "";
+const test = (name, run) => {
+  if (CASE_FILTER === "" || name.includes(CASE_FILTER)) CASES.push({ name, run });
+};
 
 /**
  * A. Bootstrap. The webview posts `ready` and mounts a canvas. `openHarness`
@@ -180,6 +185,67 @@ test("bootstrap: ready posted, canvas mounted with real dimensions", async (page
   });
   assert(size !== null, "a canvas is mounted under #app");
   assert(size && size.w > 0 && size.h > 0, `canvas has non-zero size (got ${JSON.stringify(size)})`);
+});
+
+test("MCP App preview shell: handshake, tool-result geometry and WebGL paint in a sandboxed iframe", async (page) => {
+  const shell = fs.readFileSync(path.join(ROOT, "scripts", "webview-test", "preview-shell.html"), "utf8");
+  await page.setContent('<body style="margin:0;background:#111"><iframe id="app-frame" sandbox="allow-scripts allow-same-origin" style="width:640px;height:420px;border:0"></iframe></body>');
+  const data = {
+    positionsBase64: Buffer.from(new Uint16Array([0, 0, 0, 65535, 0, 0, 0, 65535, 0, 0, 0, 65535]).buffer).toString("base64"),
+    indicesBase64: Buffer.from(new Uint16Array([0, 1, 2, 0, 2, 3]).buffer).toString("base64"),
+    indexType: "u16",
+    vertexCount: 4,
+    triangleCount: 2,
+    min: [0, 0, 0],
+    extent: [10, 20, 5],
+  };
+  await page.evaluate((html) => {
+    window.__appMessages = [];
+    const frame = document.getElementById("app-frame");
+    window.addEventListener("message", (ev) => {
+      const m = ev.data;
+      if (!m || m.jsonrpc !== "2.0") return;
+      window.__appMessages.push(m);
+      if (m.method === "ui/initialize") {
+        frame.contentWindow.postMessage({
+          jsonrpc: "2.0",
+          id: m.id,
+          result: { protocolVersion: "2026-01-26", hostCapabilities: {}, hostInfo: { name: "webview-test-host", version: "1" }, hostContext: { theme: "dark", platform: "web" } },
+        }, "*");
+      }
+    });
+    frame.srcdoc = html;
+  }, shell);
+  await page.waitForFunction(() => window.__appMessages.some((m) => m.method === "ui/notifications/initialized"), null, { timeout: 10000 });
+  const appCapabilities = await page.evaluate(() => window.__appMessages.find((m) => m.method === "ui/notifications/size-changed")?.params ?? null);
+  assert(appCapabilities && appCapabilities.width > 0 && appCapabilities.height > 0, `the shell requests an app size after initialize (got ${JSON.stringify(appCapabilities)})`);
+  await page.evaluate((payload) => {
+    const frame = document.getElementById("app-frame");
+    frame.contentWindow.postMessage({
+      jsonrpc: "2.0",
+      method: "ui/notifications/tool-result",
+      params: { content: [{ type: "text", text: "{}" }], _meta: { "cad-preview/preview-data": JSON.stringify(payload) } },
+    }, "*");
+  }, data);
+  await page.waitForFunction(() => {
+    const doc = document.getElementById("app-frame")?.contentDocument;
+    return /2 triangles · drag to orbit/.test(doc?.getElementById("preview-hud")?.textContent ?? "");
+  }, null, { timeout: 10000 });
+  const hud = await page.evaluate(() => document.getElementById("app-frame").contentDocument.getElementById("preview-hud").textContent);
+  assert(/2 triangles/.test(hud), `the shell renders the tool-result payload (HUD ${JSON.stringify(hud)})`);
+  const shot = (await page.locator("#app-frame").screenshot()).toString("base64");
+  const bright = await page.evaluate(async (b64) => {
+    const bmp = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob());
+    const c = document.createElement("canvas");
+    c.width = bmp.width; c.height = bmp.height;
+    const ctx = c.getContext("2d");
+    ctx.drawImage(bmp, 0, 0);
+    const { data } = ctx.getImageData(0, 0, c.width, c.height);
+    let n = 0;
+    for (let i = 0; i < data.length; i += 4) if (data[i] > 60 && data[i + 1] > 60 && data[i + 2] > 60) n++;
+    return n;
+  }, shot);
+  assert(bright > 500, `the shell paints the mesh from the tool result (${bright} bright pixels)`);
 });
 
 /**
@@ -254,7 +320,9 @@ test("form state: no FE Mesh <select> is left with an unresolved value", async (
       // presets" placeholder (value "") is a real third state — "nothing to
       // pick yet" — not a stale-fixture blank like the Engine case above.
       // Apply/Delete stay disabled/hidden until a real preset arrives.
-      .filter((s) => s.id !== "meshing-preset-select")
+      // The Physics size picker is a one-shot action preset: it deliberately
+      // shows "Choose a level…" (value "") and resets to it after applying.
+      .filter((s) => s.id !== "meshing-preset-select" && s.id !== "meshing-physics-size")
       .filter((s) => s.options.length > 0 && s.value === "")
       .map((s) => s.id || s.previousElementSibling?.textContent || "(unlabelled)")
   );
@@ -2432,6 +2500,34 @@ test("dock status: counts follow the geometry, the mesh stat follows the overlay
   assert(
     (await text("vc-count-mesh")) === "mesh 10,000 el",
     `the mesh stat reports the result's own element count in the short form, and the node count lives in the tooltip (got ${JSON.stringify(await text("vc-count-mesh"))})`
+  );
+
+  // Display locale comes from the host (vscode.env.language) on viewerDefaults:
+  // switching to es re-renders already-written dock text with Spanish grouping
+  // ("10.000"), and back to en-US restores it without touching the data.
+  const defaultsWithLocale = (uiLocale) => ({
+    type: "viewerDefaults",
+    background: "#1e1e1e",
+    meshSizePreset: "medium",
+    showGridAndAxes: true,
+    upAxis: "y",
+    singleKeyCommands: false,
+    ribbon: false,
+    tessellationQuality: "standard",
+    keymap: {},
+    uiLocale,
+  });
+  await post(page, defaultsWithLocale("es"));
+  await sleep(150);
+  assert(
+    (await text("vc-count-mesh")) === "mesh 10.000 el",
+    `viewerDefaults.uiLocale switches display number formatting to Spanish and re-renders existing dock text (got ${JSON.stringify(await text("vc-count-mesh"))})`
+  );
+  await post(page, defaultsWithLocale("en-US"));
+  await sleep(150);
+  assert(
+    (await text("vc-count-mesh")) === "mesh 10,000 el",
+    `switching back to en-US restores comma grouping (got ${JSON.stringify(await text("vc-count-mesh"))})`
   );
 
   await page.click("#meshing-clear");
@@ -7056,11 +7152,17 @@ test("brep health: Check posts a request; the reply renders named statuses; a st
   await openAdvanced(page);
   const shown = await page.evaluate(() => document.getElementById("brep-health-panel")?.offsetParent !== null);
   assert(shown, "the B-rep Health section is genuinely rendered for a B-rep source");
+  assert(await page.evaluate(() => document.getElementById("brep-health-rebuild")?.offsetParent !== null), "the Rebuild valid solid… button is rendered beside Check");
+  await page.evaluate(() => (window.__sent.length = 0));
+  await page.click("#brep-health-rebuild");
+  assert(await page.evaluate(() => (window.__sent ?? []).some((m) => m.type === "rebuildBrepButtonClicked")), "Rebuild valid solid… posts rebuildBrepButtonClicked (host owns the save dialog and refit)");
+  await page.evaluate(() => (window.__sent.length = 0));
   await page.click("#brep-health-check");
   const req = await page.evaluate(() => (window.__sent ?? []).filter((m) => m.type === "brepHealthRequest").at(-1) ?? null);
   assert(req !== null && typeof req.requestId === "string", `Check posts a brepHealthRequest (got ${JSON.stringify(req)})`);
   const busy = await page.evaluate(() => document.getElementById("brep-health-check").disabled);
   assert(busy, "Check disables while a request is in flight");
+  assert(await page.evaluate(() => document.getElementById("brep-health-rebuild").disabled), "Rebuild also disables while a Check request is in flight");
   await page.evaluate(([report]) => window.postMessage({ type: "brepHealthResult", requestId: "stale", report }, "*"), [BREP_HEALTH_REPORT]);
   await sleep(150);
   const stale = await page.evaluate(() => document.getElementById("brep-health-body")?.textContent ?? "");
@@ -11511,6 +11613,207 @@ test("FE Mesh Part sizes: Struct toggle expands, commits divisions, rejects, and
     return p ? p.meshStructured : "no-such-part";
   });
   assert(clearedStruct == null, `clearing the field removes the structuring (got ${JSON.stringify(clearedStruct)})`);
+
+  // Optional non-uniform edge grading: Divisions + Grading commits both, a
+  // grading alone is refused inline, and clearing both removes the struct.
+  const setStruct = (divs, grad) =>
+    page.evaluate(([d, g]) => {
+      const row = [...document.querySelectorAll("#meshing-part-sizes .meshing-part-row")][0].querySelector(".meshing-part-struct-toggle");
+      const structRow = row.closest(".meshing-part-row").nextElementSibling.nextElementSibling;
+      const inputs = structRow.querySelectorAll("input");
+      inputs[0].value = d;
+      inputs[1].value = g;
+      inputs[1].dispatchEvent(new Event("change", { bubbles: true }));
+    }, [divs, grad]);
+  await page.evaluate(() => (window.__sent.length = 0));
+  await setStruct("6", "1.5");
+  await sleep(150);
+  const graded = await page.evaluate(() => {
+    const parts = (window.__sent || []).findLast((x) => x.type === "partsChanged")?.parts ?? [];
+    const firstName = [...document.querySelectorAll("#meshing-part-sizes .meshing-part-row")][0].querySelector(".meshing-part-name")?.textContent;
+    return parts.find((p) => p.name === firstName)?.meshStructured ?? null;
+  });
+  assert(graded?.divisions === 6 && graded?.grading === 1.5, `Grading commits with divisions (got ${JSON.stringify(graded)})`);
+  await page.evaluate(() => (window.__sent.length = 0));
+  await setStruct("", "1.5");
+  await sleep(150);
+  const gradOnly = await page.evaluate(() => {
+    const row = [...document.querySelectorAll("#meshing-part-sizes .meshing-part-row")][0].querySelector(".meshing-part-struct-toggle");
+    const structRow = row.closest(".meshing-part-row").nextElementSibling.nextElementSibling;
+    return { posted: (window.__sent || []).some((x) => x.type === "partsChanged"), error: structRow.querySelector(".meshing-part-grading-error")?.textContent ?? "" };
+  });
+  assert(!gradOnly.posted && /Divisions are required/.test(gradOnly.error), "grading without divisions is refused inline");
+  await setStruct("", "");
+  await sleep(150);
+});
+
+test("FE Mesh: the physics size ladder posts model-relative sizes (flow halves them), and Curvature elements posts", async (page) => {
+  await populate(page);
+  const lastOptions = () => page.evaluate(() => (window.__sent ?? []).filter((m) => m.type === "meshingChanged").at(-1)?.options ?? null);
+  const choose = (value) => page.evaluate((v) => {
+    const s = document.getElementById("meshing-physics-size");
+    s.value = v;
+    s.dispatchEvent(new Event("change", { bubbles: true }));
+  }, value);
+  await page.evaluate(() => (window.__sent.length = 0));
+  await choose("general:normal");
+  const normal = (await lastOptions())?.sizeMax;
+  assert(typeof normal === "number" && normal > 0, `choosing Normal posts a positive Size max (got ${normal})`);
+  assert(await page.evaluate(() => document.getElementById("meshing-physics-size").value === ""), "the select resets to its placeholder after applying");
+  await choose("flow:normal");
+  const flow = (await lastOptions())?.sizeMax;
+  assert(Math.abs(flow - normal / 2) < 1e-9, `Flow halves the Normal size (${normal} → ${flow})`);
+  await choose("general:fine");
+  const fine = (await lastOptions())?.sizeMax;
+  assert(Math.abs(normal / fine - 1.5) < 1e-9, `Fine is one 1.5× ladder step from Normal (${normal} / ${fine})`);
+
+  await page.evaluate(() => (window.__sent.length = 0));
+  await page.evaluate(() => {
+    const el = document.getElementById("meshing-curvature-elements");
+    el.value = "21";
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  assert((await lastOptions())?.curvatureElements === 21, `Curvature elements posts 21 (got ${JSON.stringify(await lastOptions())})`);
+  await page.evaluate(() => {
+    const el = document.getElementById("meshing-curvature-elements");
+    el.value = "";
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  assert(!(await lastOptions())?.curvatureElements, "clearing Curvature elements omits the option");
+});
+
+test("FE Mesh: recommended handoff size, acoustic wavelength preset and narrow-region cells round-trip", async (page) => {
+  await populate(page);
+  const lastOptions = () => page.evaluate(() => (window.__sent ?? []).filter((m) => m.type === "meshingChanged").at(-1)?.options ?? null);
+  const recStatus = () => page.evaluate(() => {
+    const note = document.getElementById("meshing-recommended-status");
+    const apply = document.getElementById("meshing-recommended-apply");
+    return {
+      text: note?.textContent ?? "",
+      title: note?.title ?? "",
+      isError: note?.classList.contains("meshing-status-error") ?? false,
+      hidden: apply?.hidden ?? null,
+      rendered: apply ? apply.offsetParent !== null : null,
+    };
+  });
+  const initial = await recStatus();
+  assert(initial.hidden === true && initial.rendered === false, `the recommended Apply button starts genuinely invisible (got ${JSON.stringify(initial)})`);
+
+  await page.evaluate(() => { window.__sent.length = 0; });
+  await page.click("#meshing-recommended-pick");
+  await page.waitForFunction(() => (window.__sent ?? []).some((m) => m.type === "recommendedSizeRequest"), null, { timeout: 5000 });
+  const req1 = await page.evaluate(() => (window.__sent ?? []).findLast((m) => m.type === "recommendedSizeRequest"));
+  assert(typeof req1.requestId === "string", "the recommended pick posts a requestId");
+
+  // Stale reply is ignored.
+  await post(page, { type: "recommendedSizeResult", requestId: "stale-id", ok: true, path: "/tmp/stale.handoff.json", value: 1, rawValue: 1, rule: "ladder" });
+  await sleep(100);
+  const afterStale = await recStatus();
+  assert(afterStale.hidden === true && afterStale.rendered === false && afterStale.text.startsWith("Optional:"), `a stale recommendedSizeResult is ignored (got ${JSON.stringify(afterStale)})`);
+
+  // Error surfaces inline with no Apply.
+  await post(page, { type: "recommendedSizeResult", requestId: req1.requestId, ok: false, message: "No positive recommendedElementSize found" });
+  await sleep(100);
+  const errored = await recStatus();
+  assert(errored.isError && /No positive recommendedElementSize/.test(errored.text) && errored.hidden === true, `an error shows inline without enabling Apply (got ${JSON.stringify(errored)})`);
+
+  // Cancelled dialog resets quietly.
+  await page.click("#meshing-recommended-pick");
+  await page.waitForFunction(() => (window.__sent ?? []).filter((m) => m.type === "recommendedSizeRequest").length >= 2, null, { timeout: 5000 });
+  const req2 = await page.evaluate(() => (window.__sent ?? []).findLast((m) => m.type === "recommendedSizeRequest"));
+  await post(page, { type: "recommendedSizeResult", requestId: req2.requestId, ok: false, cancelled: true, message: "No handoff manifest chosen." });
+  await sleep(100);
+  const cancelled = await recStatus();
+  assert(!cancelled.isError && cancelled.hidden === true && cancelled.text.startsWith("Optional:"), `a cancelled dialog returns to the hint (got ${JSON.stringify(cancelled)})`);
+
+  // A real recommendation: native-mm conversion (0.005 m -> 5 mm), provenance in the tooltip, visible Apply.
+  await page.click("#meshing-recommended-pick");
+  await page.waitForFunction(() => (window.__sent ?? []).filter((m) => m.type === "recommendedSizeRequest").length >= 3, null, { timeout: 5000 });
+  const req3 = await page.evaluate(() => (window.__sent ?? []).findLast((m) => m.type === "recommendedSizeRequest"));
+  await post(page, {
+    type: "recommendedSizeResult",
+    requestId: req3.requestId,
+    ok: true,
+    path: "/work/flex.handoff.json",
+    value: 5,
+    rawValue: 0.005,
+    rule: "wall-y-plus",
+    source: "case",
+    unit: "m",
+    scaleFactor: 0.001,
+  });
+  await sleep(120);
+  const offered = await recStatus();
+  assert(!offered.isError && /Recommended: 5 mm/.test(offered.text) && /wall-y-plus/.test(offered.text) && /0\.005/.test(offered.text), `the row shows the converted recommendation and rule (got ${JSON.stringify(offered)})`);
+  assert(offered.title.includes("/work/flex.handoff.json") && /source case/.test(offered.title), "the tooltip carries the manifest path and source");
+  assert(offered.hidden === false && offered.rendered === true, `Apply becomes genuinely visible once a recommendation exists (got ${JSON.stringify(offered)})`);
+
+  await page.evaluate(() => { window.__sent.length = 0; });
+  await page.click("#meshing-recommended-apply");
+  await sleep(120);
+  assert(Math.abs((await lastOptions())?.sizeMax - 5) < 1e-9, `Apply sets Size max to the recommended 5 mm without generating (got ${JSON.stringify(await lastOptions())})`);
+  const applied = await recStatus();
+  assert(applied.hidden === true && applied.rendered === false && /Applied recommended size 5 mm/.test(applied.text), `Apply hides itself and reports what it wrote (got ${JSON.stringify(applied)})`);
+
+  // Acoustic rule h = c / (5 f_max): invalid input is refused inline without posting, valid sets Size max.
+  await page.evaluate(() => { window.__sent.length = 0; });
+  await page.evaluate(() => {
+    document.getElementById("meshing-acoustic-speed").value = "0";
+    document.getElementById("meshing-acoustic-freq").value = "1000";
+    document.getElementById("meshing-acoustic-apply").click();
+  });
+  await sleep(120);
+  const acBad = await page.evaluate(() => ({
+    posted: (window.__sent ?? []).some((m) => m.type === "meshingChanged"),
+    text: document.getElementById("meshing-acoustic-status")?.textContent ?? "",
+    isError: document.getElementById("meshing-acoustic-status")?.classList.contains("meshing-status-error") ?? false,
+  }));
+  assert(!acBad.posted && acBad.isError && /wave speed > 0/.test(acBad.text), `an invalid acoustic input posts nothing and explains the requirement (got ${JSON.stringify(acBad)})`);
+  await page.evaluate(() => {
+    document.getElementById("meshing-acoustic-speed").value = "1500";
+    document.getElementById("meshing-acoustic-freq").value = "1000";
+    document.getElementById("meshing-acoustic-apply").click();
+  });
+  await sleep(120);
+  assert(Math.abs((await lastOptions())?.sizeMax - 300) < 1e-9, `Acoustic Apply writes c/(5·f_max) = 300 mm for 1500 m/s at 1000 Hz (got ${JSON.stringify(await lastOptions())})`);
+  const acNote = await page.evaluate(() => document.getElementById("meshing-acoustic-status")?.textContent ?? "");
+  assert(/300/.test(acNote) && /1500/.test(acNote) && /1000/.test(acNote), `the acoustic row states the applied size and inputs (got ${JSON.stringify(acNote)})`);
+
+  // Narrow-region cells field: integer 1–100 posts the option, clearing removes it.
+  // Open Advanced settings if the field is inside a collapsed section.
+  await page.evaluate(() => {
+    const adv = [...document.querySelectorAll("#meshing-body .meshing-section-header")].find((b) => /Advanced settings/.test(b.textContent ?? ""));
+    adv?.click();
+  });
+  await sleep(120);
+  await page.evaluate(() => { window.__sent.length = 0; });
+  await page.evaluate(() => {
+    const el = document.getElementById("meshing-narrow-region-cells");
+    el.value = "3";
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await sleep(120);
+  assert((await lastOptions())?.narrowRegionCells === 3, `Narrow-region cells posts 3 (got ${JSON.stringify(await lastOptions())})`);
+  await page.evaluate(() => {
+    const el = document.getElementById("meshing-narrow-region-cells");
+    el.value = "101";
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await sleep(120);
+  assert((await lastOptions())?.narrowRegionCells === undefined, "an out-of-range narrow-region count omits the option");
+  await page.evaluate(() => {
+    const el = document.getElementById("meshing-narrow-region-cells");
+    el.value = "3";
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await sleep(80);
+  await page.evaluate(() => {
+    const el = document.getElementById("meshing-narrow-region-cells");
+    el.value = "";
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await sleep(120);
+  assert((await lastOptions())?.narrowRegionCells === undefined, "clearing Narrow-region cells omits the option");
 });
 
 test("FE Mesh Part sizes: Layer toggle (edge parts only) expands, commits a boundary layer with its plan, rejects, and clears", async (page) => {
@@ -12260,6 +12563,46 @@ test("toolbar: sidebar-sized type and line glyphs on the buttons", async (page) 
 /**
  * Chrome redesign, pass 5 — the last gaps to the mockup. Rendered state, not class names.
  */
+test("glyphs: line glyphs inherit the theme text colour in dark, light and both high-contrast themes", async (page) => {
+  await populate(page);
+  await openAdvanced(page);
+  const read = () =>
+    page.evaluate(() => {
+      const one = (sel) => {
+        const svg = document.querySelector(sel);
+        const mark = svg?.querySelector("path, circle, rect");
+        const host = svg?.closest("button, .panel-icon, .ui-glyph") ?? svg;
+        if (!svg || !mark || !host) return null;
+        return {
+          color: getComputedStyle(host).color,
+          svgColor: getComputedStyle(svg).color,
+          stroke: getComputedStyle(mark).stroke,
+        };
+      };
+      return { fit: one("#fit .ui-glyph svg"), tile: one("#advanced-icon .ui-glyph svg") };
+    });
+  const seen = new Set();
+  const foreground = {
+    "vscode-dark": "#e6e6e6",
+    "vscode-light": "#1f1f1f",
+    "vscode-high-contrast": "#ffffff",
+    "vscode-high-contrast vscode-high-contrast-light": "#000000",
+  };
+  for (const [theme, fg] of Object.entries(foreground)) {
+    await page.evaluate((c) => document.body.style.setProperty("--vscode-foreground", c), fg);
+    await setTheme(page, theme);
+    const r = await read();
+    for (const [label, g] of Object.entries(r)) {
+      assert(g !== null, `${theme}: the ${label} line glyph is rendered`);
+      assert(g.stroke === g.svgColor && g.svgColor === g.color, `${theme}: the ${label} glyph stroke follows the host text colour (${g.stroke} vs ${g.color})`);
+    }
+    seen.add(r.fit.color);
+  }
+  assert(seen.size === 4, `the glyph colour follows each theme's --vscode-foreground (saw ${seen.size} distinct colours)`);
+  await page.evaluate(() => document.body.style.removeProperty("--vscode-foreground"));
+  await setTheme(page, "vscode-dark");
+});
+
 test("selection: a selected Part-coloured face keeps its hue family, with a visible tint", async (page) => {
   await populate(page);
   await gridOff(page);
@@ -12301,6 +12644,53 @@ test("selection: a selected Part-coloured face keeps its hue family, with a visi
   const [tr, , tb] = tinted[0].split(",").map(Number);
   assert(tb > bb, `and it is visibly tinted toward the accent (blue ${bb} -> ${tb})`);
   assert(tr > tb, `never past the point where blue overtakes red (red ${tr}, blue ${tb}) — the failure was a lilac (200,160,250)`);
+});
+
+test("selection: the Part-coloured face tint keeps its hue family in light and high-contrast themes too", async (page) => {
+  for (const theme of ["vscode-light", "vscode-high-contrast"]) {
+    if (theme !== "vscode-light") {
+      await page.goto(page.url());
+      await page.waitForFunction(() => window.__sent && window.__sent.some((m) => m.type === "ready"), null, { timeout: 20000 });
+      await page.waitForSelector("#app canvas", { timeout: 20000 });
+    }
+    await populate(page);
+    await setTheme(page, theme);
+    await gridOff(page);
+    await setPanelHidden(page, true);
+    const orange = (colors) => colors.find(([k]) => {
+      const [r, g, b] = k.split(",").map(Number);
+      return r > 120 && r > b + 40 && r >= g;
+    });
+    const before = await dominantColors(page, 12);
+    const base = orange(before);
+    assert(base, `[${theme}] precondition: an orange Part-coloured face is on screen (top colours ${JSON.stringify(before.slice(0, 4))})`);
+    await setPanelHidden(page, false);
+
+    await enablePicking(page, "surface");
+    await page.evaluate(() => (window.__sent.length = 0));
+    const box = await viewportBox(page);
+    await page.mouse.click(box.x + box.width * 0.55, box.y + box.height * 0.5);
+    await sleep(400);
+    assert(
+      await page.evaluate(() => (window.__sent ?? []).some((m) => m.type === "entityFactsRequest")),
+      `[${theme}] precondition: the click selected a face`
+    );
+    await page.mouse.move(box.x + 4, box.y + box.height - 4);
+    await sleep(150);
+    await setPanelHidden(page, true);
+    const after = await dominantColors(page, 12);
+    await setPanelHidden(page, false);
+    const [br, , bb] = base[0].split(",").map(Number);
+    const tinted = after.find(([k]) => {
+      const [r, g, b] = k.split(",").map(Number);
+      return !before.some(([bk]) => bk === k) && r > b && b > bb - 5 && r > br - 20 && r >= g;
+    });
+    assert(tinted, `[${theme}] the selected orange face stays in its hue family (before ${JSON.stringify(before.slice(0, 3))}, after ${JSON.stringify(after.slice(0, 4))})`);
+    const [tr, , tb] = tinted[0].split(",").map(Number);
+    assert(tb >= bb - 1, `[${theme}] and is tinted toward the accent (blue ${bb} → ${tb})`);
+    assert(tr >= tb, `[${theme}] never past lilac (red ${tr}, blue ${tb})`);
+  }
+  await setTheme(page, "vscode-dark");
 });
 
 test("dock and toolbar: a lifted grey display mode, a blue clip axis, and a divider", async (page) => {

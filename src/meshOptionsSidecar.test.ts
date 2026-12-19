@@ -124,6 +124,24 @@ describe("generateGeoScript", () => {
     expect(script.trim().endsWith("Mesh 2;")).toBe(true);
   });
 
+  it("writes Mesh.MeshSizeFromCurvature explicitly and notes curvatureElements", () => {
+    const off = generateGeoScript("bull.stp", { ...DEFAULT_MESH_OPTIONS });
+    expect(off).toContain("Mesh.MeshSizeFromCurvature = 0;");
+    expect(off).not.toContain("// curvatureElements:");
+    const on = generateGeoScript("bull.stp", { ...DEFAULT_MESH_OPTIONS, curvatureElements: 21 });
+    expect(on).toContain("Mesh.MeshSizeFromCurvature = 21;");
+    expect(on).toContain("// curvatureElements: 21");
+  });
+
+  it("notes narrowRegionCells without emitting a Merge-script field", () => {
+    const off = generateGeoScript("bull.stp", { ...DEFAULT_MESH_OPTIONS });
+    expect(off).not.toContain("// narrowRegionCells:");
+    const on = generateGeoScript("bull.stp", { ...DEFAULT_MESH_OPTIONS, narrowRegionCells: 3 });
+    expect(on).toContain("// narrowRegionCells: 3");
+    expect(on).toContain("width / narrowRegionCells");
+    expect(on).not.toContain("Mesh.NarrowRegionCells");
+  });
+
   it("records the conformal choice as a comment", () => {
     expect(generateGeoScript("a.stp", { ...DEFAULT_MESH_OPTIONS, conformal: true })).toContain("// conformal: fragment");
     expect(generateGeoScript("a.stp", { ...DEFAULT_MESH_OPTIONS, conformal: false })).toContain("// conformal: off");

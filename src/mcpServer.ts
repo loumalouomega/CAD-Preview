@@ -29,6 +29,7 @@ import * as path from "path";
 import { randomUUID } from "node:crypto";
 import { summarizeZodParam, type RegisteredToolMeta } from "./docRefGenerator";
 import { McpServer, ResourceTemplate } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { buildPreviewAppShell, listPreviewPages, readPreviewPage, storePreviewPage } from "./mcpAppPreview";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import type { RequestHandlerExtra } from "@modelcontextprotocol/sdk/shared/protocol.js";
 import type { ServerRequest, ServerNotification } from "@modelcontextprotocol/sdk/types.js";
@@ -73,11 +74,15 @@ import {
   checkToleranceTool,
   checkInterferenceTool,
   checkInterferenceAllTool,
+  checkPoseSweepTool,
+  setNamedPose,
+  deleteNamedPose,
   findInterfacesTool,
   resolveSelectorTool,
   selectEntitiesTool,
   synthesizeSelectorTool,
   renderSnapshotTool,
+  showPreviewTool,
   renderOpsPrefixTool,
   hitTestTool,
   screenshotShapeTool,
@@ -87,6 +92,7 @@ import {
   listScadParameters,
   convertScadTool,
   applyMeshPreset,
+  recommendedMeshSize,
   saveMeshPreset,
   listStandardHoleSizes,
   listWorkspaceModels,
@@ -95,6 +101,7 @@ import {
   compareModelsTool,
   checkMeshHealthTool,
   checkBrepHealthTool,
+  rebuildBrepFromSurfaceTool,
   recognizePrimitivesTool,
   decomposeToPrimitivesTool,
   fitMeshRegionTool,
@@ -322,6 +329,7 @@ export const MCP_WRITE_TOOLS: ReadonlySet<string> = new Set([
   "extract_flow_volume",
   "repair_mesh",
   "fit_mesh_to_cad",
+  "rebuild_brep_from_surface",
   "mesh_cad_surface",
   "iga_refine",
   "decompose_to_primitives",
@@ -466,8 +474,46 @@ server.registerResource(
   }
 );
 
+server.registerResource(
+  "preview",
+  new ResourceTemplate("ui://cad-preview/preview/{id}", {
+    list: async () => ({
+      resources: listPreviewPages().map((p) => ({
+        uri: p.uri,
+        name: `preview-${p.id}`,
+        description: `CAD Preview inline 3D preview (${p.bytes} bytes)`,
+        mimeType: "text/html",
+      })),
+    }),
+  }),
+  {
+    title: "CAD Preview inline 3D preview",
+    description: "Self-contained HTML page with a quantised mesh and minimal WebGL viewer, linked from show_preview's tool result via _meta['ui/resourceUri'].",
+    mimeType: "text/html",
+  },
+  async (uri, { id }) => {
+    const key = Array.isArray(id) ? id[0] : String(id ?? "");
+    const html = readPreviewPage(key);
+    if (!html) throw new Error(`Unknown or expired preview resource: ${uri.href} — call show_preview again to rebuild it.`);
+    return { contents: [{ uri: uri.href, mimeType: "text/html", text: html }] };
+  }
+);
+
+server.registerResource(
+  "preview-app",
+  "ui://cad-preview/preview-app",
+  {
+    title: "CAD Preview inline 3D preview (MCP App shell)",
+    description: "Static MCP App shell for show_preview: completes the MCP Apps ui/initialize handshake and renders the quantised geometry streamed in the tool result's _meta['cad-preview/preview-data'].",
+    mimeType: "text/html;profile=mcp-app",
+  },
+  async (uri) => ({
+    contents: [{ uri: uri.href, mimeType: "text/html;profile=mcp-app", text: buildPreviewAppShell() }],
+  })
+);
+
 type ToolContent = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
-type ToolResult = { content: ToolContent[]; isError?: boolean };
+type ToolResult = { content: ToolContent[]; isError?: boolean; _meta?: Record<string, unknown> };
 
 /** A tool result may carry `images` (base64 PNGs) alongside its JSON facts —
  * `render_snapshot` is the only producer today, but this is general-purpose:
@@ -508,15 +554,28 @@ function wrap<A>(
     try {
       const job: JobOptions = { owner: `mcp-${String(extra?.requestId ?? "local")}`, signal: extra?.signal };
       const result = await jobScope.run(job, () => handler(args, onProgress));
+      // Optional internal `_mcpMeta` field: lifted onto the MCP tool-result
+      // `_meta` object (MCP Apps' `ui/resourceUri` link) and stripped from
+      // the JSON text payload.
+      const rawMeta =
+        typeof result === "object" && result !== null && typeof (result as { _mcpMeta?: unknown })._mcpMeta === "object" && (result as { _mcpMeta?: unknown })._mcpMeta !== null
+          ? ((result as { _mcpMeta: Record<string, unknown> })._mcpMeta)
+          : undefined;
+      let cleanResult = result;
+      if (rawMeta) {
+        const { _mcpMeta: _lifted, ...rest } = result as Record<string, unknown>;
+        void _lifted;
+        cleanResult = rest;
+      }
       const content: ToolContent[] = [];
-      if (hasImages(result)) {
-        const { images, ...rest } = result;
+      if (hasImages(cleanResult)) {
+        const { images, ...rest } = cleanResult;
         content.push({ type: "text", text: JSON.stringify({ ...rest, images: images?.map((i) => ({ label: i.label, mimeType: i.mimeType })) }, null, 2) });
         for (const img of images ?? []) content.push({ type: "image", data: img.dataBase64, mimeType: img.mimeType });
       } else {
-        content.push({ type: "text", text: JSON.stringify(result, null, 2) });
+        content.push({ type: "text", text: JSON.stringify(cleanResult, null, 2) });
       }
-      return { content };
+      return rawMeta ? { content, _meta: rawMeta } : { content };
     } catch (err) {
       // Coded failure: original message first, `structuredContent` carries
       // {code, message, hint?, retryable} (src/mcpErrors.ts).
@@ -752,6 +811,25 @@ const minClearanceSchema = z
     "Near-miss reporting, in mm: for every pair that does NOT overlap, also report `clearance` (the exact minimum distance, 0 for merely-touching solids), the two nearest `witnessA`/`witnessB` points, and `withinClearance` (clearance <= minClearance — a fact, not a verdict). Bounding boxes are inflated by this much before screening, so a near-miss is never skipped as 'far apart'. A pair screened as provably farther than this reports withinClearance:false with no clearance value. Omit for overlap-only results, byte-identical to before."
   );
 
+const poseSpecSchema = z.looseObject({
+  rotate: z
+    .object({
+      axisPoint: z.tuple([z.number(), z.number(), z.number()]).describe("A point on the rotation axis"),
+      axisDir: z.tuple([z.number(), z.number(), z.number()]).describe("Rotation axis direction (non-zero)"),
+      angleDeg: z.number().describe("Right-handed rotation angle in degrees"),
+    })
+    .optional(),
+  translate: z.tuple([z.number(), z.number(), z.number()]).describe("Translation vector [dx, dy, dz] applied after rotate").optional(),
+});
+const poseMapSchema = z
+  .record(z.string(), poseSpecSchema)
+  .optional()
+  .describe("Optional pose override: {\"PartName\": {rotate?: {axisPoint, axisDir, angleDeg}, translate?: [dx,dy,dz]}}. Applied as temporary rotate/translate ops on that Part's volumes for this check only (never persisted or replayed into the sidecar); rotate runs before translate.");
+const namedPoseSchema = z
+  .string()
+  .optional()
+  .describe("Name of a stored pose in the model's parts sidecar (set_named_pose); resolved against current Parts by stable Part id first so renames survive. Mutually exclusive with pose.");
+
 server.registerTool(
   "check_interference",
   {
@@ -764,9 +842,11 @@ server.registerTool(
       partA: z.string().optional().describe("Operand A: a Part name, resolved to its assigned volumes (mutually exclusive with 'a')"),
       partB: z.string().optional().describe("Operand B: a Part name, resolved to its assigned volumes (mutually exclusive with 'b')"),
       minClearance: minClearanceSchema,
+      pose: poseMapSchema,
+      namedPose: namedPoseSchema,
     },
   },
-  wrap((args: { path: string; a?: string[]; b?: string[]; partA?: string; partB?: string; minClearance?: number }) => checkInterferenceTool(ctx, args))
+  wrap((args: { path: string; a?: string[]; b?: string[]; partA?: string; partB?: string; minClearance?: number; pose?: Record<string, unknown>; namedPose?: string }) => checkInterferenceTool(ctx, args))
 );
 
 server.registerTool(
@@ -780,9 +860,57 @@ server.registerTool(
       maxPairs: z.number().int().min(0).optional().describe("Work budget: evaluate at most this many pairs in i<j order; the rest return unchecked:true (not clash-free)"),
       maxBooleans: z.number().int().min(0).optional().describe("Work budget: run at most this many real booleans (a clearance distance query counts as one more unit for its pair); screened pairs are free and always reported"),
       minClearance: minClearanceSchema,
+      pose: poseMapSchema,
+      namedPose: namedPoseSchema,
     },
   },
-  wrap((args: { path: string; parts?: string[]; maxPairs?: number; maxBooleans?: number; minClearance?: number }) => checkInterferenceAllTool(ctx, args))
+  wrap((args: { path: string; parts?: string[]; maxPairs?: number; maxBooleans?: number; minClearance?: number; pose?: Record<string, unknown>; namedPose?: string }) => checkInterferenceAllTool(ctx, args))
+);
+
+server.registerTool(
+  "check_pose_sweep",
+  {
+    description:
+      "Facts only (roadmap 'Kinematic mates, named poses and pose-swept clearance', checking-only slice): sweep one moving Part through evenly spaced poses — a rotation about {axisPoint, axisDir} from fromDeg to toDeg, or a translation from one vector to another (give exactly one) — and run the exact assembly-wide interference check at each pose without writing a pose into the op list or sidecar. `steps` is 2–64 (default 5, inclusive endpoints); `parts` narrows the compared Parts (default every Part with assigned solids; must include movingPart). Each pose row carries its t (0..1), parameter (degrees or vector), partial flag and the same pair facts as check_interference_all (partA/partB/hasOverlap/overlapVolume/clearance/withinClearance/…); the response reports poseCount, firstCollision (first pose/pair with a real overlap, or null) and elapsedMs. maxPairs/maxBooleans/minClearance apply per pose. Read-only; B-rep sources only headless.",
+    inputSchema: {
+      path: modelPath,
+      movingPart: z.string().describe("The Part to move across the sweep (must have assigned solids)"),
+      rotate: z
+        .object({
+          axisPoint: z.tuple([z.number(), z.number(), z.number()]),
+          axisDir: z.tuple([z.number(), z.number(), z.number()]),
+          fromDeg: z.number(),
+          toDeg: z.number(),
+        })
+        .optional()
+        .describe("Rotation sweep: angle from fromDeg to toDeg about axisPoint along axisDir (degrees); mutually exclusive with translate"),
+      translate: z
+        .object({
+          from: z.tuple([z.number(), z.number(), z.number()]),
+          to: z.tuple([z.number(), z.number(), z.number()]),
+        })
+        .optional()
+        .describe("Translation sweep: interpolate from vector from to vector to (mm); mutually exclusive with rotate"),
+      steps: z.number().int().min(2).max(64).optional().describe("Samples across the sweep, inclusive of both endpoints (default 5, max 64)"),
+      parts: z.array(z.string()).optional().describe("Part names to compare at each pose (default: every Part with assigned solids)"),
+      maxPairs: z.number().int().min(0).optional().describe("Per-pose work budget: evaluate at most this many pairs (unchecked pairs are not clash-free)"),
+      maxBooleans: z.number().int().min(0).optional().describe("Per-pose work budget: at most this many real booleans/distance queries (screened pairs are free)"),
+      minClearance: minClearanceSchema,
+    },
+  },
+  wrap(
+    (args: {
+      path: string;
+      movingPart: string;
+      rotate?: { axisPoint: [number, number, number]; axisDir: [number, number, number]; fromDeg: number; toDeg: number };
+      translate?: { from: [number, number, number]; to: [number, number, number] };
+      steps?: number;
+      parts?: string[];
+      maxPairs?: number;
+      maxBooleans?: number;
+      minClearance?: number;
+    }) => checkPoseSweepTool(ctx, args)
+  )
 );
 
 server.registerTool(
@@ -939,6 +1067,24 @@ server.registerTool(
       roleGlyphs?: boolean;
     }) => renderSnapshotTool(ctx, args)
   )
+);
+
+server.registerTool(
+  "show_preview",
+  {
+    description:
+      "Inline interactive 3D preview as an MCP App resource: declares the static MCP App shell `ui://cad-preview/preview-app` in its tool metadata (`_meta.ui.resourceUri`, MIME `text/html;profile=mcp-app`) for modern hosts AND returns a per-call self-contained `ui://cad-preview/preview/{id}` HTML page plus its URI in the tool result's `_meta['ui/resourceUri']` for result-link hosts. The page carries the edited model's quantised triangles (u16 positions relative to its bbox + u16/u32 indices, base64) in a minimal hand-written WebGL viewer (drag orbits, wheel zooms, double-click resets); the static shell completes the MCP Apps ui/initialize → initialized handshake and reads the same geometry from the tool result's `_meta['cad-preview/preview-data']`. Verified in the stock MCP Apps basic-host 2.2.0 on `bull.stp` and `turbine.stp` under its sandbox CSP. Offered BESIDE render_snapshot (PNGs stay the answer an agent can look at): does NOT need Playwright/Chromium unless the page exceeds maxPageBytes (default 2,000,000 bytes) or the model exceeds 200,000 triangles, in which case it falls back to render_snapshot's PNG images with a warning (and reports supported:false if that fallback is also unavailable). B-rep sources only in this slice. Facts reported: resourceUri, pageBytes, triangleCount, vertexCount, quantStep (mm along the largest axis), tessellation {quality, deflections, triangleCount}. Preview only — use inspect/measure/measure_exact for exact geometry.",
+    inputSchema: {
+      path: modelPath,
+      tessellationQuality: z.string().optional().describe("B-rep tessellation density: draft | standard | fine (default standard); an unrecognized value warns and falls back."),
+      maxPageBytes: z.number().optional().describe("Page-size ceiling in bytes (default 2,000,000; minimum 1024): a larger page falls back to render_snapshot PNGs."),
+    },
+    _meta: {
+      ui: { resourceUri: "ui://cad-preview/preview-app" },
+      "ui/resourceUri": "ui://cad-preview/preview-app",
+    },
+  },
+  wrap((args: { path: string; tessellationQuality?: string; maxPageBytes?: number }) => showPreviewTool(ctx, args))
 );
 
 server.registerTool(
@@ -1546,6 +1692,24 @@ server.registerTool(
 );
 
 server.registerTool(
+  "rebuild_brep_from_surface",
+  {
+    description:
+      "B-rep repair by refit (one-shot export to a NEW STEP file). A dirty or invalid B-rep source (STEP/IGES/BREP/CSG/SCAD, with its pending edit ops replayed) is tessellated to a fine skin on host OCCT, healed into a watertight/manifold triangle surface by fTetWild (repair_mesh's engine), then refitted into a solid by meshio++ fitCad with the full artifact's OpenCASCADE sewn check — written as a NEW AP214 STEP file at outputPath (must differ from the source; never overwrites it). Returns facts: baseline and rebuilt BRepCheck reports, fTetWild node/element counts, fitCad's valid/volume/volumeRatio/maxDeviation/faceDeviation and face counts (plane/cylinder/cone/sphere/torus/bspline/faceted), plus volumeRatioWithinHalfPercent. Honest limitation: fTetWild re-triangulates without the source face boundaries, so a dirty model rebuilds mostly as faceted triangles plus freeform B-splines (daratech.stp: 2912 faces vs 175 source faces; max deviation 2.06 mm, volume within 0.1 %), never as analytic faces; an open shell that heals non-manifold is refused by fitCad's own message. Mesh sources return supported:false (use fit_mesh_to_cad/repair_mesh). Slow: budget seconds to minutes.",
+    inputSchema: {
+      path: modelPath,
+      outputPath: z.string().describe("Absolute path to write the rebuilt STEP file to (must not be the source path)"),
+      refineSegmentation: z.boolean().optional().describe("Refine patches by variational shape approximation inside fitCad first (default false; slower, reduces faceted area)"),
+      refineTolerance: z.number().optional().describe("Refinement tolerance as a fraction of the bbox diagonal, only with refineSegmentation: true (e.g. 0.002)"),
+      cadTolerance: z.number().optional().describe("Largest distance an analytic face may lie from the skin (≤ 0 is automatic)"),
+      maxDemotionRounds: z.number().int().optional().describe("Rounds of demoting failed faces before every patch is faceted (default 8)"),
+    },
+  },
+  wrap((args: { path: string; outputPath: string; refineSegmentation?: boolean; refineTolerance?: number; cadTolerance?: number; maxDemotionRounds?: number }) =>
+    rebuildBrepFromSurfaceTool(ctx, args))
+);
+
+server.registerTool(
   "recognize_primitives",
   {
     description:
@@ -2067,7 +2231,7 @@ server.registerTool(
   "get_state",
   {
     description:
-      "Read the model's sidecar state without loading geometry: the edit-op stack (indexed, with descriptions), parametric variables (with evaluated values), parts, and mesh options. `revisions` holds a content fingerprint per sidecar (edits, parts, layers, planes, annotations, mesh): pass one as `expectedRevision` to a write tool (apply_edit_ops, naca_section, wing_from_sections, run_parametric_script, remove_edit_op, set_variables, set_part, set_plane, set_layer, assign_layer, pin_annotation, set_mesh_options, apply_mesh_preset, create_wake_region, solve_sketch) and the write is refused with code stale-revision if that sidecar changed in the meantime. Every such write returns its new `revision`.",
+      "Read the model's sidecar state without loading geometry: the edit-op stack (indexed, with descriptions), parametric variables (with evaluated values), parts (plus additive namedPoses), and mesh options. `revisions` holds a content fingerprint per sidecar (edits, parts, layers, planes, annotations, mesh): pass one as `expectedRevision` to a write tool (apply_edit_ops, naca_section, wing_from_sections, run_parametric_script, remove_edit_op, set_variables, set_part, set_named_pose, delete_named_pose, set_plane, set_layer, assign_layer, pin_annotation, set_mesh_options, apply_mesh_preset, create_wake_region, solve_sketch) and the write is refused with code stale-revision if that sidecar changed in the meantime. Every such write returns its new `revision`.",
     inputSchema: { path: modelPath },
   },
   wrap((args: { path: string }) => getState(args))
@@ -2077,7 +2241,7 @@ server.registerTool(
   "apply_edit_ops",
   {
     description:
-      "Validate and append edit operations to the model's op stack (persisted to <model>.edits.json — this call never writes the CAD file itself; the VS Code extension replays the same sidecar. Use save_model separately to bake the tail into the source). Returns a per-op accept/reject report and, for B-rep sources, the post-replay entity inventory (topology-changing ops renumber face/edge ids). Use dryRun to validate without persisting. Optional `sketchConstraints` replaces the sidecar's sketch constraint list (roadmap 6.4 Phase 1; indices are into the FULL op list — kinds: coincident/horizontal/vertical/horizontalPoints/verticalPoints/distanceX/distanceY/distance ({kind,a:{op,at},b:{op,at},value}), equalLength ({kind,a:{op},b:{op}}), fixed ({kind,at:{op,at}}); `at` is start/end for addLine, position for addPoint) — solve them with solve_sketch. Omit to keep the stored list; pass [] to clear.",
+      "Validate and append edit operations to the model's op stack (persisted to <model>.edits.json — this call never writes the CAD file itself; the VS Code extension replays the same sidecar. Use save_model separately to bake the tail into the source). Returns a per-op accept/reject report and, for B-rep sources, the post-replay entity inventory (topology-changing ops renumber face/edge ids). Use dryRun to validate without persisting. Optional `sketchConstraints` replaces the sidecar's sketch constraint list (roadmap 6.4 Phase 1 + Phase 2 slice; indices are into the FULL op list — kinds: coincident/horizontal/vertical/horizontalPoints/verticalPoints/distanceX/distanceY/distance ({kind,a:{op,at},b:{op,at},value}), equalLength/parallel/perpendicular ({kind,a:{op},b:{op}}), angle ({kind,a:{op},b:{op},value} in degrees), pointOnLine ({kind,point:{op,at},line:{op}}), fixed ({kind,at:{op,at}}); `at` is start/end for addLine, position for addPoint) — solve them with solve_sketch. Omit to keep the stored list; pass [] to clear.",
     inputSchema: { path: modelPath, ops: rawOps, dryRun: z.boolean().optional(), sketchConstraints: z.array(z.looseObject({})).optional() },
   },
   wrap((args: { path: string; ops: Array<Record<string, unknown>>; dryRun?: boolean; sketchConstraints?: Array<Record<string, unknown>> }) => applyEditOps(ctx, args))
@@ -2450,7 +2614,7 @@ server.registerTool(
   "set_part",
   {
     description:
-      "Create, update, or remove a named part (FEM sub-model-part) grouping entity ids from load_model's inventory. Parts drive per-part colours, Gmsh physical groups in mesh exports (B-rep sources), optional per-part meshSize refinement (a flat size confined to the part's own entities), and optional meshGrading (a distance-graded size AROUND the part — sizeAtWall within distNear, growing to sizeFar at distFar; B-rep sources only, same as physical groups and meshSize), and optional meshStructured (transfinite node count per meshed edge for an exact mapped grid on regular regions; B-rep sources only), and optional meshSwept (hexahedral layers swept from the part's source face along its prism direction; 3-D meshes, B-rep only), and optional meshBoundaryLayer (an anisotropic boundary layer along the part's edge-N walls: wallSize, growthRatio, thickness, quads; 2-D meshes only). Optional density (g/cm3) or material name gives the part a mass: generate_bom adds Density/Mass columns and a total, get_mass_properties on a solid-N inside the part reports massGrams; a part with no density is reported as missing, never zero. Omitted fields keep their current values; meshSize/meshGrading/meshStructured/meshBoundaryLayer/density: null clears them. Optional selector stores a re-executable SelectorQuery beside the raw surfaces cache (same shape resolve_selector takes) — the host re-resolves it against the current op list and overwrites surfaces on an oracle-clean result; null clears a stored one. A scene selector with a box/plane/radius filter is a rule-defined Part: its surfaces are re-evaluated after every edit (not rebound), and a change is reported as \"Part X: rule re-evaluated — N faces added, M lost\".",
+      "Create, update, or remove a named part (FEM sub-model-part) grouping entity ids from load_model's inventory. Parts drive per-part colours, Gmsh physical groups in mesh exports (B-rep sources), optional per-part meshSize refinement (a flat size confined to the part's own entities), and optional meshGrading (a distance-graded size AROUND the part — sizeAtWall within distNear, growing to sizeFar at distFar; B-rep sources only, same as physical groups and meshSize), and optional meshStructured (transfinite node count per meshed edge for an exact mapped grid on regular regions, optional grading coefficient for non-uniform spacing; B-rep sources only), and optional meshSwept (hexahedral layers swept from the part's source face along its prism direction; 3-D meshes, B-rep only), and optional meshBoundaryLayer (an anisotropic boundary layer along the part's edge-N walls: wallSize, growthRatio, thickness, quads; 2-D meshes only). Optional density (g/cm3) or material name gives the part a mass: generate_bom adds Density/Mass columns and a total, get_mass_properties on a solid-N inside the part reports massGrams; a part with no density is reported as missing, never zero. Omitted fields keep their current values; meshSize/meshGrading/meshStructured/meshBoundaryLayer/density: null clears them. Optional selector stores a re-executable SelectorQuery beside the raw surfaces cache (same shape resolve_selector takes) — the host re-resolves it against the current op list and overwrites surfaces on an oracle-clean result; null clears a stored one. A scene selector with a box/plane/radius filter is a rule-defined Part: its surfaces are re-evaluated after every edit (not rebound), and a change is reported as \"Part X: rule re-evaluated — N faces added, M lost\".",
     inputSchema: {
       path: modelPath,
       name: z.string().describe("Part name (the upsert key)"),
@@ -2483,10 +2647,11 @@ server.registerTool(
       meshStructured: z
         .object({
           divisions: z.number().describe("Nodes per meshed edge of this part's entities (integer >= 2)"),
+          grading: z.number().optional().describe("Optional non-uniform edge grading: Gmsh Progression coefficient (> 0, not 1; omitted = uniform)"),
         })
         .nullable()
         .optional()
-        .describe("Structured (transfinite) meshing for this part — exact mapped grid on regular regions; B-rep sources only; null clears"),
+        .describe("Structured (transfinite) meshing for this part — exact mapped grid on regular regions, optionally graded along every edge; B-rep sources only; null clears"),
       meshSwept: z
         .object({
           layers: z.number().describe("Hexahedral layers along the sweep direction (integer >= 1)"),
@@ -2523,11 +2688,38 @@ server.registerTool(
       role?: import("./protocol").PartRole | null;
       axes?: string | null;
       meshGrading?: { sizeAtWall: number; sizeFar: number; distNear: number; distFar: number } | null;
-      meshStructured?: { divisions: number } | null;
+      meshStructured?: { divisions: number; grading?: number } | null;
       meshBoundaryLayer?: { wallSize: number; growthRatio: number; thickness: number; quads?: boolean } | null;
       selector?: unknown;
     }) => setPart(args)
   )
+);
+
+server.registerTool(
+  "set_named_pose",
+  {
+    description:
+      "Create or replace a stored named rigid pose in the model's parts sidecar (additive top-level `poses` list; no separate sidecar file, shares the parts sidecar's expectedRevision guard). The pose map has the same shape as check_interference's `pose`: {\"PartName\": {rotate?: {axisPoint, axisDir, angleDeg}, translate?: [dx,dy,dz]}}, rotate then translate. Each pose key is resolved to the current Part's stable Part.id and stored alongside the authored name, so a later Part rename keeps its pose; a deleted Part is skipped with a warning when the pose is used. Returns the stored name, created flag, resolved partIds, all pose names, new revision and warnings. Kernel-free; never writes the CAD source.",
+    inputSchema: {
+      path: modelPath,
+      name: z.string().describe("Pose name (non-empty, max 128 characters; upsert key)"),
+      pose: z.record(z.string(), poseSpecSchema).describe("Pose map keyed by Part name (or stable Part id)"),
+    },
+  },
+  wrap((args: { path: string; name: string; pose: Record<string, unknown> }) => setNamedPose(args))
+);
+
+server.registerTool(
+  "delete_named_pose",
+  {
+    description:
+      "Delete a stored named pose from the model's parts sidecar by name. Returns deleted (false + warning when the name was not stored), remaining pose names and the current parts revision. Kernel-free; never writes the CAD source.",
+    inputSchema: {
+      path: modelPath,
+      name: z.string().describe("Stored pose name to delete"),
+    },
+  },
+  wrap((args: { path: string; name: string }) => deleteNamedPose(args))
 );
 
 server.registerTool(
@@ -2787,14 +2979,18 @@ server.registerTool(
   "solve_sketch",
   {
     description:
-      "Solve the model's sketch constraints (roadmap 'Constrained 2D sketches', Phase 1) over its sketched ops (addLine/addPoint points) with FreeCAD's PlaneGCS, in the kernel worker. Reports facts: solver status (0 success, 1 converged, 2 failed, 3 invalid), degrees of freedom, fully-constrained flag, and the conflicting/redundant/partially-redundant constraint indices named by description — the verdict is yours. On a clean solve the solved coordinates are written back into the ops' own numeric fields and persisted to the edits sidecar (applied:true); a conflicting sketch is reported and left untouched; an expression-bound field counts as fixed and is never overwritten. Constraints come from the `constraints` parameter when supplied (kinds: coincident/horizontal/vertical/horizontalPoints/verticalPoints/distanceX/distanceY/distance ({kind,a:{op,at},b:{op,at},value}), equalLength ({kind,a:{op},b:{op}}), fixed ({kind,at:{op,at}}); `op` indexes the FULL op list, `at` is start/end for addLine, position for addPoint), else from the sidecar list carried by apply_edit_ops. Phase 1 is XY-planar: referenced points must share one Z, else supported:false with the reason. dryRun reports without persisting. Writes the edits sidecar only — never the CAD source (pass expectedRevision like other edits writes).",
+      "Solve the model's sketch constraints (roadmap 'Constrained 2D sketches', Phase 1 + Phase 2) over its sketched ops (addLine/addPoint, plus addArc/addCircleProfile curves) with FreeCAD's PlaneGCS, in the kernel worker. Reports facts: solver status (0 success, 1 converged, 2 failed, 3 invalid), degrees of freedom, fully-constrained flag, `planeMode` ('xy' when all referenced points share one Z, 'plane' for a derived plane-local frame on a tilted coplanar sketch), and the conflicting/redundant/partially-redundant constraint indices named by description — the verdict is yours. On a clean solve the solved coordinates/radii/angles are written back into the ops' own numeric fields and persisted to the edits sidecar (applied:true); a conflicting sketch is reported and left untouched; an expression-bound field counts as fixed and is never overwritten. Constraints come from the `constraints` parameter when supplied (kinds: coincident/horizontal/vertical/horizontalPoints/verticalPoints/distanceX/distanceY/distance ({kind,a:{op,at},b:{op,at},value}), equalLength/parallel/perpendicular/angle ({kind,a:{op},b:{op},value?} — angle in degrees), pointOnLine ({kind,point:{op,at},line:{op}}), radius ({kind,entity:{op},value}), equalRadius/tangent ({kind,a:{op},b:{op}}), pointOnCircle ({kind,point:{op,at},curve:{op}}), fixed ({kind,at:{op,at}}); `op` indexes the FULL op list, `at` is start/end/center for addLine/addArc/addCircleProfile as applicable and position for addPoint), else from the sidecar list carried by apply_edit_ops. Non-identical Z still solves when the geometry is coplanar: plane-local u is world +X projected onto the fitted plane (world +Y when the normal is parallel to +X), v = n x u with the normal sign chosen so v points toward +Z where possible, and horizontal/vertical/distanceX/distanceY/angle/tangency/radius mean that local frame; non-coplanar or collinear geometry returns supported:false with the reason. Optional `drag` ({point:{op,at}, target:[x,y,z]}) temporarily fixes that sketch point at the projected target and solves the rest, so a caller can evaluate a dragged pose without rewriting the ops; an expression-bound point refuses the drag. dryRun reports without persisting. Writes the edits sidecar only — never the CAD source (pass expectedRevision like other edits writes).",
     inputSchema: {
       path: modelPath,
       constraints: z.array(z.looseObject({})).optional().describe("Constraint list to solve instead of the sidecar's (validated like ops; malformed entries dropped and reported)"),
       dryRun: z.boolean().optional().describe("Report only — do not persist solved numbers (default false)"),
+      drag: z.object({
+        point: z.object({ op: z.number().int().nonnegative(), at: z.enum(["start", "end", "position", "center"]) }),
+        target: z.tuple([z.number(), z.number(), z.number()]),
+      }).optional().describe("Temporarily fix one sketch point at the projected target and solve the remaining geometry"),
     },
   },
-  wrap((args: { path: string; constraints?: Array<Record<string, unknown>>; dryRun?: boolean }) => solveSketchTool(ctx, args))
+  wrap((args: { path: string; constraints?: Array<Record<string, unknown>>; dryRun?: boolean; drag?: unknown }) => solveSketchTool(ctx, args))
 );
 
 const presetLibraryPath = z.string().describe("Absolute path to the mesh-preset library JSON file (you name it; it is created on first save)");
@@ -2876,6 +3072,18 @@ server.registerTool(
   wrap((args: { libraryPath?: string; name: string; path: string }) =>
     applyMeshPreset({ ...args, extensionPath })
   )
+);
+
+server.registerTool(
+  "recommended_mesh_size",
+  {
+    description:
+      "Read the physics-recommended element size a VSCode-MDPA-Preview handoff manifest carries (roadmap 'Physics-calibrated size presets'): accepts `recommendedElementSize` + `recommendedSizeRule` (the sibling's flat spelling) or nested `recommendedSize {value, rule, source}`, converts the value to CAD-native mm using the manifest's `unit.scaleFactor` when present, and reports `value`, `rawValue`, `rule`, `source`, `unit`, `scaleFactor` and `unitConverted` — facts only, no file written. The FE Mesh panel's **Manifest…** pick is the interactive twin; pass `value` as `set_mesh_options` sizeMax (or a preset) to use it. `path` is the handoff manifest JSON file, not a CAD model.",
+    inputSchema: {
+      path: z.string().describe("Absolute path to the handoff manifest JSON file (e.g. mesh.mdpa.handoff.json)"),
+    },
+  },
+  wrap((args: { path: string }) => recommendedMeshSize(args))
 );
 
 server.registerTool(

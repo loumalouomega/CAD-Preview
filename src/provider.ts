@@ -22,6 +22,7 @@ import {
 } from "./sidecarRevision";
 import { createKernelClient, DEFAULT_TIMEOUT_MS, JobCancelledError, type KernelClient, type ScopedPipeline } from "./kernelClient";
 import { normalizeTessellationQuality, tessellationParamsFor } from "./tessellationQuality";
+import { recommendedSizeFromHandoffJson, recommendedSizeInMm } from "./physicsSizeLadder";
 import { detectStepLengthUnit } from "./stepUnits";
 import { detectIgesLengthUnit } from "./igesUnits";
 import { buildPartsFromMeshioRegions } from "./meshioRegionParts";
@@ -96,6 +97,7 @@ import { SIZE_MAX_SENTINEL, applyStlPartSizeOverride, scaleMeshOptionsForUnit, s
 import type { MeshOptions } from "./meshOptions";
 import { viewerBodyHtml } from "./viewerDom";
 import { normalizeViewerDefaults } from "./viewerDefaults";
+import { formatDisplayNumber } from "./localeFormat";
 import { buildPreprocessZip, readPreprocessZip } from "./preprocessArchive";
 import { parsePartsJson } from "./partsSidecar";
 import { parseLayersFile, layersWithDefault, resolveLayerDrawFilter, type LayerDrawSubset } from "./layersSidecar";
@@ -574,7 +576,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
       vscode.commands.registerCommand("cad-preview.prepReport", () =>
         runPrepReportCommand(this.context, this.pipeline, this.activeSession?.uri, async () => {
           await this.activeSession?.save();
-        }).then(undefined, (err) => vscode.window.showErrorMessage(`Preparation report failed: ${(err as Error)?.message ?? err}`))
+        }).then(undefined, (err) => vscode.window.showErrorMessage(vscode.l10n.t("Preparation report failed: {0}", String((err as Error)?.message ?? err))))
       ),
       vscode.commands.registerCommand("cad-preview.batchExport", () =>
         // Forward the resolved result so `executeCommand` callers can read the
@@ -582,7 +584,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
         runBatchExportCommand(this.context, this.pipeline).then(
           (r) => r,
           (err) => {
-            void vscode.window.showErrorMessage(`Batch export failed: ${(err as Error)?.message ?? err}`);
+            void vscode.window.showErrorMessage(vscode.l10n.t("Batch export failed: {0}", String((err as Error)?.message ?? err)));
             return undefined;
           }
         )
@@ -599,10 +601,12 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
               this.activeSession?.post({ type: "spacemouse", motion, buttons });
             });
             void vscode.window.showInformationMessage(
-              `SpaceMouse connected: ${name}${note ? ` — ${note}` : ""}`
+              note
+                ? vscode.l10n.t("SpaceMouse connected: {0} — {1}", name, note)
+                : vscode.l10n.t("SpaceMouse connected: {0}", name)
             );
           } catch (err) {
-            void vscode.window.showErrorMessage(`SpaceMouse: ${(err as Error).message}`);
+            void vscode.window.showErrorMessage(vscode.l10n.t("SpaceMouse: {0}", (err as Error).message));
           }
         })()
       ),
@@ -682,7 +686,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
       const route = routeFile(destUri.path);
       if (!route || route.strategy !== "occt" || route.format !== "brep") {
         void vscode.window.showErrorMessage(
-          `A blank model must be created as a .brep file — "${destUri.path.slice(destUri.path.lastIndexOf("/") + 1)}" is not one.`
+          vscode.l10n.t("A blank model must be created as a .brep file — \"{0}\" is not one.", destUri.path.slice(destUri.path.lastIndexOf("/") + 1))
         );
         return;
       }
@@ -702,7 +706,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
       }
       if (exists) {
         void vscode.window.showErrorMessage(
-          `"${destUri.path.slice(destUri.path.lastIndexOf("/") + 1)}" already exists. New Blank Model only creates new files — use File ▸ Open… to open the existing one.`
+          vscode.l10n.t("\"{0}\" already exists. New Blank Model only creates new files — use File ▸ Open… to open the existing one.", destUri.path.slice(destUri.path.lastIndexOf("/") + 1))
         );
         return;
       }
@@ -713,12 +717,12 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
       await vscode.workspace.fs.writeFile(destUri, built.bytes);
 
       void vscode.window.showInformationMessage(
-        "Blank model created. Build it with the Edits panel — your geometry is stored beside it in the .edits.json sidecar, so keep the pair together, or use File ▸ Export… / Save Preprocess… to produce a standalone file."
+        vscode.l10n.t("Blank model created. Build it with the Edits panel — your geometry is stored beside it in the .edits.json sidecar, so keep the pair together, or use File ▸ Export… / Save Preprocess… to produce a standalone file.")
       );
 
       await vscode.commands.executeCommand("vscode.openWith", destUri, CadPreviewProvider.viewType);
     } catch (err) {
-      void vscode.window.showErrorMessage(`New blank model failed: ${(err as Error).message}`);
+      void vscode.window.showErrorMessage(vscode.l10n.t("New blank model failed: {0}", (err as Error).message));
     }
   }
 
@@ -739,7 +743,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
         /* no index staged: handled below */
       }
       if (samples.length === 0) {
-        void vscode.window.showErrorMessage("No sample models are bundled with this build.");
+        void vscode.window.showErrorMessage(vscode.l10n.t("No sample models are bundled with this build."));
         return;
       }
       const picked = await vscode.window.showQuickPick(
@@ -765,14 +769,14 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
       }
       if (exists) {
         void vscode.window.showErrorMessage(
-          `"${picked.sample.file}" already exists in that folder. Open Sample only creates new files — open the existing one with File ▸ Open…, or pick another folder.`
+          vscode.l10n.t("\"{0}\" already exists in that folder. Open Sample only creates new files — open the existing one with File ▸ Open…, or pick another folder.", picked.sample.file)
         );
         return;
       }
       await vscode.workspace.fs.copy(vscode.Uri.file(path.join(dir, picked.sample.file)), dest, { overwrite: false });
       await vscode.commands.executeCommand("vscode.openWith", dest, CadPreviewProvider.viewType);
     } catch (err) {
-      void vscode.window.showErrorMessage(`Open sample failed: ${(err as Error).message}`);
+      void vscode.window.showErrorMessage(vscode.l10n.t("Open sample failed: {0}", (err as Error).message));
     }
   }
 
@@ -1166,12 +1170,13 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
           // The same shape as the sidecar-conflict prompt, including the `{}`
           // options argument — without it VS Code treats the buttons as
           // options and the prompt silently offers nothing.
-          const restore = info.canRestoreBackup ? "Restore the pre-save backup" : undefined;
+          const restore = info.canRestoreBackup ? vscode.l10n.t("Restore the pre-save backup") : undefined;
+          const keep = vscode.l10n.t("Keep the current file");
           const choice = await vscode.window.showWarningMessage(
             info.message,
             {},
             ...(restore ? [restore] : []),
-            "Keep the current file"
+            keep
           );
           if (!choice) return null;
           return choice === restore ? "restore" : "keep";
@@ -1295,13 +1300,14 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
         const saveUnit = this.detectSourceDisplayUnit(src.bytes, route.format);
         const needsConfirm = confirmPolicy === "always" || !madeSourceBackupThisSession;
         if (needsConfirm) {
+          const saveInPlace = vscode.l10n.t("Save in place");
           const confirm = await vscode.window.showWarningMessage(
-            `Save ${tail.length} edit op(s) into ${fileName} itself? The file is re-emitted, not patched: entity numbering and authoring metadata are not preserved, and per-part colour is not carried over. Assembly structure and part names survive. This cannot be undone past the save point.`,
+            vscode.l10n.t("Save {0} edit op(s) into {1} itself? The file is re-emitted, not patched: entity numbering and authoring metadata are not preserved, and per-part colour is not carried over. Assembly structure and part names survive. This cannot be undone past the save point.", tail.length, fileName),
             { modal: true },
-            "Save in place",
-            "Cancel"
+            saveInPlace,
+            vscode.l10n.t("Cancel")
           );
-          if (confirm !== "Save in place") return false;
+          if (confirm !== saveInPlace) return false;
         }
         const baked = await docPipeline.exportBRep(
           this.context.extensionPath,
@@ -1510,13 +1516,14 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
       try {
         const needsConfirm = confirmPolicy === "always" || !madeSourceBackupThisSession;
         if (needsConfirm) {
+          const saveInPlace = vscode.l10n.t("Save in place");
           const confirm = await vscode.window.showWarningMessage(
-            `Save ${tailLength} edit op(s) into ${fileName} itself? The file is re-emitted from the displayed model, not patched: facet structure and authoring metadata are not preserved. This cannot be undone past the save point.`,
+            vscode.l10n.t("Save {0} edit op(s) into {1} itself? The file is re-emitted from the displayed model, not patched: facet structure and authoring metadata are not preserved. This cannot be undone past the save point.", tailLength, fileName),
             { modal: true },
-            "Save in place",
-            "Cancel"
+            saveInPlace,
+            vscode.l10n.t("Cancel")
           );
-          if (confirm !== "Save in place") return false;
+          if (confirm !== saveInPlace) return false;
         }
         // Test-only stub (see `testExportMeshStub`): the integration host has
         // no WebGL scene to serialize, so the suite supplies the bytes and the
@@ -2015,19 +2022,21 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
       const label = SIDECAR_KIND_LABELS[kind];
       post({ type: "status", text: `${label}: external change conflicts with unsaved changes — autosave paused` });
       try {
+        const reloadFromDisk = vscode.l10n.t("Reload from disk");
+        const keepMine = vscode.l10n.t("Keep mine (overwrite)");
         const choice = await vscode.window.showWarningMessage(
           summarizeConflict(kind, fileName, sides),
           {},
-          "Reload from disk",
-          "Keep mine (overwrite)"
+          reloadFromDisk,
+          keepMine
         );
-        if (choice === "Reload from disk") {
+        if (choice === reloadFromDisk) {
           const fresh = await checks.get(kind)?.();
           fresh?.adopt();
           revisions.noteSynced(kind, await diskFingerprint(kind));
           revisions.resolve(kind);
           post({ type: "status", text: `${label} reloaded from disk` });
-        } else if (choice === "Keep mine (overwrite)") {
+        } else if (choice === keepMine) {
           await writeLocal(kind);
           post({ type: "status", text: `${label}: disk overwritten with this editor's version` });
         } else {
@@ -2108,13 +2117,14 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
       // edits sidecar survives either way, but replaying the tail over a
       // different base is the user's call, not ours.
       void (async () => {
+        const reload = vscode.l10n.t("Reload");
         const choice = await vscode.window.showWarningMessage(
-          `${replaced} was replaced on disk while ${holder} has ${unsavedEditCount()} unsaved edit(s). Reload the new file (your edits are kept in the sidecar and replayed over it)?`,
+          vscode.l10n.t("{0} was replaced on disk while {1} has {2} unsaved edit(s). Reload the new file (your edits are kept in the sidecar and replayed over it)?", replaced, holder, unsavedEditCount()),
           {},
-          "Reload",
-          "Keep editing"
+          reload,
+          vscode.l10n.t("Keep editing")
         );
-        if (choice === "Reload") {
+        if (choice === reload) {
           post({ type: "status", text: `${what} changed on disk — reloading…` });
           loadModel(true);
         } else {
@@ -2722,6 +2732,54 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
         return;
       }
 
+      if (msg.type === "recommendedSizeRequest") {
+        // FE Mesh panel's "Manifest…" (roadmap "Physics-calibrated
+        // size presets"): read the sibling-written handoff's
+        // recommendedElementSize/recommendedSizeRule and return native mm for
+        // the panel's Apply (sets Size max only; never generates).
+        void (async () => {
+          try {
+            const picked = await vscode.window.showOpenDialog({
+              canSelectMany: false,
+              openLabel: "Use recommended size",
+              title: "Choose a handoff manifest carrying recommendedElementSize (VSCode-MDPA-Preview)",
+              filters: { "Handoff manifest": ["json"], "All files": ["*"] },
+            });
+            const fileUri = picked?.[0];
+            if (!fileUri) {
+              post({ type: "recommendedSizeResult", requestId: msg.requestId, ok: false, cancelled: true, message: "No handoff manifest chosen." });
+              return;
+            }
+            const text = Buffer.from(await vscode.workspace.fs.readFile(fileUri)).toString("utf8");
+            const rec = recommendedSizeFromHandoffJson(text);
+            if (!rec) {
+              post({
+                type: "recommendedSizeResult",
+                requestId: msg.requestId,
+                ok: false,
+                message: `No positive recommendedElementSize (or nested recommendedSize.value) found in ${path.basename(fileUri.fsPath)}.`,
+              });
+              return;
+            }
+            post({
+              type: "recommendedSizeResult",
+              requestId: msg.requestId,
+              ok: true,
+              path: fileUri.fsPath,
+              value: recommendedSizeInMm(rec),
+              rawValue: rec.value,
+              rule: rec.rule,
+              ...(rec.source ? { source: rec.source } : {}),
+              ...(rec.unit ? { unit: rec.unit } : {}),
+              ...(rec.scaleFactor !== undefined ? { scaleFactor: rec.scaleFactor } : {}),
+            });
+          } catch (err) {
+            post({ type: "recommendedSizeResult", requestId: msg.requestId, ok: false, message: (err as Error).message });
+          }
+        })();
+        return;
+      }
+
       if (msg.type === "sizeMapFileRequest") {
         // FE Mesh panel's "Choose size map…" (roadmap "Size field from a
         // previous solution"): the host owns the dialog and reads the mesh
@@ -3118,6 +3176,11 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
 
       if (msg.type === "repairMeshButtonClicked") {
         if (route) void this.handleRepairMesh(document.uri, route, post);
+        return;
+      }
+
+      if (msg.type === "rebuildBrepButtonClicked") {
+        if (route) void this.handleRebuildBrep(document.uri, route, post, replayTail(effectiveEdits(), currentBakedThrough));
         return;
       }
 
@@ -5004,7 +5067,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
       tessellationQuality: cfg.get("tessellationQuality"),
       keymap: cfg.get("keymap"),
     });
-    post({ type: "viewerDefaults", ...defaults });
+    post({ type: "viewerDefaults", uiLocale: vscode.env.language, ...defaults });
   }
 
   /**
@@ -5269,7 +5332,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
       });
       post({
         type: "status",
-        text: `Mesh-aware STL: ${preview.triangleCount.toLocaleString("en-US")} triangles at ${preview.requestedChordal.toPrecision(3)} ${unit} chordal tolerance`,
+        text: `Mesh-aware STL: ${formatDisplayNumber(preview.triangleCount, vscode.env.language)} triangles at ${preview.requestedChordal.toPrecision(3)} ${unit} chordal tolerance`,
       });
     } catch (err) {
       post({ type: "error", message: (err as Error).message });
@@ -5331,13 +5394,13 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
     if (!picked || picked.pick === "all") return undefined;
     const names = picked.pick === "visible" ? full.filter((l) => l.visible).map((l) => l.id) : [picked.pick];
     if (route.strategy !== "occt") {
-      void vscode.window.showErrorMessage("The layers filter in drawing exports is B-rep only in this version — mesh sources draw unfiltered.");
+      void vscode.window.showErrorMessage(vscode.l10n.t("The layers filter in drawing exports is B-rep only in this version — mesh sources draw unfiltered."));
       return null;
     }
     const { subsets, warnings } = resolveLayerDrawFilter(full, names);
     for (const w of warnings) void vscode.window.showWarningMessage(w);
     if (subsets.length === 0) {
-      void vscode.window.showErrorMessage("None of the picked layers matched — the drawing would be empty.");
+      void vscode.window.showErrorMessage(vscode.l10n.t("None of the picked layers matched — the drawing would be empty."));
       return null;
     }
     return subsets;
@@ -5590,6 +5653,61 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
       });
     } catch (err) {
       fail((err as Error).message);
+    }
+  }
+
+  /**
+   * B-rep Health panel's **Rebuild valid solid…** button (roadmap "B-rep
+   * repair by refit"): one-shot export of the edited B-rep as a NEW valid
+   * STEP via tessellation -> fTetWild skin heal -> meshio++ fitCad. The host
+   * owns the save dialog; the source is never overwritten, and the final
+   * message carries fitCad's own validity/deviation facts so an invalid or
+   * mostly faceted result is stated plainly.
+   */
+  private async handleRebuildBrep(uri: vscode.Uri, route: FileRoute, post: (msg: HostToWebview) => void, ops: EditOp[]): Promise<void> {
+    if (route.strategy !== "occt") {
+      post({ type: "error", message: "Rebuild valid solid needs a B-rep source (STEP/IGES/BREP/CSG/SCAD)." });
+      return;
+    }
+    const baseName = uri.path.slice(uri.path.lastIndexOf("/") + 1).replace(/\.[^.]+$/, "");
+    const saveUri = await vscode.window.showSaveDialog({
+      defaultUri: vscode.Uri.joinPath(uri, "..", `${baseName}-rebuilt.step`),
+      filters: { STEP: ["step"] },
+    });
+    if (!saveUri) return;
+    if (saveUri.fsPath === uri.fsPath) {
+      post({ type: "error", message: "Choose a new file — rebuild never overwrites the CAD source." });
+      return;
+    }
+    try {
+      this.assertMeshingJobActive();
+      const scadWarnings: string[] = [];
+      const src = await this.readOcctSource(uri, route.format, scadWarnings);
+      for (const w of scadWarnings) post({ type: "status", text: w });
+      const result = await this.docPipeline(uri).rebuildBrepFromSurface(
+        this.context.extensionPath,
+        src.bytes,
+        src.format as Extract<CadFormat, "step" | "iges" | "brep" | "csg">,
+        ops,
+        {}
+      );
+      this.assertMeshingJobActive();
+      await vscode.workspace.fs.writeFile(saveUri, result.stepBytes);
+      const r = result.report;
+      const summary =
+        `${r.fit.numFaces} faces (${r.fit.numFacetedFaces} faceted), ` +
+        `volume ratio ${r.fit.volumeRatio === null ? "n/a" : r.fit.volumeRatio.toFixed(4)}, ` +
+        `max deviation ${r.fit.maxDeviation.toExponential(2)}, ${r.rebuilt.valid ? "valid" : "invalid"}`;
+      if (r.fit.valid && r.rebuilt.valid) {
+        post({ type: "status", text: `Rebuilt solid: ${summary} — saved to ${saveUri.fsPath}` });
+      } else {
+        post({
+          type: "error",
+          message: `The rebuilt solid failed OpenCASCADE's B-rep check (${summary}) — written to ${saveUri.fsPath}, but inspect it before relying on it.`,
+        });
+      }
+    } catch (err) {
+      post({ type: "error", message: `Rebuild solid failed: ${(err as Error).message}` });
     }
   }
 
@@ -6094,8 +6212,9 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
     });
     const doc = await vscode.workspace.openTextDocument({ language: "markdown", content: `# ${draft.title}\n\n${draft.body}\n` });
     await vscode.window.showTextDocument(doc, { preview: false });
-    const pick = await vscode.window.showInformationMessage("Review the draft, then open it as a GitHub issue? Nothing is sent until you do.", "Open on GitHub");
-    if (pick === "Open on GitHub") {
+    const openOnGitHub = vscode.l10n.t("Open on GitHub");
+    const pick = await vscode.window.showInformationMessage(vscode.l10n.t("Review the draft, then open it as a GitHub issue? Nothing is sent until you do."), openOnGitHub);
+    if (pick === openOnGitHub) {
       const edited = doc.getText().replace(/^# .*\n\n/, "");
       const url = issueUrl(pkg.repository?.url ?? "https://github.com/loumalouomega/CAD-Preview", { title: draft.title, body: edited });
       if (CadPreviewProvider.testOpenExternalStub) CadPreviewProvider.testOpenExternalStub(url);
@@ -6237,8 +6356,11 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
                 existing.push(o.uri.path.slice(o.uri.path.lastIndexOf("/") + 1));
               } catch { /* absent: nothing to overwrite */ }
             }
-            const overwrite = "Overwrite";
-            if (existing.length === 0 || (await vscode.window.showWarningMessage(`${existing.length} existing file${existing.length === 1 ? "" : "s"} would be replaced: ${existing.join(", ")}`, { modal: true }, overwrite)) === overwrite) {
+            const overwrite = vscode.l10n.t("Overwrite");
+            const replaceMsg = existing.length === 1
+              ? vscode.l10n.t("{0} existing file would be replaced: {1}", existing.length, existing.join(", "))
+              : vscode.l10n.t("{0} existing files would be replaced: {1}", existing.length, existing.join(", "));
+            if (existing.length === 0 || (await vscode.window.showWarningMessage(replaceMsg, { modal: true }, overwrite)) === overwrite) {
               for (const o of outputs) await writeCompanion(o.uri, o.bytes);
               const r = split.report;
               post({
@@ -6583,7 +6705,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
       const destRoute = routeFile(destUri.path);
       if (!destRoute || !sourceRoute || destRoute.format !== sourceRoute.format) {
         void vscode.window.showErrorMessage(
-          `Cannot restore "${contents.manifest.source}" (${sourceRoute?.format ?? "unrecognized"}) to "${destUri.path.slice(destUri.path.lastIndexOf("/") + 1)}" (${destRoute?.format ?? "unrecognized"}) — the destination file extension doesn't match the archive's source format.`
+          vscode.l10n.t("Cannot restore \"{0}\" ({1}) to \"{2}\" ({3}) — the destination file extension doesn't match the archive's source format.", contents.manifest.source, sourceRoute?.format ?? "unrecognized", destUri.path.slice(destUri.path.lastIndexOf("/") + 1), destRoute?.format ?? "unrecognized")
         );
         return;
       }
@@ -6617,7 +6739,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
 
       await vscode.commands.executeCommand("vscode.openWith", destUri, CadPreviewProvider.viewType);
     } catch (err) {
-      void vscode.window.showErrorMessage(`Load preprocess failed: ${(err as Error).message}`);
+      void vscode.window.showErrorMessage(vscode.l10n.t("Load preprocess failed: {0}", (err as Error).message));
     }
   }
 
