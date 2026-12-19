@@ -70,6 +70,10 @@ export function parsePartsFile(text: string): { parts: Part[]; poses: NamedPose[
     const material = validatePartMaterial((p as { material?: unknown }).material);
     const role = validatePartRole((p as { role?: unknown }).role);
     const axes = typeof p.axes === "string" && p.axes.trim().length > 0 ? p.axes.trim() : undefined;
+    const thicknessRaw = (p as { thicknessMm?: unknown }).thicknessMm;
+    const thicknessMm = typeof thicknessRaw === "number" && Number.isFinite(thicknessRaw) && thicknessRaw > 0 ? thicknessRaw : undefined;
+    const fracRaw = (p as { symmetryFraction?: unknown }).symmetryFraction;
+    const symmetryFraction = typeof fracRaw === "number" && Number.isFinite(fracRaw) && fracRaw > 0 && fracRaw <= 1 ? fracRaw : undefined;
     const id = typeof (p as { id?: unknown }).id === "string" && (p as { id?: string }).id ? (p as { id: string }).id : undefined;
     parts.push({
       ...(id ? { id } : {}),
@@ -92,6 +96,8 @@ export function parsePartsFile(text: string): { parts: Part[]; poses: NamedPose[
       ...(material ? { material } : {}),
       ...(role ? { role } : {}),
       ...(axes ? { axes } : {}),
+      ...(thicknessMm !== undefined ? { thicknessMm } : {}),
+      ...(symmetryFraction !== undefined ? { symmetryFraction } : {}),
     });
   }
   return { parts, poses, joints };

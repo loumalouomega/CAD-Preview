@@ -72,6 +72,21 @@ describe("describeSketchConstraint", () => {
     expect(describeSketchConstraint({ kind: "pointOnCircle", point: { op: 1, at: "position" }, curve: { op: 4 } })).toBe("point op1.position on circle op4");
   });
 
+  it("validates pointOnEllipse, focus slots and dimension exprs; describes expression-bound dims", () => {
+    const out = validateSketchConstraints([
+      { kind: "pointOnEllipse", point: { op: 2, at: "position" }, curve: { op: 0 } },
+      { kind: "fixed", at: { op: 0, at: "focus" } },
+      { kind: "distance", a: { op: 0, at: "start" }, b: { op: 0, at: "end" }, value: 10, expr: "D1" },
+      { kind: "radius", entity: { op: 0 }, value: 5, expr: "R" },
+      { kind: "pointOnEllipse", point: { op: 0, at: "nope" }, curve: { op: 0 } },
+    ])!;
+    expect(out).toHaveLength(4);
+    expect(out[2]).toEqual({ kind: "distance", a: { op: 0, at: "start" }, b: { op: 0, at: "end" }, value: 10, expr: "D1" });
+    expect(describeSketchConstraint({ kind: "distance", a: { op: 0, at: "start" }, b: { op: 0, at: "end" }, value: 10, expr: "D1" })).toBe("dist op0.start–op0.end = D1 (10)");
+    expect(describeSketchConstraint({ kind: "radius", entity: { op: 0 }, value: 5, expr: "R" })).toBe("radius op0 = R (5)");
+    expect(describeSketchConstraint({ kind: "pointOnEllipse", point: { op: 2, at: "position" }, curve: { op: 0 } })).toBe("point op2.position on ellipse op0");
+  });
+
   it("drops a malformed angle or pointOnLine individually", () => {
     const out = validateSketchConstraints([
       { kind: "angle", a: { op: 0 }, b: { op: 1 }, value: "45" },

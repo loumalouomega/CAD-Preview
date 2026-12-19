@@ -6,7 +6,12 @@
  * shipped `splitByPlane` op on all volumes.
  */
 
+import { SYMMETRY_CUT_RATIO } from "../symmetry";
+
+export { SYMMETRY_CUT_RATIO } from "../symmetry";
+
 export interface SymmetryPlaneFact {
+  name?: string;
   normal: [number, number, number];
   point: [number, number, number];
   commonRatio: number;
@@ -15,13 +20,10 @@ export interface SymmetryPlaneFact {
 export interface SymmetryPanelCallbacks {
   onCheck: () => void;
   onClear: () => void;
-  onCutHalf: (point: [number, number, number], normal: [number, number, number]) => void;
+  onCutHalf: (point: [number, number, number], normal: [number, number, number], name: string) => void;
 }
 
 const fmt = (n: number) => String(Number(n.toPrecision(4)));
-
-/** A plane counts as an exact symmetry for the Cut offer at this ratio (facts from below are still shown). */
-export const SYMMETRY_CUT_RATIO = 0.999;
 
 export class SymmetryPanel {
   private readonly body: HTMLElement;
@@ -67,7 +69,8 @@ export class SymmetryPanel {
       row.className = "printability-row";
       const t = document.createElement("div");
       t.className = "printability-title";
-      t.textContent = `Plane ${i + 1}: n (${p.normal.map(fmt).join(", ")})`;
+      const planeName = p.name ?? `Symmetry plane ${i + 1}`;
+      t.textContent = `${planeName}: n (${p.normal.map(fmt).join(", ")})`;
       const f = document.createElement("div");
       f.className = "printability-facts";
       f.textContent = `common-volume ratio ${fmt(p.commonRatio)}${p.commonRatio >= SYMMETRY_CUT_RATIO ? " — exact symmetry" : ""}`;
@@ -76,8 +79,8 @@ export class SymmetryPanel {
         const cut = document.createElement("button");
         cut.className = "compose-apply symmetry-cut";
         cut.textContent = "Cut to half";
-        cut.title = "Split the model on this plane and keep the positive side (the other half is the mirror)";
-        cut.addEventListener("click", () => this.cb.onCutHalf(p.point, p.normal));
+        cut.title = "Split the model on this plane, keep the positive side (the other half is the mirror), and name the cut-face Part with the symmetry role";
+        cut.addEventListener("click", () => this.cb.onCutHalf(p.point, p.normal, planeName));
         row.appendChild(cut);
       }
       this.body.appendChild(row);

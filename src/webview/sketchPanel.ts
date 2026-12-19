@@ -23,6 +23,8 @@ export interface SketchPanelCallbacks {
   onSolve: () => void;
   onTrim: (end: "start" | "end") => void;
   onExtend: (end: "start" | "end") => void;
+  /** Dimension tool: value/expression plus optional variable name from the panel fields. */
+  onDimension: (value: string, variable: string) => void;
 }
 
 const STATUS_TEXT: Record<number, string> = {
@@ -37,6 +39,9 @@ export class SketchPanel {
   private readonly solveButton: HTMLButtonElement | null;
   private readonly trimButton: HTMLButtonElement | null;
   private readonly extendButton: HTMLButtonElement | null;
+  private readonly dimensionButton: HTMLButtonElement | null;
+  private readonly dimensionValue: HTMLInputElement | null;
+  private readonly dimensionVariable: HTMLInputElement | null;
   private readonly endSelect: HTMLSelectElement | null;
   private busy = false;
   private hasConstraints = false;
@@ -47,11 +52,23 @@ export class SketchPanel {
     this.solveButton = panel.querySelector("#sketch-solve");
     this.trimButton = panel.querySelector("#sketch-trim");
     this.extendButton = panel.querySelector("#sketch-extend");
+    this.dimensionButton = panel.querySelector("#sketch-dimension");
+    this.dimensionValue = panel.querySelector("#sketch-dim-value");
+    this.dimensionVariable = panel.querySelector("#sketch-dim-variable");
     this.endSelect = panel.querySelector("#sketch-end");
     this.solveButton?.addEventListener("click", () => cb.onSolve());
     const chosenEnd = (): "start" | "end" => (this.endSelect?.value === "end" ? "end" : "start");
     this.trimButton?.addEventListener("click", () => cb.onTrim(chosenEnd()));
     this.extendButton?.addEventListener("click", () => cb.onExtend(chosenEnd()));
+    this.dimensionButton?.addEventListener("click", () => {
+      cb.onDimension(this.dimensionValue?.value.trim() ?? "", this.dimensionVariable?.value.trim() ?? "");
+    });
+    for (const input of [this.dimensionValue, this.dimensionVariable]) {
+      input?.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") this.dimensionButton?.click();
+        e.stopPropagation();
+      });
+    }
     this.syncButtons();
   }
 
@@ -59,6 +76,7 @@ export class SketchPanel {
     if (this.solveButton) this.solveButton.disabled = this.busy || !this.hasConstraints;
     if (this.trimButton) this.trimButton.disabled = this.busy || !this.hasCurves;
     if (this.extendButton) this.extendButton.disabled = this.busy || !this.hasCurves;
+    if (this.dimensionButton) this.dimensionButton.disabled = this.busy || !this.hasCurves;
     if (this.endSelect) this.endSelect.disabled = this.busy || !this.hasCurves;
   }
 
@@ -118,7 +136,10 @@ export class SketchPanel {
       );
     }
     if (this.hasCurves) {
-      this.message(`Trim/Extend: select the target sketch curve first, then 1+ cutter curves (Line mode) and choose Start or End (${curves.length} curve op(s) available).`);
+      this.message(
+        `Trim/Extend: select the target sketch curve first, then 1+ cutter curves (Line mode) and choose Start or End (${curves.length} curve op(s) available). ` +
+          "Dimension: select one sketch line (length) / arc or circle (radius), or two sketch lines (angle), enter a value or expression and optional variable name, then Dimension — it creates/updates that document variable and solves."
+      );
     }
     const skippedByIndex = new Map(skipped.map((s) => [s.index, s.reason]));
     for (const c of constraints) {

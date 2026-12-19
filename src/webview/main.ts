@@ -3682,6 +3682,48 @@ function requestSketchTrimExtend(action: "trim" | "extend", end: "start" | "end"
   post({ type: "sketchTrimExtendRequest", action, targetOp, cutterOps: ops, end });
 }
 
+function requestSketchDimension(value: string, variable: string): void {
+  if (!value.trim()) {
+    setStatus("Enter a dimension value or expression before clicking Dimension.", true);
+    return;
+  }
+  const edgeIds = selection.list().filter((e) => e.entityType === "line").map((e) => e.entityId);
+  if (edgeIds.length === 0) {
+    setStatus("Select one sketch line (length), an arc/circle (radius), or two sketch lines (angle) in Line mode, then Dimension.", true);
+    return;
+  }
+  const opForEdge = new Map<string, number>();
+  for (const s of lastSketchEntities) {
+    for (const id of s.edgeIds) if (!opForEdge.has(id)) opForEdge.set(id, s.op);
+  }
+  const ops = currentResolvedOps().ops;
+  const selectedOps: number[] = [];
+  for (const id of edgeIds) {
+    const opIndex = opForEdge.get(id);
+    if (opIndex === undefined || !ops[opIndex]) {
+      setStatus(`${id} is not a free sketch curve edge produced by a sketch op — select a sketch line, arc or circle (Line mode).`, true);
+      return;
+    }
+    if (!selectedOps.includes(opIndex)) selectedOps.push(opIndex);
+  }
+  const request: import("../sketchDimension").SketchDimensionRequest | null =
+    selectedOps.length === 1
+      ? ops[selectedOps[0]].op === "addLine"
+        ? { kind: "distance", a: { op: selectedOps[0], at: "start" }, b: { op: selectedOps[0], at: "end" }, value, ...(variable ? { variable } : {}) }
+        : ops[selectedOps[0]].op === "addCircleProfile" || ops[selectedOps[0]].op === "addArc"
+          ? { kind: "radius", entity: { op: selectedOps[0] }, value, ...(variable ? { variable } : {}) }
+          : null
+      : selectedOps.length === 2 && selectedOps.every((i) => ops[i].op === "addLine")
+        ? { kind: "angle", lineA: { op: selectedOps[0] }, lineB: { op: selectedOps[1] }, value, ...(variable ? { variable } : {}) }
+        : null;
+  if (!request) {
+    setStatus("Dimension supports one sketch line (length), one arc/circle (radius), or two sketch lines (angle).", true);
+    return;
+  }
+  sketchPanel.setBusy(true);
+  post({ type: "sketchDimensionRequest", request });
+}
+
 const sketchPanel = new SketchPanel(document.getElementById("sketch-panel")!, {
   onSolve: () => {
     sketchPanel.setBusy(true);
@@ -3689,6 +3731,7 @@ const sketchPanel = new SketchPanel(document.getElementById("sketch-panel")!, {
   },
   onTrim: (end) => requestSketchTrimExtend("trim", end),
   onExtend: (end) => requestSketchTrimExtend("extend", end),
+  onDimension: (value, variable) => requestSketchDimension(value, variable),
 });
 
 function setCurvatureEligible(eligible: boolean): void {
@@ -3740,7 +3783,9 @@ const symmetryPanel = new SymmetryPanel(document.getElementById("symmetry-panel"
   onClear: () => {
     symmetryPanel.renderMessage("Click Check to test the three principal planes through the centre of mass.");
   },
-  onCutHalf: (point, normal) => {
+  onCutHalf: (point, normal, planeName) => {
+    const existing = partsModel.list().filter((p) => p.role === "symmetry" && typeof p.symmetryFraction === "number" && Number.isFinite(p.symmetryFraction));
+    const prevFraction = existing.length > 0 ? Math.min(...existing.map((p) => p.symmetryFraction as number)) : 1;
     pushResolvedOp("splitByPlane", {
       op: {
         op: "splitByPlane",
@@ -3750,9 +3795,47 @@ const symmetryPanel = new SymmetryPanel(document.getElementById("symmetry-panel"
         keep: "positive",
       },
     });
-    symmetryPanel.renderMessage("Cut applied — re-run Check on the cut model for its own planes.");
+    pendingSymmetryCut = { opIndex: editsModel.size - 1, name: planeName, fraction: prevFraction * 0.5 };
+    symmetryPanel.renderMessage("Cut applied — creating the symmetry Part; re-run Check on the cut model for its own planes.");
   },
 });
+
+/** One-shot hook armed by the Symmetry panel's Cut button: the next geometry
+ * replay carries the splitByPlane bucket, whose `cutFace` role names the cut
+ * boundary; that becomes a Part named for the plane with the symmetry role and
+ * the cumulative fraction (0.5 per half cut). Cleared on stale/missing buckets. */
+let pendingSymmetryCut: { opIndex: number; name: string; fraction: number } | null = null;
+
+function applyPendingSymmetryCut(): void {
+  if (!pendingSymmetryCut) return;
+  const pending = pendingSymmetryCut;
+  if (pending.opIndex > editsModel.size - 1) {
+    pendingSymmetryCut = null;
+    return;
+  }
+  const outcome = lastOpOutcomes?.find((o) => o.index === pending.opIndex);
+  if (outcome && !outcome.applied && !outcome.suppressed) {
+    pendingSymmetryCut = null;
+    setStatus(`Cut did not apply: ${outcome.diagnostic ?? "no reason recorded"}`, true);
+    return;
+  }
+  const bucket = lastOpBuckets?.find((b) => b.op === pending.opIndex);
+  if (!bucket) {
+    pendingSymmetryCut = null;
+    return;
+  }
+  pendingSymmetryCut = null;
+  const cutFaces = bucket.roles.cutFace ?? [];
+  if (cutFaces.length === 0) {
+    setStatus("Cut applied but produced no cut faces on the symmetry plane — no symmetry Part was created.", true);
+    return;
+  }
+  const names = new Set(partsModel.list().map((p) => p.name));
+  let name = pending.name;
+  for (let k = 2; names.has(name); k++) name = `${pending.name} ${k}`;
+  partsModel.createMany([{ name, color: PALETTE[partsModel.size % PALETTE.length], surfaces: [...cutFaces], role: "symmetry", symmetryFraction: pending.fraction }]);
+  setStatus(`Created symmetry Part "${name}" on ${cutFaces.length} cut face(s) — symmetryFraction ${pending.fraction}.`);
+}
 
 function setSymmetryEligible(eligible: boolean): void {
   symmetryPanel.setEligible(eligible);
@@ -8540,6 +8623,7 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
         lastOpOutcomes = msg.opOutcomes ?? null; // fresh replay outcomes for the Edits history markers
         reportCommandBarOutcome();
         lastOpBuckets = msg.opBuckets ?? null; // fresh produced-face classification for the Edits history chips
+        applyPendingSymmetryCut();
         lastSketchEntities = msg.sketchEntities ?? [];
         lastEdgeCount = msg.edges.length; // next new edge id is `edge-${lastEdgeCount}`
         lastGroupFaceIds.clear();
@@ -8967,6 +9051,10 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
 
     case "redo":
       performRedo();
+      break;
+
+    case "frameProfiles":
+      editsPanel.setFrameProfiles(msg.profiles);
       break;
 
     case "viewerDefaults":

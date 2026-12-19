@@ -48,7 +48,8 @@ The webview runs in a Chromium browser context. These modules are bundled into `
 | `src/webview/draftPanel.ts` | Draft panel DOM — Check (pull, minimum draft, two-sided), facts rows by face id with hover highlight; the draft angle colours the view through the colour-field overlay |
 | `src/webview/curvaturePanel.ts` | Curvature panel DOM — Check, field select, iso-line toggle, per-face minimum-radius rows with hover highlight; the colour/iso payload is cached in `main.ts` so field switches recolour locally |
 | `src/webview/sheetMetalPanel.ts` | Sheet-metal panel DOM — K-factor field + Check/Clear, bend fact rows and an inline SVG of the developed outline (bend lines dashed); B-rep-gated like Curvature |
-| `src/webview/symmetryPanel.ts` | Symmetry panel DOM — Check/Clear, per-plane ratio rows; exact planes (ratio ≥ 0.999) offer Cut-to-half via a `splitByPlane` op over all volumes |
+| `src/webview/symmetryPanel.ts` | Symmetry panel DOM — Check/Clear, per-plane named ratio rows; exact planes (ratio ≥ 0.999) offer Cut-to-half via a `splitByPlane` op over all volumes, after which `main.ts`'s one-shot `pendingSymmetryCut` hook creates a symmetry-role Part named for the plane over the op bucket's `cutFace` faces with the cumulative `symmetryFraction` |
+| `src/webview/sketchPanel.ts` | Sketch panel DOM — constraint rows with solve state, **Solve**, **Trim**/**Extend** + Start/End selector, and the Dimension row (`#sketch-dim-value`, `#sketch-dim-variable`, `#sketch-dimension`); enabled only with sketch curves/constraints and posting `sketchSolveRequest`/`sketchTrimExtendRequest`/`sketchDimensionRequest` through `main.ts` |
 | `src/webview/printabilityPanel.ts` | Printability panel DOM — Check (build direction, overhang limit, process, plate), per-body sampled wall rows, orientation overhang rows, "Not checked" rows; the overhang overlay is drawn by `main.ts` through the colour-field slot (roadmap "Printability facts report") |
 | `src/webview/passagesPanel.ts` | Passages panel DOM — Analyze (cells across), per-finding rows (width, estimated cells across, suggested size; hover highlights the face pair), "Apply local size" through `PartsModel` (roadmap "Narrow-gap and passage resolution preflight") |
 | `src/webview/primitivePanel.ts` | Primitives panel DOM — per-solid recognition report + apply/export/save-macro actions (Tier 1 "Primitive-recognition panel") |
@@ -71,7 +72,7 @@ The webview runs in a Chromium browser context. These modules are bundled into `
 | `src/webview/opCatalog.ts` | Op catalog: GEOMETRY/EDIT tab structure + `describeOp`, DOM-free (unit-tested) |
 | `src/planeFrame.ts` | Deterministic 2D frame for plane-authored profiles: `planeBasis` + `profilePlacementFromPlane` (vscode/OCCT/THREE-free, unit-tested; `occtOperations.ts` delegates its own copy here) |
 | `src/webview/opIcons.ts` | Generated per-op SVG icons (`icons/build-op-icons.mjs`) |
-| `src/webview/editsPanel.ts` | Edits panel DOM — GEOMETRY (2D/3D) / EDIT tabs, op grids, param forms, op list |
+| `src/webview/editsPanel.ts` | Edits panel DOM — GEOMETRY (2D/3D) / EDIT tabs, op grids, param forms, op list; its Frame form's Profile select is driven by the host's `frameProfiles` message (starters ∪ configured caller libraries, empty list falls back to starters) |
 | `src/webview/commandSearch.ts` | Command search, pure half: `fuzzyScore`/`rankItems`, `opSearchItems`, `resolveKey` (the key table), `LastCommandTracker` |
 | `src/webview/commandPalette.ts` | Command search overlay (Ctrl+K, `/`), the opt-in single-key commands, and the always-on Ctrl+Z / Ctrl+Y / `?` keys |
 | `src/webview/shortcutSheet.ts` | The Keyboard shortcuts sheet (`?`): DOM only, rows from `shortcutSections()` in `commandSearch.ts` |
@@ -139,6 +140,7 @@ Entry point for the webview bundle. Not exported — all logic runs at module le
 | `"meshingError"` | `MeshingPanel.render(..., { error: msg.message })` |
 | `"remeshResult"` / `"remeshError"` | Guarded by `remeshRequestId`; `MeshingPanel.finishRemesh` renders counts, output path, warnings or cancellation/error and releases Run. The existing `meshingJobSettled` releases FE progress/Cancel |
 | `"viewerDefaults"` | `viewer.applyDefaults(msg)` (background/grid-axes apply immediately; up-axis stored for the next `setModel()`) → `meshSizePreset` feeds `syncMeshSizeSeed()`; `singleKeyCommands` goes to `CommandPalette.setSingleKeys()` (the opt-in letter keys). Order-independent relative to `"geometry"`/`"loadUrl"` — arrives in the `ready` handshake alongside `"parts"`/`"meshingOptions"` |
+| `"frameProfiles"` | `editsPanel.setFrameProfiles(msg.profiles)` — the merged frame-profile table for the Frame form's Profile select; an empty list falls back to `STARTER_FRAME_PROFILES` |
 | `"screenshotRequest"` | `viewer.render()` (force a fresh frame) → `viewer.captureScreenshotBase64()` → posts back `"screenshotResult"`/`"screenshotError"`, correlated by `msg.requestId` |
 | `"massPropertiesResult"` | `renderMassProperties(msg.properties)` — caches the raw (mm) result and renders it converted to `currentDisplayUnit` (see `src/webview/units.ts` below); ignored if `msg.requestId` doesn't match the latest request |
 | `"massPropertiesError"` | `MassPropertiesPanel.renderMessage(msg.message, true)` (same stale-request guard) |

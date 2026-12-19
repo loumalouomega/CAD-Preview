@@ -11,7 +11,7 @@ import type { SurfaceType, SurfaceParams } from "./entityFacts";
 import { enumerateEdges, buildEdgeFaceAdjacency, EDGE_DEFLECTION } from "./edgeEnumeration";
 import { volumePropertiesAdaptive, surfacePropertiesAdaptive } from "./brepGProp";
 import { planeBasis as planeFrameBasis } from "./planeFrame";
-import { planFrameMembers, frameSectionPolygons, frameProfileBasis, type FrameEdgeInput, type FrameProfile } from "./frameMembers";
+import { planFrameMembers, frameSectionPolygons, frameProfileBasis, type FrameEdgeInput, type FrameProfile, type FramePlan, type FramePlanRecord } from "./frameMembers";
 import { pairMidFaces, type MidFaceFact } from "./midSurface";
 import { tessellationParamsFor } from "./tessellationQuality";
 import { signedArea2d, nestLoops } from "./loopNesting";
@@ -410,7 +410,7 @@ export function collectSketchOpEntities(oc: any, shape: any, entries: readonly S
  * applied via `BRepBuilderAPI_Transform_2(shape, trsf, true).Shape()`.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export function applyEditsBRep(oc: any, baseShape: any, ops: EditOp[], cleanup: Array<{ delete(): void }>, outcomes?: OpOutcome[], guideCollector?: GuideCollector, opBuckets?: OpBucket[], pointRefCollector?: PointRefResolution[], sketchCollector?: SketchHandleEntry[]): any {
+export function applyEditsBRep(oc: any, baseShape: any, ops: EditOp[], cleanup: Array<{ delete(): void }>, outcomes?: OpOutcome[], guideCollector?: GuideCollector, opBuckets?: OpBucket[], pointRefCollector?: PointRefResolution[], sketchCollector?: SketchHandleEntry[], framePlanCollector?: FramePlanRecord[], midSurfaceFacts?: import("./midSurface").MidSurfaceOpFact[]): any {
   let shape = baseShape;
   for (let index = 0; index < ops.length; index++) {
     const op = ops[index];
@@ -478,6 +478,23 @@ export function applyEditsBRep(oc: any, baseShape: any, ops: EditOp[], cleanup: 
     if (opBuckets !== undefined && outcome.applied && shape !== before && TOPOLOGY_CHANGING_OPS.has(op.op)) {
       const bucket = collectBucketForOp(oc, before, shape, index, op);
       if (bucket) opBuckets.push(bucket);
+    }
+    if (framePlanCollector !== undefined && outcome.applied && op.op === "frameMembers") {
+      const resolved = resolveFrameMembersPlan(oc, before, op, cleanup);
+      if (resolved) {
+        framePlanCollector.push({
+          opIndex: index,
+          edgeIds: [...op.edgeIds],
+          profile: resolved.profile,
+          angleDeg: op.angleDeg ?? 0,
+          corner: op.corner ?? "mitre",
+          plan: resolved.plan,
+        });
+      }
+    }
+    if (midSurfaceFacts !== undefined && outcome.applied && op.op === "midSurface") {
+      const fact = collectMidSurfaceOpFact(oc, before, shape, index, cleanup, guideCollector);
+      if (fact) midSurfaceFacts.push(fact);
     }
     outcomes?.push(outcome);
   }
@@ -617,6 +634,44 @@ function collectBucketForOp(oc: any, before: any, after: any, index: number, op:
         if (bestIdx >= 0) roles.endCap = [`face-${bestIdx}`];
         if (remaining.length > 0) roles.side = remaining.map((i) => `face-${i}`);
       } else if (producedIdx.length > 0) {
+        roles.produced = producedIdx.map((i) => `face-${i}`);
+      }
+    } else if (kind === "splitByPlane" && producedIdx.length > 0) {
+      // Split by an inline plane: separate the cut faces lying on the split
+      // plane from the rest of the rebuilt faces so callers (symmetry Cut to
+      // half) can name exactly the cut boundary with the symmetry role.
+      const splitOp = op as Extract<EditOp, { op: "splitByPlane" }>;
+      const pt = splitOp.planePoint;
+      const nRaw = splitOp.planeNormal;
+      if (pt && nRaw && producedIdx.length > 0) {
+        const nl = Math.hypot(nRaw[0], nRaw[1], nRaw[2]);
+        const n: Vec3 = nl > 0 ? [nRaw[0] / nl, nRaw[1] / nl, nRaw[2] / nl] : [0, 0, 1];
+        const cut: string[] = [];
+        const other: string[] = [];
+        const bnd = new (oc.Bnd_Box_1)();
+        tmp.push(bnd);
+        oc.BRepBndLib.Add(after, bnd, false);
+        // CornerMin/CornerMax take no out-param in this build and return fresh
+        // gp_Pnt handles — keep them alive in tmp like the rest of the fold.
+        const mn = bnd.CornerMin();
+        const mx = bnd.CornerMax();
+        tmp.push(mn, mx);
+        const diag = Math.max(1e-9, Math.hypot(mx.X() - mn.X(), mx.Y() - mn.Y(), mx.Z() - mn.Z()));
+        const tol = 1e-4 * diag;
+        for (const i of producedIdx) {
+          const info = faceSurfaceInfo(oc, afterFaces[i], tmp);
+          if (info.type === "plane" && info.params?.kind === "plane") {
+            const fn = info.params.normal;
+            const fl = Math.hypot(fn[0], fn[1], fn[2]) || 1;
+            const paral = Math.abs((fn[0] * n[0] + fn[1] * n[1] + fn[2] * n[2]) / fl) >= 1 - 1e-5;
+            const off = Math.abs((info.params.origin[0] - pt[0]) * n[0] + (info.params.origin[1] - pt[1]) * n[1] + (info.params.origin[2] - pt[2]) * n[2]);
+            if (paral && off <= tol) cut.push(`face-${i}`);
+            else other.push(`face-${i}`);
+          } else other.push(`face-${i}`);
+        }
+        if (cut.length > 0) roles.cutFace = cut;
+        if (other.length > 0) roles.produced = other;
+      } else {
         roles.produced = producedIdx.map((i) => `face-${i}`);
       }
     } else {
@@ -5854,25 +5909,40 @@ function splitSolidsByPlane(oc: any, shape: any, op: Extract<EditOp, { op: "spli
  * unchanged with a `fail` diagnostic.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function resolveFrameMembersPlan(
+  oc: any,
+  shape: any,
+  op: Extract<EditOp, { op: "frameMembers" }>,
+  cleanup: Array<{ delete(): void }>,
+  fail?: OutcomeFail,
+  guideCollector?: GuideCollector
+): { profile: FrameProfile; plan: FramePlan } | null {
+  const keep = <T extends { delete(): void }>(h: T): T => { cleanup.push(h); return h; };
+  const edges = collectEdges(oc, shape, cleanup);
+  const inputs: FrameEdgeInput[] = [];
+  for (const id of op.edgeIds) {
+    const e = edges[edgeIndex(id)];
+    if (!e) { fail?.(`frameMembers edge ${id} did not resolve`); return null; }
+    if (isGuideHandle(e, guideCollector)) { fail?.(`edge ${id} is construction (guide) geometry — guide entities are excluded from frame resolution`); return null; }
+    const curve = keep(new oc.BRepAdaptor_Curve_2(e));
+    if (curve.GetType().value !== oc.GeomAbs_CurveType.GeomAbs_Line.value) {
+      fail?.(`edge ${id} is curved — frame members sweep straight skeleton edges only`);
+      return null;
+    }
+    const a = keep(curve.Value(curve.FirstParameter())), b = keep(curve.Value(curve.LastParameter()));
+    inputs.push({ id, start: [a.X(), a.Y(), a.Z()], end: [b.X(), b.Y(), b.Z()] });
+  }
+  const profile: FrameProfile = { name: "op", section: op.profile.section, widthMm: op.profile.widthMm, heightMm: op.profile.heightMm, wallMm: op.profile.wallMm };
+  const plan = planFrameMembers(inputs, profile, { angleDeg: op.angleDeg ?? 0, corner: op.corner ?? "mitre" });
+  return { profile, plan };
+}
+
 function frameMembersShape(oc: any, shape: any, op: Extract<EditOp, { op: "frameMembers" }>, cleanup: Array<{ delete(): void }>, fail?: OutcomeFail, guideCollector?: GuideCollector): any {
   const keep = <T extends { delete(): void }>(h: T): T => { cleanup.push(h); return h; };
   try {
-    const edges = collectEdges(oc, shape, cleanup);
-    const inputs: FrameEdgeInput[] = [];
-    for (const id of op.edgeIds) {
-      const e = edges[edgeIndex(id)];
-      if (!e) { fail?.(`frameMembers edge ${id} did not resolve`); return shape; }
-      if (isGuideHandle(e, guideCollector)) { fail?.(`edge ${id} is construction (guide) geometry — guide entities are excluded from frame resolution`); return shape; }
-      const curve = keep(new oc.BRepAdaptor_Curve_2(e));
-      if (curve.GetType().value !== oc.GeomAbs_CurveType.GeomAbs_Line.value) {
-        fail?.(`edge ${id} is curved — frame members sweep straight skeleton edges only`);
-        return shape;
-      }
-      const a = keep(curve.Value(curve.FirstParameter())), b = keep(curve.Value(curve.LastParameter()));
-      inputs.push({ id, start: [a.X(), a.Y(), a.Z()], end: [b.X(), b.Y(), b.Z()] });
-    }
-    const profile: FrameProfile = { name: "op", section: op.profile.section, widthMm: op.profile.widthMm, heightMm: op.profile.heightMm, wallMm: op.profile.wallMm };
-    const plan = planFrameMembers(inputs, profile, { angleDeg: op.angleDeg ?? 0, corner: op.corner ?? "mitre" });
+    const resolved = resolveFrameMembersPlan(oc, shape, op, cleanup, fail, guideCollector);
+    if (!resolved) return shape;
+    const { profile, plan } = resolved;
     if (!plan.ok) { fail?.(`frameMembers refused: ${plan.reason}`); return shape; }
 
     const pnt = (v: Vec3) => keep(new oc.gp_Pnt_3(v[0], v[1], v[2]));
@@ -5972,69 +6042,171 @@ function frameMembersShape(oc: any, shape: any, op: Extract<EditOp, { op: "frame
  * solids. No pairs → unchanged with a `fail` diagnostic.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
+function collectMidFaceFacts(oc: any, shape: any, cleanup: Array<{ delete(): void }>, guideCollector?: GuideCollector): { facts: MidFaceFact[]; handles: Map<string, any>; bbox: { min: Vec3; max: Vec3 } } {
+  const keep = <T extends { delete(): void }>(h: T): T => { cleanup.push(h); return h; };
+  const params = tessellationParamsFor("standard");
+  keep(new oc.BRepMesh_IncrementalMesh_2(shape, params.linearDeflection, false, params.angularDeflectionRad, true));
+  const faces = collectFaces(oc, shape, cleanup);
+  const E = oc.GeomAbs_SurfaceType;
+  const facts: MidFaceFact[] = [];
+  const handles = new Map<string, any>();
+  faces.forEach((face, idx) => {
+    const faceId = `face-${idx}`;
+    if (isGuideHandle(face, guideCollector)) return;
+    handles.set(faceId, face);
+    const ad = keep(new oc.BRepAdaptor_Surface_2(face, true));
+    const t = ad.GetType().value;
+    const loc = keep(new oc.TopLoc_Location_1());
+    const handle = oc.BRep_Tool.Triangulation(face, loc);
+    const nodes: Vec3[] = [];
+    if (handle && !handle.IsNull()) {
+      const tri = handle.get();
+      const trsf = loc.IsIdentity() ? null : loc.Transformation();
+      if (trsf) cleanup.push(trsf);
+      const m = trsf
+        ? [trsf.Value(1,1),trsf.Value(1,2),trsf.Value(1,3),trsf.Value(1,4),trsf.Value(2,1),trsf.Value(2,2),trsf.Value(2,3),trsf.Value(2,4),trsf.Value(3,1),trsf.Value(3,2),trsf.Value(3,3),trsf.Value(3,4)]
+        : null;
+      for (let i = 1; i <= tri.NbNodes(); i++) {
+        const p = tri.Node(i);
+        let px = p.X(), py = p.Y(), pz = p.Z();
+        p.delete();
+        if (m) {
+          const nx = m[0] * px + m[1] * py + m[2] * pz + m[3];
+          const ny = m[4] * px + m[5] * py + m[6] * pz + m[7];
+          const nz = m[8] * px + m[9] * py + m[10] * pz + m[11];
+          px = nx; py = ny; pz = nz;
+        }
+        nodes.push([px, py, pz]);
+      }
+    }
+    const wex = keep(new oc.TopExp_Explorer_2(face, oc.TopAbs_ShapeEnum.TopAbs_WIRE, oc.TopAbs_ShapeEnum.TopAbs_SHAPE));
+    let wires = 0;
+    while (wex.More()) { wires++; wex.Next(); }
+    const ptOf = (h: any): Vec3 => [h.X(), h.Y(), h.Z()];
+    if (t === E.GeomAbs_Plane.value) {
+      const pl = keep(ad.Plane());
+      const o = pl.Location(); cleanup.push(o);
+      const ax = pl.Axis(); const d = ax.Direction(); cleanup.push(ax, d);
+      facts.push({ faceId, kind: "plane", normal: ptOf(d), origin: ptOf(o), nodes, wires });
+    } else if (t === E.GeomAbs_Cylinder.value) {
+      const cy = keep(ad.Cylinder());
+      const ax = cy.Axis(); const l = ax.Location(); const d = ax.Direction(); cleanup.push(ax, l, d);
+      facts.push({
+        faceId, kind: "cylinder", radius: cy.Radius(), axisLoc: ptOf(l), axisDir: ptOf(d),
+        thetaRad: Math.abs(ad.LastUParameter() - ad.FirstUParameter()), nodes, wires,
+      });
+    } else {
+      facts.push({ faceId, kind: "other", nodes, wires });
+    }
+  });
+  const bb = keep(new oc.Bnd_Box_1());
+  oc.BRepBndLib.Add(shape, bb, false);
+  const mnH = keep(bb.CornerMin()), mxH = keep(bb.CornerMax());
+  const bbox = { min: [mnH.X(), mnH.Y(), mnH.Z()] as Vec3, max: [mxH.X(), mxH.Y(), mxH.Z()] as Vec3 };
+  return { facts, handles, bbox };
+}
+
+/**
+ * Classifies the faces a `midSurface` op just produced against the before/after
+ * shape diff and the analytic pair list, yielding one thickness group per
+ * distinct wall thickness (and a per-face thickness map). Uses the face's own
+ * analytic plane/cylinder parameters: a produced plane matches the pair's
+ * mid-plane offset and normal; a produced cylinder matches its mid radius and
+ * axis line. Never guesses — an unmatched produced face is omitted.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function collectMidSurfaceOpFact(oc: any, before: any, after: any, opIndex: number, cleanup: Array<{ delete(): void }>, guideCollector?: GuideCollector): import("./midSurface").MidSurfaceOpFact | null {
+  const tmp: Array<{ delete(): void }> = [];
+  try {
+    const { facts, bbox } = collectMidFaceFacts(oc, before, tmp, guideCollector);
+    const pairs = pairMidFaces(facts, bbox);
+    if (pairs.length === 0) return null;
+    const factOf = (id: string): MidFaceFact => facts.find((f) => f.faceId === id)!;
+    const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    const dot = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    const vlen = (a: Vec3): number => Math.hypot(a[0], a[1], a[2]);
+    const norm = (a: Vec3): Vec3 => { const l = vlen(a); return l > 0 ? [a[0] / l, a[1] / l, a[2] / l] : [0, 0, 0]; };
+    const canon = (n: Vec3): Vec3 => {
+      const c = norm(n);
+      for (const v of c) { if (v > 1e-12) return c; if (v < -1e-12) return [-c[0], -c[1], -c[2]]; }
+      return c;
+    };
+    // Pair descriptors: plane mid-offset/normal or cylinder mid radius/axis line.
+    const descriptors = pairs.map((pair) => {
+      const outer = factOf(pair.outer), inner = factOf(pair.inner);
+      if (pair.kind === "plane") {
+        const n = canon(outer.normal!);
+        const oD = dot(outer.origin!, n), iD = dot(inner.origin!, n);
+        return { kind: "plane" as const, thicknessMm: pair.thicknessMm, n, midD: (oD + iD) / 2 };
+      }
+      const rMid = Math.min(outer.radius!, inner.radius!) + pair.thicknessMm / 2;
+      return { kind: "cylinder" as const, thicknessMm: pair.thicknessMm, rMid, axisLoc: outer.axisLoc!, axisDir: canon(outer.axisDir!) };
+    });
+    const beforeFaces = collectFaces(oc, before, tmp);
+    const afterFaces = collectFaces(oc, after, tmp);
+    const beforeByHash = new Map<number, any[]>();
+    for (const f of beforeFaces) {
+      const h = f.HashCode(1 << 30);
+      const b = beforeByHash.get(h) ?? [];
+      b.push(f);
+      beforeByHash.set(h, b);
+    }
+    const diag = Math.max(1e-9, vlen(sub(bbox.max, bbox.min)));
+    const tol = 1e-4 * diag;
+    const groups = new Map<number, string[]>();
+    const faceThickness: Record<string, number> = {};
+    for (let i = 0; i < afterFaces.length; i++) {
+      const face = afterFaces[i];
+      const h = face.HashCode(1 << 30);
+      const bucket = beforeByHash.get(h);
+      if (bucket && bucket.some((bf) => bf.IsSame(face))) continue;
+      const info = faceSurfaceInfo(oc, face, tmp);
+      let best: { thicknessMm: number; score: number } | null = null;
+      for (const d of descriptors) {
+        if (d.kind === "plane" && info.type === "plane" && info.params?.kind === "plane") {
+          const fn = canon(info.params.normal);
+          if (Math.abs(dot(fn, d.n)) < 1 - 1e-5) continue;
+          const off = Math.abs(dot(info.params.origin, d.n) - d.midD);
+          if (off > tol) continue;
+          if (!best || off < best.score) best = { thicknessMm: d.thicknessMm, score: off };
+        } else if (d.kind === "cylinder" && info.type === "cylinder" && info.params?.kind === "cylinder") {
+          const fd = norm(info.params.axisDirection);
+          if (Math.abs(dot(fd, d.axisDir)) < 1 - 1e-5) continue;
+          const rErr = Math.abs(info.params.radius - d.rMid);
+          if (rErr > tol) continue;
+          // Coaxial axis line distance: component of (locF - locD) perpendicular to axis.
+          const delta = sub(info.params.axisLocation, d.axisLoc);
+          const perp = sub(delta, [d.axisDir[0] * dot(delta, d.axisDir), d.axisDir[1] * dot(delta, d.axisDir), d.axisDir[2] * dot(delta, d.axisDir)]);
+          if (vlen(perp) > Math.max(tol, 1e-3)) continue;
+          if (!best || rErr < best.score) best = { thicknessMm: d.thicknessMm, score: rErr };
+        }
+      }
+      if (!best) continue;
+      const key = Number(best.thicknessMm.toFixed(6));
+      const list = groups.get(key) ?? [];
+      list.push(`face-${i}`);
+      groups.set(key, list);
+      faceThickness[`face-${i}`] = key;
+    }
+    void cleanup;
+    if (groups.size === 0) return null;
+    return {
+      op: opIndex,
+      groups: [...groups.entries()].sort((a, b) => a[0] - b[0]).map(([thicknessMm, faces]) => ({ thicknessMm, faces })),
+      faceThickness,
+    };
+  } catch {
+    return null;
+  } finally {
+    for (let i = tmp.length - 1; i >= 0; i--) { try { tmp[i].delete(); } catch { /* ignore */ } }
+  }
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 function midSurfaceShape(oc: any, shape: any, cleanup: Array<{ delete(): void }>, fail?: OutcomeFail, guideCollector?: GuideCollector): any {
   const keep = <T extends { delete(): void }>(h: T): T => { cleanup.push(h); return h; };
   try {
-    const params = tessellationParamsFor("standard");
-    keep(new oc.BRepMesh_IncrementalMesh_2(shape, params.linearDeflection, false, params.angularDeflectionRad, true));
-    const faces = collectFaces(oc, shape, cleanup);
-    const E = oc.GeomAbs_SurfaceType;
-    const facts: MidFaceFact[] = [];
-    const handles = new Map<string, any>();
-    faces.forEach((face, idx) => {
-      const faceId = `face-${idx}`;
-      if (isGuideHandle(face, guideCollector)) return;
-      handles.set(faceId, face);
-      const ad = keep(new oc.BRepAdaptor_Surface_2(face, true));
-      const t = ad.GetType().value;
-      const loc = keep(new oc.TopLoc_Location_1());
-      const handle = oc.BRep_Tool.Triangulation(face, loc);
-      const nodes: Vec3[] = [];
-      if (handle && !handle.IsNull()) {
-        const tri = handle.get();
-        const trsf = loc.IsIdentity() ? null : loc.Transformation();
-        if (trsf) cleanup.push(trsf);
-        const m = trsf
-          ? [trsf.Value(1,1),trsf.Value(1,2),trsf.Value(1,3),trsf.Value(1,4),trsf.Value(2,1),trsf.Value(2,2),trsf.Value(2,3),trsf.Value(2,4),trsf.Value(3,1),trsf.Value(3,2),trsf.Value(3,3),trsf.Value(3,4)]
-          : null;
-        for (let i = 1; i <= tri.NbNodes(); i++) {
-          const p = tri.Node(i);
-          let px = p.X(), py = p.Y(), pz = p.Z();
-          p.delete();
-          if (m) {
-            const nx = m[0] * px + m[1] * py + m[2] * pz + m[3];
-            const ny = m[4] * px + m[5] * py + m[6] * pz + m[7];
-            const nz = m[8] * px + m[9] * py + m[10] * pz + m[11];
-            px = nx; py = ny; pz = nz;
-          }
-          nodes.push([px, py, pz]);
-        }
-      }
-      const wex = keep(new oc.TopExp_Explorer_2(face, oc.TopAbs_ShapeEnum.TopAbs_WIRE, oc.TopAbs_ShapeEnum.TopAbs_SHAPE));
-      let wires = 0;
-      while (wex.More()) { wires++; wex.Next(); }
-      const ptOf = (h: any): Vec3 => [h.X(), h.Y(), h.Z()];
-      if (t === E.GeomAbs_Plane.value) {
-        const pl = keep(ad.Plane());
-        const o = pl.Location(); cleanup.push(o);
-        const ax = pl.Axis(); const d = ax.Direction(); cleanup.push(ax, d);
-        facts.push({ faceId, kind: "plane", normal: ptOf(d), origin: ptOf(o), nodes, wires });
-      } else if (t === E.GeomAbs_Cylinder.value) {
-        const cy = keep(ad.Cylinder());
-        const ax = cy.Axis(); const l = ax.Location(); const d = ax.Direction(); cleanup.push(ax, l, d);
-        facts.push({
-          faceId, kind: "cylinder", radius: cy.Radius(), axisLoc: ptOf(l), axisDir: ptOf(d),
-          thetaRad: Math.abs(ad.LastUParameter() - ad.FirstUParameter()), nodes, wires,
-        });
-      } else {
-        facts.push({ faceId, kind: "other", nodes, wires });
-      }
-    });
-
-    const bb = keep(new oc.Bnd_Box_1());
-    oc.BRepBndLib.Add(shape, bb, false);
-    const mnH = keep(bb.CornerMin()), mxH = keep(bb.CornerMax());
-    const bbox = { min: [mnH.X(), mnH.Y(), mnH.Z()] as Vec3, max: [mxH.X(), mxH.Y(), mxH.Z()] as Vec3 };
+    const { facts, handles, bbox } = collectMidFaceFacts(oc, shape, cleanup, guideCollector);
     const pairs = pairMidFaces(facts, bbox);
     if (pairs.length === 0) {
       fail?.("midSurface: no thin-walled face pairs detected (plane pairs need t < 0.25×min-extent; cylinder pairs need a coaxial partner) — this does not look like a thin-walled part");

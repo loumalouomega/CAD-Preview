@@ -6616,8 +6616,8 @@ test("symmetry: Check posts; exact planes render with a Cut button that posts sp
     volumeMm3: 3451.33,
     centreOfMass: [14.923, 10, 9.823],
     planes: [
-      { normal: [0.8386, 0, -0.5447], point: [14.923, 10, 9.823], commonRatio: 0.1394 },
-      { normal: [0, 1, 0], point: [14.923, 10, 9.823], commonRatio: 1 },
+      { name: "Symmetry plane 1", normal: [0.8386, 0, -0.5447], point: [14.923, 10, 9.823], commonRatio: 0.1394 },
+      { name: "Symmetry Y", normal: [0, 1, 0], point: [14.923, 10, 9.823], commonRatio: 1 },
     ],
   };
   await page.click("#symmetry-check");
@@ -6642,6 +6642,7 @@ test("symmetry: Check posts; exact planes render with a Cut button that posts sp
     cutButtons: document.querySelectorAll("#symmetry-body .symmetry-cut").length,
   }));
   assert(/2 principal planes/.test(view.head), `the header counts the planes (got ${JSON.stringify(view.head)})`);
+  assert(view.rows.some((t) => /Symmetry Y/.test(t ?? "")), `plane names render in the rows (got ${JSON.stringify(view.rows)})`);
   assert(view.rows.some((t) => /ratio 1 — exact symmetry/.test(t ?? "")), `the exact plane is marked (got ${JSON.stringify(view.rows)})`);
   assert(view.cutButtons === 1, `only the exact plane offers Cut (got ${view.cutButtons})`);
 
@@ -6652,6 +6653,46 @@ test("symmetry: Check posts; exact planes render with a Cut button that posts sp
   assert(op?.op === "splitByPlane" && op.keep === "positive" && JSON.stringify(op.planeNormal) === JSON.stringify([0, 1, 0]),
     `Cut posts splitByPlane on the exact plane keeping the positive side (got ${JSON.stringify(op)})`);
   assert(Array.isArray(op?.targets) && op.targets.length >= 1, `Cut targets the model's volumes (got ${JSON.stringify(op?.targets)})`);
+
+  // The next replay carries the splitByPlane bucket: its cutFace role becomes a
+  // symmetry-role Part named for the plane with fraction 0.5.
+  const ops1 = await page.evaluate(() => (window.__sent ?? []).findLast((x) => x.type === "editsChanged")?.ops ?? []);
+  const cutOpIndex = ops1.length - 1;
+  await post(page, {
+    ...fixture("geometry"),
+    autoFit: false,
+    opOutcomes: [{ index: cutOpIndex, kind: "splitByPlane", applied: true }],
+    opBuckets: [{ op: cutOpIndex, kind: "splitByPlane", roles: { cutFace: ["face-0", "face-1"], produced: ["face-2"] } }],
+  });
+  await sleep(250);
+  const part1 = await page.evaluate(() => {
+    const m = (window.__sent ?? []).findLast((x) => x.type === "partsChanged");
+    return m?.parts?.find((p) => p.role === "symmetry") ?? null;
+  });
+  assert(part1?.name === "Symmetry Y" && part1?.symmetryFraction === 0.5 && eq(part1?.surfaces, ["face-0", "face-1"]),
+    `the cut creates a symmetry Part named for the plane over the cut faces (got ${JSON.stringify(part1)})`);
+
+  // A second half cut halves the cumulative fraction again (0.25). Cut resets
+  // the panel to a one-line message, so re-run Check first as the UI expects.
+  await page.click("#symmetry-check");
+  await sleep(150);
+  const req3 = await page.evaluate(() => (window.__sent ?? []).filter((m) => m.type === "symmetryRequest").at(-1));
+  await page.evaluate(([id, p]) => window.postMessage({ type: "symmetryResult", requestId: id, ...p }, "*"), [req3.requestId, payload]);
+  await sleep(200);
+  await page.click("#symmetry-body .symmetry-cut");
+  await sleep(250);
+  const ops2 = await page.evaluate(() => (window.__sent ?? []).findLast((x) => x.type === "editsChanged")?.ops ?? []);
+  const cutOpIndex2 = ops2.length - 1;
+  await post(page, {
+    ...fixture("geometry"),
+    autoFit: false,
+    opOutcomes: [{ index: cutOpIndex2, kind: "splitByPlane", applied: true }],
+    opBuckets: [{ op: cutOpIndex2, kind: "splitByPlane", roles: { cutFace: ["face-3"] } }],
+  });
+  await sleep(250);
+  const parts2 = await page.evaluate(() => (window.__sent ?? []).findLast((x) => x.type === "partsChanged")?.parts?.filter((p) => p.role === "symmetry") ?? []);
+  assert(parts2.length === 2 && parts2[1].symmetryFraction === 0.25 && eq(parts2[1].surfaces, ["face-3"]),
+    `a second cut halves the symmetry fraction to 0.25 (got ${JSON.stringify(parts2)})`);
 });
 
 test("symmetry: the hidden attribute genuinely hides the section", async (page) => {
@@ -6744,6 +6785,42 @@ test("frame form: picked edges post a frameMembers op with the chosen profile sn
   op = await lastOp();
   assert(op?.profile?.widthMm === 40 && op.profile.wallMm === 3 && op.corner === "butt" && op.angleDeg === 45,
     `profile/corners/orientation choices post verbatim (got ${JSON.stringify(op)})`);
+
+  // The host's frameProfiles message replaces the starter table with the
+  // merged caller-library view (and an empty table falls back to starters).
+  await post(page, {
+    type: "frameProfiles",
+    profiles: [
+      { name: "custom-bar", section: "bar", widthMm: 12, heightMm: 8, wallMm: 0 },
+      { name: "tube-20x20x2", section: "tube", widthMm: 20, heightMm: 20, wallMm: 2 },
+    ],
+  });
+  await sleep(100);
+  await page.evaluate(() => {
+    [...document.querySelectorAll(".op-btn")].find((b) => b.querySelector(".op-name")?.textContent === "Mid-surface")?.click();
+    [...document.querySelectorAll(".op-btn")].find((b) => b.querySelector(".op-name")?.textContent === "Frame")?.click();
+  });
+  await sleep(250);
+  const mergedOptions = await page.evaluate(() =>
+    [...document.querySelectorAll('#edits-params select[data-name="frameProfile"] option')].map((o) => o.value));
+  assert(eq(mergedOptions, ["custom-bar", "tube-20x20x2"]), `frameProfiles drives the Frame profile select (got ${JSON.stringify(mergedOptions)})`);
+  await page.selectOption('#edits-params select[data-name="frameProfile"]', "custom-bar");
+  await apply();
+  await sleep(300);
+  op = await lastOp();
+  assert(op?.profile?.section === "bar" && op.profile.widthMm === 12 && op.profile.heightMm === 8 && op.profile.wallMm === 0,
+    `a caller-library profile posts its snapshot (got ${JSON.stringify(op?.profile)})`);
+
+  await post(page, { type: "frameProfiles", profiles: [] });
+  await sleep(100);
+  await page.evaluate(() => {
+    [...document.querySelectorAll(".op-btn")].find((b) => b.querySelector(".op-name")?.textContent === "Mid-surface")?.click();
+    [...document.querySelectorAll(".op-btn")].find((b) => b.querySelector(".op-name")?.textContent === "Frame")?.click();
+  });
+  await sleep(250);
+  const fallbackOptions = await page.evaluate(() =>
+    [...document.querySelectorAll('#edits-params select[data-name="frameProfile"] option')].map((o) => o.value));
+  assert(fallbackOptions.includes("tube-20x20x2") && fallbackOptions.length >= 5, `an empty frameProfiles table falls back to starters (got ${JSON.stringify(fallbackOptions)})`);
 });
 
 test("mid-surface form: Apply posts the parameter-free midSurface op", async (page) => {
@@ -12564,6 +12641,8 @@ test("sketch panel: sketch curves show trim/extend controls even without constra
         extendDisabled: button("sketch-extend")?.disabled ?? null,
         endDisabled: button("sketch-end")?.disabled ?? null,
         solveDisabled: button("sketch-solve")?.disabled ?? null,
+        dimDisabled: button("sketch-dimension")?.disabled ?? null,
+        dimValue: button("sketch-dim-value") !== null && button("sketch-dim-variable") !== null,
         endOptions: [...(button("sketch-end")?.options ?? [])].map((o) => o.value),
       };
     });
@@ -12578,6 +12657,7 @@ test("sketch panel: sketch curves show trim/extend controls even without constra
   assert(eq(curves.endOptions, ["start", "end"]), "the end selector offers start and end");
   assert(curves.trimDisabled === false && curves.extendDisabled === false && curves.endDisabled === false, "trim/extend controls are enabled when curves exist");
   assert(curves.solveDisabled === true, "Solve stays disabled with no constraints");
+  assert(curves.dimDisabled === false && curves.dimValue === true, "the Dimension controls exist and enable with sketch curves");
 
   await post(page, {
     type: "sketchState",
@@ -12594,6 +12674,51 @@ test("sketch panel: sketch curves show trim/extend controls even without constra
   await post(page, { type: "sketchState", constraints: [], report: null, skipped: [], curves: [] });
   await sleep(100);
   assert((await state()).hidden === true, "clearing constraints and sketch curves hides the panel again");
+});
+
+test("sketch panel: Dimension posts a variable-bound request over the selected sketch line", async (page) => {
+  await populate(page);
+  const geom = fixture("geometry");
+  const firstEdge = geom.edges[0]?.edgeId ?? "edge-0";
+  await post(page, {
+    type: "edits",
+    ops: [{ op: "addLine", start: [0, 0, 0], end: [5, 0, 0] }],
+    variables: [],
+    bakedThrough: 0,
+  });
+  await post(page, { ...geom, sketchEntities: [{ op: 0, faceIds: [], edgeIds: [firstEdge] }] });
+  await post(page, { type: "sketchState", constraints: [], report: null, skipped: [], curves: [{ op: 0, kind: "addLine" }] });
+  await sleep(250);
+  // Select the sketch line through the Browser's sketch row (Line mode).
+  await openBrowser(page);
+  await page.click("#browser-expand-all");
+  await page.evaluate(() => document.querySelector('[data-id="sketch:op:0"] .tree-row')?.click());
+  await sleep(150);
+  await post(page, { type: "sketchState", constraints: [], report: null, skipped: [], curves: [{ op: 0, kind: "addLine" }] });
+  await sleep(100);
+
+  // Empty value: no request is posted, and the status explains.
+  await page.evaluate(() => {
+    document.getElementById("sketch-dim-value").value = "";
+    document.getElementById("sketch-dim-variable").value = "";
+    document.getElementById("sketch-dimension").click();
+  });
+  await sleep(100);
+  const noRequest = await page.evaluate(() => (window.__sent ?? []).some((m) => m.type === "sketchDimensionRequest"));
+  assert(noRequest === false, "an empty dimension value posts no request");
+  assert(/Enter a dimension value/.test(await page.evaluate(() => document.getElementById("status")?.textContent ?? "")), "the status explains the missing value");
+
+  await page.evaluate(() => {
+    document.getElementById("sketch-dim-value").value = "20";
+    document.getElementById("sketch-dim-variable").value = "W";
+    document.getElementById("sketch-dimension").click();
+  });
+  await sleep(150);
+  const req = await page.evaluate(() => (window.__sent ?? []).filter((m) => m.type === "sketchDimensionRequest").at(-1) ?? null);
+  assert(req?.request?.kind === "distance" && req.request.value === "20" && req.request.variable === "W", `Dimension posts a distance request with value + variable (got ${JSON.stringify(req)})`);
+  assert(req?.request?.a?.op === 0 && req.request.a.at === "start" && req.request.b?.op === 0 && req.request.b.at === "end",
+    `the selected sketch line becomes the start/end distance operand (got ${JSON.stringify(req?.request)})`);
+  assert(await page.evaluate(() => document.getElementById("sketch-dimension").disabled) === true, "posting a dimension disables the button while waiting for the host");
 });
 
 test("joints: the Parts picker scrubs a stored joint across its limits display-only and restores Assembled", async (page) => {

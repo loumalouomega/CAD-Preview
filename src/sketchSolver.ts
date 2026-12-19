@@ -2,6 +2,7 @@ import type { EditOp, Vec3 } from "./editOps";
 import type { SketchConstraint, SketchPointRef } from "./sketchConstraints";
 import { pointSlotOf } from "./sketchConstraints";
 import { importRuntimePackage } from "./runtimePackage";
+import { evalExpr } from "./paramExpr";
 
 /**
  * Sketch solver service (roadmap "Constrained 2D sketches", Phase 1 + Phase 2):
@@ -93,8 +94,22 @@ interface PointBuild {
   fixed: boolean;
   opIndex: number;
   field: "start" | "end" | "position" | "center";
-  /** Synthetic arc endpoints are written through the arc's angle fields, not a point field. */
-  synthetic?: { arcOp: number; which: "start" | "end" };
+  /** Synthetic arc/ellipse endpoints/focus are written through the curve op, not a point field. */
+  synthetic?: { arcOp: number; which: "start" | "end" | "focus" };
+}
+
+interface EllipseArcBuild {
+  opIndex: number;
+  centerKey: string;
+  focusKey: string;
+  startKey: string;
+  endKey: string;
+  radiusX: number;
+  radiusY: number;
+  swap: boolean;
+  normal: Vec3;
+  startAngleDeg: number;
+  endAngleDeg: number;
 }
 
 interface ArcBuild {
@@ -126,7 +141,7 @@ interface PlaneFrame {
   mode: "xy" | "plane";
 }
 
-type CurveKind = "line" | "circle" | "arc";
+type CurveKind = "line" | "circle" | "arc" | "ellipseArc";
 interface ResolvedCurve {
   op: number;
   kind: CurveKind;
@@ -281,19 +296,36 @@ export async function solveSketch(input: {
   ops: readonly EditOp[];
   constraints: readonly SketchConstraint[];
   drag?: SketchDragRequest;
+  /** Document variable values used to resolve constraint `expr` bindings (a failing expression skips that constraint, never crashes). */
+  values?: Record<string, number>;
 }): Promise<SketchSolveResult> {
-  const { ops, constraints, drag } = input;
+  const { ops, constraints, drag, values } = input;
   const skipMap = new Map<number, string>();
   const skip = (index: number, reason: string): void => {
     if (index >= 0 && !skipMap.has(index)) skipMap.set(index, reason);
   };
   const skippedList = (): Array<{ index: number; reason: string }> =>
     [...skipMap.entries()].sort((a, b) => a[0] - b[0]).map(([index, reason]) => ({ index, reason }));
+  // Resolve value-bearing dimension expressions against the document variables
+  // BEFORE PlaneGCS runs; `value` remains the last-good numeric cache. An
+  // invalid expression skips exactly that constraint.
+  const prepared: SketchConstraint[] = constraints.map((c, i) => {
+    if ("value" in c && c.expr) {
+      const r = evalExpr(c.expr, values ?? {});
+      if (!r.ok) {
+        skip(i, `constraint expression "${c.expr}" failed: ${r.error}`);
+        return { kind: "fixed", at: { op: -1, at: "position" } };
+      }
+      return { ...c, value: r.value } as SketchConstraint;
+    }
+    return c;
+  });
 
   const points = new Map<string, PointBuild>();
   const lines = new Map<number, { a: string; b: string }>();
   const circles = new Map<number, CircleBuild>();
   const arcs = new Map<number, ArcBuild>();
+  const ellipseArcs = new Map<number, EllipseArcBuild>();
   const normals: Vec3[] = [];
   const fixedKeys = new Set<string>();
 
@@ -424,6 +456,73 @@ export async function solveSketch(input: {
     return true;
   };
 
+  const ensureEllipseArc = (opIndex: number, constraintIndex: number): boolean => {
+    if (ellipseArcs.has(opIndex)) return true;
+    const op = ops[opIndex] as AnyObj;
+    if (!op || op.op !== "addEllipseArc") {
+      skip(constraintIndex, `op${opIndex} (${op?.op ?? "missing"}) is not an addEllipseArc`);
+      return false;
+    }
+    const rx = op.radiusX, ry = op.radiusY;
+    const startDeg = op.startAngleDeg, endDeg = op.endAngleDeg;
+    if (typeof rx !== "number" || !Number.isFinite(rx) || rx <= 0 || typeof ry !== "number" || !Number.isFinite(ry) || ry <= 0) {
+      skip(constraintIndex, `op${opIndex} addEllipseArc has no positive finite radiusX/radiusY`);
+      return false;
+    }
+    if (typeof startDeg !== "number" || !Number.isFinite(startDeg) || typeof endDeg !== "number" || !Number.isFinite(endDeg)) {
+      skip(constraintIndex, `op${opIndex} addEllipseArc has no finite startAngleDeg/endAngleDeg`);
+      return false;
+    }
+    if (!finiteVec3(op.center) || !finiteVec3(op.normal) || !finiteVec3(op.up) || len3(op.normal) <= 1e-12 || len3(op.up) <= 1e-12) {
+      skip(constraintIndex, `op${opIndex} addEllipseArc has no finite center/normal/up`);
+      return false;
+    }
+    if (
+      scalarExprBound(op, "radiusX") || scalarExprBound(op, "radiusY") ||
+      scalarExprBound(op, "startAngleDeg") || scalarExprBound(op, "endAngleDeg")
+    ) {
+      skip(constraintIndex, `op${opIndex} addEllipseArc expression-bound radii/angles are not supported by the sketch solver`);
+      return false;
+    }
+    const centerKey = ensureCenter(opIndex, op, constraintIndex, "addEllipseArc");
+    if (!centerKey) return false;
+    const center = op.center as Vec3;
+    const normal = norm3(op.normal as Vec3);
+    const uRaw = sub3(op.up as Vec3, scale3(normal, dot3(op.up as Vec3, normal)));
+    if (len3(uRaw) <= 1e-12) {
+      skip(constraintIndex, `op${opIndex} addEllipseArc up is parallel to normal`);
+      return false;
+    }
+    const u = norm3(uRaw);
+    const v = norm3(cross3(normal, u));
+    const swap = ry > rx;
+    const majorDir = swap ? v : u;
+    const c = Math.sqrt(Math.max(0, Math.max(rx, ry) ** 2 - Math.min(rx, ry) ** 2));
+    const focusWorld = add3(center, scale3(majorDir, c));
+    const pointAt = (deg: number): Vec3 => {
+      const a = (deg * Math.PI) / 180;
+      return add3(center, add3(scale3(u, rx * Math.cos(a)), scale3(v, ry * Math.sin(a))));
+    };
+    const focusKey = createPoint(opIndex, "center", `${opIndex}:focus`, focusWorld, false, { arcOp: opIndex, which: "focus" });
+    const startKey = createPoint(opIndex, "start", `${opIndex}:start`, pointAt(startDeg), false, { arcOp: opIndex, which: "start" });
+    const endKey = createPoint(opIndex, "end", `${opIndex}:end`, pointAt(endDeg), false, { arcOp: opIndex, which: "end" });
+    normals.push(normal);
+    ellipseArcs.set(opIndex, {
+      opIndex,
+      centerKey,
+      focusKey,
+      startKey,
+      endKey,
+      radiusX: rx,
+      radiusY: ry,
+      swap,
+      normal,
+      startAngleDeg: startDeg,
+      endAngleDeg: endDeg,
+    });
+    return true;
+  };
+
   const pointKeyFor = (ref: SketchPointRef, constraintIndex: number): string | null => {
     const op = ops[ref.op] as AnyObj;
     if (!op || !pointSlotOf(op as EditOp, ref.at)) {
@@ -451,6 +550,12 @@ export async function solveSketch(input: {
       if (!ensureArc(ref.op, constraintIndex)) return null;
       return points.has(key) ? key : null;
     }
+    if (op.op === "addEllipseArc") {
+      if (!ensureEllipseArc(ref.op, constraintIndex)) return null;
+      if (ref.at === "center" || ref.at === "start" || ref.at === "end" || ref.at === "focus") return points.has(key) ? key : null;
+      skip(constraintIndex, `op${ref.op} addEllipseArc has no "${ref.at}" point`);
+      return null;
+    }
     return null;
   };
 
@@ -469,7 +574,10 @@ export async function solveSketch(input: {
     if (op.op === "addArc") {
       return ensureArc(ref.op, constraintIndex) ? { op: ref.op, kind: "arc" } : null;
     }
-    skip(constraintIndex, `op${ref.op} (${op.op}) is not a line, arc or circle`);
+    if (op.op === "addEllipseArc") {
+      return ensureEllipseArc(ref.op, constraintIndex) ? { op: ref.op, kind: "ellipseArc" } : null;
+    }
+    skip(constraintIndex, `op${ref.op} (${op.op}) is not a line, arc, circle or ellipse arc`);
     return null;
   };
 
@@ -488,7 +596,7 @@ export async function solveSketch(input: {
     a?: string; b?: string; line?: number; lineB?: number; value?: number;
     curve?: ResolvedCurve; curveA?: ResolvedCurve; curveB?: ResolvedCurve;
   }
-  const resolved: Resolved[] = constraints.map((c, i): Resolved => {
+  const resolved: Resolved[] = prepared.map((c, i): Resolved => {
     switch (c.kind) {
       case "fixed": {
         const key = pointKeyFor(c.at, i);
@@ -537,7 +645,8 @@ export async function solveSketch(input: {
         const curveB = resolveCurve(c.b, i) ?? undefined;
         return { curveA, curveB };
       }
-      case "pointOnCircle": {
+      case "pointOnCircle":
+      case "pointOnEllipse": {
         const a = pointKeyFor(c.point, i) ?? undefined;
         const curve = resolveCurve(c.curve, i) ?? undefined;
         return { a, curve };
@@ -668,6 +777,43 @@ export async function solveSketch(input: {
       prims.push({ id: `fix_r${opIndex}`, type: "arc_radius", a_id: `a${opIndex}`, radius: a.radius });
     }
   }
+  for (const [opIndex, e] of ellipseArcs) {
+    const centerP = points.get(e.centerKey)!;
+    const focusP = points.get(e.focusKey)!;
+    const startP = points.get(e.startKey)!;
+    const endP = points.get(e.endKey)!;
+    const c2 = to2(frame, [centerP.x, centerP.y, centerP.z]);
+    const f2 = to2(frame, [focusP.x, focusP.y, focusP.z]);
+    const s2 = to2(frame, [startP.x, startP.y, startP.z]);
+    const en2 = to2(frame, [endP.x, endP.y, endP.z]);
+    const major = Math.max(e.radiusX, e.radiusY);
+    const minor = Math.min(e.radiusX, e.radiusY);
+    const fdx = f2.x - c2.x, fdy = f2.y - c2.y;
+    const fLen = Math.hypot(fdx, fdy);
+    // PlaneGCS parameterises the ellipse from center->focus1 as its major +X
+    // axis; derive each endpoint's parameter in the solver-local coords from its
+    // actual position so frame/op-normal sign flips stay consistent.
+    const paramAngle = (p: { x: number; y: number }): number => {
+      const dx = p.x - c2.x, dy = p.y - c2.y;
+      if (fLen < 1e-12) return Math.atan2(dy, dx);
+      const mx = fdx / fLen, my = fdy / fLen;
+      const cosT = (dx * mx + dy * my) / Math.max(1e-12, major);
+      const sinT = (dx * -my + dy * mx) / Math.max(1e-12, minor);
+      return Math.atan2(sinT, cosT);
+    };
+    prims.push({
+      id: `el${opIndex}`,
+      type: "arc_of_ellipse",
+      c_id: centerP.id,
+      focus1_id: focusP.id,
+      start_id: startP.id,
+      end_id: endP.id,
+      radmin: minor,
+      start_angle: paramAngle(s2),
+      end_angle: paramAngle(en2),
+    });
+    prims.push({ id: `rules_el${opIndex}`, type: "arc_of_ellipse_rules", a_id: `el${opIndex}` });
+  }
 
   const constraintIdToIndex = new Map<string, number>();
   const pid = (key: string | undefined): string => points.get(key!)!.id;
@@ -692,7 +838,7 @@ export async function solveSketch(input: {
     return null;
   };
 
-  constraints.forEach((c, i) => {
+  prepared.forEach((c, i) => {
     if (c.kind === "fixed") return;
     const r = resolved[i];
     const id = `c${i}`;
@@ -757,7 +903,11 @@ export async function solveSketch(input: {
       case "pointOnCircle":
         if (r.a && r.curve?.kind === "circle") prim = { id, type: "point_on_circle", p_id: pid(r.a), c_id: `c${r.curve.op}` };
         else if (r.a && r.curve?.kind === "arc") prim = { id, type: "point_on_arc", p_id: pid(r.a), a_id: `a${r.curve.op}` };
-        else if (r.curve) skip(i, `pointOnCircle needs an arc or circle, got addLine op${r.curve.op}`);
+        else if (r.curve) skip(i, `pointOnCircle needs an arc or circle, got op${r.curve.op}`);
+        break;
+      case "pointOnEllipse":
+        if (r.a && r.curve?.kind === "ellipseArc") prim = { id, type: "point_on_ellipse", p_id: pid(r.a), e_id: `el${r.curve.op}` };
+        else if (r.curve) skip(i, `pointOnEllipse needs an addEllipseArc, got op${r.curve.op}`);
         break;
     }
     if (prim) {
@@ -811,6 +961,7 @@ export async function solveSketch(input: {
     const solvedPoints = new Map<string, AnyObj>(solvedAfter.filter((p) => p.type === "point").map((p) => [p.id, p]));
     const solvedCircles = new Map<string, AnyObj>(solvedAfter.filter((p) => p.type === "circle").map((p) => [p.id, p]));
     const solvedArcs = new Map<string, AnyObj>(solvedAfter.filter((p) => p.type === "arc").map((p) => [p.id, p]));
+    const solvedEllipses = new Map<string, AnyObj>(solvedAfter.filter((p) => p.type === "arc_of_ellipse").map((p) => [p.id, p]));
 
     for (const p of points.values()) {
       if (p.synthetic) continue;
@@ -857,6 +1008,51 @@ export async function solveSketch(input: {
       };
       op.startAngleDeg = normalizeDeg(angleOf(ss));
       op.endAngleDeg = normalizeDeg(angleOf(se));
+    }
+    for (const e of ellipseArcs.values()) {
+      const op = outOps[e.opIndex] as AnyObj;
+      const sc = solvedPoints.get(points.get(e.centerKey)!.id);
+      const sf = solvedPoints.get(points.get(e.focusKey)!.id);
+      const ss = solvedPoints.get(points.get(e.startKey)!.id);
+      const se = solvedPoints.get(points.get(e.endKey)!.id);
+      const solvedEl = solvedEllipses.get(`el${e.opIndex}`);
+      if (!sc || !sf || !ss || !se) continue;
+      const radmin = solvedEl && Number.isFinite(solvedEl.radmin) ? Math.abs(solvedEl.radmin) : Math.min(e.radiusX, e.radiusY);
+      const cdx = sf.x - sc.x, cdy = sf.y - sc.y;
+      const cLen = Math.hypot(cdx, cdy);
+      const centerWorld = from2(frame, sc.x, sc.y);
+      if (cLen < 1e-12) {
+        // Degenerate circle-like ellipse: keep orientation, both radii = radmin.
+        op.center = centerWorld;
+        op.radiusX = radmin;
+        op.radiusY = radmin;
+        op.startAngleDeg = normalizeDeg(e.startAngleDeg);
+        op.endAngleDeg = normalizeDeg(e.endAngleDeg);
+        continue;
+      }
+      const majorWorld = norm3(add3(scale3(frame.u, cdx), scale3(frame.v, cdy)));
+      // For the swapped case (radiusY is the major axis) choose the `up` sign
+      // so normal × up = +majorWorld: up = majorWorld × normal.
+      const minorWorld = norm3(cross3(majorWorld, e.normal));
+      const majorRadius = Math.sqrt(cLen * cLen + radmin * radmin);
+      const minorRadius = radmin;
+      const up = e.swap ? minorWorld : majorWorld;
+      const vDir = norm3(cross3(e.normal, up));
+      const radiusX = e.swap ? minorRadius : majorRadius;
+      const radiusY = e.swap ? majorRadius : minorRadius;
+      const vecWorld = (s: AnyObj): Vec3 => sub3(from2(frame, s.x, s.y), centerWorld);
+      const angleOfPoint = (s: AnyObj): number => {
+        const d = vecWorld(s);
+        const cosT = dot3(d, up) / Math.max(1e-12, radiusX);
+        const sinT = dot3(d, vDir) / Math.max(1e-12, radiusY);
+        return normalizeDeg((Math.atan2(sinT, cosT) * 180) / Math.PI);
+      };
+      op.center = centerWorld;
+      op.up = up;
+      op.radiusX = radiusX;
+      op.radiusY = radiusY;
+      op.startAngleDeg = angleOfPoint(ss);
+      op.endAngleDeg = angleOfPoint(se);
     }
   }
 

@@ -383,7 +383,13 @@ async function loadGeometryAndApplyOptions(
   let viewTag: number | null = null;
   let sweptApplied = false;
   if (input.kind === "brep") {
-    gmsh.model.occ.importShapes(tmpPath);
+    // 2-D: highestDimOnly=false imports free faces beside solids (a midSurface
+    // sheet appended to its thin-walled solid, or a free sketch face), which
+    // the default true silently drops from the 2-D mesh and from Part
+    // correlation (the highest dimension in the STEP is the solid's 3).
+    // 3-D keeps highestDimOnly=true so those free faces stay out of volume
+    // meshing; free wireframe curves/points are created by gmshEmbed.ts.
+    gmsh.model.occ.importShapes(tmpPath, options.dimension === 2 ? false : true);
     gmsh.model.occ.synchronize();
     // Conformal multi-body meshing: fragment the imported bodies against each
     // other so touching bodies share interface nodes. Probed live (gmsh-wasm

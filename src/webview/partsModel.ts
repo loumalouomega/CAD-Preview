@@ -56,7 +56,7 @@ export class PartsModel {
    * one go), where N `create`+`assign` calls would cost N sidecar writes.
    * Colours default to the palette in order; empty input is a no-op.
    */
-  createMany(entries: Array<{ name: string; color?: string; surfaces?: string[]; volumes?: string[]; lines?: string[]; points?: string[]; role?: import("../protocol").PartRole }>): boolean {
+  createMany(entries: Array<{ name: string; color?: string; surfaces?: string[]; volumes?: string[]; lines?: string[]; points?: string[]; role?: import("../protocol").PartRole; thicknessMm?: number; symmetryFraction?: number }>): boolean {
     if (entries.length === 0) return false;
     for (const e of entries) {
       const trimmed = e.name.trim();
@@ -70,6 +70,8 @@ export class PartsModel {
         lines: [...(e.lines ?? [])],
         points: [...(e.points ?? [])],
         ...(e.role ? { role: e.role } : {}),
+        ...(typeof e.thicknessMm === "number" && Number.isFinite(e.thicknessMm) && e.thicknessMm > 0 ? { thicknessMm: e.thicknessMm } : {}),
+        ...(typeof e.symmetryFraction === "number" && Number.isFinite(e.symmetryFraction) && e.symmetryFraction > 0 && e.symmetryFraction <= 1 ? { symmetryFraction: e.symmetryFraction } : {}),
       });
     }
     this.onChange();
@@ -157,6 +159,14 @@ export class PartsModel {
     const trimmed = axes?.trim();
     if (trimmed) p.axes = trimmed;
     else delete p.axes;
+    this.onChange();
+  }
+
+  setThickness(index: number, thicknessMm: number | undefined): void {
+    const p = this.parts[index];
+    if (!p) return;
+    if (typeof thicknessMm === "number" && Number.isFinite(thicknessMm) && thicknessMm > 0) p.thicknessMm = thicknessMm;
+    else delete p.thicknessMm;
     this.onChange();
   }
 
@@ -278,5 +288,7 @@ function clone(p: Part): Part {
     ...(p.material ? { material: { ...p.material } } : {}),
     ...(p.role ? { role: p.role } : {}),
     ...(p.axes ? { axes: p.axes } : {}),
+    ...(typeof p.thicknessMm === "number" && Number.isFinite(p.thicknessMm) && p.thicknessMm > 0 ? { thicknessMm: p.thicknessMm } : {}),
+    ...(typeof p.symmetryFraction === "number" && Number.isFinite(p.symmetryFraction) && p.symmetryFraction > 0 && p.symmetryFraction <= 1 ? { symmetryFraction: p.symmetryFraction } : {}),
   };
 }

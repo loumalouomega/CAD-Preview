@@ -2,11 +2,17 @@ import { describe, it, expect } from "vitest";
 import {
   STARTER_FRAME_PROFILES,
   frameProfileSectionArea,
+  frameProfileSectionProperties,
+  frameCutList,
+  frameCentrelineDxf,
+  frameSectionTableFromOps,
+  type FramePlanRecord,
   frameSectionPolygons,
   frameProfileBasis,
   planFrameMembers,
   parseFrameProfilesJson,
   mergeFrameProfiles,
+  mergeFrameProfileLibraries,
   type FrameEdgeInput,
   type V3,
 } from "./frameMembers";
@@ -24,6 +30,47 @@ describe("frame profiles", () => {
     expect(frameProfileSectionArea(tube)).toBe(20 * 20 - 16 * 16);
     expect(frameProfileSectionArea(STARTER_FRAME_PROFILES[3])).toBe(400);
     expect(frameProfileSectionArea(STARTER_FRAME_PROFILES[4])).toBe(2 * 20 + 18 * 2);
+  });
+
+  it("analytic section properties: tube/bar principal moments closed form, angle centroid shifts", () => {
+    const tubeProps = frameProfileSectionProperties(tube);
+    const outer = (20 ** 4) / 12, inner = (16 ** 4) / 12;
+    expect(tubeProps.areaMm2).toBe(144);
+    expect(tubeProps.principalMinMm4).toBeCloseTo(outer - inner, 9);
+    expect(tubeProps.principalMaxMm4).toBeCloseTo(outer - inner, 9);
+    expect(tubeProps.principalAngleDeg).toBeCloseTo(0, 9);
+    const rect = frameProfileSectionProperties({ name: "r", section: "bar", widthMm: 40, heightMm: 20, wallMm: 0 });
+    expect(rect.areaMm2).toBe(800);
+    expect(rect.principalMinMm4).toBeCloseTo(26666.6666667, 6);
+    expect(rect.principalMaxMm4).toBeCloseTo(106666.6666667, 6);
+    expect(rect.principalAngleDeg).toBeCloseTo(90, 9);
+    const angle = frameProfileSectionProperties(STARTER_FRAME_PROFILES[4]);
+    expect(angle.areaMm2).toBe(76);
+    expect(angle.centroid[0]).toBeLessThan(0);
+    expect(angle.centroid[1]).toBeLessThan(0);
+    expect(angle.principalMinMm4).toBeGreaterThan(0);
+    expect(angle.principalMaxMm4).toBeGreaterThan(angle.principalMinMm4);
+  });
+
+  it("cut list, section table and centreline DXF aggregate planned members", () => {
+    const plan = planFrameMembers(rectEdges, tube, { corner: "mitre" });
+    expect(plan.ok).toBe(true);
+    const records: FramePlanRecord[] = [{ opIndex: 2, edgeIds: ["edge-0", "edge-1", "edge-2", "edge-3"], profile: tube, angleDeg: 0, corner: "mitre", plan }];
+    const cut = frameCutList(records);
+    expect(cut.rows).toHaveLength(4);
+    expect(cut.totalLengthMm).toBe(320);
+    expect(cut.totalVolumeMm3).toBeCloseTo(320 * 144, 9);
+    expect(cut.tsv.split("\n")[0]).toContain("CutLength_mm");
+    expect(cut.tsv.split("\n")[1]).toMatch(/^2\tedge-0\t100\t/);
+    expect(cut.rows[0].volumeMm3).toBeCloseTo(14400, 9);
+    const dxf = frameCentrelineDxf(records);
+    expect(dxf).toContain("CENTERLINE");
+    expect((dxf.match(/\nLINE\n/g) ?? []).length).toBe(4);
+    const table = frameSectionTableFromOps([{ op: "addBox" }, { op: "frameMembers", edgeIds: ["edge-0"], profile: { section: "tube", widthMm: 20, heightMm: 20, wallMm: 2 } }, { op: "frameMembers", edgeIds: ["edge-1"], profile: { section: "tube", widthMm: 20, heightMm: 20, wallMm: 2 } }] as any[]);
+    expect(table).toHaveLength(1);
+    expect(table[0].opIndices).toEqual([1, 2]);
+    expect(table[0].memberCount).toBe(2);
+    expect(table[0].areaMm2).toBe(144);
   });
 
   it("section polygons: tube has an inner void, bar/angle are solid", () => {
@@ -56,6 +103,23 @@ describe("frame profiles", () => {
     expect(merged.find((p) => p.name === "tube-20x20x2")?.widthMm).toBe(25);
     expect(merged.find((p) => p.name === "mine-1")).toBeTruthy();
     expect(merged.find((p) => p.name === "bar-20x20")).toBeTruthy();
+  });
+
+  it("merges library files in order (later wins), warns on unreadable/empty files, keeps starters", () => {
+    const first = JSON.stringify([{ name: "mine", section: "bar", widthMm: 10, heightMm: 10, wallMm: 0 }]);
+    const second = JSON.stringify({ version: 1, profiles: { mine: { section: "bar", widthMm: 30, heightMm: 30, wallMm: 0 }, "tube-20x20x2": { section: "tube", widthMm: 22, heightMm: 22, wallMm: 2 } } });
+    const r = mergeFrameProfileLibraries([
+      { path: "/a.json", text: first },
+      { path: "/missing.json", text: null },
+      { path: "/second.json", text: second },
+      { path: "/empty.json", text: "{}" },
+    ]);
+    expect(r.profiles.find((p) => p.name === "mine")?.widthMm).toBe(30);
+    expect(r.profiles.find((p) => p.name === "tube-20x20x2")?.widthMm).toBe(22);
+    expect(r.profiles.find((p) => p.name === "bar-20x20")).toBeTruthy();
+    expect(r.warnings).toHaveLength(2);
+    expect(r.warnings[0]).toMatch(/missing\.json.*could not be read/);
+    expect(r.warnings[1]).toMatch(/empty\.json.*no valid profiles/);
   });
 });
 

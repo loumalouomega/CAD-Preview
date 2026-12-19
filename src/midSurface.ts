@@ -42,6 +42,41 @@ export interface MidPair {
   kind: "plane" | "cylinder";
 }
 
+/** The mid-surface faces produced by one `midSurface` op, grouped by their wall thickness. */
+export interface MidSurfaceFaceGroup {
+  thicknessMm: number;
+  faces: string[];
+}
+
+/** Per-op mid-surface facts (roadmap "Mid-surface extraction"): one group per
+ * distinct thickness with the produced `face-N` ids valid at that op's step, plus
+ * the per-face thickness map. */
+export interface MidSurfaceOpFact {
+  op: number;
+  groups: MidSurfaceFaceGroup[];
+  faceThickness: Record<string, number>;
+}
+
+/** One auto-created Part per distinct wall thickness for the mid-surface sheet. */
+export interface MidSurfacePartSpec {
+  name: string;
+  surfaces: string[];
+  thicknessMm: number;
+}
+
+export function midSurfacePartsFromFact(fact: MidSurfaceOpFact): MidSurfacePartSpec[] {
+  return fact.groups
+    .filter((g) => g.faces.length > 0)
+    .map((g) => {
+      const t = String(Number(g.thicknessMm.toFixed(4)));
+      return { name: `Mid-surface ${t} mm`, surfaces: [...g.faces], thicknessMm: g.thicknessMm };
+    });
+}
+
+export function midSurfacePartsNote(count: number): string {
+  return `Auto-created ${count} mid-surface Part(s) (one per distinct wall thickness, thicknessMm stored for the handoff manifest) — see get_state.`;
+}
+
 const sub = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const dot = (a: V3, b: V3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const cross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];

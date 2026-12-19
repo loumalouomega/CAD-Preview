@@ -2015,6 +2015,29 @@ body:not(:has(#side.visible)) #status {
   outline: none;
   border-color: var(--vscode-focusBorder, #007fd4);
 }
+#sketch-dim-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px 0;
+}
+#sketch-dim-row input {
+  font: inherit;
+  font-size: var(--ui-fs-sm);
+  min-width: 0;
+  color: var(--vscode-input-foreground, #ccc);
+  background: var(--vscode-input-background, #1e1e1e);
+  border: 1px solid var(--vscode-input-border, #3c3c3c);
+  border-radius: var(--ui-r-xs);
+  padding: 1px 3px;
+}
+#sketch-dim-row input:focus {
+  outline: none;
+  border-color: var(--vscode-focusBorder, #007fd4);
+}
+#sketch-dim-value { flex: 1 1 72px; }
+#sketch-dim-variable { flex: 1 1 64px; }
 
 .part-item { user-select: none; }
 

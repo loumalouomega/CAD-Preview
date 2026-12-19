@@ -409,6 +409,12 @@ export class EditsPanel {
     this.planesList = [...planes];
   }
 
+  private frameProfiles: FrameProfile[] = STARTER_FRAME_PROFILES;
+  /** Merged frame-profile table for the Frame form (bundled starters ∪ caller libraries). */
+  setFrameProfiles(profiles: FrameProfile[]): void {
+    this.frameProfiles = profiles.length > 0 ? [...profiles] : STARTER_FRAME_PROFILES;
+  }
+
   private readPlaneId(): string | undefined {
     const sel = this.paramsEl.querySelector<HTMLSelectElement>("select[data-name=\"planeId\"]");
     const v = sel?.value?.trim();
@@ -1497,17 +1503,18 @@ export class EditsPanel {
         break;
       case "frameMembers": {
         f.appendChild(this.hint("Sweeps the profile along the selected straight edges (Line mode) and trims the joints"));
-        const profileOptions: Array<readonly [string, string]> = STARTER_FRAME_PROFILES.map((p) => [
+        const profiles = this.frameProfiles.length > 0 ? this.frameProfiles : STARTER_FRAME_PROFILES;
+        const profileOptions: Array<readonly [string, string]> = profiles.map((p) => [
           p.name,
           `${p.name} (${p.section} ${p.widthMm}×${p.heightMm}${p.section === "bar" ? "" : `×${p.wallMm}`} mm)`,
         ]);
-        f.appendChild(this.enumField("frameProfile", "Profile", profileOptions, STARTER_FRAME_PROFILES[0].name));
+        f.appendChild(this.enumField("frameProfile", "Profile", profileOptions, profiles[0].name));
         f.appendChild(this.numField("angleDeg", "Orientation°", 0));
         f.appendChild(this.enumField("corner", "Corners", [["mitre", "Mitre"], ["butt", "Butt"]], "mitre"));
         f.appendChild(this.hint("Mitre trims two-member corners on the bisector plane; Butt runs the longer member through. A vertex joining 3+ members refuses by name."));
         this.applyButtonDraft("Apply", "Build the frame from the selected skeleton edges", (): FeatureDraft => {
           const chosen: FrameProfile =
-            STARTER_FRAME_PROFILES.find((p) => p.name === this.readEnum("frameProfile", STARTER_FRAME_PROFILES[0].name)) ?? STARTER_FRAME_PROFILES[0];
+            profiles.find((p) => p.name === this.readEnum("frameProfile", profiles[0].name)) ?? profiles[0];
           return {
             kind: "frameMembers",
             profile: { section: chosen.section, widthMm: chosen.widthMm, heightMm: chosen.heightMm, wallMm: chosen.wallMm },

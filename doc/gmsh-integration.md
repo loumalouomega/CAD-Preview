@@ -112,7 +112,7 @@ export type MeshGenerationInput =
 - **B-rep source** (`.step/.stp/.iges/.igs/.brep`) — the source file is re-exported to STEP bytes via the existing `exportBRep()` (so live, unsaved edits are baked in the same way normal Export does), and those bytes are staged to GMSH's in-memory filesystem (MEMFS) as `/model.step`, then loaded with:
 
   ```typescript
-  gmsh.model.occ.importShapes(tmpPath);
+  gmsh.model.occ.importShapes(tmpPath, options.dimension === 2 ? false : true); // false: free faces beside solids in 2-D
   gmsh.model.occ.synchronize();
   ```
 

@@ -16,6 +16,7 @@ import {
   checkBrepHealthTool,
   rebuildBrepFromSurfaceTool,
   generateBomTool,
+  frameCutListTool,
   generateHoleTableTool,
   findSmallFeaturesTool,
   findInterfacesTool,
@@ -109,10 +110,13 @@ import {
   checkCurvatureTool,
   unfoldSheetMetalTool,
   findSymmetryTool,
+  cutSymmetryHalfTool,
   solveSketchTool,
+  sketchDimensionTool,
   trimExtendSketchTool,
   pinAnnotation,
   saveMeshPreset,
+  listFrameProfiles,
   listMeshPresets,
   applyMeshPreset,
   listScadParameters,
@@ -132,6 +136,7 @@ import { DEFAULT_MESH_OPTIONS } from "./meshOptions";
 import { parseStl } from "./stlParser";
 import type { BRepResult } from "./occtService";
 import type { MeshResult } from "./gmshService";
+import { planFrameMembers, STARTER_FRAME_PROFILES, type FramePlanRecord } from "./frameMembers";
 import type { MassProperties } from "./massProperties";
 import type { BrepHealthReport } from "./brepHealthReport";
 import type { EntityFacts, MeasureResult, ExactMeasureResult, InterferenceResult } from "./entityFacts";
@@ -319,8 +324,8 @@ const FAKE_SYMMETRY_RESULT: import("./massProperties").SymmetryResult = {
   volumeMm3: 3451.3274074225933,
   centreOfMass: [14.923, 10, 9.823],
   planes: [
-    { normal: [0.8386, 0, -0.5447], point: [14.923, 10, 9.823], eigenvalueMm5: 362686.3876282463, commonRatio: 0.13938095221922883 },
-    { normal: [0, 1, 0], point: [14.923, 10, 9.823], eigenvalueMm5: 1423093.372513562, commonRatio: 1 },
+    { name: "Symmetry plane 1", normal: [0.8386, 0, -0.5447], point: [14.923, 10, 9.823], eigenvalueMm5: 362686.3876282463, commonRatio: 0.13938095221922883 },
+    { name: "Symmetry Y", normal: [0, 1, 0], point: [14.923, 10, 9.823], eigenvalueMm5: 1423093.372513562, commonRatio: 1 },
   ],
   warnings: [],
 };
@@ -5120,6 +5125,33 @@ describe("unfold_sheet_metal", () => {
   });
 });
 
+describe("cut_to_symmetry_half", () => {
+  it("applies splitByPlane, creates a symmetry-role Part on cut faces with fraction, and refuses an approximate plane", async () => {
+    const load = vi.fn(async (_ext: string, _bytes: Uint8Array, _fmt: string, ops: EditOp[] = []) =>
+      ops.length === 0
+        ? FAKE_BREP_RESULT
+        : { ...FAKE_BREP_RESULT, opBuckets: [{ op: 0, kind: "splitByPlane", roles: { cutFace: ["face-6"], produced: ["face-7"] } }] });
+    const pipeline = fakePipeline({ computeSymmetry: vi.fn(async () => FAKE_SYMMETRY_RESULT), loadBRep: load });
+    const before = await fs.readFile(stpModel, "utf8");
+    const r = await cutSymmetryHalfTool(ctx(pipeline), { path: stpModel });
+    expect(r).toMatchObject({
+      supported: true,
+      planeIndex: 1,
+      opIndex: 0,
+      symmetryFraction: 0.5,
+      part: { name: "Symmetry Y", surfaces: ["face-6"], role: "symmetry", symmetryFraction: 0.5 },
+    });
+    expect(await fs.readFile(stpModel, "utf8")).toBe(before);
+    const ops = JSON.parse(await fs.readFile(editsSidecarPath(stpModel), "utf8")).ops;
+    expect(ops[0]).toMatchObject({ op: "splitByPlane", keep: "positive", targets: ["solid-0"], planeNormal: [0, 1, 0] });
+    const parts = await readParts(stpModel);
+    expect(parts[0]).toMatchObject({ name: "Symmetry Y", role: "symmetry", surfaces: ["face-6"], symmetryFraction: 0.5 });
+    const bad = await cutSymmetryHalfTool(ctx(pipeline), { path: stpModel2, planeIndex: 0 });
+    expect(bad.supported).toBe(false);
+    expect(bad.reason).toMatch(/not an exact symmetry/);
+  });
+});
+
 describe("find_symmetry", () => {
   it("returns per-plane common-volume ratios", async () => {
     const pipeline = fakePipeline({ computeSymmetry: vi.fn(async () => FAKE_SYMMETRY_RESULT) });
@@ -5159,6 +5191,42 @@ describe("solve_sketch", () => {
     expect(result.constraints).toEqual([{ index: 0, description: "fixed op0.start" }]);
     const sidecar = JSON.parse(await fs.readFile(editsSidecarPath(stpModel), "utf8")) as { sketchConstraints?: unknown[] };
     expect(sidecar.sketchConstraints).toEqual(oneFixed);
+  });
+
+  it("sketch_dimension creates/updates a variable bound constraint, persists solved numbers, and refuses conflict without writing", async () => {
+    const spy = vi.fn(async (input: { ops: readonly EditOp[]; constraints: readonly SketchConstraint[]; values?: Record<string, number> }): Promise<import("./sketchSolver").SketchSolveResult> => ({
+      supported: true,
+      ops: [{ ...(input.ops[0] as Extract<EditOp, { op: "addLine" }>), end: [20, 0, 0] }],
+      report: { status: 0, dof: 0, fullyConstrained: true, conflicts: [], redundant: [], partiallyRedundant: [], solveMs: 1 },
+      skipped: [],
+    }));
+    await writeEdits(stpModel, [{ op: "addLine", start: [0, 0, 0], end: [10, 0, 0] }], [{ name: "L", expr: "10", value: 10 }], 0);
+    const pipeline = fakePipeline({ solveSketch: spy });
+    const r = await sketchDimensionTool(ctx(pipeline), {
+      path: stpModel,
+      kind: "distance",
+      a: { op: 0, at: "start" },
+      b: { op: 0, at: "end" },
+      value: "2*L",
+      variable: "Len",
+    });
+    expect(r).toMatchObject({ supported: true, applied: true, variable: { name: "Len", value: 20 } });
+    expect(spy).toHaveBeenCalledWith(expect.objectContaining({ values: expect.objectContaining({ Len: 20 }) }));
+    const sidecar = JSON.parse(await fs.readFile(editsSidecarPath(stpModel), "utf8")) as { ops: EditOp[]; variables: Array<{ name: string; value: number }>; sketchConstraints: SketchConstraint[] };
+    expect(sidecar.variables.find((v) => v.name === "Len")).toMatchObject({ expr: "2*L", value: 20 });
+    expect(sidecar.sketchConstraints).toEqual([{ kind: "distance", a: { op: 0, at: "start" }, b: { op: 0, at: "end" }, value: 20, expr: "Len" }]);
+    expect((sidecar.ops[0] as Extract<EditOp, { op: "addLine" }>).end).toEqual([20, 0, 0]);
+
+    // solve:false writes the variable + constraint only.
+    await fs.rm(editsSidecarPath(stpModel), { force: true });
+    await writeEdits(stpModel, [{ op: "addLine", start: [0, 0, 0], end: [10, 0, 0] }], [], 0);
+    const noSolve = await sketchDimensionTool(ctx(fakePipeline()), {
+      path: stpModel, kind: "distance", a: { op: 0, at: "start" }, b: { op: 0, at: "end" }, value: 12, solve: false,
+    });
+    expect(noSolve).toMatchObject({ supported: true, applied: true, variable: { name: "D1", value: 12 } });
+    const side2 = JSON.parse(await fs.readFile(editsSidecarPath(stpModel), "utf8")) as { variables: Array<{ name: string }>; sketchConstraints: unknown[] };
+    expect(side2.variables.map((v) => v.name)).toEqual(["D1"]);
+    expect(side2.sketchConstraints).toHaveLength(1);
   });
 
   it("does not persist on a conflicted solve and names it", async () => {
@@ -5286,6 +5354,53 @@ describe("mesh presets (save/list/apply)", () => {
     const replaced = await saveMeshPreset({ libraryPath: lib, name: "mine", options: { sizeMax: 3 }, overwrite: true });
     expect(replaced.replaced).toBe(true);
     expect(replaced.warnings.some((w) => /Replaced/.test(w))).toBe(true);
+  });
+
+  it("list_frame_profiles unions bundled starters with caller libraries in order", async () => {
+    const lib1 = path.join(dir, "profiles1.json");
+    const lib2 = path.join(dir, "profiles2.json");
+    await fs.writeFile(lib1, JSON.stringify([{ name: "mine", section: "bar", widthMm: 10, heightMm: 10, wallMm: 0 }]));
+    await fs.writeFile(lib2, JSON.stringify({ profiles: { mine: { section: "bar", widthMm: 25, heightMm: 25, wallMm: 0 } } }));
+    const listed = await listFrameProfiles({ libraryPaths: [lib1, path.join(dir, "missing.json"), lib2] });
+    expect(listed.bundled).toContain("tube-20x20x2");
+    expect(listed.profiles.find((p) => p.name === "mine")?.widthMm).toBe(25);
+    expect(listed.profiles.find((p) => p.name === "angle-20x20x2")).toBeTruthy();
+    expect(listed.warnings.some((w) => /missing\.json/.test(w))).toBe(true);
+  });
+
+  it("frame_cut_list resolves the op's edges and writes a centreline DXF; generate_bom embeds the cut list and section table", async () => {
+    const profile = { ...STARTER_FRAME_PROFILES[0], name: "op" };
+    const plan = planFrameMembers([
+      { id: "edge-0", start: [0, 0, 0], end: [100, 0, 0] },
+      { id: "edge-1", start: [100, 0, 0], end: [100, 60, 0] },
+      { id: "edge-2", start: [100, 60, 0], end: [0, 60, 0] },
+      { id: "edge-3", start: [0, 60, 0], end: [0, 0, 0] },
+    ], profile, { corner: "mitre" });
+    const rec: FramePlanRecord = { opIndex: 0, edgeIds: ["edge-0", "edge-1", "edge-2", "edge-3"], profile, angleDeg: 0, corner: "mitre", plan };
+    const frameOp: EditOp = { op: "frameMembers", edgeIds: rec.edgeIds, profile: { section: "tube", widthMm: 20, heightMm: 20, wallMm: 2 }, corner: "mitre" };
+    await writeEdits(stpModel, [frameOp], [], 0);
+    const computeBom = vi.fn(async () => ({ rows: [], warnings: [], framePlans: [rec] }));
+    const pipeline = fakePipeline({ computeBom });
+    const dxf = path.join(dir, "frame-centres.dxf");
+    const r = await frameCutListTool(ctx(pipeline), { path: stpModel, outputPath: dxf });
+    expect(r).toMatchObject({ supported: true, opIndex: 0, totalLengthMm: 320 });
+    expect(r!.rows!.map((x) => x.cutLengthMm)).toEqual([100, 60, 100, 60]);
+    expect(r!.totalVolumeMm3).toBeCloseTo(46080, 6);
+    expect(r!.sectionTable![0]).toMatchObject({ areaMm2: 144, memberCount: 4 });
+    expect(r!.written).toBe(dxf);
+    expect(await fs.readFile(dxf, "utf8")).toContain("CENTERLINE");
+    await expect(frameCutListTool(ctx(pipeline), { path: stpModel, outputPath: dxf })).rejects.toThrow(/already exists/);
+
+    const bom = await generateBomTool(ctx(fakePipeline({
+      computeBom: vi.fn(async () => ({
+        rows: [],
+        warnings: [],
+        framePlans: [rec],
+      })),
+    })), { path: stpModel });
+    expect(bom.frameCutList!.rows).toHaveLength(4);
+    expect(bom.frameSections![0].areaMm2).toBe(144);
+    expect(bom.bom).toContain("CutLength_mm");
   });
 
   it("list_mesh_presets unions bundled and user libraries, caller winning collisions", async () => {
