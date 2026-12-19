@@ -77,6 +77,8 @@ import {
   checkPoseSweepTool,
   setNamedPose,
   deleteNamedPose,
+  setJoint,
+  deleteJoint,
   findInterfacesTool,
   resolveSelectorTool,
   selectEntitiesTool,
@@ -162,6 +164,7 @@ import {
   unfoldSheetMetalTool,
   findSymmetryTool,
   solveSketchTool,
+  trimExtendSketchTool,
   generateMeshTool,
   exportMeshTool,
   cadJobStatusTool,
@@ -871,10 +874,11 @@ server.registerTool(
   "check_pose_sweep",
   {
     description:
-      "Facts only (roadmap 'Kinematic mates, named poses and pose-swept clearance', checking-only slice): sweep one moving Part through evenly spaced poses — a rotation about {axisPoint, axisDir} from fromDeg to toDeg, or a translation from one vector to another (give exactly one) — and run the exact assembly-wide interference check at each pose without writing a pose into the op list or sidecar. `steps` is 2–64 (default 5, inclusive endpoints); `parts` narrows the compared Parts (default every Part with assigned solids; must include movingPart). Each pose row carries its t (0..1), parameter (degrees or vector), partial flag and the same pair facts as check_interference_all (partA/partB/hasOverlap/overlapVolume/clearance/withinClearance/…); the response reports poseCount, firstCollision (first pose/pair with a real overlap, or null) and elapsedMs. maxPairs/maxBooleans/minClearance apply per pose. Read-only; B-rep sources only headless.",
+      "Facts only (roadmap 'Kinematic mates, named poses and pose-swept clearance', checking-only slice): sweep one moving Part through evenly spaced poses — a rotation about {axisPoint, axisDir} from fromDeg to toDeg, or a translation from one vector to another (give exactly one) — and run the exact assembly-wide interference check at each pose without writing a pose into the op list or sidecar. Alternatively name a stored checking-only `joint` (set_joint) and omit movingPart/rotate/translate: the joint resolves its moving Part by stable id first and samples its own [min,max] limits. `steps` is 2–64 (default 5, inclusive endpoints); `parts` narrows the compared Parts (default every Part with assigned solids; must include the moving Part). Each pose row carries its t (0..1), parameter (degrees or vector), partial flag and the same pair facts as check_interference_all (partA/partB/hasOverlap/overlapVolume/clearance/withinClearance/…); the response reports poseCount, firstCollision (first pose/pair with a real overlap, or null) and elapsedMs. maxPairs/maxBooleans/minClearance apply per pose. One kernel call parses the base source once and applies every pose to the in-memory base shape. Read-only; B-rep sources only headless.",
     inputSchema: {
       path: modelPath,
-      movingPart: z.string().describe("The Part to move across the sweep (must have assigned solids)"),
+      movingPart: z.string().optional().describe("The Part to move across the sweep (must have assigned solids); required unless joint is given"),
+      joint: z.string().optional().describe("Stored checking-only joint (set_joint) to sweep across its [min,max] limits; resolves the moving Part and axis; mutually exclusive with movingPart/rotate/translate"),
       rotate: z
         .object({
           axisPoint: z.tuple([z.number(), z.number(), z.number()]),
@@ -901,7 +905,8 @@ server.registerTool(
   wrap(
     (args: {
       path: string;
-      movingPart: string;
+      movingPart?: string;
+      joint?: string;
       rotate?: { axisPoint: [number, number, number]; axisDir: [number, number, number]; fromDeg: number; toDeg: number };
       translate?: { from: [number, number, number]; to: [number, number, number] };
       steps?: number;
@@ -2231,7 +2236,7 @@ server.registerTool(
   "get_state",
   {
     description:
-      "Read the model's sidecar state without loading geometry: the edit-op stack (indexed, with descriptions), parametric variables (with evaluated values), parts (plus additive namedPoses), and mesh options. `revisions` holds a content fingerprint per sidecar (edits, parts, layers, planes, annotations, mesh): pass one as `expectedRevision` to a write tool (apply_edit_ops, naca_section, wing_from_sections, run_parametric_script, remove_edit_op, set_variables, set_part, set_named_pose, delete_named_pose, set_plane, set_layer, assign_layer, pin_annotation, set_mesh_options, apply_mesh_preset, create_wake_region, solve_sketch) and the write is refused with code stale-revision if that sidecar changed in the meantime. Every such write returns its new `revision`.",
+      "Read the model's sidecar state without loading geometry: the edit-op stack (indexed, with descriptions), parametric variables (with evaluated values), parts (plus additive namedPoses and joints), and mesh options. `revisions` holds a content fingerprint per sidecar (edits, parts, layers, planes, annotations, mesh): pass one as `expectedRevision` to a write tool (apply_edit_ops, naca_section, wing_from_sections, run_parametric_script, remove_edit_op, set_variables, set_part, set_named_pose, delete_named_pose, set_joint, delete_joint, set_plane, set_layer, assign_layer, pin_annotation, set_mesh_options, apply_mesh_preset, create_wake_region, solve_sketch, trim_extend_sketch) and the write is refused with code stale-revision if that sidecar changed in the meantime. Every such write returns its new `revision`.",
     inputSchema: { path: modelPath },
   },
   wrap((args: { path: string }) => getState(args))
@@ -2723,6 +2728,39 @@ server.registerTool(
 );
 
 server.registerTool(
+  "set_joint",
+  {
+    description:
+      "Create or replace a stored checking-only kinematic joint in the model's parts sidecar (additive top-level `joints` list; no separate sidecar file, shares the parts sidecar's expectedRevision guard). One moving Part, a resolved axis and limits: type `revolute` rotates about axisPoint along axisDir in degrees [min,max]; type `slider` translates along the normalised axisDir direction in model units [min,max]. The current Part's stable Part.id is captured beside the authored name (renames survive; a deleted mapped id refuses the sweep rather than guessing a same-named Part). axisPoint/axisDir are resolved values stored authoritatively; optional axisFace is provenance only and is never re-read, so topology renumbering cannot move the axis. Returns the stored joint, created flag, partId, all joint names, new revision and warnings. Kernel-free; never writes the CAD source.",
+    inputSchema: {
+      path: modelPath,
+      name: z.string().describe("Joint name (non-empty, max 128 characters; upsert key)"),
+      type: z.enum(["revolute", "slider"]).describe("revolute (rotation, limits in degrees) or slider (translation, limits in model units)"),
+      part: z.string().describe("Moving Part name (or stable Part id) this joint drives"),
+      axisPoint: z.tuple([z.number(), z.number(), z.number()]).optional().describe("Rotation centre (revolute) or origin (slider); default [0,0,0]"),
+      axisDir: z.tuple([z.number(), z.number(), z.number()]).describe("Non-zero rotation axis / slider direction"),
+      min: z.number().describe("Lower limit (degrees for revolute, length for slider)"),
+      max: z.number().describe("Upper limit; must be >= min"),
+      axisFace: z.string().optional().describe("Optional provenance face id the axis was derived from (stored only, never re-resolved)"),
+    },
+  },
+  wrap((args: { path: string; name: string; type: "revolute" | "slider"; part: string; axisPoint?: [number, number, number]; axisDir: [number, number, number]; min: number; max: number; axisFace?: string }) => setJoint(args))
+);
+
+server.registerTool(
+  "delete_joint",
+  {
+    description:
+      "Delete a stored checking-only kinematic joint from the model's parts sidecar by name. Returns deleted (false + warning when the name was not stored), remaining joint names and the current parts revision. Kernel-free; never writes the CAD source.",
+    inputSchema: {
+      path: modelPath,
+      name: z.string().describe("Stored joint name to delete"),
+    },
+  },
+  wrap((args: { path: string; name: string }) => deleteJoint(args))
+);
+
+server.registerTool(
   "set_plane",
   {
     description:
@@ -2991,6 +3029,24 @@ server.registerTool(
     },
   },
   wrap((args: { path: string; constraints?: Array<Record<string, unknown>>; dryRun?: boolean; drag?: unknown }) => solveSketchTool(ctx, args))
+);
+
+server.registerTool(
+  "trim_extend_sketch",
+  {
+    description:
+      "Trim or extend an existing sketch curve (addLine/addArc target) to its intersection with one or more cutter curves (addLine/addArc/addCircleProfile), updating only the target op's numeric fields — all other ops, expression bindings elsewhere and sketch-constraint indices stay untouched, so the CAD source is never written (edits sidecar only; pass expectedRevision like other edits writes). action `trim` shortens the end given by `end` (else the end nearest `pick`, else the start end) to the nearest interior intersection with a cutter on that side; action `extend` lengthens the end given by `end` (else the end nearest `pick`, else end) along the target's own line/circle to the nearest cutter intersection beyond it. `targetOp`/`cutterOps` index the FULL op list (baked-prefix targets are refused; a cutter may be baked). Refusals return supported:false with the reason: no interior/extension intersection, target is a full circle, non-coplanar curves, expression-bound or pointRef-bound or suppressed target, unresolved circle placement, or a curve kind outside addLine/addArc/addCircleProfile. `pick` is a finite model-space point near the end to act on; `dryRun` reports without persisting. Conservative scope: one curve stays one curve (trimming the middle span between two cutters is refused rather than splitting the op).",
+    inputSchema: {
+      path: modelPath,
+      action: z.enum(["trim", "extend"]).describe("trim (shorten from an end to the nearest interior cutter intersection) or extend (lengthen an end to the nearest cutter intersection beyond it)"),
+      targetOp: z.number().int().nonnegative().describe("Op index of the addLine/addArc to edit"),
+      cutterOps: z.array(z.number().int().nonnegative()).min(1).describe("Op indices of one or more addLine/addArc/addCircleProfile cutters (coplanar with the target)"),
+      pick: z.tuple([z.number(), z.number(), z.number()]).optional().describe("Model-space pick point near the end to act on; omitted uses the midpoint (trim: start end) or end (extend)"),
+      end: z.enum(["start", "end"]).optional().describe("Explicit end to trim/extend; overrides pick when both are given"),
+      dryRun: z.boolean().optional().describe("Report the proposed change without persisting (default false)"),
+    },
+  },
+  wrap((args: { path: string; action: "trim" | "extend"; targetOp: number; cutterOps: number[]; pick?: [number, number, number]; end?: "start" | "end"; dryRun?: boolean }) => trimExtendSketchTool(args))
 );
 
 const presetLibraryPath = z.string().describe("Absolute path to the mesh-preset library JSON file (you name it; it is created on first save)");

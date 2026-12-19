@@ -34,6 +34,8 @@ import type { AnnotatedTolerance } from "./toleranceBand";
 import type { SelectorQuery } from "./selectorQuery";
 import type { ScadParameter, ScadValue } from "./scadParams";
 import type { SketchSolveReport } from "./sketchSolver";
+import type { NamedPose } from "./poseTransforms";
+import type { Joint } from "./joints";
 
 export type { EditOp } from "./editOps";
 export type { ParamVariable } from "./editVariables";
@@ -637,6 +639,15 @@ export type HostToWebview =
       };
     }
   | { type: "parts"; parts: Part[] }
+  /** Named poses stored in `<model>.parts.json` (additive `poses` list), sent
+   * with the parts hydration and whenever the sidecar changes so the viewer
+   * pose picker can preview them display-only (no geometry/op writes). */
+  | { type: "namedPoses"; poses: NamedPose[] }
+  /** Checking-only kinematic joints stored in `<model>.parts.json` (additive
+   * `joints` list), sent with the parts hydration and whenever the sidecar
+   * changes so the viewer joint picker can scrub a joint across its limits
+   * display-only (no geometry/op writes). */
+  | { type: "joints"; joints: Joint[] }
   /** Full replacement of the document's layers — sent on the `ready`
    * handshake and whenever `<model>.layers.json` changes externally.
    * Applied silently by the webview's layers model (no `onChange` echo), the
@@ -1009,6 +1020,8 @@ export type HostToWebview =
       constraints: Array<{ index: number; description: string }>;
       report: SketchSolveReport | null;
       skipped: Array<{ index: number; reason: string }>;
+      /** Sketch curve ops (addLine/addArc/addCircleProfile) eligible for trim/extend; empty hides their controls alongside constraints. */
+      curves?: Array<{ op: number; kind: string }>;
       message?: string;
     }
   /** Sheet-metal flat pattern (roadmap "Sheet-metal flat pattern of an imported part"):
@@ -1416,6 +1429,10 @@ export type WebviewToHost =
   /** Sketch panel Solve: solve the sidecar constraints host-side (PlaneGCS in
    * the kernel worker); a clean solve writes numbers back and replays. */
   | { type: "sketchSolveRequest" }
+  /** Sketch panel Trim/Extend: edit one addLine/addArc op to its intersection
+   * with the selected cutter curves (host-side pure intersection maths; writes
+   * only the target op's numeric fields in the edits sidecar, then replays). */
+  | { type: "sketchTrimExtendRequest"; action: "trim" | "extend"; targetOp: number; cutterOps: number[]; end: "start" | "end" }
   /** Sheet-metal panel check: develop the flat pattern at the caller's K-factor (B-rep only). */
   | { type: "sheetRequest"; requestId: string; kFactor: number }
   /** Symmetry panel check: principal-plane reflection ratios host-side (B-rep only). */

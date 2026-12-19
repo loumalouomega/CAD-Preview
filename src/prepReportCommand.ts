@@ -10,6 +10,7 @@ import * as path from "path";
 import type { KernelClient } from "./kernelClient";
 import { generatePrepReportTool } from "./mcpTools";
 import { ROUTED_EXTENSIONS } from "./fileRouter";
+import { selectPlural } from "./localeFormat";
 
 export async function runPrepReportCommand(
   context: vscode.ExtensionContext,
@@ -22,9 +23,9 @@ export async function runPrepReportCommand(
   if (!modelUri) {
     const picked = await vscode.window.showOpenDialog({
       canSelectMany: false,
-      openLabel: "Report",
-      title: "Preparation report — pick a model",
-      filters: { "CAD and mesh files": ROUTED_EXTENSIONS.map((e) => e.replace(/^\./, "")) },
+      openLabel: vscode.l10n.t("Report"),
+      title: vscode.l10n.t("Preparation report — pick a model"),
+      filters: { [vscode.l10n.t("CAD and mesh files")]: ROUTED_EXTENSIONS.map((e) => e.replace(/^\./, "")) },
     });
     if (!picked?.[0]) return;
     modelUri = picked[0];
@@ -33,8 +34,8 @@ export async function runPrepReportCommand(
     canSelectFiles: false,
     canSelectFolders: true,
     canSelectMany: false,
-    openLabel: "Write report here",
-    title: "Preparation report — destination folder",
+    openLabel: vscode.l10n.t("Write report here"),
+    title: vscode.l10n.t("Preparation report — destination folder"),
     defaultUri: vscode.Uri.file(path.dirname(modelUri.fsPath)),
   });
   if (!dirs?.[0]) return;
@@ -42,7 +43,7 @@ export async function runPrepReportCommand(
   const outDir = dirs[0].fsPath;
   const target = modelUri;
   const result = await vscode.window.withProgress(
-    { location: vscode.ProgressLocation.Notification, title: "CAD Preview: Preparation report", cancellable: true },
+    { location: vscode.ProgressLocation.Notification, title: vscode.l10n.t("CAD Preview: Preparation report"), cancellable: true },
     async (progress, token) => {
       const abort = new AbortController();
       const sub = token.onCancellationRequested(() => abort.abort());
@@ -60,8 +61,16 @@ export async function runPrepReportCommand(
   const html = result.written[1];
   const unavailable = result.sections.filter((s) => s.status === "unavailable").length;
   const openReport = vscode.l10n.t("Open report");
+  const writtenMessage = selectPlural(
+    result.sections.length,
+    {
+      one: vscode.l10n.t("Preparation report written ({0} section, {1} unavailable).", result.sections.length, unavailable),
+      other: vscode.l10n.t("Preparation report written ({0} sections, {1} unavailable).", result.sections.length, unavailable),
+    },
+    vscode.env.language
+  );
   void vscode.window
-    .showInformationMessage(vscode.l10n.t("Preparation report written ({0} sections, {1} unavailable).", result.sections.length, unavailable), openReport)
+    .showInformationMessage(writtenMessage, openReport)
     .then((choice) => {
       if (choice === openReport) void vscode.env.openExternal(vscode.Uri.file(html));
     });

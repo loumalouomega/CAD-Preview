@@ -126,9 +126,9 @@ export async function runCompareModelsCommand(
       extensionPath: context.extensionPath,
       convertScadViaWasm: (...args) => pipeline.convertScadViaWasm(...args),
     };
-    const uriA = defaultUri ?? (await pickCompareFile("Select model A"));
+    const uriA = defaultUri ?? (await pickCompareFile(vscode.l10n.t("Select model A")));
     if (!uriA) return;
-    const uriB = await pickCompareFile("Select model B");
+    const uriB = await pickCompareFile(vscode.l10n.t("Select model B"));
     if (!uriB) return;
 
     const [resolvedA, resolvedB] = await Promise.all([resolveCompareSource(uriA, decodeGltf, wasm), resolveCompareSource(uriB, decodeGltf, wasm)]);

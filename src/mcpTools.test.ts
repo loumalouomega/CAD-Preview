@@ -46,6 +46,8 @@ import {
   checkPoseSweepTool,
   setNamedPose,
   deleteNamedPose,
+  setJoint,
+  deleteJoint,
   recommendedMeshSize,
   resolveSelectorTool,
   synthesizeSelectorTool,
@@ -108,6 +110,7 @@ import {
   unfoldSheetMetalTool,
   findSymmetryTool,
   solveSketchTool,
+  trimExtendSketchTool,
   pinAnnotation,
   saveMeshPreset,
   listMeshPresets,
@@ -638,6 +641,16 @@ function fakePipeline(overrides: Partial<Pipeline> = {}): Pipeline {
         }
       }
       return { pairs, warnings: [], totalPairs: pairs.length, checkedPairs: pairs.length, screenedPairs: 0, uncheckedCount: 0 };
+    }),
+    checkInterferenceAllOverPoses: vi.fn(async (_ext: string, _bytes: Uint8Array, _format: string, _ops: unknown[], poseOps: unknown[][], groups: string[][]) => {
+      const pairs: Array<Record<string, unknown>> = [];
+      for (let i = 0; i < groups.length; i++) {
+        for (let j = i + 1; j < groups.length; j++) {
+          pairs.push({ a: groups[i], b: groups[j], hasOverlap: false, overlapVolume: 0, unresolvedA: [], unresolvedB: [] });
+        }
+      }
+      const summary = { pairs, warnings: [], totalPairs: pairs.length, checkedPairs: pairs.length, screenedPairs: 0, uncheckedCount: 0 };
+      return { poses: poseOps.map(() => ({ ...summary, pairs: pairs.map((p) => ({ ...p })) })) };
     }),
     findInterfaces: vi.fn(async (_ext: string, _bytes: Uint8Array, _format: string, _ops: unknown[], groups: string[][]) => {
       if (groups.length < 2) {
@@ -5192,6 +5205,49 @@ describe("solve_sketch", () => {
   });
 });
 
+describe("trim_extend_sketch", () => {
+  const lines: EditOp[] = [
+    { op: "addLine", start: [0, 0, 0], end: [10, 0, 0] },
+    { op: "addLine", start: [4, -5, 0], end: [4, 5, 0] },
+    { op: "addLine", start: [15, -5, 0], end: [15, 5, 0] },
+  ];
+
+  it("trims and extends an addLine target in the edits sidecar without touching other ops or the source", async () => {
+    await writeEdits(stpModel, lines, [], 0);
+    const sourceBefore = await fs.readFile(stpModel, "utf8");
+    const trimmed = await trimExtendSketchTool({ path: stpModel, action: "trim", targetOp: 0, cutterOps: [1], end: "start" });
+    expect(trimmed).toMatchObject({ supported: true, action: "trim", applied: true, targetOp: 0, cutterOps: [1] });
+    expect(trimmed.changed).toEqual([{ field: "start", from: [0, 0, 0], to: [4, 0, 0] }]);
+    expect(trimmed.warnings).toEqual([]);
+    let sidecar = JSON.parse(await fs.readFile(editsSidecarPath(stpModel), "utf8")) as { ops: EditOp[] };
+    expect(sidecar.ops[0]).toMatchObject({ op: "addLine", start: [4, 0, 0], end: [10, 0, 0] });
+    expect(sidecar.ops[1]).toEqual(lines[1]);
+    expect(sidecar.ops[2]).toEqual(lines[2]);
+    expect(await fs.readFile(stpModel, "utf8")).toBe(sourceBefore);
+
+    const extended = await trimExtendSketchTool({ path: stpModel, action: "extend", targetOp: 0, cutterOps: [2], end: "end" });
+    expect(extended).toMatchObject({ supported: true, action: "extend", applied: true });
+    expect(extended.changed).toEqual([{ field: "end", from: [10, 0, 0], to: [15, 0, 0] }]);
+    sidecar = JSON.parse(await fs.readFile(editsSidecarPath(stpModel), "utf8")) as { ops: EditOp[] };
+    expect(sidecar.ops[0]).toMatchObject({ start: [4, 0, 0], end: [15, 0, 0] });
+  });
+
+  it("reports refused geometry as supported:false, honours dryRun, and refuses baked-prefix targets", async () => {
+    await writeEdits(stpModel, lines, [], 0);
+    const dry = await trimExtendSketchTool({ path: stpModel, action: "trim", targetOp: 0, cutterOps: [1], end: "start", dryRun: true });
+    expect(dry).toMatchObject({ supported: true, applied: false });
+    expect(dry.warnings.join(" ")).toMatch(/dryRun/);
+    const unchanged = JSON.parse(await fs.readFile(editsSidecarPath(stpModel), "utf8")) as { ops: EditOp[] };
+    expect(unchanged.ops[0]).toEqual(lines[0]);
+    const refused = await trimExtendSketchTool({ path: stpModel, action: "trim", targetOp: 0, cutterOps: [0] });
+    expect(refused).toMatchObject({ supported: false, applied: false });
+    expect((refused as { reason: string }).reason).toMatch(/cannot be the target/);
+    await expect(trimExtendSketchTool({ path: stpModel, action: "trim", targetOp: 0, cutterOps: [1], end: "nope" as never })).rejects.toThrow(/end must be/);
+    await writeEdits(stpModel, lines, [], 1);
+    await expect(trimExtendSketchTool({ path: stpModel, action: "trim", targetOp: 0, cutterOps: [1], end: "start" })).rejects.toThrow(/baked prefix/);
+  });
+});
+
 describe("mesh presets (save/list/apply)", () => {
   const presetLib = () => path.join(dir, "presets.json");
   const bundledFile = () => path.join(dir, "dist", "mesh-presets", "starter-presets.json");
@@ -6782,26 +6838,30 @@ describe("kinematic pose transforms on interference tools", () => {
 
   it("sweeps a translating Part, posts interpolated ops per pose, and reports the first colliding pose/pair", async () => {
     const seen: unknown[][] = [];
-    const base = fakePipeline();
     const pipeline = fakePipeline({
-      checkInterferenceAll: vi.fn(async (_ext: string, _bytes: Uint8Array, _format: string, ops: unknown[], groups: string[][]) => {
-        seen.push(ops);
-        const z = ((ops[ops.length - 1] as { vec?: number[] } | undefined)?.vec ?? [0, 0, 0])[2] ?? 0;
-        const pairs = [
-          {
-            a: groups[0],
-            b: groups[1],
-            hasOverlap: z === 10,
-            overlapVolume: z === 10 ? 4 : 0,
-            unresolvedA: [],
-            unresolvedB: [],
-            unchecked: false,
-          },
-        ];
-        return { pairs, warnings: [], totalPairs: 1, checkedPairs: 1, screenedPairs: 0, uncheckedCount: 0 };
+      checkInterferenceAllOverPoses: vi.fn(async (_ext: string, _bytes: Uint8Array, _format: string, baseOps: unknown[], poseOps: unknown[][], groups: string[][]) => {
+        expect(baseOps).toEqual([]);
+        seen.push(...poseOps.map((ops) => [...baseOps, ...ops]));
+        return {
+          poses: poseOps.map((ops) => {
+            const all = [...baseOps, ...ops];
+            const z = ((all[all.length - 1] as { vec?: number[] } | undefined)?.vec ?? [0, 0, 0])[2] ?? 0;
+            const pairs = [
+              {
+                a: groups[0],
+                b: groups[1],
+                hasOverlap: z === 10,
+                overlapVolume: z === 10 ? 4 : 0,
+                unresolvedA: [],
+                unresolvedB: [],
+                unchecked: false,
+              },
+            ];
+            return { pairs, warnings: [], totalPairs: 1, checkedPairs: 1, screenedPairs: 0, uncheckedCount: 0 };
+          }),
+        };
       }),
     });
-    void base;
     const c = ctx(pipeline);
     await setPart({ path: stpModel, name: "A", volumes: ["solid-0"] });
     await setPart({ path: stpModel, name: "B", volumes: ["solid-1"] });
@@ -6812,6 +6872,12 @@ describe("kinematic pose transforms on interference tools", () => {
       steps: 3,
     });
     expect(seen).toEqual([
+      [{ op: "translate", targets: ["solid-1"], vec: [0, 0, 0] }],
+      [{ op: "translate", targets: ["solid-1"], vec: [0, 0, 10] }],
+      [{ op: "translate", targets: ["solid-1"], vec: [0, 0, 20] }],
+    ]);
+    expect(vi.mocked(pipeline.checkInterferenceAllOverPoses).mock.lastCall![3]).toEqual([]);
+    expect(vi.mocked(pipeline.checkInterferenceAllOverPoses).mock.lastCall![4]).toEqual([
       [{ op: "translate", targets: ["solid-1"], vec: [0, 0, 0] }],
       [{ op: "translate", targets: ["solid-1"], vec: [0, 0, 10] }],
       [{ op: "translate", targets: ["solid-1"], vec: [0, 0, 20] }],
@@ -6842,9 +6908,9 @@ describe("kinematic pose transforms on interference tools", () => {
     });
     expect(result.poses!.map((p) => p.parameter)).toEqual([0, 45, 90]);
     expect(result.firstCollision).toBeNull();
-    const lastOps = vi.mocked(c.pipeline.checkInterferenceAll).mock.lastCall![3] as EditOp[];
-    expect(lastOps).toEqual([{ op: "rotate", targets: ["solid-0"], axisPoint: [0, 0, 0], axisDir: [0, 0, 1], angleDeg: 90 }]);
-    expect(vi.mocked(c.pipeline.checkInterferenceAll).mock.lastCall![5]).toEqual({
+    const poseOps = vi.mocked(c.pipeline.checkInterferenceAllOverPoses).mock.lastCall![4] as EditOp[][];
+    expect(poseOps[poseOps.length - 1]).toEqual([{ op: "rotate", targets: ["solid-0"], axisPoint: [0, 0, 0], axisDir: [0, 0, 1], angleDeg: 90 }]);
+    expect(vi.mocked(c.pipeline.checkInterferenceAllOverPoses).mock.lastCall![6]).toEqual({
       maxPairs: undefined,
       maxBooleans: undefined,
       minClearance: 0.5,
@@ -6866,7 +6932,7 @@ describe("kinematic pose transforms on interference tools", () => {
       })
     ).rejects.toThrow(/exactly one/);
     await expect(checkPoseSweepTool(c, { path: stpModel, movingPart: "A", translate: { from: [0, 0, 0], to: [0, 0, 1] }, steps: 1 })).rejects.toThrow(/steps/);
-    expect(c.pipeline.checkInterferenceAll).not.toHaveBeenCalled();
+    expect(c.pipeline.checkInterferenceAllOverPoses).not.toHaveBeenCalled();
 
     const mesh = await checkPoseSweepTool(c, { path: stlModel, movingPart: "A", translate: { from: [0, 0, 0], to: [0, 0, 1] } });
     expect(mesh.supported).toBe(false);
@@ -6884,7 +6950,99 @@ describe("kinematic pose transforms on interference tools", () => {
     });
     expect(result).toMatchObject({ supported: true, poseCount: 0, poses: [], firstCollision: null });
     expect(result.warnings.join("\n")).toMatch(/Fewer than two usable parts/);
-    expect(c.pipeline.checkInterferenceAll).not.toHaveBeenCalled();
+    expect(c.pipeline.checkInterferenceAllOverPoses).not.toHaveBeenCalled();
+  });
+});
+
+describe("checking-only kinematic joints stored in the parts sidecar", () => {
+  it("upserts/deletes a joint, captures the Part id, and sweeps its limits through check_pose_sweep", async () => {
+    const pipeline = fakePipeline({
+      checkInterferenceAllOverPoses: vi.fn(async (_ext: string, _bytes: Uint8Array, _format: string, baseOps: unknown[], poseOps: unknown[][], groups: string[][]) => ({
+        poses: poseOps.map(() => ({
+          pairs: [{ a: groups[0], b: groups[1], hasOverlap: false, overlapVolume: 0, unresolvedA: [], unresolvedB: [] }],
+          warnings: [],
+          totalPairs: 1,
+          checkedPairs: 1,
+          screenedPairs: 0,
+          uncheckedCount: 0,
+        })),
+      })),
+    });
+    const c = ctx(pipeline);
+    await setPart({ path: stpModel, name: "A", volumes: ["solid-0"] });
+    await setPart({ path: stpModel, name: "B", volumes: ["solid-1"] });
+    const created = await setJoint({
+      path: stpModel,
+      name: " hinge ",
+      type: "revolute",
+      part: "B",
+      axisDir: [0, 0, 1],
+      min: 0,
+      max: 90,
+      axisFace: "face-2",
+    });
+    expect(created.created).toBe(true);
+    expect(created.name).toBe("hinge");
+    expect(created.joint).toMatchObject({ part: "B", axisPoint: [0, 0, 0], min: 0, max: 90, axisFace: "face-2" });
+    expect(created.partId).toBeTruthy();
+    expect(created.warnings).toEqual([]);
+
+    const state = await getState({ path: stpModel });
+    expect(state.joints.map((j) => j.name)).toEqual(["hinge"]);
+    expect(typeof state.revisions.parts).toBe("string");
+
+    // Renaming the Part keeps the joint pointing at its stable id.
+    await setPart({ path: stpModel, name: "B", newName: "Lid" });
+    const swept = await checkPoseSweepTool(c, { path: stpModel, joint: "hinge", steps: 3 });
+    expect(swept).toMatchObject({ supported: true, joint: "hinge", movingPart: "Lid", poseCount: 3, steps: 3, firstCollision: null });
+    expect(swept.poses!.map((p) => p.parameter)).toEqual([0, 45, 90]);
+    expect(vi.mocked(pipeline.checkInterferenceAllOverPoses).mock.lastCall![4]).toEqual([
+      [{ op: "rotate", targets: ["solid-1"], axisPoint: [0, 0, 0], axisDir: [0, 0, 1], angleDeg: 0 }],
+      [{ op: "rotate", targets: ["solid-1"], axisPoint: [0, 0, 0], axisDir: [0, 0, 1], angleDeg: 45 }],
+      [{ op: "rotate", targets: ["solid-1"], axisPoint: [0, 0, 0], axisDir: [0, 0, 1], angleDeg: 90 }],
+    ]);
+
+    // A slider joint normalises its direction and samples min..max along it.
+    const slider = await setJoint({
+      path: stpModel,
+      name: "slide",
+      type: "slider",
+      part: "Lid",
+      axisDir: [3, 4, 0],
+      min: -10,
+      max: 10,
+    });
+    expect(slider.joint.type).toBe("slider");
+    await checkPoseSweepTool(c, { path: stpModel, joint: "slide", steps: 3 });
+    expect(vi.mocked(pipeline.checkInterferenceAllOverPoses).mock.lastCall![4]).toEqual([
+      [{ op: "translate", targets: ["solid-1"], vec: [-6, -8, 0] }],
+      [{ op: "translate", targets: ["solid-1"], vec: [0, 0, 0] }],
+      [{ op: "translate", targets: ["solid-1"], vec: [6, 8, 0] }],
+    ]);
+
+    const deleted = await deleteJoint({ path: stpModel, name: "slide" });
+    expect(deleted.deleted).toBe(true);
+    expect(deleted.joints).toEqual(["hinge"]);
+    const again = await deleteJoint({ path: stpModel, name: "slide" });
+    expect(again.deleted).toBe(false);
+    expect(again.warnings.join("\n")).toMatch(/not found/);
+  });
+
+  it("rejects invalid joints, unknown/deleted parts, and mixes joint with movingPart/rotate/translate", async () => {
+    const c = ctx();
+    await setPart({ path: stpModel, name: "A", volumes: ["solid-0"] });
+    await expect(setJoint({ path: stpModel, name: "bad", type: "revolute", part: "A", axisDir: [0, 0, 0], min: 0, max: 1 })).rejects.toThrow(/non-zero/);
+    await expect(setJoint({ path: stpModel, name: "bad", type: "revolute", part: "A", axisDir: [0, 0, 1], min: 5, max: 1 })).rejects.toThrow(/must not exceed/);
+    const ghost = await setJoint({ path: stpModel, name: "ghost", type: "revolute", part: "Ghost", axisDir: [0, 0, 1], min: 0, max: 90 });
+    expect(ghost.warnings.join("\n")).toMatch(/does not match any Part/);
+    await expect(checkPoseSweepTool(c, { path: stpModel, joint: "ghost" })).rejects.toThrow(/no longer exists/);
+    await expect(checkPoseSweepTool(c, { path: stpModel, joint: "missing" })).rejects.toThrow(/known joints/);
+    await expect(
+      checkPoseSweepTool(c, { path: stpModel, joint: "ghost", movingPart: "A", translate: { from: [0, 0, 0], to: [1, 0, 0] } })
+    ).rejects.toThrow(/mutually exclusive/);
+    await setJoint({ path: stpModel, name: "hinge", type: "revolute", part: "A", axisDir: [0, 0, 1], min: 0, max: 90 });
+    await expect(checkPoseSweepTool(c, { path: stpModel, joint: "hinge", steps: 1 })).rejects.toThrow(/steps/);
+    await expect(checkPoseSweepTool(c, { path: stpModel })).rejects.toThrow(/movingPart is required/);
   });
 });
 

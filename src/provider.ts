@@ -16,7 +16,6 @@ import {
   SIDECAR_KIND_LABELS,
   SidecarRevisionTracker,
   fingerprint,
-  summarizeConflict,
   type ConflictSides,
   type SidecarKind,
 } from "./sidecarRevision";
@@ -65,13 +64,14 @@ import { resolveExternalBuffers, type GltfExternalBuffers } from "./gltfParser";
 import { exportTargetsFor, isBRepExportTarget, EXPORT_EXTENSION, EXPORT_LABEL, UNIT_CONVERTIBLE_FORMATS, MESH_SAVE_IN_PLACE_FORMATS, SAVE_IN_PLACE_FORMATS } from "./exportTargets";
 import { normalizeDetailEdgeAreaRatio } from "./detailEdges";
 import { resolveSizeFieldFile } from "./sizeFieldFile";
-import { readParts, writeParts, sidecarUri } from "./partsStore";
+import { readParts, readPartsFile, writeParts, sidecarUri } from "./partsStore";
 import { readLayers, writeLayers, layersSidecarUri } from "./layersStore";
 import { readAnnotations, writeAnnotations, annotationsSidecarUri } from "./annotationsStore";
 import { readPlanes, writePlanes, planesSidecarUri } from "./planesStore";
 import { readScadOverrides, writeScadOverrides, scadOverridesSidecarUri } from "./scadOverridesStore";
 import { readEdits, writeEdits, editsSidecarUri } from "./editsStore";
 import { describeSketchConstraint, type SketchConstraint } from "./sketchConstraints";
+import { extendSketchOp, trimSketchOp } from "./sketchTrimExtend";
 import type { SketchSolveReport } from "./sketchSolver";
 import { assertNotDirty } from "./dirtyGuard";
 import {
@@ -97,7 +97,7 @@ import { SIZE_MAX_SENTINEL, applyStlPartSizeOverride, scaleMeshOptionsForUnit, s
 import type { MeshOptions } from "./meshOptions";
 import { viewerBodyHtml } from "./viewerDom";
 import { normalizeViewerDefaults } from "./viewerDefaults";
-import { formatDisplayNumber } from "./localeFormat";
+import { formatDisplayNumber, selectPlural } from "./localeFormat";
 import { buildPreprocessZip, readPreprocessZip } from "./preprocessArchive";
 import { parsePartsJson } from "./partsSidecar";
 import { parseLayersFile, layersWithDefault, resolveLayerDrawFilter, type LayerDrawSubset } from "./layersSidecar";
@@ -106,7 +106,7 @@ import { parsePlanesJson } from "./planesSidecar";
 import { parseScadOverridesJson } from "./scadOverridesSidecar";
 import { isExternalAppend, parseEditsJson, replayTail } from "./editsSidecar";
 import { parseMeshJson } from "./meshOptionsSidecar";
-import { DISPLAY_UNITS, UNIT_LABELS, displayUnitFromUnitName, unitScaleFactor, type DisplayUnit } from "./lengthUnits";
+import { DISPLAY_UNITS, displayUnitFromUnitName, unitScaleFactor, type DisplayUnit } from "./lengthUnits";
 import { scaleStlBytes } from "./stlParser";
 import { isMeshSourceRoute, resolveMeshSourceInput } from "./meshSourceInput";
 import { runMeshSweep, validateSweepSizes, sweepOutputName, SWEEP_NOTE } from "./meshSweep";
@@ -621,7 +621,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
   private async openFileDialog(): Promise<void> {
     const uris = await vscode.window.showOpenDialog({
       canSelectMany: false,
-      openLabel: "Open in CAD Preview",
+      openLabel: vscode.l10n.t("Open in CAD Preview"),
       filters: {
         // Mirrors `fileRouter.ts`'s EXTENSION_MAP. VS Code matches these against
         // the final dot-segment only, so GiD's compound `post.msh` is covered by
@@ -675,8 +675,8 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
       const folder = vscode.workspace.workspaceFolders?.[0]?.uri;
       const destUri = await vscode.window.showSaveDialog({
         defaultUri: folder ? vscode.Uri.joinPath(folder, "untitled.brep") : undefined,
-        saveLabel: "Create",
-        filters: { "CAD (B-rep)": ["brep"] },
+        saveLabel: vscode.l10n.t("Create"),
+        filters: { [vscode.l10n.t("CAD (B-rep)")]: ["brep"] },
       });
       if (!destUri) return;
 
@@ -748,14 +748,14 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
       }
       const picked = await vscode.window.showQuickPick(
         samples.map((s) => ({ label: s.label, description: s.file, detail: s.description, sample: s })),
-        { placeHolder: "Choose a sample model — it is copied into a folder you pick", matchOnDescription: true }
+        { placeHolder: vscode.l10n.t("Choose a sample model — it is copied into a folder you pick"), matchOnDescription: true }
       );
       if (!picked) return;
       const folders = await vscode.window.showOpenDialog({
         canSelectFiles: false,
         canSelectFolders: true,
         canSelectMany: false,
-        openLabel: "Copy sample here",
+        openLabel: vscode.l10n.t("Copy sample here"),
         defaultUri: vscode.workspace.workspaceFolders?.[0]?.uri,
       });
       const folder = folders?.[0];
@@ -1031,11 +1031,16 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
     // watermark, i.e. can flip `dirty`. Routing them through one helper is what
     // makes "post edits, forget to resync the chip" unrepresentable.
     const postSketchState = (message?: string): void => {
+      const curves = currentEdits
+        .map((op, index) => ({ op, index }))
+        .filter(({ op }) => op.op === "addLine" || op.op === "addArc" || op.op === "addCircleProfile")
+        .map(({ op, index }) => ({ op: index, kind: op.op }));
       post({
         type: "sketchState",
         constraints: currentSketchConstraints.map((c, index) => ({ index, description: describeSketchConstraint(c) })),
         report: lastSketchReport,
         skipped: lastSketchSkipped,
+        curves,
         ...(message !== undefined ? { message } : {}),
       });
     };
@@ -1062,6 +1067,10 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
     // File-menu "Save" can flush all three sidecars immediately. The webview
     // re-sends these on every change, so these copies are always current.
     let currentParts: Part[] = [];
+    /** Named poses currently advertised to the viewer picker (mirrors the parts sidecar). */
+    let currentNamedPoses: import("./poseTransforms").NamedPose[] = [];
+    /** Checking-only kinematic joints currently advertised to the viewer picker (mirrors the parts sidecar). */
+    let currentJoints: import("./joints").Joint[] = [];
     /** Resolves once the `ready` handshake's parts hydration (and selector heal) has run — see `autoCreateCsgColorParts`. */
     let partsHydration: Promise<unknown> = Promise.resolve();
     // Presentation/drawing layers (roadmap "Layers, distinct from Parts") —
@@ -1173,7 +1182,11 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
           const restore = info.canRestoreBackup ? vscode.l10n.t("Restore the pre-save backup") : undefined;
           const keep = vscode.l10n.t("Keep the current file");
           const choice = await vscode.window.showWarningMessage(
-            info.message,
+            vscode.l10n.t(
+              "An interrupted save of {0} was found, and the file on disk matches neither the pre-save nor the saved geometry — it was most likely left half-written, or changed by something else during the interrupted save. Nothing has been changed. Save again to re-bake the pending edits, or restore {1} (the pre-save backup) to go back to the state before the save.",
+              info.fileName,
+              info.backupName
+            ),
             {},
             ...(restore ? [restore] : []),
             keep
@@ -1301,8 +1314,16 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
         const needsConfirm = confirmPolicy === "always" || !madeSourceBackupThisSession;
         if (needsConfirm) {
           const saveInPlace = vscode.l10n.t("Save in place");
+          const confirmMessage = selectPlural(
+            tail.length,
+            {
+              one: vscode.l10n.t("Save 1 edit op into {0} itself? The file is re-emitted, not patched: entity numbering and authoring metadata are not preserved, and per-part colour is not carried over. Assembly structure and part names survive. This cannot be undone past the save point.", fileName),
+              other: vscode.l10n.t("Save {0} edit ops into {1} itself? The file is re-emitted, not patched: entity numbering and authoring metadata are not preserved, and per-part colour is not carried over. Assembly structure and part names survive. This cannot be undone past the save point.", tail.length, fileName),
+            },
+            vscode.env.language
+          );
           const confirm = await vscode.window.showWarningMessage(
-            vscode.l10n.t("Save {0} edit op(s) into {1} itself? The file is re-emitted, not patched: entity numbering and authoring metadata are not preserved, and per-part colour is not carried over. Assembly structure and part names survive. This cannot be undone past the save point.", tail.length, fileName),
+            confirmMessage,
             { modal: true },
             saveInPlace,
             vscode.l10n.t("Cancel")
@@ -1517,8 +1538,16 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
         const needsConfirm = confirmPolicy === "always" || !madeSourceBackupThisSession;
         if (needsConfirm) {
           const saveInPlace = vscode.l10n.t("Save in place");
+          const confirmMessage = selectPlural(
+            tailLength,
+            {
+              one: vscode.l10n.t("Save 1 edit op into {0} itself? The file is re-emitted from the displayed model, not patched: facet structure and authoring metadata are not preserved. This cannot be undone past the save point.", fileName),
+              other: vscode.l10n.t("Save {0} edit ops into {1} itself? The file is re-emitted from the displayed model, not patched: facet structure and authoring metadata are not preserved. This cannot be undone past the save point.", tailLength, fileName),
+            },
+            vscode.env.language
+          );
           const confirm = await vscode.window.showWarningMessage(
-            vscode.l10n.t("Save {0} edit op(s) into {1} itself? The file is re-emitted from the displayed model, not patched: facet structure and authoring metadata are not preserved. This cannot be undone past the save point.", tailLength, fileName),
+            confirmMessage,
             { modal: true },
             saveInPlace,
             vscode.l10n.t("Cancel")
@@ -2024,8 +2053,44 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
       try {
         const reloadFromDisk = vscode.l10n.t("Reload from disk");
         const keepMine = vscode.l10n.t("Keep mine (overwrite)");
+        const conflictMessage = (): string => {
+          const kindLabel = ((): string => {
+            switch (kind) {
+              case "edits": return vscode.l10n.t("Edits");
+              case "parts": return vscode.l10n.t("Parts");
+              case "layers": return vscode.l10n.t("Layers");
+              case "planes": return vscode.l10n.t("Construction planes");
+              case "annotations": return vscode.l10n.t("Annotations");
+              case "mesh": return vscode.l10n.t("Mesh options");
+            }
+          })();
+          const counted = (n: number): string => {
+            switch (kind) {
+              case "edits": return selectPlural(n, { one: vscode.l10n.t("1 op"), other: vscode.l10n.t("{0} ops", n) }, vscode.env.language);
+              case "parts": return selectPlural(n, { one: vscode.l10n.t("1 part"), other: vscode.l10n.t("{0} parts", n) }, vscode.env.language);
+              case "layers": return selectPlural(n, { one: vscode.l10n.t("1 layer"), other: vscode.l10n.t("{0} layers", n) }, vscode.env.language);
+              case "planes": return selectPlural(n, { one: vscode.l10n.t("1 plane"), other: vscode.l10n.t("{0} planes", n) }, vscode.env.language);
+              case "annotations": return selectPlural(n, { one: vscode.l10n.t("1 annotation"), other: vscode.l10n.t("{0} annotations", n) }, vscode.env.language);
+              case "mesh": return selectPlural(n, { one: vscode.l10n.t("1 setting"), other: vscode.l10n.t("{0} settings", n) }, vscode.env.language);
+            }
+          };
+          if (sides.local !== null && sides.disk !== null) {
+            return vscode.l10n.t(
+              "{0} for {1} changed on disk while you had unsaved changes — disk now has {2}, this editor has {3} with unsaved changes.",
+              kindLabel,
+              fileName,
+              counted(sides.disk),
+              counted(sides.local)
+            );
+          }
+          return vscode.l10n.t(
+            "{0} for {1} changed on disk while you had unsaved changes — both the file on disk and this editor changed.",
+            kindLabel,
+            fileName
+          );
+        };
         const choice = await vscode.window.showWarningMessage(
-          summarizeConflict(kind, fileName, sides),
+          conflictMessage(),
           {},
           reloadFromDisk,
           keepMine
@@ -2232,13 +2297,27 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
     });
 
     watchSidecar("parts", async () => {
-      const parts = await readParts(document.uri);
-      if (JSON.stringify(parts) === JSON.stringify(currentParts)) return null;
+      const { parts, poses, joints } = await readPartsFile(document.uri);
+      if (JSON.stringify(parts) === JSON.stringify(currentParts)) {
+        if (JSON.stringify(poses) !== JSON.stringify(currentNamedPoses)) {
+          currentNamedPoses = poses;
+          post({ type: "namedPoses", poses });
+        }
+        if (JSON.stringify(joints) !== JSON.stringify(currentJoints)) {
+          currentJoints = joints;
+          post({ type: "joints", joints });
+        }
+        return null;
+      }
       return {
         sides: { local: currentParts.length, disk: parts.length },
         adopt: () => {
           currentParts = parts;
+          currentNamedPoses = poses;
+          currentJoints = joints;
           post({ type: "parts", parts: currentParts });
+          post({ type: "namedPoses", poses });
+          post({ type: "joints", joints });
           post({ type: "status", text: "Parts updated externally" });
         },
       };
@@ -2452,8 +2531,10 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
         // trip for that route instead (it may need to auto-create Parts from
         // region data first) — calling both would double-post "parts".
         if (!route || route.strategy !== "meshio") {
-          partsHydration = this.sendParts(document.uri, post).then(async (parts) => {
+          partsHydration = this.sendParts(document.uri, post).then(async ({ parts, poses, joints }) => {
             currentParts = parts;
+            currentNamedPoses = poses;
+            currentJoints = joints;
             // Heal a stale selector cache on open (a part whose query still
             // hits keeps its stored ids; anything else freezes with a status
             // line, same terms as the edit-driven path below). Gated inside
@@ -2644,9 +2725,11 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
         const previousOps = currentEdits;
         currentEdits = msg.ops;
         currentVariables = msg.variables;
-        // The ops moved: a prior solve report no longer describes them.
+        // The ops moved: a prior solve report no longer describes them, and
+        // the sketch panel's trim/extend curve list must follow the op stack.
         lastSketchReport = null;
         lastSketchSkipped = [];
+        postSketchState();
         if (msg.configurations !== undefined) {
           const cfg = validateConfigurationState(msg.configurations, msg.activeConfiguration);
           currentConfigurations = cfg.configurations;
@@ -3493,10 +3576,13 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
             throw new Error("Nothing to save — apply some edits first.");
           }
           const name = await vscode.window.showInputBox({
-            title: "Save macro",
-            prompt: `Name for this macro (${currentEdits.length} op(s))`,
+            title: vscode.l10n.t("Save macro"),
+            prompt: vscode.l10n.t(
+              "Name for this macro ({0})",
+              selectPlural(currentEdits.length, { one: vscode.l10n.t("1 op"), other: vscode.l10n.t("{0} ops", currentEdits.length) }, vscode.env.language)
+            ),
             placeHolder: "bolt-circle",
-            validateInput: (v) => (v.trim() === "" ? "A name is required" : null),
+            validateInput: (v) => (v.trim() === "" ? vscode.l10n.t("A name is required") : null),
           });
           if (name === undefined) return; // dismissed — a quiet no-op
 
@@ -3581,10 +3667,10 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
       if (msg.type === "meshPresetSaveCurrent") {
         try {
           const name = await vscode.window.showInputBox({
-            title: "Save meshing preset",
-            prompt: "Name for this preset (current FE Mesh options, stored in mm)",
+            title: vscode.l10n.t("Save meshing preset"),
+            prompt: vscode.l10n.t("Name for this preset (current FE Mesh options, stored in mm)"),
             placeHolder: "my-coarse",
-            validateInput: (v) => (v.trim() === "" ? "A name is required" : null),
+            validateInput: (v) => (v.trim() === "" ? vscode.l10n.t("A name is required") : null),
           });
           if (name === undefined) return; // dismissed — a quiet no-op
           const trimmed = name.trim();
@@ -4292,6 +4378,29 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
         return;
       }
 
+      if (msg.type === "sketchTrimExtendRequest") {
+        try {
+          const result = msg.action === "trim"
+            ? trimSketchOp(currentEdits, msg.targetOp, msg.cutterOps, undefined, msg.end)
+            : extendSketchOp(currentEdits, msg.targetOp, msg.cutterOps, { end: msg.end });
+          if (!result.ok) {
+            postSketchState(result.reason);
+            post({ type: "status", text: `Sketch ${msg.action} refused — ${result.reason}` });
+          } else {
+            currentEdits = result.ops;
+            lastSketchReport = null;
+            lastSketchSkipped = [];
+            await writeEdits(document.uri, currentEdits, currentVariables, currentBakedThrough, configState(), currentSketchConstraints);
+            postEdits();
+            if (route?.strategy === "occt") loadModel();
+            post({ type: "status", text: result.message });
+          }
+        } catch (err) {
+          postSketchState(`Trim/extend failed: ${(err as Error).message}`);
+        }
+        return;
+      }
+
       if (msg.type === "curvatureRequest") {
         try {
           if (!route) throw new Error("Unsupported file type.");
@@ -4972,14 +5081,21 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
 
   /** Loads the parts sidecar (if any), sends it to the webview, and returns
    * it so the caller can keep `currentParts` in sync (see its call site). */
-  private async sendParts(uri: vscode.Uri, post: (msg: HostToWebview) => void): Promise<Part[]> {
+  private async sendParts(
+    uri: vscode.Uri,
+    post: (msg: HostToWebview) => void
+  ): Promise<{ parts: Part[]; poses: import("./poseTransforms").NamedPose[]; joints: import("./joints").Joint[] }> {
     try {
-      const parts = await readParts(uri);
+      const { parts, poses, joints } = await readPartsFile(uri);
       post({ type: "parts", parts });
-      return parts;
+      post({ type: "namedPoses", poses });
+      post({ type: "joints", joints });
+      return { parts, poses, joints };
     } catch {
       post({ type: "parts", parts: [] });
-      return [];
+      post({ type: "namedPoses", poses: [] });
+      post({ type: "joints", joints: [] });
+      return { parts: [], poses: [], joints: [] };
     }
   }
 
@@ -5200,7 +5316,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
         description: `.${EXPORT_EXTENSION[format]}`,
         format,
       })),
-      { placeHolder: "Export model as…" }
+      { placeHolder: vscode.l10n.t("Export model as…") }
     );
     if (!picked) return;
 
@@ -5281,29 +5397,33 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
   ): Promise<"viewport" | { targetCellSize: number; chordalFraction: number } | null> {
     const mode = await vscode.window.showQuickPick(
       [
-        { label: "As displayed", description: "the viewport's tessellation", value: "viewport" as const },
+        { label: vscode.l10n.t("As displayed"), description: vscode.l10n.t("the viewport's tessellation"), value: "viewport" as const },
         {
-          label: "Mesh-aware…",
-          description: "tolerance derived from a downstream cell size",
+          label: vscode.l10n.t("Mesh-aware…"),
+          description: vscode.l10n.t("tolerance derived from a downstream cell size"),
           value: "meshAware" as const,
         },
       ],
-      { placeHolder: "STL tessellation…" }
+      { placeHolder: vscode.l10n.t("STL tessellation…") }
     );
     // Optional step, like the unit pick: Escape keeps the viewport path.
     if (!mode || mode.value === "viewport") return "viewport";
     const positive = (v: string, max = Infinity) => {
       const n = Number(v);
-      return Number.isFinite(n) && n > 0 && n <= max ? null : `Enter a positive number${max < Infinity ? ` up to ${max}` : ""}.`;
+      return Number.isFinite(n) && n > 0 && n <= max
+        ? null
+        : max < Infinity
+          ? vscode.l10n.t("Enter a positive number up to {0}.", max)
+          : vscode.l10n.t("Enter a positive number.");
     };
     const size = await vscode.window.showInputBox({
-      prompt: `Downstream volume-mesh cell size (${unit})`,
-      placeHolder: "e.g. 2",
+      prompt: vscode.l10n.t("Downstream volume-mesh cell size ({0})", unit),
+      placeHolder: vscode.l10n.t("e.g. 2"),
       validateInput: (v) => positive(v),
     });
     if (size === undefined) return null;
     const fraction = await vscode.window.showInputBox({
-      prompt: "Chordal error as a fraction of the cell size",
+      prompt: vscode.l10n.t("Chordal error as a fraction of the cell size"),
       value: "0.1",
       validateInput: (v) => positive(v, 1),
     });
@@ -5358,12 +5478,18 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
   }
 
   private async pickExportUnit(): Promise<DisplayUnit> {
+    const unitLabel = (unit: DisplayUnit): string => {
+      switch (unit) {
+        case "mm": return vscode.l10n.t("Native (mm) — no conversion");
+        case "cm": return vscode.l10n.t("Centimetres (cm)");
+        case "m": return vscode.l10n.t("Metres (m)");
+        case "in": return vscode.l10n.t("Inches (in)");
+        case "ft": return vscode.l10n.t("Feet (ft)");
+      }
+    };
     const picked = await vscode.window.showQuickPick(
-      DISPLAY_UNITS.map((unit) => ({
-        label: unit === "mm" ? "Native (mm) — no conversion" : UNIT_LABELS[unit],
-        unit,
-      })),
-      { placeHolder: "Export unit…" }
+      DISPLAY_UNITS.map((unit) => ({ label: unitLabel(unit), unit })),
+      { placeHolder: vscode.l10n.t("Export unit…") }
     );
     return picked?.unit ?? "mm";
   }
@@ -5386,19 +5512,22 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
     if (full.length <= 1 && !hasMembers) return undefined;
     type Choice = { label: string; description?: string; pick: "all" | "visible" | string };
     const choices: Choice[] = [
-      { label: "All layers", description: "draw every layer", pick: "all" },
-      { label: "Visible layers only", description: "draw each currently-visible layer", pick: "visible" },
+      { label: vscode.l10n.t("All layers"), description: vscode.l10n.t("draw every layer"), pick: "all" },
+      { label: vscode.l10n.t("Visible layers only"), description: vscode.l10n.t("draw each currently-visible layer"), pick: "visible" },
       ...full.map((l): Choice => ({ label: l.name, description: l.id, pick: l.id })),
     ];
-    const picked = await vscode.window.showQuickPick(choices, { placeHolder: "Drawing layers…" });
+    const picked = await vscode.window.showQuickPick(choices, { placeHolder: vscode.l10n.t("Drawing layers…") });
     if (!picked || picked.pick === "all") return undefined;
     const names = picked.pick === "visible" ? full.filter((l) => l.visible).map((l) => l.id) : [picked.pick];
     if (route.strategy !== "occt") {
       void vscode.window.showErrorMessage(vscode.l10n.t("The layers filter in drawing exports is B-rep only in this version — mesh sources draw unfiltered."));
       return null;
     }
-    const { subsets, warnings } = resolveLayerDrawFilter(full, names);
-    for (const w of warnings) void vscode.window.showWarningMessage(w);
+    const { subsets, warnings, unknownLayers } = resolveLayerDrawFilter(full, names);
+    for (const unknown of unknownLayers) {
+      void vscode.window.showWarningMessage(vscode.l10n.t("Unknown layer \"{0}\" — known: {1}. Skipped.", unknown.name, unknown.known));
+    }
+    if (unknownLayers.length === 0) for (const w of warnings) void vscode.window.showWarningMessage(w);
     if (subsets.length === 0) {
       void vscode.window.showErrorMessage(vscode.l10n.t("None of the picked layers matched — the drawing would be empty."));
       return null;
@@ -5461,7 +5590,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
         description: `.${EXPORT_EXTENSION[format]}`,
         format: format as Extract<CadFormat, "step" | "iges" | "brep">,
       })),
-      { placeHolder: "Promote to B-rep as…" }
+      { placeHolder: vscode.l10n.t("Promote to B-rep as…") }
     );
     if (!picked) return;
 
@@ -5518,8 +5647,22 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
     // How hard to try: the default leaves a rough (optimizer or scan) skin mostly
     // faceted; refining the patches first is the measured fix. A dismissed pick writes nothing.
     const level = await vscode.window.showQuickPick(
-      FIT_TO_CAD_LEVELS.map((l) => ({ label: l.label, detail: l.detail, level: l })),
-      { title: "Fit to CAD", placeHolder: "How should the surface patches be fitted?" }
+      FIT_TO_CAD_LEVELS.map((l) => ({
+        label:
+          l.id === "default"
+            ? vscode.l10n.t("Kernel defaults (CAD-made meshes)")
+            : l.id === "refine"
+              ? vscode.l10n.t("Refine the patches first (rough or organic skins)")
+              : l.label,
+        detail:
+          l.id === "default"
+            ? vscode.l10n.t("Segments by dihedral angle and fits every patch. Fast, and exact on a mesh tessellated from CAD; a rough or organic skin (an optimizer's, a scan's) mostly stays faceted.")
+            : l.id === "refine"
+              ? vscode.l10n.t("Moves patch boundaries onto the surfaces before fitting (refineSegmentation, tolerance 0.2 % of the diagonal). On a 22k-triangle optimized hook the faceted area fell from 95 % to 42 % in about three minutes; the solid may lie up to ~0.4 % of the diagonal from the skin.")
+              : l.detail,
+        level: l,
+      })),
+      { title: vscode.l10n.t("Fit to CAD"), placeHolder: vscode.l10n.t("How should the surface patches be fitted?") }
     );
     if (!level) return;
 
@@ -5790,7 +5933,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
         description: `.${EXPORT_EXTENSION[format]}`,
         format: format as Extract<CadFormat, "step" | "iges" | "brep">,
       })),
-      { placeHolder: "Export recognized primitives as…" }
+      { placeHolder: vscode.l10n.t("Export recognized primitives as…") }
     );
     if (!picked) return;
 
@@ -5866,10 +6009,14 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
         throw new Error("No primitives recognized — nothing to save.");
       }
       const name = await vscode.window.showInputBox({
-        title: "Save primitives as macro",
-        prompt: `Name for this macro (${emission.ops.length} op(s), ${emission.variables.length} variable(s))`,
+        title: vscode.l10n.t("Save primitives as macro"),
+        prompt: vscode.l10n.t(
+          "Name for this macro ({0}, {1})",
+          selectPlural(emission.ops.length, { one: vscode.l10n.t("1 op"), other: vscode.l10n.t("{0} ops", emission.ops.length) }, vscode.env.language),
+          selectPlural(emission.variables.length, { one: vscode.l10n.t("1 variable"), other: vscode.l10n.t("{0} variables", emission.variables.length) }, vscode.env.language)
+        ),
         placeHolder: "recognized-primitives",
-        validateInput: (v) => (v.trim() === "" ? "A name is required" : null),
+        validateInput: (v) => (v.trim() === "" ? vscode.l10n.t("A name is required") : null),
       });
       if (name === undefined) return; // dismissed — a quiet no-op
       const trimmed = name.trim();
@@ -5998,19 +6145,31 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
 
     type ViewChoice = { label: string; description?: string; direction: [number, number, number]; up?: [number, number, number] };
     const choices: ViewChoice[] = [];
+    const svgViewLabel = (key: string): string => {
+      switch (key.toUpperCase()) {
+        case "FRONT": return vscode.l10n.t("Front");
+        case "BACK": return vscode.l10n.t("Back");
+        case "TOP": return vscode.l10n.t("Top");
+        case "BOTTOM": return vscode.l10n.t("Bottom");
+        case "RIGHT": return vscode.l10n.t("Right");
+        case "LEFT": return vscode.l10n.t("Left");
+        case "ISO": return vscode.l10n.t("Isometric");
+        default: return key.charAt(0) + key.slice(1).toLowerCase();
+      }
+    };
     if (viewState) {
       choices.push({
-        label: "Current view",
-        description: "as shown in the 3D view",
+        label: vscode.l10n.t("Current view"),
+        description: vscode.l10n.t("as shown in the 3D view"),
         direction: viewState.viewDirection,
         up: viewState.cameraUp,
       });
     }
     for (const [name, view] of Object.entries(SVG_VIEWS)) {
-      choices.push({ label: name.charAt(0) + name.slice(1).toLowerCase(), description: `[${view.direction.join(", ")}]`, ...view });
+      choices.push({ label: svgViewLabel(name), description: `[${view.direction.join(", ")}]`, ...view });
     }
 
-    const picked = await vscode.window.showQuickPick(choices, { placeHolder: "Silhouette view…" });
+    const picked = await vscode.window.showQuickPick(choices, { placeHolder: vscode.l10n.t("Silhouette view…") });
     if (!picked) return; // the primary choice — Escape cancels the export
 
     const layerFilter = await this.pickLayersFilter(layers, route);
@@ -6099,7 +6258,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
       templates: mergedTemplates,
       layers: layers.map((l) => ({ id: l.id, name: l.name })),
       saveTemplate: async (settings) => {
-        const templateName = (await vscode.window.showInputBox({ prompt: "Template name", placeHolder: "e.g. company-a3" }))?.trim();
+        const templateName = (await vscode.window.showInputBox({ prompt: vscode.l10n.t("Template name"), placeHolder: vscode.l10n.t("e.g. company-a3") }))?.trim();
         if (!templateName) return undefined;
         const library = parseSheetTemplatesJson(await readTextFile(libraryPath));
         library[templateName] = { ...settings, name: templateName };
@@ -6463,7 +6622,14 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
         const lossWarning = lossFormat && writtenFiles.length > 0 ? constraintExportWarning(options, lossFormat) : null;
         if (lossWarning) {
           post({ type: "status", text: lossWarning });
-          void vscode.window.showWarningMessage(lossWarning);
+          const localizedLoss =
+            lossFormat && options.engine === "octree" && options.octreeTransition === "hanging" && options.dimension === 3
+              ? vscode.l10n.t(
+                  "{0} cannot carry multi-point constraints: the hanging nodes of the all-hexahedra octree are written as ordinary nodes of a non-conforming mesh and nothing ties them to their parent corners. Export Kratos MDPA to keep the constraints.",
+                  lossFormat.label
+                )
+              : lossWarning;
+          void vscode.window.showWarningMessage(localizedLoss);
         }
         if (manifest && writtenFiles.length > 0 && route) {
           this.assertMeshingJobActive();
@@ -6561,7 +6727,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
     }
     const picked = await vscode.window.showQuickPick(
       MESH_EXPORT_FORMATS.map((f) => ({ label: f.label, id: f.id })),
-      { placeHolder: "Export FE mesh as…" }
+      { placeHolder: vscode.l10n.t("Export FE mesh as…") }
     );
     if (!picked) return;
     const unit = await this.pickExportUnit();

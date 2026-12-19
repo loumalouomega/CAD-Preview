@@ -43,7 +43,7 @@ export function registerMcpIntegration(context: vscode.ExtensionContext): void {
         const snippets = buildSnippets(launch);
         const picked = await vscode.window.showQuickPick(
           snippets.map((s) => ({ label: s.label, description: s.target, snippet: s })),
-          { placeHolder: "Copy the MCP server registration for which agent client?" }
+          { placeHolder: vscode.l10n.t("Copy the MCP server registration for which agent client?") }
         );
         if (!picked) return;
         await vscode.env.clipboard.writeText(picked.snippet.text);

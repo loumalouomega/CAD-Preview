@@ -152,7 +152,7 @@ const from2 = (frame: PlaneFrame, x: number, y: number): Vec3 =>
   add3(frame.origin, add3(scale3(frame.u, x), scale3(frame.v, y)));
 
 /** Exact port of OCCT gp_Ax2(P, N)'s default XDirection (gp_Ax2.cxx V7_4_0), so addArc's angle conventions round-trip. */
-function gpAx2Basis(normalRaw: Vec3): { normal: Vec3; xAxis: Vec3; yAxis: Vec3 } {
+export function gpAx2Basis(normalRaw: Vec3): { normal: Vec3; xAxis: Vec3; yAxis: Vec3 } {
   const normal = norm3(normalRaw);
   const A = normal[0], B = normal[1], C = normal[2];
   const Aabs = Math.abs(A), Babs = Math.abs(B), Cabs = Math.abs(C);
