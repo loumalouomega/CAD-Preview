@@ -10,23 +10,18 @@ import { collectSolids } from "./occtOperations";
  * conventions: pure-effort enhancement over the plain `STEPControl_Writer`
  * path, `null` on anything it can't confidently do, never a hard failure.
  *
- * **Per-part COLOR export was declared "genuinely non-functional in this
- * build" here, and that conclusion was WRONG — it was an artefact of a
- * different bug.** Every attempt (label- and shape-based `SetColor`, RGB and
- * RGBA, `Transfer_1`+`Write` vs `Perform_1`, `STEPCAFControl_Controller.Init()`)
- * emitted no `COLOUR_RGB`/`STYLED_ITEM` because the writer was being driven in
- * OCCT's MULTI-FILE mode (see {@link writeXcafStep}), which writes the main
- * file as a bare product tree with no geometry at all — a style has nothing to
- * attach to. Re-probed with the single-file `Perform_2` (2026-10-13):
+ * **Per-part COLOR export works through the single-file writer.** An earlier
+ * "genuinely non-functional in this build" conclusion was an artefact of
+ * driving OCCT's MULTI-FILE mode (see {@link writeXcafStep}): a main file
+ * with a bare product tree and no geometry has nothing for a style to attach
+ * to. With `Perform_2`,
  * `XCAFDoc_ColorTool.SetColor_2(label, Quantity_Color_3(r, g, b,
- * Quantity_TOC_RGB), XCAFDoc_ColorSurf)` and the shape-based `SetColor_5`
- * both produce one `COLOUR_RGB` and one `STYLED_ITEM` beside the solid.
- * Adopting it (and then re-checking the READ side, whose "colours dead"
- * finding in `xcafTree.ts` may share the cause) is a separate, roadmap-tracked
- * step; this module still writes names only, and still sets
- * `SetColorMode(true)` so colours flow the moment a caller sets them.
+ * Quantity_TOC_RGB), XCAFDoc_ColorSurf)` on the shape label writes one
+ * `COLOUR_RGB` and one `STYLED_ITEM` beside the solid. This module now sets
+ * each Part's colour on the same solid label it names (first matching Part
+ * wins, same convention as names); invalid CSS hex values are skipped.
  *
- * **Assembly structure + names DO work and are what this module ships.**
+ * **Assembly structure + names + colours are what this module ships.**
  * `shapeTool.AddShape(shape, makeAssembly, makePrepare)` (no `_N` suffix —
  * unlike almost every other OCCT class in this codebase, this method has
  * exactly one bound overload) on a multi-solid shape with `makeAssembly:
@@ -65,6 +60,37 @@ export function namesForSolids(solidIds: string[], parts: Part[]): Array<string 
   return solidIds.map((id) => parts.find((p) => p.volumes.includes(id))?.name);
 }
 
+/** Normalized RGB in [0, 1]. */
+export type XcafRgb = [number, number, number];
+
+/**
+ * Pure: parse a Part's CSS hex colour (`#rgb`, `#rrggbb`, or `#rrggbbaa` with
+ * alpha ignored) into normalized RGB. Returns `undefined` for a missing,
+ * malformed, or non-string value so that solid simply stays uncoloured rather
+ * than throwing the export off the XCAF path.
+ */
+export function parsePartColor(hex: string | undefined | null): XcafRgb | undefined {
+  if (typeof hex !== "string") return undefined;
+  const s = hex.trim();
+  const m3 = /^#([0-9a-fA-F]{3})$/.exec(s);
+  if (m3) return [...m3[1]].map((c) => parseInt(c + c, 16) / 255) as XcafRgb;
+  const m6 = /^#([0-9a-fA-F]{6})(?:[0-9a-fA-F]{2})?$/.exec(s);
+  if (m6) {
+    const h = m6[1];
+    return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16) / 255) as XcafRgb;
+  }
+  return undefined;
+}
+
+/**
+ * Pure matching logic for per-Part colour export, mirroring {@link namesForSolids}:
+ * each `solid-N` takes the FIRST Part that claims it in `volumes`; the result
+ * is normalized RGB or `undefined` when that Part has no valid CSS hex colour.
+ */
+export function colorsForSolids(solidIds: string[], parts: Part[]): Array<XcafRgb | undefined> {
+  return solidIds.map((id) => parsePartColor(parts.find((p) => p.volumes.includes(id))?.color));
+}
+
 /**
  * Builds an XCAF document carrying `shape`'s assembly structure and, for
  * each solid whose `solid-N` id is assigned to a `Part`, that part's name.
@@ -88,8 +114,10 @@ export function buildXcafDocumentForExport(oc: any, shape: any, parts: Part[], c
   const solids = collectSolids(oc, shape, cleanup);
   if (solids.length === 0) return null;
 
-  const names = namesForSolids(solids.map((s) => s.id), parts);
-  if (names.every((n) => n === undefined)) return null;
+  const solidIds = solids.map((s) => s.id);
+  const names = namesForSolids(solidIds, parts);
+  const colors = colorsForSolids(solidIds, parts);
+  if (names.every((n) => n === undefined) && colors.every((c) => c === undefined)) return null;
 
   const app = new oc.TDocStd_Application();
   cleanup.push(app);
@@ -100,15 +128,23 @@ export function buildXcafDocumentForExport(oc: any, shape: any, parts: Part[], c
   if (!doc) return null;
 
   const shapeTool = pushGet(oc.XCAFDoc_DocumentTool.ShapeTool(doc.Main()), cleanup);
+  const colorTool = pushGet(oc.XCAFDoc_DocumentTool.ColorTool(doc.Main()), cleanup);
 
   const setName = (label: unknown, name: string) => {
     oc.TDataStd_Name.Set_1(label, new oc.TCollection_ExtendedString_2(name, true));
+  };
+  const setColor = (label: unknown, rgb: XcafRgb | undefined) => {
+    if (!rgb) return;
+    const col = new oc.Quantity_Color_3(rgb[0], rgb[1], rgb[2], oc.Quantity_TypeOfColor.Quantity_TOC_RGB);
+    cleanup.push(col);
+    colorTool.SetColor_2(label, col, oc.XCAFDoc_ColorType.XCAFDoc_ColorSurf);
   };
 
   if (solids.length === 1) {
     const label = shapeTool.AddShape(solids[0].solid, false, true);
     cleanup.push(label);
     if (names[0]) setName(label, names[0]);
+    setColor(label, colors[0]);
     return docHandle;
   }
 
@@ -126,6 +162,7 @@ export function buildXcafDocumentForExport(oc: any, shape: any, parts: Part[], c
     const hasReferred = oc.XCAFDoc_ShapeTool.GetReferredShape(childLabel, referredLabel);
     const targetLabel = hasReferred ? referredLabel : childLabel;
     if (idx < names.length && names[idx]) setName(targetLabel, names[idx] as string);
+    if (idx < colors.length) setColor(targetLabel, colors[idx]);
     idx++;
     it.Next();
   }
@@ -146,8 +183,6 @@ export function writeXcafStep(oc: any, docHandle: unknown, filePath: string, cle
   const writer = new oc.STEPCAFControl_Writer_1();
   cleanup.push(writer);
   writer.SetNameMode(true);
-  // Set even though color export doesn't currently work in this build (see
-  // module doc comment) — harmless, and free if a future fix lands.
   writer.SetColorMode(true);
   writer.SetLayerMode(false);
   // `Perform_2(doc, path)` (a C string) transfers the whole document and

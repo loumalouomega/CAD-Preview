@@ -5033,8 +5033,8 @@ try {
   );
   const xcafBrepOut = path.join(dir, "xcaf-write-test.brep");
   await call("export_brep", { path: xcafModel, targetFormat: "brep", outputPath: xcafBrepOut });
-  await call("set_part", { path: xcafBrepOut, name: "BullBody", volumes: ["solid-0"] });
-  await call("set_part", { path: xcafBrepOut, name: "TinyBox", volumes: ["solid-1"] });
+  await call("set_part", { path: xcafBrepOut, name: "BullBody", color: "#ff0000", volumes: ["solid-0"] });
+  await call("set_part", { path: xcafBrepOut, name: "TinyBox", color: "#0000ff", volumes: ["solid-1"] });
   const xcafStepOut = path.join(dir, "out-xcaf.step");
   const xcafExport = await call("export_brep", { path: xcafBrepOut, targetFormat: "step", outputPath: xcafStepOut });
   assert(xcafExport.warnings.length === 0 && fs.statSync(xcafStepOut).size > 0, "export_brep with named parts writes a non-empty STEP file, no warnings");
@@ -5042,6 +5042,13 @@ try {
   assert(
     xcafStepText.includes("BullBody") && xcafStepText.includes("TinyBox"),
     "the exported STEP file's own PRODUCT entities carry the part names, not generic placeholders"
+  );
+  // Per-Part colours ride the same XCAF path: red for BullBody, blue for TinyBox.
+  const colourRgbMatches = (xcafStepText.match(/COLOUR_RGB/g) ?? []).length;
+  const styledItems = (xcafStepText.match(/STYLED_ITEM/g) ?? []).length;
+  assert(
+    colourRgbMatches >= 2 && styledItems >= 2 && /COLOUR_RGB\('',1\.,0\.,0\.\)/.test(xcafStepText) && /COLOUR_RGB\('',0\.,0\.,1\.\)/.test(xcafStepText),
+    `the named-parts STEP carries both Part colours (COLOUR_RGB x${colourRgbMatches}, STYLED_ITEM x${styledItems})`
   );
   // The file must actually CONTAIN the geometry. An earlier version of this
   // writer drove OCCT's multi-file mode (`Transfer_1(..., "")`), which wrote a
