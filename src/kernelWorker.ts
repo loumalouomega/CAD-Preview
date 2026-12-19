@@ -31,7 +31,7 @@ import { generateMesh, exportMeshFormat, exportMdpa, exportMdpaPartitioned, comp
 import { computeMassProperties, computeBom, computeHoleTable } from "./massProperties";
 import { findSmallFeatures } from "./smallFeatureHost";
 import { findInterfaces } from "./interfaceDetection";
-import { getEntityFacts, measureEntities, measureExact, checkInterference, checkInterferenceAll, rebindPartsAcrossOps, rebindPartsAcrossSave, resolveBucketSelector, selectEntitiesBRep, synthesizeSelector, resolvePartSelectors } from "./entityFacts";
+import { getEntityFacts, measureEntities, measureExact, checkInterference, checkInterferenceAll, checkInterferenceAllOverPoses, rebindPartsAcrossOps, rebindPartsAcrossSave, resolveBucketSelector, selectEntitiesBRep, synthesizeSelector, resolvePartSelectors } from "./entityFacts";
 import { renderSnapshot, isRenderAvailable } from "./renderService";
 import { searchStandardParts, downloadStandardPart } from "./stepPartsService";
 import { compareModels } from "./modelDiffHost";
@@ -180,6 +180,7 @@ const handlers: Record<keyof DocumentPipeline, Handler> = {
   measureExact: measureExact as Handler,
   checkInterference: checkInterference as Handler,
   checkInterferenceAll: checkInterferenceAll as Handler,
+  checkInterferenceAllOverPoses: checkInterferenceAllOverPoses as Handler,
   findInterfaces: findInterfaces as Handler,
   rebindPartsAcrossOps: rebindPartsAcrossOps as Handler,
   rebindPartsAcrossSave: rebindPartsAcrossSave as Handler,

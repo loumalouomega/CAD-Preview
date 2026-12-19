@@ -113,6 +113,23 @@ export function viewerBodyHtml(): string {
           </div>
         </div>
         <div id="parts-body"></div>
+        <div id="poses-box" hidden>
+          <label class="ui-field" title="Preview a named pose stored in the parts sidecar — display-only, never writes geometry or an edit op">
+            <span>Named pose</span>
+            <select id="pose-select" aria-label="Named pose preview"></select>
+          </label>
+        </div>
+        <div id="joints-box" hidden>
+          <label class="ui-field" title="Preview a stored checking-only kinematic joint — display-only, never writes geometry or an edit op">
+            <span>Joint</span>
+            <select id="joint-select" aria-label="Joint preview"></select>
+          </label>
+          <label class="ui-field" title="Scrub the chosen joint across its resolved limits (degrees for revolute, model units along the axis for slider)">
+            <span>Value</span>
+            <input id="joint-value" type="range" min="0" max="100" step="1" value="0" disabled aria-label="Joint parameter">
+            <span id="joint-value-label">—</span>
+          </label>
+        </div>
       </div>
       <div id="layers-panel" class="side-section">
         <div id="layers-header" class="panel-header">
@@ -438,6 +455,12 @@ export function viewerBodyHtml(): string {
           <span class="panel-icon" aria-hidden="true">${glyph("link")}</span>
           <span id="sketch-title" class="panel-title">Sketch constraints</span>
           <div id="sketch-actions">
+            <select id="sketch-end" title="Which end of the selected target curve to trim or extend" aria-label="Trim or extend the start or end of the target curve">
+              <option value="start">Start</option>
+              <option value="end">End</option>
+            </select>
+            <button id="sketch-trim" title="Trim the chosen end of the first-selected sketch line/arc to its nearest interior intersection with the other selected cutter curves (Line mode). Updates the target op's numeric fields.">Trim</button>
+            <button id="sketch-extend" title="Extend the chosen end of the first-selected sketch line/arc to its nearest intersection with the other selected cutter curves beyond that end (Line mode). Updates the target op's numeric fields.">Extend</button>
             <button id="sketch-solve" title="Solve the sketch constraints (PlaneGCS). A clean solve writes the numbers back into the ops; conflicts are named and nothing is written.">Solve</button>
           </div>
         </div>

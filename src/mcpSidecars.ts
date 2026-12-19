@@ -16,6 +16,7 @@ import type { ConfigurationState } from "./configurations";
 import type { Annotation, ConstructionPlane, Layer, Part } from "./protocol";
 import { parsePartsFile, serializePartsFile } from "./partsSidecar";
 import type { NamedPose } from "./poseTransforms";
+import type { Joint } from "./joints";
 import { parseLayersFile, serializeLayersJson } from "./layersSidecar";
 import { parseAnnotationsJson, serializeAnnotationsJson } from "./annotationsSidecar";
 import { parsePlanesJson, serializePlanesJson } from "./planesSidecar";
@@ -129,13 +130,13 @@ export async function writeEdits(
   await fs.writeFile(editsSidecarPath(modelPath), text, "utf8");
 }
 
-/** Reads + validates the parts sidecar (parts plus additive named poses); empty when missing/unreadable. */
-export async function readPartsFile(modelPath: string): Promise<{ parts: Part[]; poses: NamedPose[] }> {
+/** Reads + validates the parts sidecar (parts plus additive named poses and joints); empty when missing/unreadable. */
+export async function readPartsFile(modelPath: string): Promise<{ parts: Part[]; poses: NamedPose[]; joints: Joint[] }> {
   try {
     const text = await fs.readFile(partsSidecarPath(modelPath), "utf8");
     return parsePartsFile(text);
   } catch {
-    return { parts: [], poses: [] };
+    return { parts: [], poses: [], joints: [] };
   }
 }
 
@@ -149,9 +150,16 @@ export async function readParts(modelPath: string): Promise<Part[]> {
  * touched. When `poses` is omitted the named poses already on disk are kept,
  * so a part-mutating tool never drops the stored pose list.
  */
-export async function writeParts(modelPath: string, parts: Part[], poses?: readonly NamedPose[]): Promise<void> {
-  const finalPoses = poses ?? (await readPartsFile(modelPath)).poses;
-  await fs.writeFile(partsSidecarPath(modelPath), serializePartsFile(path.basename(modelPath), parts, finalPoses), "utf8");
+export async function writeParts(
+  modelPath: string,
+  parts: Part[],
+  poses?: readonly NamedPose[],
+  joints?: readonly Joint[]
+): Promise<void> {
+  const existing = poses === undefined || joints === undefined ? await readPartsFile(modelPath) : undefined;
+  const finalPoses = poses ?? existing!.poses;
+  const finalJoints = joints ?? existing!.joints;
+  await fs.writeFile(partsSidecarPath(modelPath), serializePartsFile(path.basename(modelPath), parts, finalPoses, finalJoints), "utf8");
 }
 
 /** Reads + validates the layers sidecar; `{ layers: [], nextId: 0 }` when missing or unreadable. */

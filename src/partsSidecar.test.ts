@@ -232,7 +232,7 @@ describe("named poses in the parts sidecar", () => {
     const parts: Part[] = [{ name: "Lid", color: "#fff", volumes: ["solid-1"], surfaces: [], lines: [], points: [] }];
     const poses = [{ name: "open", pose: { Lid: { translate: [0, 0, 10] as [number, number, number] } }, partIds: { Lid: "lid-id" } }];
     const withPoses = serializePartsFile("m.step", parts, poses);
-    expect(parsePartsFile(withPoses)).toEqual({ parts, poses });
+    expect(parsePartsFile(withPoses)).toEqual({ parts, poses, joints: [] });
     expect(parsePartsFile(serializePartsJson("m.step", parts)).poses).toEqual([]);
     expect(serializePartsFile("m.step", parts, [])).toBe(serializePartsJson("m.step", parts));
   });
@@ -251,5 +251,46 @@ describe("named poses in the parts sidecar", () => {
     const parsed = parsePartsFile(text);
     expect(parsed.parts).toHaveLength(1);
     expect(parsed.poses).toEqual([{ name: "open", pose: { Lid: { translate: [0, 0, 5] } } }]);
+  });
+});
+
+describe("joints in the parts sidecar", () => {
+  it("round-trips joints, keeps joint-free files byte-identical, and preserves poses + joints together", () => {
+    const parts: Part[] = [{ name: "Lid", color: "#fff", volumes: ["solid-1"], surfaces: [], lines: [], points: [] }];
+    const poses = [{ name: "open", pose: { Lid: { translate: [0, 0, 10] as [number, number, number] } } }];
+    const joints = [{
+      name: "hinge",
+      type: "revolute" as const,
+      part: "Lid",
+      partId: "lid-id",
+      axisPoint: [0, 0, 0] as [number, number, number],
+      axisDir: [0, 1, 0] as [number, number, number],
+      min: 0,
+      max: 110,
+      axisFace: "face-2",
+    }];
+    const text = serializePartsFile("m.step", parts, poses, joints);
+    expect(parsePartsFile(text)).toEqual({ parts, poses, joints });
+    expect(parsePartsFile(serializePartsFile("m.step", parts, [], [])).joints).toEqual([]);
+    expect(serializePartsFile("m.step", parts, [], [])).toBe(serializePartsJson("m.step", parts));
+    expect(JSON.parse(serializePartsFile("m.step", parts, poses, [])).joints).toBeUndefined();
+  });
+
+  it("tolerantly drops malformed joints while keeping parts, poses and valid joints", () => {
+    const text = JSON.stringify({
+      version: 1,
+      source: "m.step",
+      parts: [{ name: "Lid", color: "#fff", volumes: [], surfaces: [], lines: [], points: [] }],
+      poses: [{ name: "open", pose: { Lid: { translate: [0, 0, 5] } } }],
+      joints: [
+        { name: "hinge", type: "revolute", part: "Lid", axisDir: [0, 0, 1], min: 0, max: 90 },
+        { name: "bad-limit", type: "slider", part: "Lid", axisDir: [0, 0, 1], min: 10, max: 0 },
+        { name: "bad-axis", type: "slider", part: "Lid", axisDir: [0, 0, 0], min: 0, max: 1 },
+      ],
+    });
+    const parsed = parsePartsFile(text);
+    expect(parsed.parts).toHaveLength(1);
+    expect(parsed.poses).toHaveLength(1);
+    expect(parsed.joints.map((j) => j.name)).toEqual(["hinge"]);
   });
 });

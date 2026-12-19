@@ -461,6 +461,8 @@ type HostToWebview =
       regionAssignment?: { regionNames: string[]; triangleRegionIndex: string }
     }
   | { type: 'parts';    parts: Part[] }
+  | { type: 'namedPoses'; poses: NamedPose[] }
+  | { type: 'joints';   joints: Joint[] }
   | { type: 'layers';   layers: Layer[]; nextId: number }
   | { type: 'annotations'; annotations: Annotation[] }
   | { type: 'edits';    ops: EditOp[]; variables: ParamVariable[]; bakedThrough?: number; externalFrom?: number }
@@ -686,6 +688,15 @@ For a meshio route specifically, `handleMeshio()` sends this message itself (rig
     { "name": "Inlet", "color": "#e6194b", "volumes": ["solid-0"], "surfaces": ["face-3"], "lines": [], "points": [] }
   ]
 }
+```
+
+### `namedPoses` / `joints`
+
+Host → webview hydration for the Parts panel's two display-only motion previews, posted with the parts hydration (`sendParts`) and whenever `<model>.parts.json` changes externally (including the parts-sidecar watcher's pose-only / joint-only change branches). `namedPoses` carries the sidecar's additive `poses` list (`NamedPose[]`); `joints` carries its additive `joints` list (`Joint[]`: `{name, type, part, partId?, axisPoint, axisDir, min, max, axisFace?}`). The webview rebuilds each picker from the array; selecting a pose or scrubbing a joint applies an ordinary rotate/translate affine to the named Part's top-level solid groups for inspection only — no op is committed and no sidecar is written. Both pickers share one pristine-base snapshot and are mutually exclusive: choosing Assembled in either restores the original view. A joint resolves its Part by stable `Part.id` first (renames survive; a deleted mapped id reports an error and shows no moved part), and the range input adopts the joint's `[min, max]` limits (degrees for revolute, model units for slider). A model rebuild or a `parts` message clears the active preview; the host also clears the stored lists on a missing/empty sidecar.
+
+```json
+{ "type": "namedPoses", "poses": [ { "name": "Lifted", "pose": { "Body": { "translate": [120, 0, 0] } } } ] }
+{ "type": "joints", "joints": [ { "name": "Hinge", "type": "revolute", "part": "Lid", "partId": "p-2", "axisPoint": [0, 0, 0], "axisDir": [0, 0, 1], "min": 0, "max": 90 } ] }
 ```
 
 ### `annotations`
@@ -1275,6 +1286,7 @@ type WebviewToHost =
   | { type: 'meshioOpsRequest'; requestId: string; ops: MeshioOpSpec[] }
   | { type: 'remeshRequest'; requestId: string; source: 'file' | 'generated'; options: object; meshOptions: MeshOptions; stl?: string }
   | { type: 'opPreviewRequest'; requestId: string; op: EditOp }
+  | { type: 'sketchTrimExtendRequest'; action: 'trim' | 'extend'; targetOp: number; cutterOps: number[]; end: 'start' | 'end' }
 ```
 ### `partsChanged`
 
@@ -1702,12 +1714,15 @@ Sent from the Draft panel (roadmap "Draft and undercut analysis") — the intera
 { "type": "draftRequest", "requestId": "1234-0.56", "pull": "+Z", "minDraftDeg": 2, "twoSided": false }
 ```
 
-### `sketchState` / `sketchSolveRequest`
+### `sketchState` / `sketchSolveRequest` / `sketchTrimExtendRequest`
 
-The Sketch constraints panel (roadmap "Constrained 2D sketches", Phase 1 + Phase 2 slice) — the interactive half of `solve_sketch`. `sketchState` is host → webview, posted with every edits post and after a solve: `constraints` is the edits sidecar's constraint list described by name (`{index, description}`), `report` the last PlaneGCS solve (`status`, `dof`, `fullyConstrained`, `planeMode` (`"xy"` for shared-Z sketches or `"plane"` for a derived plane-local frame on a tilted coplanar sketch), `conflicts`/`redundant`/`partiallyRedundant` constraint indices, `solveMs`; `null` until a solve runs — and cleared host-side when the ops change), `skipped` the constraints whose op/slot is unsupported (e.g. non-coplanar or collinear referenced points), and optional `message` an error line. An empty constraint list hides the panel. `sketchSolveRequest` (webview → host, parameter-free) asks the host to solve the current ops + constraints in the kernel worker; a clean solve writes the numbers back into the ops (on a tilted plane along the derived frame: u = world +X projected onto the plane, v = n × u with the normal sign chosen so v points toward +Z where possible), persists the sidecar and replays (B-rep) — a conflicted solve changes nothing and names the conflicting constraints in `report.conflicts` (also posted as a status line).
+The Sketch panel (roadmap "Constrained 2D sketches", Phase 1 + Phase 2 slices) — the interactive half of `solve_sketch` and `trim_extend_sketch`. `sketchState` is host → webview, posted with every edits post, after an edit-op change and after a solve: `constraints` is the edits sidecar's constraint list described by name (`{index, description}`), `report` the last PlaneGCS solve (`status`, `dof`, `fullyConstrained`, `planeMode` (`"xy"` for shared-Z sketches or `"plane"` for a derived plane-local frame on a tilted coplanar sketch), `conflicts`/`redundant`/`partiallyRedundant` constraint indices, `solveMs`; `null` until a solve runs — and cleared host-side when the ops change), `skipped` the constraints whose op/slot is unsupported (e.g. non-coplanar or collinear referenced points), `curves` the `{op, kind}` sketch curve ops (`addLine`/`addArc`/`addCircleProfile`) eligible for trim/extend, and optional `message` an error line. The panel is hidden only when both `constraints` and `curves` are empty; with curves but no constraints it shows the trim/extend hint and disables Solve, and with constraints it lists rows plus **Solve**. `sketchSolveRequest` (webview → host, parameter-free) asks the host to solve the current ops + constraints in the kernel worker; a clean solve writes the numbers back into the ops (on a tilted plane along the derived frame: u = world +X projected onto the plane, v = n × u with the normal sign chosen so v points toward +Z where possible), persists the sidecar and replays (B-rep) — a conflicted solve changes nothing and names the conflicting constraints in `report.conflicts` (also posted as a status line).
+
+`sketchTrimExtendRequest` (webview → host) carries `action` (`"trim"`/`"extend"`), `targetOp`, `cutterOps` and `end` (`"start"`/`"end"`): the webview maps the first-selected Line-mode sketch curve edge to `targetOp` (via `sketchEntities`) and the remaining selected curve edges to the distinct `cutterOps`; the host runs the pure intersection maths (`src/sketchTrimExtend.ts`), updates only the target op's numeric fields on success, persists the edits sidecar (keeping constraints/configurations) and replays, posting the result message as a status line, or reports the refusal through `sketchState.message`. Both requests stay sidecar-only — the CAD source is never written.
 
 ```json
 { "type": "sketchSolveRequest" }
+{ "type": "sketchTrimExtendRequest", "action": "trim", "targetOp": 0, "cutterOps": [1], "end": "start" }
 ```
 
 ### `qualityGateRequest` / `qualityGateResult` / `qualityGateError`

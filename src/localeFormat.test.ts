@@ -6,6 +6,8 @@ import {
   formatGroupedNumber,
   getDisplayLocale,
   normalizeDisplayLocale,
+  pluralCategory,
+  selectPlural,
   setDisplayLocale,
 } from "./localeFormat";
 
@@ -43,5 +45,26 @@ describe("localeFormat", () => {
     expect(formatFixedNumber(0.412, 3)).toBe("0,412");
     expect(formatGroupedNumber(51200, "en-US")).toBe("51,200");
     expect(formatDisplayNumber(1234.5, "fr-FR")).toBe("1\u202f234,5");
+  });
+
+  it("selects CLDR plural categories through Intl.PluralRules (zero counts follow locale rules)", () => {
+    expect(pluralCategory(1, "en-US")).toBe("one");
+    expect(pluralCategory(0, "en-US")).toBe("other");
+    expect(pluralCategory(2, "es")).toBe("other");
+    expect(selectPlural(1, { one: "op", other: "ops" }, "en-US")).toBe("op");
+    expect(selectPlural(2, { one: "op", other: "ops" }, "en-US")).toBe("ops");
+    expect(selectPlural(1, { one: "operación", other: "operaciones" }, "es")).toBe("operación");
+    // French treats 0 as singular — the reason this goes through Intl, not `n === 1`.
+    expect(pluralCategory(0, "fr-FR")).toBe("one");
+    expect(selectPlural(0, { one: "un", other: "autres" }, "fr-FR")).toBe("un");
+    expect(selectPlural(3, { one: "a", other: "b" }, "not-a-locale")).toBe("b");
+  });
+
+  it("follows the active locale when no explicit locale is passed", () => {
+    expect(selectPlural(0, { one: "un", other: "autres" }, "fr")).toBe("un");
+    setDisplayLocale("en-US");
+    expect(pluralCategory(1)).toBe("one");
+    setDisplayLocale("fr");
+    expect(pluralCategory(0)).toBe("one");
   });
 });
