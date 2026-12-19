@@ -5316,6 +5316,28 @@ try {
     const html = previewRead.contents?.[0]?.text ?? "";
     assert(previewRead.contents?.[0]?.mimeType === "text/html" && html.includes('id="preview-data"') && html.includes("drawElements"), `resources/read returns the self-contained HTML page (${html.length} chars, mime ${previewRead.contents?.[0]?.mimeType})`);
     assert(!/https?:\/\//.test(html), "the preview page makes no network requests");
+
+    // Mesh sources preview their own triangles too: a native STL and a meshio-only VTK
+    // (converted to its STL boundary) both produce the same self-contained page, with no
+    // B-rep tessellation block.
+    for (const [label, meshPath, expectedTriangles] of [
+      ["STL", path.join(ROOT, "examples", "STL", "cube.stl"), 12],
+      ["VTK (meshio boundary)", path.join(ROOT, "examples", "VTK", "cube.vtk"), null],
+    ]) {
+      const meshPreviewRaw = await request("tools/call", { name: "show_preview", arguments: { path: meshPath } });
+      assert(!meshPreviewRaw.isError, `show_preview succeeds on the ${label} source (got ${JSON.stringify(meshPreviewRaw.content?.[0]?.text ?? meshPreviewRaw).slice(0, 160)})`);
+      const meshPreview = JSON.parse(meshPreviewRaw.content?.[0]?.text ?? "{}");
+      assert(
+        meshPreview.supported === true && meshPreview.mode === "resource" && typeof meshPreview.resourceUri === "string" &&
+          meshPreview.tessellation === undefined && meshPreview._mcpMeta === undefined &&
+          (expectedTriangles === null ? meshPreview.triangleCount > 0 : meshPreview.triangleCount === expectedTriangles),
+        `show_preview renders the ${label} source's own triangles as a resource page (got ${JSON.stringify({ supported: meshPreview.supported, mode: meshPreview.mode, tris: meshPreview.triangleCount, tess: meshPreview.tessellation })})`
+      );
+      assert(meshPreviewRaw._meta?.["ui/resourceUri"] === meshPreview.resourceUri, `the ${label} preview links its resourceUri in _meta`);
+      const meshRead = await request("resources/read", { uri: meshPreview.resourceUri });
+      const meshHtml = meshRead.contents?.[0]?.text ?? "";
+      assert(meshRead.contents?.[0]?.mimeType === "text/html" && meshHtml.includes('id="preview-data"') && !/https?:\/\//.test(meshHtml), `the ${label} preview page is self-contained HTML with no network requests`);
+    }
   }
 
   // Tier 0 Phase 1 — the `bakedThrough` watermark end to end through the real

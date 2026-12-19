@@ -592,7 +592,7 @@ export function describeCapabilities() {
       "Tools report facts (numbers, images, structured warnings) — you render the verdict, not the tool.",
       "A tool/network failure or a `supported: false` response is need-more-info, never a silent pass or fail.",
       "render_snapshot's images (and compare_models' optional includeSnapshots ones) are diagnostic, not authoritative — convert a visual concern into an inspect/measure check before treating anything as validated.",
-      "show_preview builds a self-contained MCP App resource page (ui://cad-preview/preview/{id}, linked via _meta['ui/resourceUri']) from B-rep sources only in this slice; its 2 MB / 200,000-triangle ceiling falls back to render_snapshot PNGs (which need Playwright) with a warning.",
+      "show_preview builds a self-contained MCP App resource page (ui://cad-preview/preview/{id}, linked via _meta['ui/resourceUri']) from B-rep sources (tessellated at tessellationQuality) and host-readable mesh-format sources (pending edits baked, own triangles previewed, tessellationQuality ignored with a warning); its 2 MB / 200,000-triangle ceiling falls back to render_snapshot PNGs (which need Playwright for B-rep sources) with a warning.",
       "rebuild_brep_from_surface writes a NEW AP214 STEP from the edited B-rep via fine tessellation -> fTetWild -> fitCad; the result is valid-checked but mostly faceted triangles / freeform B-splines (fTetWild destroys the source face boundaries), never an analytic repair, and the source is untouched.",
       "check_draft reports draft angle per wall against a pull direction, walls below your minDraftDeg, walls tilted away from the pull (one-sided) and SAMPLED undercut shadowing, naming faces; cap faces perpendicular to the pull are parting faces, not findings. It states no pass/fail and does not add draft (the `draft` op does).",
       "check_printability reports measured numbers per orientation and per body — overhang area, plate contact, a support-volume UPPER BOUND, SAMPLED wall thickness (an estimate at the stated resolution, never a minimum certificate), plate fit — and lists every rule it cannot measure under `notChecked` with checked:false: an unmeasured rule is not a passed rule. A process or plate only adds counts to compare against; each bundled row names its source and is a starting point, not a standard.",
@@ -3139,8 +3139,17 @@ export async function renderSnapshotTool(
  * host with MCP Apps support opens inline. Offered BESIDE `render_snapshot`:
  * when the page exceeds `maxPageBytes` (default 2 MB) or the model has more
  * than PREVIEW_MAX_TRIANGLES triangles, it falls back to `render_snapshot`'s
- * PNGs with a warning. B-rep sources only in this slice; mesh sources get
- * `supported:false` naming `render_snapshot`.
+ * PNGs with a warning.
+ *
+ * B-rep sources go through `loadBRep` (tessellated at `tessellationQuality`).
+ * Mesh-format sources (STL/OBJ/PLY/glTF, the host three.js-loader formats,
+ * meshio++ sources and 3MF) resolve through the shared `resolveSurfaceStl`
+ * path — pending mesh edit ops are baked first, and a meshio-only source's
+ * extracted boundary is previewed — then the STL's own triangles are
+ * quantised directly; `tessellationQuality` is B-rep-only and warns when
+ * passed for a mesh source. The over-ceiling PNG fallback still needs
+ * `render_snapshot` (for mesh sources it is available for stl/obj/ply/gltf
+ * only; other sources report `supported:false` when the fallback is needed).
  */
 export async function showPreviewTool(
   ctx: ToolContext,
@@ -3162,33 +3171,56 @@ export async function showPreviewTool(
 }> {
   const modelPath = params.path;
   const route = requireRoute(modelPath);
-  if (route.strategy !== "occt") {
-    return {
-      supported: false,
-      warnings: [
-        `${route.format} is not a B-rep source: show_preview's inline MCP App page currently renders B-rep sources only — use render_snapshot for mesh sources.`,
-      ],
-    };
-  }
   if (params.maxPageBytes !== undefined && !(typeof params.maxPageBytes === "number" && Number.isFinite(params.maxPageBytes) && params.maxPageBytes >= 1024)) {
     throw new Error(`maxPageBytes must be a finite number >= 1024 (got ${String(params.maxPageBytes)}).`);
   }
   const maxPageBytes = params.maxPageBytes ?? DEFAULT_PREVIEW_MAX_PAGE_BYTES;
   const warnings: string[] = [];
-  const qualityOverride = resolveSnapshotQuality(params.tessellationQuality, warnings);
-  const quality: TessellationQuality = qualityOverride ?? DEFAULT_TESSELLATION_QUALITY;
-  const { ops } = await readEditsResolved(modelPath);
-  if (ops.length > 0) warnings.push(`${modelPath}: pending edit ops are replayed (${ops.length}) before the preview is built.`);
-  const src = await readOcctSource(ctx, modelPath, route, warnings);
-  if (!src.ok) return { supported: false, warnings: [...warnings, src.reason] };
-  const result = await ctx.pipeline.loadBRep(
-    ctx.extensionPath,
-    src.bytes,
-    src.format as BRepFormat,
-    ops,
-    tessellationParamsFor(quality)
-  );
-  const mesh = flattenPreviewGroups(result.groups);
+  let mesh: { positions: Float32Array; indices: Uint32Array };
+  let fromMesh = false;
+  let quality: TessellationQuality = DEFAULT_TESSELLATION_QUALITY;
+
+  if (route.strategy === "occt") {
+    const qualityOverride = resolveSnapshotQuality(params.tessellationQuality, warnings);
+    quality = qualityOverride ?? DEFAULT_TESSELLATION_QUALITY;
+    const { ops } = await readEditsResolved(modelPath);
+    if (ops.length > 0) warnings.push(`${modelPath}: pending edit ops are replayed (${ops.length}) before the preview is built.`);
+    const src = await readOcctSource(ctx, modelPath, route, warnings);
+    if (!src.ok) return { supported: false, warnings: [...warnings, src.reason] };
+    const result = await ctx.pipeline.loadBRep(
+      ctx.extensionPath,
+      src.bytes,
+      src.format as BRepFormat,
+      ops,
+      tessellationParamsFor(quality)
+    );
+    mesh = flattenPreviewGroups(result.groups);
+  } else if (isMeshSourceRoute(route)) {
+    fromMesh = true;
+    if (params.tessellationQuality !== undefined) {
+      resolveSnapshotQuality(params.tessellationQuality, warnings);
+      warnings.push("tessellationQuality applies to B-rep tessellation only; the mesh source's own triangles are previewed unchanged.");
+    }
+    const src = await resolveSurfaceStl(ctx, modelPath, "show_preview", warnings);
+    if ("unsupported" in src) return { supported: false, warnings: [...warnings, src.unsupported] };
+    const positions = parseStlForBudget(src.stl);
+    const triangleCount = Math.floor(positions.length / 9);
+    if (triangleCount === 0) {
+      return { supported: false, warnings: [...warnings, "the mesh source has no triangles to preview."] };
+    }
+    const vertexCount = Math.floor(positions.length / 3);
+    const indices = new Uint32Array(vertexCount);
+    for (let i = 0; i < vertexCount; i++) indices[i] = i;
+    mesh = { positions, indices };
+  } else {
+    return {
+      supported: false,
+      warnings: [
+        `${route.format} is not a previewable source: show_preview renders B-rep sources and host-readable mesh-format sources (STL/OBJ/PLY/glTF, the three.js-loader mesh formats, meshio++ and 3MF).`,
+      ],
+    };
+  }
+
   const triangleCount = Math.floor(mesh.indices.length / 3);
   if (triangleCount === 0) {
     return { supported: false, warnings: [...warnings, "the model has no triangles to preview."] };
@@ -3236,12 +3268,16 @@ export async function showPreviewTool(
     triangleCount: page.triangleCount,
     vertexCount: page.vertexCount,
     quantStep: page.quantStep,
-    tessellation: {
-      quality,
-      linearDeflection: deflected.linearDeflection,
-      angularDeflectionRad: deflected.angularDeflectionRad,
-      triangleCount: page.triangleCount,
-    },
+    ...(fromMesh
+      ? {}
+      : {
+          tessellation: {
+            quality,
+            linearDeflection: deflected.linearDeflection,
+            angularDeflectionRad: deflected.angularDeflectionRad,
+            triangleCount: page.triangleCount,
+          },
+        }),
     warnings,
     note:
       "Interactive inline preview: the returned resourceUri is a self-contained MCP App HTML page (u16-quantised positions + indices, hand-written WebGL); drag orbits, wheel zooms, double-click resets. Hosts without MCP Apps UI support can ignore it and call render_snapshot for static PNGs. Quantisation step is reported as quantStep (mm along the largest bbox axis); this is a preview, not a measurement — use inspect/measure/measure_exact for exact facts.",

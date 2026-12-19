@@ -1503,12 +1503,22 @@ describe("show_preview", () => {
     expect(result.warnings.some((w) => /PNG images instead/.test(w))).toBe(true);
   });
 
-  it("rejects a bad maxPageBytes, declines meshes, and returns supported:false if fallback render is unavailable", async () => {
+  it("previews a mesh source's own triangles, rejects a bad maxPageBytes, and returns supported:false if fallback render is unavailable", async () => {
     const c = ctx();
     await expect(showPreviewTool(c, { path: stpModel, maxPageBytes: 10 })).rejects.toThrow(/maxPageBytes/);
-    const mesh = await showPreviewTool(c, { path: stlModel });
-    expect(mesh.supported).toBe(false);
-    expect(mesh.warnings[0]).toMatch(/render_snapshot/);
+    // OBJ (a native mesh-parser format) resolves through parseToWeldedMesh -> STL; its 12 cube
+    // triangles become the resource page directly, with no B-rep tessellation block.
+    const mesh = await showPreviewTool(c, { path: objModel, tessellationQuality: "fine" });
+    expect(mesh.supported).toBe(true);
+    expect(mesh.mode).toBe("resource");
+    expect(mesh.triangleCount).toBe(12);
+    expect(mesh.tessellation).toBeUndefined();
+    expect(mesh.warnings.join(" ")).toMatch(/tessellationQuality applies to B-rep tessellation only/);
+    expect(c.pipeline.loadBRep).not.toHaveBeenCalled();
+    // An empty STL has no triangles to preview, with an honest supported:false.
+    const empty = await showPreviewTool(c, { path: stlModel });
+    expect(empty.supported).toBe(false);
+    expect(empty.warnings.join(" ")).toMatch(/no triangles to preview/);
     const c2 = ctx(fakePipeline({ renderSnapshot: vi.fn(async () => ({ supported: false, reason: "no browser", images: [] })) }));
     const fallback = await showPreviewTool(c2, { path: stpModel, maxPageBytes: 1024 });
     expect(fallback.supported).toBe(false);
