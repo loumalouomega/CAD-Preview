@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 
 ## [Unreleased]
 
+## [4.3.0] - 2026-12-19
+
 ### Added
 
 - **Named-pose storage (roadmap 6.2).** `<model>.parts.json` gains an additive top-level `poses` list (`{name, pose, partIds?}`), omitted when empty so existing sidecars stay byte-identical; `src/partsSidecar.ts` parses it tolerantly and both `partsStore.ts` and `mcpSidecars.ts` preserve stored poses when a Part write omits them. New revision-guarded MCP tools `set_named_pose` and `delete_named_pose` (132 tools) upsert/delete by name; each pose key resolves to the current Part's stable id (`partIds`) so a rename keeps the pose. `get_state` reports `namedPoses`, and `check_interference`/`check_interference_all` accept `namedPose` XOR `pose`; a deleted mapped id is skipped with a warning rather than guessed onto a same-named Part. Unit tests (`poseTransforms.test.ts`, `partsSidecar.test.ts`, `mcpSidecars.test.ts`, `mcpTools.test.ts`) and `mcp:smoke` pin set → rename → clear → delete plus the pose/namedPose refusal. The viewer pose picker and joint definitions remain open (roadmap).
@@ -1385,7 +1387,8 @@ This release republishes v1.9.0's full changelog (below) unchanged; v1.9.0 itsel
 
 - Initial release: read-only 3D preview for CAD and mesh files (STEP, IGES, BREP, STL, OBJ, PLY, glTF) inside a VS Code custom editor, using OpenCascade.js (OCCT WASM) in the extension host for B-rep formats and Three.js in the webview for rendering.
 
-[Unreleased]: https://github.com/loumalouomega/CAD-Preview/compare/v4.2.0...HEAD
+[Unreleased]: https://github.com/loumalouomega/CAD-Preview/compare/v4.3.0...HEAD
+[4.3.0]: https://github.com/loumalouomega/CAD-Preview/compare/v4.2.0...v4.3.0
 [4.2.0]: https://github.com/loumalouomega/CAD-Preview/compare/v4.1.1...v4.2.0
 [4.1.1]: https://github.com/loumalouomega/CAD-Preview/compare/v4.1.0...v4.1.1
 [4.1.0]: https://github.com/loumalouomega/CAD-Preview/compare/v4.0.0...v4.1.0
