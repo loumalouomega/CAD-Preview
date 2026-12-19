@@ -10049,6 +10049,30 @@ try {
     await callWithCleanRetry("apply_edit_ops", { path: layeredModel, ops: [{ op: "addBox", center: [100, 0, 0], size: [1, 1, 1] }] }, resetLayered);
     await call("load_model", { path: layeredModel });
     assert(((await call("get_state", { path: layeredModel })).parts ?? []).length === 0, "an edited document creates no layer Parts");
+
+    // examples/STP/placed-assembly.stp is authored by
+    // scripts/probe/examples/occt-placed-assembly.ts: a nested assembly where
+    // Steel/Structure box A is placed x=30 inside a subassembly shifted z=100,
+    // and Aluminium/Panels box B sits at the origin. The placed component's
+    // Parts correlate at its real position (placement-aware traversal).
+    const placedModel = path.join(dir, "placed.stp");
+    const resetPlaced = () => {
+      fs.copyFileSync(path.join(ROOT, "examples", "STP", "placed-assembly.stp"), placedModel);
+      for (const ext of [".edits.json", ".parts.json", ".mesh.json"]) fs.rmSync(`${placedModel}${ext}`, { force: true });
+    };
+    resetPlaced();
+    const loadedPlaced = await callWithCleanRetry("load_model", { path: placedModel }, resetPlaced);
+    assert((loadedPlaced.warnings ?? []).some((w) => /Created 2 Part\(s\) from STEP layers\/materials/.test(w)), `placed assembly load reports the created Parts (got ${JSON.stringify(loadedPlaced.warnings)})`);
+    const placedParts = (await call("get_state", { path: placedModel })).parts ?? [];
+    const placedStructure = placedParts.find((p) => p.name === "Structure");
+    const placedPanels = placedParts.find((p) => p.name === "Panels");
+    assert(
+      placedParts.length === 2 && placedStructure?.volumes?.join(",") === "solid-0" && Math.abs(placedStructure.density - 7.85) < 1e-9 &&
+        placedPanels?.volumes?.join(",") === "solid-1" && Math.abs(placedPanels.density - 2.7) < 1e-9,
+      `placed assembly creates Structure(solid-0, 7.85) and Panels(solid-1, 2.7) (got ${JSON.stringify(placedParts.map((p) => ({ n: p.name, v: p.volumes, d: p.density })))})`
+    );
+    const placedA = await call("get_mass_properties", { path: placedModel, entityId: "solid-0" });
+    assert(Math.abs(placedA.volume - 6000) < 1e-3, `placed Assembly solid-0 has volume 6000 (got ${placedA.volume})`);
   }
 
   // --- STEP PMI facts (roadmap "Read PMI, layers, materials and colours
