@@ -6,8 +6,9 @@ import { TOOLBAR_ICONS } from "../toolbarIcons";
 import { MESH_EXPORT_FORMATS, type MeshExportFormatId } from "../meshExportFormats";
 import { DISPLAY_UNITS, UNIT_LABELS, type DisplayUnit } from "../lengthUnits";
 import type { Part, MeshPresetSummary } from "../protocol";
-import { PHYSICS_SIZE_LEVELS, physicsSizeForMaxExtent, type PhysicsSizeLevel } from "../physicsSizeLadder";
+import { PHYSICS_SIZE_LEVELS, acousticSizeForFrequency, physicsSizeForMaxExtent, type PhysicsSizeLevel } from "../physicsSizeLadder";
 import { formatRefinementRegions, parseRefinementRegionText } from "../refinementRegionText";
+import { formatDisplayNumber, formatFixedNumber } from "../localeFormat";
 import { formatRegionLabel } from "./refinementRegionGizmos";
 import { estimateMeshBudget, budgetWarning, formatBytes, formatCount, formatCountRange, REGION_WARN_ELEMENTS, REGION_WARN_SHARE, type RegionBudgetEstimate } from "../meshBudget";
 import { MESHIO_OP_IDS, MESHIO_OP_LABELS, type MeshioOpId, type MeshioOpSpec } from "../meshioOps";
@@ -168,6 +169,10 @@ export interface MeshingPanelCallbacks {
    * file, reads its scalar point_data through meshio++ and answers
    * `sizeMapFileResult`; the panel shows the resolved provenance/status. */
   onPickSizeMap?: () => void;
+  /** FE Mesh panel's "Manifest…" button: the host opens a
+   * handoff JSON written by VSCode-MDPA-Preview and answers
+   * `recommendedSizeResult`; the panel shows the recommendation and an Apply. */
+  onPickRecommendedSize?: () => void;
 }
 
 /** Curated, well-known GMSH 2D algorithm ids (`Mesh.Algorithm`) — not exhaustive. */
@@ -248,7 +253,14 @@ export class MeshingPanel {
   private readonly budgetInput: HTMLInputElement;
   private readonly growthRateInput: HTMLInputElement;
   private readonly curvatureElementsInput: HTMLInputElement;
+  private readonly narrowRegionCellsInput: HTMLInputElement;
   private readonly physicsSizeSelect: HTMLSelectElement;
+  private readonly recommendedNote: HTMLElement;
+  private readonly recommendedApply: HTMLButtonElement;
+  private recommendedValue: number | null = null;
+  private readonly acousticSpeedInput: HTMLInputElement;
+  private readonly acousticFreqInput: HTMLInputElement;
+  private readonly acousticNote: HTMLElement;
   private readonly mdpaRanksInput: HTMLInputElement;
   private readonly mdpaMethodSelect: HTMLSelectElement;
   private readonly regionsInput: HTMLTextAreaElement;
@@ -505,6 +517,107 @@ export class MeshingPanel {
     physicsRow.appendChild(physicsSelect);
     sizeSection.appendChild(physicsRow);
     this.physicsSizeSelect = physicsSelect;
+
+    // Recommended-size channel for the sibling problemtype: VSCode-MDPA-Preview
+    // merges recommendedElementSize + recommendedSizeRule into the handoff
+    // manifest; the host reads the picked file and answers with native mm.
+    const recommendedRow = document.createElement("div");
+    recommendedRow.id = "meshing-recommended-row";
+    recommendedRow.className = "meshing-size-map-row";
+    const recommendedLabel = document.createElement("span");
+    recommendedLabel.className = "meshing-label";
+    recommendedLabel.textContent = "Recommended";
+    recommendedLabel.title =
+      "Read recommendedElementSize / recommendedSizeRule from a VSCode-MDPA-Preview handoff manifest (via the host file dialog), convert it to native mm with the manifest's unit scaleFactor, and offer Apply to Size max.";
+    recommendedRow.appendChild(recommendedLabel);
+    const recommendedControls = document.createElement("div");
+    recommendedControls.className = "meshing-size-map-controls";
+    const recommendedPick = document.createElement("button");
+    recommendedPick.id = "meshing-recommended-pick";
+    recommendedPick.type = "button";
+    recommendedPick.className = "meshing-reset";
+    recommendedPick.textContent = "Manifest…";
+    recommendedPick.title = recommendedLabel.title;
+    recommendedPick.addEventListener("click", () => this.cb.onPickRecommendedSize?.());
+    this.recommendedApply = document.createElement("button");
+    this.recommendedApply.id = "meshing-recommended-apply";
+    this.recommendedApply.type = "button";
+    this.recommendedApply.className = "meshing-reset";
+    this.recommendedApply.textContent = "Use size";
+    this.recommendedApply.hidden = true;
+    this.recommendedApply.title = "Set Size max to the recommended element size (never generates)";
+    this.recommendedApply.addEventListener("click", () => {
+      if (this.recommendedValue === null) return;
+      const value = this.recommendedValue;
+      this.commitSizeMax(value);
+      this.setRecommendedSize(null);
+      this.recommendedNote.textContent = `Applied recommended size ${Number(value.toPrecision(4))} mm to Size max — not generated yet.`;
+    });
+    recommendedControls.append(recommendedPick, this.recommendedApply);
+    recommendedRow.appendChild(recommendedControls);
+    this.recommendedNote = document.createElement("div");
+    this.recommendedNote.id = "meshing-recommended-status";
+    this.recommendedNote.className = "meshing-size-map-status";
+    this.recommendedNote.textContent = "Optional: read a VSCode-MDPA-Preview handoff's recommendedElementSize.";
+    recommendedRow.appendChild(this.recommendedNote);
+    sizeSection.appendChild(recommendedRow);
+
+    // Acoustic wavelength preset: h <= c / (5 f_max); c in m/s UI, converted to
+    // mm/s so the resulting Size max is in the model's native mm.
+    const acousticRow = document.createElement("div");
+    acousticRow.id = "meshing-acoustic-row";
+    acousticRow.className = "meshing-size-map-row";
+    const acousticLabel = document.createElement("span");
+    acousticLabel.className = "meshing-label";
+    acousticLabel.textContent = "Acoustic size";
+    acousticLabel.title =
+      "Wave-resolution rule h = c / (5·f_max) (at least 5 elements per wavelength). c is in m/s, f_max in Hz; the result is shown and applied in mm. Sets Size max only — never generates.";
+    acousticRow.appendChild(acousticLabel);
+    const acousticControls = document.createElement("div");
+    acousticControls.className = "meshing-size-map-controls";
+    const acousticSpeed = document.createElement("input");
+    acousticSpeed.id = "meshing-acoustic-speed";
+    acousticSpeed.type = "text";
+    acousticSpeed.inputMode = "decimal";
+    acousticSpeed.className = "meshing-num";
+    acousticSpeed.placeholder = "c m/s";
+    acousticSpeed.title = "Wave speed in m/s (e.g. 343 for air, 1500 for water)";
+    acousticSpeed.value = "343";
+    const acousticFreq = document.createElement("input");
+    acousticFreq.id = "meshing-acoustic-freq";
+    acousticFreq.type = "text";
+    acousticFreq.inputMode = "decimal";
+    acousticFreq.className = "meshing-num";
+    acousticFreq.placeholder = "f max Hz";
+    acousticFreq.title = "Highest solved frequency in Hz";
+    const acousticApply = document.createElement("button");
+    acousticApply.id = "meshing-acoustic-apply";
+    acousticApply.type = "button";
+    acousticApply.className = "meshing-reset";
+    acousticApply.textContent = "Apply size";
+    acousticApply.title = "Compute h = c / (5·f_max) and set Size max (never generates)";
+    acousticControls.append(acousticSpeed, acousticFreq, acousticApply);
+    acousticRow.appendChild(acousticControls);
+    this.acousticSpeedInput = acousticSpeed;
+    this.acousticFreqInput = acousticFreq;
+    this.acousticNote = document.createElement("div");
+    this.acousticNote.id = "meshing-acoustic-status";
+    this.acousticNote.className = "meshing-size-map-status";
+    acousticRow.appendChild(this.acousticNote);
+    acousticApply.addEventListener("click", () => {
+      const speed = Number(this.acousticSpeedInput.value);
+      const freq = Number(this.acousticFreqInput.value);
+      if (!(Number.isFinite(speed) && speed > 0) || !(Number.isFinite(freq) && freq > 0)) {
+        this.acousticNote.classList.add("meshing-status-error");
+        this.acousticNote.textContent = "Enter a wave speed > 0 (m/s) and a max frequency > 0 (Hz).";
+        return;
+      }
+      const size = acousticSizeForFrequency(speed * 1000, freq);
+      this.commitSizeMax(size);
+      this.acousticNote.classList.remove("meshing-status-error");
+      this.acousticNote.textContent = `Applied ${Number(size.toPrecision(4))} mm = c / (5·f_max) at c = ${speed} m/s, f_max = ${freq} Hz to Size max — not generated yet.`;
+    });
+    sizeSection.appendChild(acousticRow);
 
     const sliderRow = document.createElement("div");
     sliderRow.className = "meshing-slider-row";
@@ -823,6 +936,20 @@ export class MeshingPanel {
       const raw = this.curvatureElementsInput.value.trim();
       const v = raw === "" ? undefined : Number(raw);
       cb.onOptionsChange({ curvatureElements: v !== undefined && Number.isInteger(v) && v >= 1 && v <= 10000 ? v : undefined });
+    });
+
+    this.narrowRegionCellsInput = this.numberField(form, "Narrow-region cells", 0);
+    this.narrowRegionCellsInput.id = "meshing-narrow-region-cells";
+    this.narrowRegionCellsInput.value = "";
+    this.narrowRegionCellsInput.placeholder = "off";
+    this.narrowRegionCellsInput.step = "1";
+    this.narrowRegionCellsInput.min = "1";
+    this.narrowRegionCellsInput.title =
+      "Gmsh passage sizing: for every annular or facing-plane passage analyze_passages finds, add Constant fields of width / cells on both faces (1–100; blank = off). B-rep Gmsh engine only.";
+    this.narrowRegionCellsInput.addEventListener("change", () => {
+      const raw = this.narrowRegionCellsInput.value.trim();
+      const v = raw === "" ? undefined : Number(raw);
+      cb.onOptionsChange({ narrowRegionCells: v !== undefined && Number.isInteger(v) && v >= 1 && v <= 100 ? v : undefined });
     });
 
     this.stlAngleInput = this.numberField(form, "STL angle (°)", 40);
@@ -1873,6 +2000,7 @@ export class MeshingPanel {
     this.budgetInput.value = options.budgetElements ? String(options.budgetElements) : "";
     this.growthRateInput.value = options.growthRate ? String(options.growthRate) : "";
     this.curvatureElementsInput.value = options.curvatureElements ? String(options.curvatureElements) : "";
+    this.narrowRegionCellsInput.value = options.narrowRegionCells ? String(options.narrowRegionCells) : "";
     this.mdpaRanksInput.value = options.mdpaRanks ? String(options.mdpaRanks) : "";
     this.mdpaMethodSelect.value = options.mdpaPartitionMethod ?? "auto";
     this.regionsNoteIsParseError = false;
@@ -1953,6 +2081,7 @@ export class MeshingPanel {
     this.optimizeSelect.disabled = notGmsh;
     this.stlAngleInput.disabled = notGmsh;
     this.curvatureElementsInput.disabled = notGmsh;
+    this.narrowRegionCellsInput.disabled = notGmsh;
     this.conformalCheckbox.disabled = notGmsh || this.sourceKind === "mesh";
     this.ftetwildEpsRelInput.disabled = !ftetwild;
     this.ftetwildManifoldSurfaceCheckbox.disabled = !ftetwild;
@@ -2509,7 +2638,7 @@ export class MeshingPanel {
     lines.push(...warnings);
     this.renderSweepStatus(lines.join(" "), false);
     const fmt = (n: number | null, digits = 0): string =>
-      n === null ? "—" : digits > 0 ? n.toFixed(digits) : n.toLocaleString("en-US");
+      n === null ? "—" : digits > 0 ? formatFixedNumber(n, digits) : formatDisplayNumber(n);
     const table = document.createElement("table");
     table.className = "meshing-sweep-rows";
     const head = document.createElement("tr");
@@ -3021,6 +3150,31 @@ export class MeshingPanel {
    * is a single opaque call with no fractional progress to report.
    */
   /** Host is reading a picked size-map file (button busy text). */
+  /** Shows the recommendation parsed from a handoff manifest (null = reset to the hint). */
+  setRecommendedSize(
+    info: { value: number; rawValue: number; rule: string; source?: string; path: string } | null,
+    error?: string
+  ): void {
+    this.recommendedValue = info?.value ?? null;
+    this.recommendedApply.hidden = true;
+    this.recommendedNote.classList.remove("meshing-status-error");
+    if (error) {
+      this.recommendedNote.classList.add("meshing-status-error");
+      this.recommendedNote.textContent = `Recommended size: ${error}`;
+      this.recommendedNote.title = "";
+      return;
+    }
+    if (!info) {
+      this.recommendedNote.textContent = "Optional: read a VSCode-MDPA-Preview handoff's recommendedElementSize.";
+      this.recommendedNote.title = "";
+      return;
+    }
+    const converted = Math.abs(info.rawValue - info.value) > 1e-12 ? ` (manifest ${Number(info.rawValue.toPrecision(4))} → mm via unit scale)` : "";
+    this.recommendedNote.textContent = `Recommended: ${Number(info.value.toPrecision(4))} mm — rule ${info.rule}${converted}`;
+    this.recommendedNote.title = info.path + (info.source ? ` · source ${info.source}` : "");
+    this.recommendedApply.hidden = false;
+  }
+
   setSizeMapBusy(busy: boolean): void {
     this.sizeMapBusy = busy;
     if (!busy) this.sizeMapError = null;

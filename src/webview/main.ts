@@ -96,6 +96,7 @@ import { targetSizeForPreset } from "./meshSizeHeuristics";
 import { SIZE_MAX_SENTINEL } from "../meshOptions";
 import type { MeshSizePreset } from "../viewerDefaults";
 import { DEFAULT_TESSELLATION_QUALITY, normalizeTessellationQuality, type TessellationQuality } from "../tessellationQuality";
+import { setDisplayLocale } from "../localeFormat";
 import type { SketchOpEntities } from "../protocol";
 import { applyEditsMesh } from "./meshEdits";
 import { initManifoldBrowser } from "./manifoldBrowser";
@@ -2348,6 +2349,7 @@ const meshingModel = new MeshingModel(() => {
 let activeMeshingRequestId: string | null = null;
 let remeshRequestId: string | null = null;
 let sizeMapRequestId: string | null = null;
+let recommendedSizeRequestId: string | null = null;
 
 /** Snapshot of the displayed model as base64 STL, for mesh-source documents only. */
 async function currentStlIfMeshSource(): Promise<string | undefined> {
@@ -2470,6 +2472,12 @@ const meshingPanel = new MeshingPanel(document.getElementById("meshing-panel")!,
     post({ type: "sizeMapFileRequest", requestId, sizeMin: options.sizeMin, sizeMax: options.sizeMax });
   },
   onPresetDelete: (name) => post({ type: "meshPresetDelete", name }),
+  onPickRecommendedSize: () => {
+    const requestId = `${Date.now()}-${Math.random()}`;
+    recommendedSizeRequestId = requestId;
+    meshingPanel.setRecommendedSize(null);
+    post({ type: "recommendedSizeRequest", requestId });
+  },
   onCrinkleToggle: (checked) => {
     crinkleEnabled = checked;
     refreshCrinkle();
@@ -2773,13 +2781,17 @@ function setDockText(id: string, text: string): void {
 
 /** Entity counts for a B-rep document; `null` for a mesh source, which has no
  * `geometry` message to count and whose face count would be facet-split anyway. */
+let lastDockEntityCounts: EntityCounts | null = null;
 function renderDockEntityCounts(counts: EntityCounts | null): void {
+  lastDockEntityCounts = counts;
   setDockText("vc-count-entities", counts ? formatEntityCounts(counts) : "");
 }
 
 /** FE-mesh stats; `null` hides the span. Called with `null` from every place that
  * replaces the model (the overlay is disposed with it) and from the panel's Clear. */
+let lastDockMeshStats: MeshStats | null = null;
 function renderDockMeshStats(stats: MeshStats | null): void {
+  lastDockMeshStats = stats;
   const el = document.getElementById("vc-count-mesh");
   if (!el) return;
   el.textContent = stats ? formatMeshStats(stats) : "";
@@ -8604,6 +8616,24 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
       syncRefinementRegionOverlay();
       break;
 
+    case "recommendedSizeResult": {
+      if (msg.requestId !== recommendedSizeRequestId) break; // stale/dismissed answer
+      recommendedSizeRequestId = null;
+      if (!msg.ok) {
+        if (msg.cancelled) meshingPanel.setRecommendedSize(null);
+        else meshingPanel.setRecommendedSize(null, msg.message);
+        break;
+      }
+      meshingPanel.setRecommendedSize({
+        value: msg.value,
+        rawValue: msg.rawValue,
+        rule: msg.rule,
+        ...(msg.source ? { source: msg.source } : {}),
+        path: msg.path,
+      });
+      break;
+    }
+
     case "sizeMapFileResult": {
       if (msg.requestId !== sizeMapRequestId) break; // stale/dismissed answer
       sizeMapRequestId = null;
@@ -8670,6 +8700,12 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
       commandPalette.setKeymap(msg.keymap);
       ribbonDefaultHidden = msg.ribbon === false;
       if (!ribbonHiddenExplicit) ribbon?.setState({ hidden: ribbonDefaultHidden });
+      // Display locale first, then re-render any dock text already written in
+      // the default en-US before this message arrived (messages have no fixed order).
+      setDisplayLocale(msg.uiLocale);
+      renderDockEntityCounts(lastDockEntityCounts);
+      renderDockMeshStats(lastDockMeshStats);
+      renderDockCursor();
       viewer.applyDefaults(msg);
       document.getElementById("grid")?.setAttribute("aria-checked", String(viewer.isGridVisible()));
       refreshBrowser();

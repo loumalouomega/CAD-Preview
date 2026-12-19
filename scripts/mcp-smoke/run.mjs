@@ -375,8 +375,8 @@ try {
   assert(capsText.length > 100, "resources/read cad-preview://capabilities returns JSON text");
 
   const tools = (await request("tools/list", {})).tools.map((t) => t.name);
-  assert(tools.length === 128, `tools/list exposes 128 tools (got ${tools.length}: ${tools.join(", ")})`);
-  for (const t of ["select_entities", "check_draft", "check_printability", "list_workspace_models", "check_interference_all", "find_interfaces", "generate_bom", "generate_hole_table", "find_small_features", "add_text", "render_ops_prefix", "check_tolerance", "inspect_meshio_fields", "pin_annotation", "import_svg", "save_mesh_preset", "list_mesh_presets", "apply_mesh_preset", "compare_mesh_refinement", "export_tessellated_stl", "estimate_mesh_budget", "analyze_passages", "measure_mesh_deviation", "save_sheet_template", "list_sheet_templates", "batch_export", "check_handoff_manifest", "generate_prep_report", "job_status", "job_cancel", "check_brep_health", "list_scad_parameters", "convert_scad", "list_layers", "set_layer", "assign_layer", "segment_mesh_surface", "fit_mesh_to_cad", "mesh_cad_surface", "check_mesh_conformity", "find_mesh_intersections", "measure_mesh_thickness", "select_mesh_region", "analyze_surface_geometry", "mesh_adjacency", "register_meshes", "measure_mesh", "analyze_deviation", "register_landmarks", "find_symmetry_plane", "auto_align_scan", "mesh_sections", "mesh_silhouette", "fit_mesh_curves", "clip_mesh", "offset_mesh_surface", "flip_mesh_normals", "remove_mesh_islands", "constrain_primitives", "write_step_elements", "profile_to_solid", "fit_cad_iterate", "project_to_cad", "grow_prism_layers", "iga_sample", "iga_refine", "iga_evaluate", "check_mesh_quality", "set_configuration", "naca_section", "wing_from_sections", "create_wake_region", "inspect_step_pmi", "extract_flow_volume", "check_curvature", "unfold_sheet_metal", "find_symmetry", "solve_sketch", "rebuild_brep_from_surface", "show_preview"]) {
+  assert(tools.length === 130, `tools/list exposes 130 tools (got ${tools.length}: ${tools.join(", ")})`);
+  for (const t of ["select_entities", "check_draft", "check_printability", "list_workspace_models", "check_interference_all", "check_pose_sweep", "recommended_mesh_size", "find_interfaces", "generate_bom", "generate_hole_table", "find_small_features", "add_text", "render_ops_prefix", "check_tolerance", "inspect_meshio_fields", "pin_annotation", "import_svg", "save_mesh_preset", "list_mesh_presets", "apply_mesh_preset", "compare_mesh_refinement", "export_tessellated_stl", "estimate_mesh_budget", "analyze_passages", "measure_mesh_deviation", "save_sheet_template", "list_sheet_templates", "batch_export", "check_handoff_manifest", "generate_prep_report", "job_status", "job_cancel", "check_brep_health", "list_scad_parameters", "convert_scad", "list_layers", "set_layer", "assign_layer", "segment_mesh_surface", "fit_mesh_to_cad", "mesh_cad_surface", "check_mesh_conformity", "find_mesh_intersections", "measure_mesh_thickness", "select_mesh_region", "analyze_surface_geometry", "mesh_adjacency", "register_meshes", "measure_mesh", "analyze_deviation", "register_landmarks", "find_symmetry_plane", "auto_align_scan", "mesh_sections", "mesh_silhouette", "fit_mesh_curves", "clip_mesh", "offset_mesh_surface", "flip_mesh_normals", "remove_mesh_islands", "constrain_primitives", "write_step_elements", "profile_to_solid", "fit_cad_iterate", "project_to_cad", "grow_prism_layers", "iga_sample", "iga_refine", "iga_evaluate", "check_mesh_quality", "set_configuration", "naca_section", "wing_from_sections", "create_wake_region", "inspect_step_pmi", "extract_flow_volume", "check_curvature", "unfold_sheet_metal", "find_symmetry", "solve_sketch", "rebuild_brep_from_surface", "show_preview"]) {
     assert(tools.includes(t), `tools/list exposes ${t}`);
   }
 
@@ -2355,6 +2355,74 @@ try {
 
   const allMesh = await call("check_interference_all", { path: path.join(ROOT, "examples", "STL", "cube.stl") });
   assert(allMesh.supported === false, "check_interference_all is B-rep-only headless like its single-pair sibling");
+
+  // Kinematic poses on the interference tools + check_pose_sweep: temporary
+  // rotate/translate ops move BoxB clear of BoxA without touching the op list
+  // or the parts sidecar. BoxA spans x:[-5,5]^3; BoxB translated +20 in z sits
+  // at z:[15,25], strictly disjoint from BoxA (the base pose overlaps by 700).
+  {
+    const posedAll = await call("check_interference_all", {
+      path: clashModel,
+      parts: ["BoxA", "BoxB"],
+      pose: { BoxB: { translate: [0, 0, 20] } },
+    });
+    const posedPair = pairByName(posedAll, "BoxA", "BoxB");
+    assert(
+      posedAll.pairs.length === 1 && posedPair && posedPair.hasOverlap === false,
+      `pose on check_interference_all moves BoxB clear of BoxA (got ${JSON.stringify(posedPair)})`
+    );
+    const posedSingle = await call("check_interference", {
+      path: clashModel,
+      partA: "BoxA",
+      partB: "BoxB",
+      pose: { BoxB: { translate: [0, 0, 20] } },
+    });
+    assert(posedSingle.hasOverlap === false && posedSingle.overlapVolume === 0, "pose on check_interference moves the same Part clear");
+    const unposed = await call("check_interference_all", { path: clashModel, parts: ["BoxA", "BoxB"] });
+    assert(Math.abs(pairByName(unposed, "BoxA", "BoxB").overlapVolume - 700) < 1e-6, "CONTROL: without pose the base overlap is still exactly 700");
+
+    const sweep = await call("check_pose_sweep", {
+      path: clashModel,
+      movingPart: "BoxB",
+      translate: { from: [0, 0, 0], to: [0, 0, 20] },
+      parts: ["BoxA", "BoxB"],
+      steps: 3,
+    });
+    assert(
+      sweep.supported === true && sweep.poseCount === 3 && sweep.poses.length === 3,
+      `check_pose_sweep returns three pose rows (got ${JSON.stringify({ n: sweep.poseCount, poses: sweep.poses?.length })})`
+    );
+    assert(
+      sweep.firstCollision && sweep.firstCollision.index === 0 && sweep.firstCollision.partA === "BoxA" && sweep.firstCollision.partB === "BoxB" && Math.abs(sweep.firstCollision.overlapVolume - 700) < 1e-6,
+      `check_pose_sweep reports the first colliding pose and pair (got ${JSON.stringify(sweep.firstCollision)})`
+    );
+    assert(
+      sweep.poses[0].pairs[0].hasOverlap === true && sweep.poses[1].pairs[0].hasOverlap === false && sweep.poses[2].pairs[0].hasOverlap === false,
+      `the sweep's pose rows interpolate the translation (overlaps ${sweep.poses.map((p) => p.pairs[0].hasOverlap).join(",")})`
+    );
+    assert(
+      sweep.poses.map((p) => p.parameter[2]).join(",") === "0,10,20",
+      `each pose row reports its interpolated parameter (got ${JSON.stringify(sweep.poses.map((p) => p.parameter))})`
+    );
+    const poseState = await call("get_state", { path: clashModel });
+    assert(
+      !JSON.stringify(poseState.edits ?? []).includes('"translate"'),
+      "the pose and sweep never persisted a transform into the edits sidecar"
+    );
+    const badSweep = await callTolerant("check_pose_sweep", {
+      path: clashModel,
+      movingPart: "BoxB",
+      translate: { from: [0, 0, 0], to: [0, 0, 20] },
+      steps: 1,
+    });
+    assert(/steps/.test(badSweep.error ?? ""), `check_pose_sweep refuses steps outside 2–64 (got ${JSON.stringify(badSweep)})`);
+    const meshSweep = await call("check_pose_sweep", {
+      path: path.join(ROOT, "examples", "STL", "cube.stl"),
+      movingPart: "BoxB",
+      translate: { from: [0, 0, 0], to: [0, 0, 1] },
+    });
+    assert(meshSweep.supported === false, "check_pose_sweep is B-rep-only headless");
+  }
 
   // find_interfaces over the touching BoxA (x:[-5,5]) × Toucher (x:[5,15])
   // pair: one coincident-area contact, exact common area 10×10 = 100.
@@ -11701,6 +11769,49 @@ try {
     const a3 = ops3[0].start, b3 = ops3[0].end;
     assert(Math.abs(a3[2] - a3[0]) < 1e-6 && Math.abs(b3[2] - b3[0]) < 1e-6 && Math.abs(b3[1] - a3[1]) < 1e-6, `6.4p2: solved corners stay on z = x and horizontal is along the plane (${JSON.stringify([a3, b3])})`);
     assert(Math.abs(Math.hypot(b3[0] - a3[0], b3[2] - a3[2]) - 10) < 1e-5 && Math.abs(ops3[1].end[1] - b3[1] - 6) < 1e-5, "6.4p2: plane-local length 10 and vertical 6");
+  }
+
+  // Narrow-region passage sizing (physics-calibrated size presets, remainder):
+  // narrowRegionCells reads analyze_passages findings and adds Constant fields
+  // of width / cells on both passage faces. Annulus gap is exactly 1 mm, so
+  // 2 cells requests 0.5 mm; the mesh refines measurably vs the uniform run.
+  {
+    const narrowModel = path.join(dir, "narrow-annulus-final.stp");
+    fs.copyFileSync(path.join(ROOT, "examples", "STP", "passages", "annulus.stp"), narrowModel);
+    const uniformNarrow = await call("generate_mesh", { path: narrowModel, options: { dimension: 3, sizeMax: 2, sizeMin: 0 } });
+    const sized = await call("generate_mesh", { path: narrowModel, options: { dimension: 3, sizeMax: 2, sizeMin: 0, narrowRegionCells: 2 } });
+    assert(
+      uniformNarrow.elementCount > 0 && sized.elementCount > uniformNarrow.elementCount * 1.2,
+      `narrowRegionCells refines the annular passage (uniform ${uniformNarrow.elementCount} vs narrow ${sized.elementCount} elements)`
+    );
+    assert(
+      sized.warnings.some((w) => /narrowRegionCells: sized 1 passage\(s\) to 2 element\(s\) across/.test(w)),
+      `narrowRegionCells reports the passage it sized (got ${JSON.stringify(sized.warnings)})`
+    );
+    const refusedNarrow = await callTolerant("generate_mesh", { path: narrowModel, options: { dimension: 3, engine: "octree", octreeMaxLevel: 2, narrowRegionCells: 2 } });
+    assert(/narrowRegionCells/.test(refusedNarrow?.error ?? ""), `a non-Gmsh engine refuses narrowRegionCells by name (got ${JSON.stringify(refusedNarrow).slice(0, 160)})`);
+  }
+
+  // recommended_mesh_size reads a sibling handoff manifest (flat spelling,
+  // manifest unit conversion) — the interactive twin is the panel picker.
+  {
+    const manifestPath = path.join(dir, "recommended-final.mesh.handoff.json");
+    fs.writeFileSync(
+      manifestPath,
+      JSON.stringify({ recommendedElementSize: 0.005, recommendedSizeRule: "wall-y-plus", unit: { unit: "m", scaleFactor: 0.001 } }),
+      "utf8"
+    );
+    const rec = await call("recommended_mesh_size", { path: manifestPath });
+    assert(
+      rec.value === 5 && rec.rawValue === 0.005 && rec.rule === "wall-y-plus" && rec.unit === "m" && rec.scaleFactor === 0.001 && rec.unitConverted === true,
+      `recommended_mesh_size converts 0.005 m to 5 mm (got ${JSON.stringify(rec)})`
+    );
+    const nestedPath = path.join(dir, "recommended-final-nested.handoff.json");
+    fs.writeFileSync(nestedPath, JSON.stringify({ recommendedSize: { value: 2.5, rule: "wavelength", source: "case" } }), "utf8");
+    const nested = await call("recommended_mesh_size", { path: nestedPath });
+    assert(nested.value === 2.5 && nested.rule === "wavelength" && nested.source === "case" && nested.unitConverted === false, `recommended_mesh_size reads nested recommendedSize (got ${JSON.stringify(nested)})`);
+    const badRec = await callTolerant("recommended_mesh_size", { path: path.join(dir, "missing-recommended.handoff.json") });
+    assert(badRec.error, "recommended_mesh_size throws for a missing manifest");
   }
 
   assert(Buffer.compare(fs.readFileSync(model), originalBytes) === 0, "CAD source file is byte-identical");

@@ -182,6 +182,16 @@ describe("curvatureElements and structured grading validation", () => {
     expect(validateMeshOptions({})?.curvatureElements).toBeUndefined();
   });
 
+  it("keeps a bounded integer narrowRegionCells (1–100, rounded) and omits invalid values", () => {
+    expect(validateMeshOptions({ narrowRegionCells: 3 })).toMatchObject({ narrowRegionCells: 3 });
+    expect(validateMeshOptions({ narrowRegionCells: 3.6 })).toMatchObject({ narrowRegionCells: 4 });
+    expect(validateMeshOptions({ narrowRegionCells: 0 })?.narrowRegionCells).toBeUndefined();
+    expect(validateMeshOptions({ narrowRegionCells: -1 })?.narrowRegionCells).toBeUndefined();
+    expect(validateMeshOptions({ narrowRegionCells: 101 })?.narrowRegionCells).toBeUndefined();
+    expect(validateMeshOptions({ narrowRegionCells: "x" })?.narrowRegionCells).toBeUndefined();
+    expect(validateMeshOptions({})?.narrowRegionCells).toBeUndefined();
+  });
+
   it("validates optional structured grading, dropping the whole struct when it is malformed", () => {
     expect(validateMeshStructured({ divisions: 6 })).toEqual({ divisions: 6 });
     expect(validateMeshStructured({ divisions: 6, grading: 1.5 })).toEqual({ divisions: 6, grading: 1.5 });

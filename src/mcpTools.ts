@@ -269,6 +269,8 @@ import type { exportSvgSilhouette, exportDrawingSheet } from "./svgSilhouetteHos
 import { rankFileName, partitionManifestName, partitionManifestJson, partitionWarnings, PARTITION_LAYOUT_NOTE } from "./mdpaPartition";
 import { normalizeTessellationQuality, tessellationParamsFor, DEFAULT_TESSELLATION_QUALITY, type TessellationQuality } from "./tessellationQuality";
 import { buildPreviewPage, flattenPreviewGroups, PREVIEW_MAX_TRIANGLES, DEFAULT_PREVIEW_MAX_PAGE_BYTES, storePreviewPage } from "./mcpAppPreview";
+import { recommendedSizeFromHandoffJson, recommendedSizeInMm } from "./physicsSizeLadder";
+import { appendPoseOps, poseSweepSamples, validatePoseMap, validatePoseSweep } from "./poseTransforms";
 import { SVG_VIEWS, type DimensionSource } from "./svgSilhouette";
 import type { hitTest } from "./hitTestService";
 import { NAMED_VIEW_NAMES, orbitDirection, resolveNamedView, type Vec3 } from "./viewDirections";
@@ -588,7 +590,7 @@ export function describeCapabilities() {
         'elementShape "simplex" = triangles/tetrahedra, "subdivided" = all-quad/all-hex, "hexDominant" = mixed tet/hex (3D only, RTree recombiner) — NOT exportable to Kratos MDPA (export_mesh throws a clear error; other formats like msh/vtk are unaffected). elementOrder 2 adds mid-side nodes (quadratic).',
         "algorithm3D defaults to 1 (Delaunay, Gmsh's own default) — a wasm32 stack-overflow that used to make it hang/produce an empty mesh on re-imported CAD was fixed upstream in gmsh-wasm 0.3.0. Frontal (4) and HXT (10) remain valid alternatives.",
         'optimize is "none" (no generate-time optimization either), "default" (generate-time Mesh.Optimize only), "netgen" (plus model.mesh.optimize("Netgen") — repeatable min/mean gain, but it refines the mesh and linearizes quadratic meshes to tet4, both warned, never silent), or "highOrder" (plus optimize("HighOrderElastic"), order-2 only — it halves invalid curved elements on the probe fixture rather than clearing them, and a linear mesh warns and runs the default instead). Pre-enum booleans still parse (true → "default", false → "none").',
-        "A part's meshSize gives local refinement (B-rep sources only). A part's meshGrading grades the mesh AROUND the part with distance — sizeAtWall within distNear, growing linearly to sizeFar at distFar (set_part; B-rep sources only, same as physical groups and meshSize; ignored on a mesh-format source). A part's meshStructured sets transfinite divisions (nodes per meshed edge) for an exact mapped grid on regular regions, optionally with `grading` (a Gmsh Progression coefficient > 0 and != 1 for non-uniform edge spacing; set_part; B-rep sources only; a non-regular region fails loudly at generate, never silently unstructured). A part's meshSwept {layers} meshes its single prismatic solid as hexahedral layers swept from the source face (set_part; generate_mesh dimension 3, gmsh engine, B-rep only; a non-prismatic solid is refused by name). A part's meshBoundaryLayer {wallSize, growthRatio, thickness, quads} grows an anisotropic boundary layer along the part's edge-N walls on a 2-D mesh (set_part; generate_mesh dimension 2; B-rep sources only; the mesh algorithm must be Automatic/Delaunay/Frontal-Delaunay/Frontal-Delaunay for Quads — others are refused up front; a 3-D generate ignores it with a warning). options.curvatureElements (positive integer, gmsh engine) sets Mesh.MeshSizeFromCurvature — the number of elements per 2π on curved faces (21 ≈ COMSOL's 0.3 curvature factor via curvatureElementsForFactor); non-Gmsh engines refuse it by name or warn.",
+        "A part's meshSize gives local refinement (B-rep sources only). A part's meshGrading grades the mesh AROUND the part with distance — sizeAtWall within distNear, growing linearly to sizeFar at distFar (set_part; B-rep sources only, same as physical groups and meshSize; ignored on a mesh-format source). A part's meshStructured sets transfinite divisions (nodes per meshed edge) for an exact mapped grid on regular regions, optionally with `grading` (a Gmsh Progression coefficient > 0 and != 1 for non-uniform edge spacing; set_part; B-rep sources only; a non-regular region fails loudly at generate, never silently unstructured). A part's meshSwept {layers} meshes its single prismatic solid as hexahedral layers swept from the source face (set_part; generate_mesh dimension 3, gmsh engine, B-rep only; a non-prismatic solid is refused by name). A part's meshBoundaryLayer {wallSize, growthRatio, thickness, quads} grows an anisotropic boundary layer along the part's edge-N walls on a 2-D mesh (set_part; generate_mesh dimension 2; B-rep sources only; the mesh algorithm must be Automatic/Delaunay/Frontal-Delaunay/Frontal-Delaunay for Quads — others are refused up front; a 3-D generate ignores it with a warning). options.curvatureElements (positive integer, gmsh engine) sets Mesh.MeshSizeFromCurvature — the number of elements per 2π on curved faces (21 ≈ COMSOL's 0.3 curvature factor via curvatureElementsForFactor); non-Gmsh engines refuse it by name or warn. options.narrowRegionCells (positive integer 1–100, gmsh engine, B-rep only) sizes both faces of every annular/facing-plane passage analyze_passages finds with Constant fields of width / cells, composed into the shared Min background.",
         'periodic (optional, B-rep sources, gmsh engine) is a list of {slave, master, translation:[x,y,z]} between two Parts that each resolve to exactly one surface: the slave face\'s mesh becomes a node-for-node copy of the master face\'s, with translation = master position − slave position in mm (representative-volume-element studies). Gmsh refuses faces that are not translates of each other (the generate fails); a pair whose Parts do not each resolve to one surface is skipped with a warning.',
         "conformal (default true) fragments every imported solid (gmsh.model.occ.fragment over all volumes) before meshing, so touching solids share interface nodes — Parts resolve after the renumbering, so physical groups and Kratos SubModelParts survive per body. Single-solid output is identical with and without it; mesh sources ignore it. generate_mesh reports conformalApplied; the handoff manifest records meshOptions.conformal plus the applied fact.",
         "sizeField (optional, B-rep sources, gmsh engine) is view-driven sizing: a list of {point:[x,y,z], size} samples steering the background mesh through an SS PostView field built from a coarse capture of the model (nearest-sample sizes) joined into the shared Min background; sizeFieldFile {path, field?} on generate_mesh/export_mesh reads the same samples from a previous solution's mesh file (clamped to sizeMin/sizeMax, reported with its sha256, recorded in the handoff manifest) (the view is removed after generate, so no view is left behind). Refine where measure_mesh_deviation reports the worst error: sample that report's high-deviation region into sizes and regenerate in one pass — Parts, physical groups and the face-N correlation survive because the mesh is regenerated from CAD (unlike MMG field adaptation, which renumbers). Mesh sources and engine ftetwild ignore it with a warning; capped at 20000 samples (first N win).",
@@ -1900,7 +1902,7 @@ function checkMinClearance(value: number | undefined): number | undefined {
  */
 export async function checkInterferenceTool(
   ctx: ToolContext,
-  params: { path: string; a?: string[]; b?: string[]; partA?: string; partB?: string; minClearance?: number }
+  params: { path: string; a?: string[]; b?: string[]; partA?: string; partB?: string; minClearance?: number; pose?: unknown }
 ): Promise<{ format: CadFormat; supported: boolean; warnings: string[] } & Partial<InterferenceResult>> {
   const modelPath = params.path;
   const minClearance = checkMinClearance(params.minClearance);
@@ -1940,7 +1942,14 @@ export async function checkInterferenceTool(
     return { format: route.format, supported: true, hasOverlap: false, overlapVolume: 0, unresolvedA: [], unresolvedB: [], warnings };
   }
 
-  const { ops } = await readEditsResolved(modelPath);
+  let ops = (await readEditsResolved(modelPath)).ops;
+  if (params.pose !== undefined) {
+    const validated = validatePoseMap(params.pose);
+    if (!validated.ok) throw new Error(validated.message);
+    const posed = appendPoseOps(ops, await readParts(modelPath), validated.pose);
+    ops = posed.ops;
+    warnings.push(...posed.warnings);
+  }
   const src = await readOcctSource(ctx, modelPath, route, warnings);
   if (!src.ok) {
     return { format: route.format, supported: false, hasOverlap: false, overlapVolume: 0, unresolvedA: [], unresolvedB: [], warnings: [...warnings, src.reason] };
@@ -1986,7 +1995,7 @@ export async function checkInterferenceTool(
  */
 export async function checkInterferenceAllTool(
   ctx: ToolContext,
-  params: { path: string; parts?: string[]; maxPairs?: number; maxBooleans?: number; minClearance?: number }
+  params: { path: string; parts?: string[]; maxPairs?: number; maxBooleans?: number; minClearance?: number; pose?: unknown }
 ): Promise<{
   format: CadFormat;
   supported: boolean;
@@ -2010,6 +2019,8 @@ export async function checkInterferenceAllTool(
     };
   }
 
+  const poseValidated = params.pose !== undefined ? validatePoseMap(params.pose) : null;
+  if (poseValidated && !poseValidated.ok) throw new Error(poseValidated.message);
   const allParts = await readParts(modelPath);
   const warnings: string[] = [];
   let selected: Part[];
@@ -2052,7 +2063,12 @@ export async function checkInterferenceAllTool(
     };
   }
 
-  const { ops } = await readEditsResolved(modelPath);
+  let ops = (await readEditsResolved(modelPath)).ops;
+  if (poseValidated?.ok) {
+    const posed = appendPoseOps(ops, allParts, poseValidated.pose);
+    ops = posed.ops;
+    warnings.push(...posed.warnings);
+  }
   const src = await readOcctSource(ctx, modelPath, route, warnings);
   if (!src.ok) {
     return { format: route.format, supported: false, pairs: [], warnings: [...warnings, src.reason] };
@@ -2103,6 +2119,183 @@ export async function checkInterferenceAllTool(
     screenedPairs,
     uncheckedCount,
     partial: uncheckedCount > 0,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// check_pose_sweep (roadmap "Kinematic mates, named poses and pose-swept clearance")
+
+export interface PoseSweepResult {
+  format: CadFormat;
+  supported: boolean;
+  warnings: string[];
+  movingPart?: string;
+  poseCount?: number;
+  steps?: number;
+  poses?: Array<{
+    index: number;
+    t: number;
+    parameter: number | Vec3;
+    partial: boolean;
+    pairs: Array<InterferencePairResult & { partA: string; partB: string }>;
+  }>;
+  firstCollision?: null | {
+    index: number;
+    t: number;
+    parameter: number | Vec3;
+    partA: string;
+    partB: string;
+    overlapVolume: number;
+  };
+  elapsedMs?: number;
+}
+
+/**
+ * Pose-swept interference (roadmap "Kinematic mates, named poses and
+ * pose-swept clearance"): samples a rotating or translating Part across
+ * `steps` evenly spaced poses (inclusive endpoints) and runs the assembly-wide
+ * exact interference check at each, without writing a pose into the op list or
+ * sidecar. Facts only: per-pose pair results and the first colliding pose/pair.
+ * Checking-only slice — joints/named-pose storage and the viewer pose picker
+ * remain open.
+ */
+export async function checkPoseSweepTool(
+  ctx: ToolContext,
+  params: {
+    path: string;
+    movingPart: string;
+    rotate?: { axisPoint: Vec3; axisDir: Vec3; fromDeg: number; toDeg: number };
+    translate?: { from: Vec3; to: Vec3 };
+    steps?: number;
+    parts?: string[];
+    maxPairs?: number;
+    maxBooleans?: number;
+    minClearance?: number;
+  }
+): Promise<PoseSweepResult> {
+  const modelPath = params.path;
+  const minClearance = checkMinClearance(params.minClearance);
+  const route = requireRoute(modelPath);
+  if (route.strategy !== "occt") {
+    return {
+      format: route.format,
+      supported: false,
+      warnings: [`${route.format} is a mesh-format source: pose-swept interference needs exact B-rep boolean geometry, not available headless.`],
+    };
+  }
+  const validated = validatePoseSweep({ ...(params.rotate ? { rotate: params.rotate } : {}), ...(params.translate ? { translate: params.translate } : {}) }, params.steps);
+  if (!validated.ok) throw new Error(validated.message);
+  if (typeof params.movingPart !== "string" || params.movingPart.trim() === "") {
+    throw new Error("movingPart must name a Part with assigned solids.");
+  }
+  const warnings: string[] = [];
+  const allParts = await readParts(modelPath);
+  const moving = allParts.find((p) => p.name === params.movingPart);
+  if (!moving) {
+    throw new Error(`movingPart "${params.movingPart}" was not found — known Parts: ${allParts.map((p) => p.name).join(", ") || "(none)"}`);
+  }
+  if (moving.volumes.length === 0) {
+    throw new Error(`movingPart "${params.movingPart}" has no assigned solids (volumes) — nothing to move.`);
+  }
+  let selected: Part[];
+  if (params.parts === undefined) {
+    selected = allParts.filter((p) => p.volumes.length > 0);
+    const emptyCount = allParts.length - selected.length;
+    if (emptyCount > 0) warnings.push(`${emptyCount} part(s) with no assigned solids skipped (surfaces/lines/points are not solids and cannot interfere).`);
+  } else {
+    selected = [];
+    for (const name of params.parts) {
+      const part = allParts.find((p) => p.name === name);
+      if (!part) {
+        warnings.push(`Part "${name}" not found — skipped.`);
+        continue;
+      }
+      if (part.volumes.length === 0) {
+        warnings.push(`Part "${name}" has no assigned solids (volumes) — skipped (surfaces/lines/points are not solids and cannot interfere).`);
+        continue;
+      }
+      selected.push(part);
+    }
+  }
+  if (!selected.some((p) => p.name === params.movingPart)) {
+    throw new Error(`movingPart "${params.movingPart}" must be among the compared parts (parts filter omitted it or marked it empty).`);
+  }
+  if (selected.length < 2) {
+    return {
+      format: route.format,
+      supported: true,
+      warnings: [...warnings, "Fewer than two usable parts — nothing to compare."],
+      movingPart: params.movingPart,
+      poseCount: 0,
+      steps: validated.steps,
+      poses: [],
+      firstCollision: null,
+      elapsedMs: 0,
+    };
+  }
+  const baseOps = (await readEditsResolved(modelPath)).ops;
+  const src = await readOcctSource(ctx, modelPath, route, warnings);
+  if (!src.ok) {
+    return { format: route.format, supported: false, warnings: [...warnings, src.reason] };
+  }
+  const { bytes, format } = src;
+  const samples = poseSweepSamples(validated.sweep, validated.steps);
+  const opts =
+    params.maxPairs !== undefined || params.maxBooleans !== undefined || minClearance !== undefined
+      ? { maxPairs: params.maxPairs, maxBooleans: params.maxBooleans, ...(minClearance !== undefined ? { minClearance } : {}) }
+      : undefined;
+  const C = (selected.length * (selected.length - 1)) / 2;
+  const poses: PoseSweepResult["poses"] = [];
+  let firstCollision: PoseSweepResult["firstCollision"] = null;
+  const t0 = Date.now();
+  const seenWarnings = new Set<string>();
+  for (const sample of samples) {
+    const posed = appendPoseOps(baseOps, allParts, { [params.movingPart]: sample.pose });
+    for (const w of posed.warnings) if (!seenWarnings.has(w)) { seenWarnings.add(w); warnings.push(w); }
+    const result = await ctx.pipeline.checkInterferenceAll(
+      ctx.extensionPath,
+      bytes,
+      format as BRepFormat,
+      posed.ops,
+      selected.map((p) => p.volumes),
+      opts
+    );
+    for (const w of result.warnings) if (!seenWarnings.has(w)) { seenWarnings.add(w); warnings.push(w); }
+    if (result.pairs.length !== C) {
+      throw new Error(`checkInterferenceAll returned ${result.pairs.length} pair(s) for ${selected.length} parts at pose ${sample.index} — internal shape mismatch, refusing to label them.`);
+    }
+    const namedPairs: Array<InterferencePairResult & { partA: string; partB: string }> = [];
+    let k = 0;
+    for (let i = 0; i < selected.length; i++) {
+      for (let j = i + 1; j < selected.length; j++) {
+        namedPairs.push({ partA: selected[i].name, partB: selected[j].name, ...result.pairs[k++] });
+      }
+    }
+    if (!firstCollision) {
+      const hit = namedPairs.find((p) => p.hasOverlap === true && !p.unchecked);
+      if (hit) {
+        firstCollision = {
+          index: sample.index,
+          t: sample.t,
+          parameter: sample.parameter,
+          partA: hit.partA,
+          partB: hit.partB,
+          overlapVolume: hit.overlapVolume,
+        };
+      }
+    }
+    poses.push({ index: sample.index, t: sample.t, parameter: sample.parameter, partial: (result.uncheckedCount ?? 0) > 0, pairs: namedPairs });
+  }
+  return {
+    format: route.format,
+    supported: true,
+    warnings,
+    movingPart: params.movingPart,
+    poseCount: samples.length,
+    steps: validated.steps,
+    poses,
+    firstCollision,
+    elapsedMs: Date.now() - t0,
   };
 }
 
@@ -7778,6 +7971,43 @@ export async function applyMeshPreset(params: {
   const { options, warnings } = effectivePresetOptions(entry);
   await writeMeshOptions(modelPath, options);
   return { name: params.name, options, geoScriptRegenerated: true, warnings };
+}
+
+/**
+ * Reads a VSCode-MDPA-Preview handoff manifest's recommended element size
+ * (roadmap "Physics-calibrated size presets"): accepts the sibling's flat
+ * `recommendedElementSize` + `recommendedSizeRule` spelling or a nested
+ * `recommendedSize {value, rule, source}`, converts to CAD-native mm using the
+ * manifest's `unit.scaleFactor` when present, and returns facts only. The
+ * interactive twin is the FE Mesh panel's **Manifest…** pick.
+ */
+export async function recommendedMeshSize(params: { path: string }): Promise<{
+  path: string;
+  value: number;
+  rawValue: number;
+  rule: string;
+  source: string | null;
+  unit: string | null;
+  scaleFactor: number | null;
+  unitConverted: boolean;
+}> {
+  const raw = await fs.readFile(params.path, "utf8");
+  const rec = recommendedSizeFromHandoffJson(raw);
+  if (!rec) {
+    throw new Error(
+      `No positive recommendedElementSize (or nested recommendedSize.value) found in ${path.basename(params.path)} — expected a handoff manifest written by VSCode-MDPA-Preview after generating a case with a physics size rule.`
+    );
+  }
+  return {
+    path: params.path,
+    value: recommendedSizeInMm(rec),
+    rawValue: rec.value,
+    rule: rec.rule,
+    source: rec.source ?? null,
+    unit: rec.unit ?? null,
+    scaleFactor: rec.scaleFactor ?? null,
+    unitConverted: rec.scaleFactor !== undefined && Math.abs(rec.scaleFactor - 1) > 1e-12,
+  };
 }
 
 // ---------------------------------------------------------------------------

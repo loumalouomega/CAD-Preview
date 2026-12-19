@@ -8,6 +8,8 @@ import { enumerateEdges } from "./edgeEnumeration";
 import { addBoundaryLayerField, addConstantField, addDistanceThresholdField, addGrowthField, addPostViewField, addRegionField, setBackgroundMin } from "./gmshSizingFields";
 import { addFreeEntitiesToGmshModel, type FreeEntitySpec } from "./gmshEmbed";
 import { balanceEdgeCounts } from "./structuredBalance";
+import { analyzePassages } from "./passageAnalysisHost";
+import type { PassageFinding } from "./passageAnalysis";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type GmshApi = any;
@@ -81,9 +83,10 @@ export async function applyPartsToGmshModel(
   dimension: 1 | 2 | 3 = 3,
   sizeField: readonly SizeFieldSample[] = [],
   refinementRegions: readonly RefinementRegion[] = [],
-  growth?: { rate: number; h0: number; cap: number } | null
+  growth?: { rate: number; h0: number; cap: number } | null,
+  narrowRegionCells?: number | null
 ): Promise<{ maps: PartGroupMaps | null; viewTag: number | null }> {
-  if (parts.length === 0 && sizeField.length === 0 && refinementRegions.length === 0 && !growth) {
+  if (parts.length === 0 && sizeField.length === 0 && refinementRegions.length === 0 && !growth && !narrowRegionCells) {
     if (periodic.length > 0) warnings?.push("Periodic pairs ignored: they are declared between Parts and the model has none.");
     return { maps: null, viewTag: null };
   }
@@ -111,6 +114,22 @@ export async function applyPartsToGmshModel(
     const tol = Math.max(bboxDiagonal(oc, shape, cleanup) * 1e-3, 1e-6);
     const gmshCandidates = collectGmshCandidates(gmsh);
 
+    // Narrow-region sizing: measure annular / facing-plane passages on the same
+    // STEP bytes (the ids come from the same collectFaces enumeration below), then
+    // add a Constant size field of width / cells on both faces of each passage.
+    let passageFindings: PassageFinding[] = [];
+    if (narrowRegionCells) {
+      try {
+        const report = await analyzePassages(extensionPath, stepBytes, "step", [], { targetCells: narrowRegionCells });
+        passageFindings = report.findings;
+        if (passageFindings.length === 0) {
+          warnings?.push(`narrowRegionCells: no annular or facing-plane passages were found (${report.facesAnalyzed} faces analysed) — no local sizing added.`);
+        }
+      } catch (err) {
+        warnings?.push(`narrowRegionCells: passage analysis failed (${(err as Error)?.message ?? String(err)}) — no local sizing added.`);
+      }
+    }
+
     const neededFaceIdx = new Set<number>();
     const neededEdgeIdx = new Set<number>();
     const neededSolidIdx = new Set<number>();
@@ -120,6 +139,10 @@ export async function applyPartsToGmshModel(
       for (const id of p.lines) addIndex(neededEdgeIdx, edgeIndex(id));
       for (const id of p.volumes) addIndex(neededSolidIdx, solidIndex(id));
       for (const id of p.points) addIndex(neededPointIdx, pointIndex(id));
+    }
+    for (const f of passageFindings) {
+      addIndex(neededFaceIdx, faceIndex(f.faceA));
+      addIndex(neededFaceIdx, faceIndex(f.faceB));
     }
 
     const faceIdToTag = new Map<string, number>();
@@ -387,6 +410,37 @@ export async function applyPartsToGmshModel(
       }
     }
 
+    if (passageFindings.length > 0) {
+      let appliedCount = 0;
+      const passageFaceTag = (id: string): number | null => {
+        const known = faceIdToTag.get(id);
+        if (known !== undefined) return known;
+        const idx = faceIndex(id);
+        if (idx === null || !faces[idx]) return null;
+        const ext = bboxExtent(oc, faces[idx], cleanup);
+        const center: Vec3 = [(ext.min[0] + ext.max[0]) / 2, (ext.min[1] + ext.max[1]) / 2, (ext.min[2] + ext.max[2]) / 2];
+        const size: Vec3 = [ext.max[0] - ext.min[0], ext.max[1] - ext.min[1], ext.max[2] - ext.min[2]];
+        return matchNearestBBox(center, size, gmshCandidates.get(2) ?? [], tol);
+      };
+      for (const f of passageFindings) {
+        const ta = passageFaceTag(f.faceA);
+        const tb = passageFaceTag(f.faceB);
+        const surfTags = [...new Set([ta, tb].filter((t): t is number => t !== null))];
+        if (surfTags.length === 0) {
+          warnings?.push(`narrowRegionCells: passage ${f.faceA}/${f.faceB} (width ${f.width.toPrecision(3)}) could not be correlated to Gmsh faces — no sizing added for it.`);
+          continue;
+        }
+        const fieldTag = addConstantField(gmsh, { volTags: [], surfTags, curveTags: [], pointTags: [] }, f.suggestedSize);
+        if (fieldTag !== null) {
+          sizeFieldTags.push(fieldTag);
+          appliedCount++;
+        }
+      }
+      if (appliedCount > 0) {
+        warnings?.push(`narrowRegionCells: sized ${appliedCount} passage(s) to ${narrowRegionCells} element(s) across (${passageFindings.map((f) => `${f.kind} ${f.faceA}/${f.faceB} = ${f.width.toPrecision(3)} → ${f.suggestedSize.toPrecision(3)}`).join("; ")}).`);
+      }
+    }
+
     let viewTag: number | null = null;
     if (sizeField.length > 0) {
       const created = addPostViewField(gmsh, sizeField, dimension);
@@ -576,11 +630,11 @@ function addIndex(set: Set<number>, i: number | null): void {
 }
 
 /** Every Gmsh entity's bbox-centre, cached per dimension, computed once. */
-function collectGmshCandidates(gmsh: GmshApi): Map<number, Array<{ tag: number; center: Vec3 }>> {
-  const byDim = new Map<number, Array<{ tag: number; center: Vec3 }>>();
+function collectGmshCandidates(gmsh: GmshApi): Map<number, Array<{ tag: number; center: Vec3; size: Vec3 }>> {
+  const byDim = new Map<number, Array<{ tag: number; center: Vec3; size: Vec3 }>>();
   for (const dim of [0, 1, 2, 3]) {
     const dimTags = (gmsh.model.getEntities(dim).dimTags as number[]) ?? [];
-    const list: Array<{ tag: number; center: Vec3 }> = [];
+    const list: Array<{ tag: number; center: Vec3; size: Vec3 }> = [];
     for (let i = 0; i < dimTags.length; i += 2) {
       const tag = dimTags[i + 1];
       const bb = gmsh.model.getBoundingBox(dim, tag) as {
@@ -594,11 +648,42 @@ function collectGmshCandidates(gmsh: GmshApi): Map<number, Array<{ tag: number; 
       list.push({
         tag,
         center: [(bb.xmin + bb.xmax) / 2, (bb.ymin + bb.ymax) / 2, (bb.zmin + bb.zmax) / 2],
+        size: [bb.xmax - bb.xmin, bb.ymax - bb.ymin, bb.zmax - bb.zmin],
       });
     }
     byDim.set(dim, list);
   }
   return byDim;
+}
+
+/** Face matcher for passage sizing: concentric cylindrical faces share a bbox
+ * centre, so compare the bbox extent too (the two radii differ) and pick the
+ * nearest unambiguous match. */
+function matchNearestBBox(
+  center: Vec3,
+  size: Vec3,
+  candidates: Array<{ tag: number; center: Vec3; size: Vec3 }>,
+  tol: number
+): number | null {
+  let bestTag: number | null = null;
+  let bestDist = Infinity;
+  let secondDist = Infinity;
+  for (const c of candidates) {
+    const dc = Math.hypot(center[0] - c.center[0], center[1] - c.center[1], center[2] - c.center[2]);
+    if (dc >= tol) continue;
+    const ds = Math.hypot(size[0] - c.size[0], size[1] - c.size[1], size[2] - c.size[2]);
+    const dist = Math.hypot(dc, ds);
+    if (dist < bestDist) {
+      secondDist = bestDist;
+      bestDist = dist;
+      bestTag = c.tag;
+    } else if (dist < secondDist) {
+      secondDist = dist;
+    }
+  }
+  if (bestTag === null) return null;
+  if (secondDist < Infinity && bestDist >= 0.5 * secondDist) return null;
+  return bestTag;
 }
 
 /**

@@ -161,29 +161,48 @@ export interface RecommendedSize {
   value: number;
   rule: string;
   source?: string;
+  /** Manifest `unit.unit` when the handoff declared one (e.g. "m", "mm"). */
+  unit?: string;
+  /** Manifest `unit.scaleFactor` (mm → export unit); native mm = value / scaleFactor when present and positive. */
+  scaleFactor?: number;
 }
 
 export function parseRecommendedSize(raw: unknown): RecommendedSize | undefined {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
   const r = raw as Record<string, unknown>;
+  const unitRaw = r.unit && typeof r.unit === "object" && !Array.isArray(r.unit) ? (r.unit as Record<string, unknown>) : null;
+  const unit = unitRaw && typeof unitRaw.unit === "string" && unitRaw.unit.trim() ? unitRaw.unit.trim() : undefined;
+  const scaleFactor = unitRaw && typeof unitRaw.scaleFactor === "number" && Number.isFinite(unitRaw.scaleFactor) && unitRaw.scaleFactor > 0
+    ? unitRaw.scaleFactor
+    : undefined;
+  const withUnit = <T extends RecommendedSize>(rec: T): T => ({
+    ...rec,
+    ...(unit !== undefined ? { unit } : {}),
+    ...(scaleFactor !== undefined ? { scaleFactor } : {}),
+  });
   const nested = r.recommendedSize;
   if (nested && typeof nested === "object" && !Array.isArray(nested)) {
     const n = nested as Record<string, unknown>;
     const value = typeof n.value === "number" && Number.isFinite(n.value) && n.value > 0 ? n.value : undefined;
     if (value === undefined) return undefined;
     const rule = typeof n.rule === "string" && n.rule.trim() ? n.rule.trim() : "unknown";
-    return {
+    return withUnit({
       value,
       rule,
       ...(typeof n.source === "string" && n.source.trim() ? { source: n.source.trim() } : {}),
-    };
+    });
   }
   const value = typeof r.recommendedElementSize === "number" && Number.isFinite(r.recommendedElementSize) && r.recommendedElementSize > 0
     ? r.recommendedElementSize
     : undefined;
   if (value === undefined) return undefined;
   const rule = typeof r.recommendedSizeRule === "string" && r.recommendedSizeRule.trim() ? r.recommendedSizeRule.trim() : "unknown";
-  return { value, rule };
+  return withUnit({ value, rule });
+}
+
+/** Native millimetres for a recommended size: divides by the manifest's mm→unit scaleFactor when present. */
+export function recommendedSizeInMm(rec: RecommendedSize): number {
+  return rec.scaleFactor !== undefined && rec.scaleFactor > 0 ? rec.value / rec.scaleFactor : rec.value;
 }
 
 /** Parses a handoff manifest's JSON text tolerantly for its recommended element size. */

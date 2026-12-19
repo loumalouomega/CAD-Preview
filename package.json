@@ -18,6 +18,7 @@
     "Other"
   ],
   "main": "./dist/extension.js",
+  "l10n": "./l10n",
   "contributes": {
     "customEditors": [
       {
@@ -610,6 +611,7 @@
     "docs:dev": "vitepress dev doc",
     "docs:gen": "node scripts/generate-doc-refs.mjs",
     "ui:drift": "node scripts/ui-drift-check.mjs",
+    "ui:tokens": "node scripts/ui-tokens.mjs",
     "icons:check": "node icons/icon-sheet.mjs --no-write",
     "icons:sheet": "node icons/icon-sheet.mjs",
     "docs:build": "vitepress build doc",

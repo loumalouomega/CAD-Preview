@@ -9,6 +9,7 @@
  */
 
 import type { EntityFacts, CurveType, SurfaceType } from "../entityFacts";
+import { formatDisplayNumber, getDisplayLocale } from "../localeFormat";
 
 /** One label/value line on the inspector card. */
 export interface InspectorRow {
@@ -50,7 +51,9 @@ export function num(v: number): string {
   if (!Number.isFinite(v)) return "—";
   const a = Math.abs(v);
   if (a !== 0 && (a < 1e-3 || a >= 1e7)) return v.toExponential(3);
-  return String(Number(v.toFixed(a < 1 ? 5 : 3)));
+  // Trimmed trailing precision in the active display locale (es: "0,3").
+  const trimmed = Number(v.toFixed(a < 1 ? 5 : 3));
+  return formatDisplayNumber(trimmed === 0 ? 0 : trimmed, getDisplayLocale(), { useGrouping: false });
 }
 
 const vec = (v: readonly number[]): string => v.map(num).join(", ");
@@ -152,11 +155,13 @@ export function inspectorContent(facts: EntityFacts): InspectorContent {
  * kind — area for a face or solid, length for an edge, position for a vertex.
  */
 /**
- * The pill's number style: two decimals, grouped, with a FIXED locale (like
- * `dockStats.ts`'s `GROUPED`) so the same document reads the same everywhere. The
- * pill is a glance; the detail rows below it keep `num()`'s full precision.
+ * The pill's number style: two decimals, grouped, in the active display locale
+ * (`viewerDefaults.uiLocale`; en-US when absent). The pill is a glance; the
+ * detail rows below keep `num()`'s trimmed precision.
  */
-const PILL = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+function formatPill(v: number): string {
+  return formatDisplayNumber(v, getDisplayLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
 
 export function summaryLine(facts: EntityFacts): { id: string; descriptor: string; measure: string } {
   const { title } = inspectorContent(facts);
@@ -164,8 +169,8 @@ export function summaryLine(facts: EntityFacts): { id: string; descriptor: strin
   const descriptor = title.replace(/ (face|edge)$/, "").toLowerCase();
   let measure = "";
   if (facts.kind === "point") measure = vec(facts.center);
-  else if (facts.kind === "edge" && facts.length !== null) measure = `${PILL.format(facts.length)} mm`;
-  else if (facts.area !== null) measure = `${PILL.format(facts.area)} mm²`;
+  else if (facts.kind === "edge" && facts.length !== null) measure = `${formatPill(facts.length)} mm`;
+  else if (facts.area !== null) measure = `${formatPill(facts.area)} mm²`;
   return { id: facts.entityId, descriptor, measure };
 }
 

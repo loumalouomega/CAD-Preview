@@ -104,6 +104,12 @@ export function generateGeoScript(sourceName: string, options: MeshOptions): str
     ...(options.curvatureElements
       ? [`// curvatureElements: ${options.curvatureElements} — Mesh.MeshSizeFromCurvature refines curved faces to that many elements per 2*pi.`]
       : []),
+    ...(options.narrowRegionCells
+      ? [
+          `// narrowRegionCells: ${options.narrowRegionCells} — Gmsh Constant fields size both faces of each detected annular/facing-plane passage`,
+          "// to width / narrowRegionCells (composed into the shared Min background; no Merge-script equivalent).",
+        ]
+      : []),
     `Mesh.MeshSizeMin = ${options.sizeMin};`,
     `Mesh.MeshSizeMax = ${options.sizeMax};`,
     `Mesh.MeshSizeFromCurvature = ${options.curvatureElements ? Math.round(options.curvatureElements) : 0};`,

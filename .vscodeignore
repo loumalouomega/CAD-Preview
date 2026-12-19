@@ -8,6 +8,7 @@ samples/**
 src/**
 test/**
 third-party/**
+design/**
 # `.gitignore` excludes the build tree. Re-include only generated runtime
 # assets; a broad `dist/**` carve-out also ships source maps and makes the
 # packaged-runtime check fail.

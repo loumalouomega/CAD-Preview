@@ -55,6 +55,10 @@ const carveOuts = fs
 
 const required = [...new Set([
   "package.json",
+  "package.nls.json",
+  "package.nls.es.json",
+  "l10n/bundle.l10n.json",
+  "l10n/bundle.l10n.es.json",
   "dist/extension.js",
   "dist/mcp-server.js",
   "dist/kernel-worker.js",
@@ -103,6 +107,7 @@ const forbidden = [
   /^node_modules\/(?:@meshioplusplus\/wasm|float-tetwild-wasm)\//,
   /^examples\//,
   /^scripts\//,
+  /^design\//,
   /^doc\//,
   /\.ts$/,
   /\.map$/,

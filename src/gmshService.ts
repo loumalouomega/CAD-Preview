@@ -447,7 +447,7 @@ async function loadGeometryAndApplyOptions(
       const h0 = options.sizeMin > 0 ? Math.min(options.sizeMin, cap) : cap / 4;
       return { rate: options.growthRate, h0, cap };
     })();
-    const applied = await applyPartsToGmshModel(extensionPath, gmsh, input.stepBytes, partsForCorrelation, warnings, options.periodic, options.dimension, options.sizeField ?? [], options.refinementRegions ?? [], growthParam);
+    const applied = await applyPartsToGmshModel(extensionPath, gmsh, input.stepBytes, partsForCorrelation, warnings, options.periodic, options.dimension, options.sizeField ?? [], options.refinementRegions ?? [], growthParam, options.narrowRegionCells ?? null);
     groupMaps = applied.maps;
     viewTag = applied.viewTag;
   } else {
@@ -456,6 +456,9 @@ async function loadGeometryAndApplyOptions(
     }
     if (options.growthRate && options.growthRate > 1) {
       warnings.push("growthRate was ignored — the growth field applies to B-rep sources only (this is a mesh source with no entity correlation).");
+    }
+    if (options.narrowRegionCells !== undefined) {
+      warnings.push("narrowRegionCells was ignored — passage sizing fields apply to B-rep sources only (this is a mesh source with no exact faces to measure passages).");
     }
     if ((options.refinementRegions?.length ?? 0) > 0) {
       warnings.push("refinementRegions was ignored — refinement regions apply to B-rep sources only (this is a mesh source with no entity correlation).");
@@ -637,6 +640,7 @@ export function octreeUnsupportedOptions(options: MeshOptions, parts: readonly P
   if ((options.sizeField?.length ?? 0) > 0) refuse.push(`sizeField (${family} refines by ${sizing} only)`);
   if (options.growthRate && options.growthRate > 1) refuse.push(`growthRate (${family} has no Gmsh Distance/MathEval growth field)`);
   if (options.curvatureElements !== undefined) refuse.push(`curvatureElements ${options.curvatureElements} (${family} has no Gmsh curvature sizing)`);
+  if (options.narrowRegionCells !== undefined) refuse.push(`narrowRegionCells ${options.narrowRegionCells} (${family} has no passage-based Gmsh sizing fields)`);
   if ((options.refinementRegions?.length ?? 0) > 0) refuse.push(`refinementRegions (${family} refines by ${sizing} only)`);
   if (options.optimize !== DEFAULT_MESH_OPTIONS.optimize && options.optimize !== "none") ignored.push(`optimize "${options.optimize}"`);
   if (parts.length > 0) {
@@ -663,6 +667,7 @@ export function meshcadUnsupportedOptions(options: MeshOptions, parts: readonly 
   if ((options.sizeField?.length ?? 0) > 0) refuse.push("sizeField (mesh-cad sizes by Max size, curvature deviation and cells-across-gaps)");
   if (options.growthRate && options.growthRate > 1) refuse.push("growthRate (mesh-cad sizes by Max size, curvature deviation and cells-across-gaps)");
   if (options.curvatureElements !== undefined) refuse.push("curvatureElements (mesh-cad uses meshcadCurvatureDeviation instead)");
+  if (options.narrowRegionCells !== undefined) refuse.push("narrowRegionCells (mesh-cad uses meshcadCellsAcrossGaps instead)");
   if ((options.refinementRegions?.length ?? 0) > 0) refuse.push("refinementRegions (mesh-cad sizes by Max size, curvature deviation and cells-across-gaps)");
   if (options.sizeMin !== DEFAULT_MESH_OPTIONS.sizeMin) ignored.push(`sizeMin ${options.sizeMin}`);
   if (options.optimize !== DEFAULT_MESH_OPTIONS.optimize && options.optimize !== "none") ignored.push(`optimize "${options.optimize}"`);
@@ -691,6 +696,7 @@ export function meshioppUnsupportedOptions(options: MeshOptions, parts: readonly
   if ((options.sizeField?.length ?? 0) > 0) refuse.push("sizeField (meshiopp sizes by sizeMax + octreeMeshLevels only)");
   if (options.growthRate && options.growthRate > 1) refuse.push("growthRate (meshiopp sizes by sizeMax + octreeMeshLevels only)");
   if (options.curvatureElements !== undefined) refuse.push("curvatureElements (meshiopp sizes by sizeMax + octreeMeshLevels only)");
+  if (options.narrowRegionCells !== undefined) refuse.push("narrowRegionCells (meshiopp sizes by sizeMax + octreeMeshLevels only)");
   if ((options.refinementRegions?.length ?? 0) > 0) refuse.push("refinementRegions (meshiopp sizes by sizeMax + octreeMeshLevels only)");
   if (options.sizeMin !== DEFAULT_MESH_OPTIONS.sizeMin) ignored.push(`sizeMin ${options.sizeMin}`);
   if (options.optimize !== DEFAULT_MESH_OPTIONS.optimize && options.optimize !== "none") ignored.push(`optimize "${options.optimize}"`);
@@ -1193,6 +1199,9 @@ async function populateMeshedModel(
   }
   if (options.curvatureElements !== undefined) {
     warnings.push('curvatureElements was ignored — engine "ftetwild" never runs Gmsh\'s curvature sizing (mesh-format 3D only); switch to engine "gmsh" for it.');
+  }
+  if (options.narrowRegionCells !== undefined) {
+    warnings.push('narrowRegionCells was ignored — engine "ftetwild" never runs Gmsh\'s passage sizing fields (mesh-format 3D only); switch to engine "gmsh" for it.');
   }
 
   // engine === "ftetwild" — effectiveEngine only returns this for input.kind

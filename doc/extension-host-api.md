@@ -76,7 +76,9 @@ The extension host is a Node.js process. These modules run there — never in th
 | `src/mdpaWriter.ts` | Pure Kratos MDPA serializer over the generic `MdpaCell` catalogue (vscode/WASM-free, unit-tested); `writeMdpa`'s optional `MdpaRankView` writes one rank of a partitioned export |
 | `src/meshOptions.ts` | The `MeshOptions` bag + `validateMeshOptions` tolerance gate + `gmshShapeOptions` (vscode-free) |
 | `src/sketchSolver.ts` / `src/sketchConstraints.ts` | PlaneGCS sketch solver in the kernel worker (Phase 1 + Phase 2 slice: parallel/perpendicular/angle/pointOnLine, plane-local frame) and the tolerant constraint sidecar parser/describer (vscode-free) |
-| `src/physicsSizeLadder.ts` | Pure nine-level physics size ladder, flow halving, acoustic/curvature/narrow-region helpers and tolerant handoff `recommendedSize` parser (vscode/WASM-free, unit-tested) |
+| `src/physicsSizeLadder.ts` | Pure nine-level physics size ladder, flow halving, acoustic/curvature/narrow-region helpers and tolerant handoff `recommendedSize` parser + `recommendedSizeInMm` unit conversion (vscode/WASM-free, unit-tested) |
+| `src/poseTransforms.ts` | Pure kinematic pose validation/op building/sweep sampling (`validatePoseMap`, `poseOpsForPart`, `appendPoseOps`, `validatePoseSweep`, `poseSweepSamples`) backing `pose` on the interference tools and `check_pose_sweep` (vscode/WASM-free, unit-tested) |
+| `src/localeFormat.ts` | Pure lock-free display-locale state + cached `Intl.NumberFormat` grouped/fixed formatters (`en-US` fallback), shared by host/webview display text and seeded by `viewerDefaults.uiLocale` (unit-tested) |
 | `src/mcpAppPreview.ts` | Pure quantised inline preview page builder (u16 positions + u16/u32 indices) + bounded LRU resource store (vscode/WASM-free, unit-tested) |
 | `src/meshOptionsStore.ts` | Read/write the `<model>.mesh.json` sidecar + generated `<model>.geo` (vscode fs) |
 | `src/meshOptionsSidecar.ts` | Pure parse/serialize for the mesh-options sidecar + `.geo` script generation (vscode-free, unit-tested) |

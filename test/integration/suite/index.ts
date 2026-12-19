@@ -285,25 +285,38 @@ test("the extension is installed, activates, and registers its commands", async 
   }
 });
 
-test("l10n: bundle resolves in the launched locale (roadmap 5.2 probe step 2)", async () => {
+test("l10n: host bundle and manifest resolve in the launched locale (multilingual UI probe step 2)", async () => {
   const ext = vscode.extensions.getExtension(EXTENSION_ID);
   assert(!!ext, "the extension is installed");
   if (ext && !ext.isActive) await ext.activate();
-  // The es assertion only runs when the launcher was asked for es
-  // (CAD_PREVIEW_TEST_LOCALE=es); elsewhere the English source string is the
-  // expected resolution. NOTE (2026-12-15 probe): in this sandbox the test
-  // VS Code launches in "en" regardless (no es language pack available to
-  // download), so the es branch is currently unverifiable here — see 5.2.
+  // The es branch runs when the launcher was asked for es
+  // (CAD_PREVIEW_TEST_LOCALE=es with `ms-ceintl.vscode-language-pack-es`
+  // installed under .vscode-test/extensions; see test/integration/runTest.ts
+  // for the languagepacks.json seed); elsewhere the English source strings are
+  // the expected resolution and keep the suite runnable without a pack.
   const wantEs = process.env.CAD_PREVIEW_TEST_LOCALE === "es";
-  if (wantEs) {
-    assert(vscode.l10n.locale === "es", `vscode.l10n.locale is "es" (got "${vscode.l10n.locale}"; env.language=${vscode.env.language})`);
-  }
-  const text = vscode.l10n.t("SpaceMouse disconnected.");
-  assert(text === (wantEs ? "SpaceMouse desconectado." : "SpaceMouse disconnected."), `l10n.t resolves in locale (got "${text}")`);
-  // Manifest localisation is applied by the workbench UI layer (not API-visible);
-  // the raw packageJSON carries the %key% reference the nls files resolve.
+  assert(
+    vscode.env.language === (wantEs ? "es" : "en"),
+    `vscode.env.language is "${wantEs ? "es" : "en"}" (got "${vscode.env.language}")`
+  );
+  // `vscode.l10n` is bound to the calling extension, so the test runner's own
+  // namespace cannot resolve this extension's l10n bundle — drive the real
+  // command handler in the extension (spaceMouseDisconnect calls l10n.t) and
+  // assert the notification text the user would see.
+  const record = await withModals([], async () => {
+    await vscode.commands.executeCommand("cad-preview.spaceMouseDisconnect");
+  });
+  const wantText = wantEs ? "SpaceMouse desconectado." : "SpaceMouse disconnected.";
+  assert(
+    record.infos.includes(wantText),
+    `l10n.t resolves in the extension's bundle (expected ${JSON.stringify(wantText)}; got ${JSON.stringify(record.infos)})`
+  );
+  // Manifest localisation: package.nls resolves to a {value, original} pair
+  // under a non-default locale (plain string when the value is not localised).
   const cmd = ext?.packageJSON?.contributes?.commands?.find((c: { command: string }) => c.command === "cad-preview.openSample");
-  assert(cmd?.title === (wantEs ? "CAD Preview: Abrir muestra…" : "CAD Preview: Open Sample…"), `manifest title resolves through package.nls (got ${cmd?.title})`);
+  const title = typeof cmd?.title === "string" ? cmd.title : cmd?.title?.value;
+  const wantTitle = wantEs ? "CAD Preview: Abrir muestra…" : "CAD Preview: Open Sample…";
+  assert(title === wantTitle, `manifest title resolves through package.nls (expected ${JSON.stringify(wantTitle)}, got ${JSON.stringify(cmd?.title)})`);
 });
 
 test("Connect an agent copies a registration snippet naming the installed MCP server", async () => {
@@ -1180,6 +1193,37 @@ test("Copy BOM host half: a simulated bomRequest returns the Part rows; a mesh s
     assert(err?.type === "bomError" && /B-rep/.test(err.message ?? ""), `a mesh source is refused by name (got ${JSON.stringify(err)})`);
   } finally {
     sub2.dispose();
+    await closeAll();
+  }
+});
+
+test("FE Mesh recommended-size host half: a simulated recommendedSizeRequest reads the manifest and answers native mm", async () => {
+  const api = await saveTestApi();
+  assert(!!api?.simulateWebviewMessage && !!api?.onDidPostMessage, "the webview seams are available");
+  const staged = stage(STEP_FIXTURE);
+  assert(await openDocument(staged), "the STEP fixture opens");
+  const manifest = path.join(tempDir(), "recommended.handoff.json");
+  fs.writeFileSync(
+    manifest,
+    JSON.stringify({ recommendedElementSize: 0.005, recommendedSizeRule: "wall-y-plus", unit: { unit: "m", scaleFactor: 0.001 } })
+  );
+  const replies: Array<{ type: string; requestId?: string; ok?: boolean; value?: number; rawValue?: number; rule?: string; unit?: string; scaleFactor?: number; path?: string }> = [];
+  const sub = api!.onDidPostMessage!((m) => {
+    if (m.type === "recommendedSizeResult") replies.push(m as never);
+  });
+  try {
+    const record = await withModals([openAnswer(manifest)], async () => {
+      await api!.simulateWebviewMessage!(vscode.Uri.file(staged), { type: "recommendedSizeRequest", requestId: "rec-it-1" });
+    });
+    assert(record.openDialogs[0]?.openLabel === "Use recommended size", `the host opens a manifest picker (got ${JSON.stringify(record.openDialogs[0])})`);
+    assert(await waitFor(() => replies.length >= 1, 30000), "the host answers the recommendedSizeRequest");
+    const result = replies[0];
+    assert(
+      result.ok === true && result.value === 5 && result.rawValue === 0.005 && result.rule === "wall-y-plus" && result.unit === "m" && result.scaleFactor === 0.001 && result.path === manifest,
+      `0.005 m converts to 5 mm with the manifest's unit metadata (got ${JSON.stringify(result)})`
+    );
+  } finally {
+    sub.dispose();
     await closeAll();
   }
 });

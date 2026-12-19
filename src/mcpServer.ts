@@ -74,6 +74,7 @@ import {
   checkToleranceTool,
   checkInterferenceTool,
   checkInterferenceAllTool,
+  checkPoseSweepTool,
   findInterfacesTool,
   resolveSelectorTool,
   selectEntitiesTool,
@@ -89,6 +90,7 @@ import {
   listScadParameters,
   convertScadTool,
   applyMeshPreset,
+  recommendedMeshSize,
   saveMeshPreset,
   listStandardHoleSizes,
   listWorkspaceModels,
@@ -794,6 +796,21 @@ const minClearanceSchema = z
     "Near-miss reporting, in mm: for every pair that does NOT overlap, also report `clearance` (the exact minimum distance, 0 for merely-touching solids), the two nearest `witnessA`/`witnessB` points, and `withinClearance` (clearance <= minClearance — a fact, not a verdict). Bounding boxes are inflated by this much before screening, so a near-miss is never skipped as 'far apart'. A pair screened as provably farther than this reports withinClearance:false with no clearance value. Omit for overlap-only results, byte-identical to before."
   );
 
+const poseSpecSchema = z.looseObject({
+  rotate: z
+    .object({
+      axisPoint: z.tuple([z.number(), z.number(), z.number()]).describe("A point on the rotation axis"),
+      axisDir: z.tuple([z.number(), z.number(), z.number()]).describe("Rotation axis direction (non-zero)"),
+      angleDeg: z.number().describe("Right-handed rotation angle in degrees"),
+    })
+    .optional(),
+  translate: z.tuple([z.number(), z.number(), z.number()]).describe("Translation vector [dx, dy, dz] applied after rotate").optional(),
+});
+const poseMapSchema = z
+  .record(z.string(), poseSpecSchema)
+  .optional()
+  .describe("Optional pose override: {\"PartName\": {rotate?: {axisPoint, axisDir, angleDeg}, translate?: [dx,dy,dz]}}. Applied as temporary rotate/translate ops on that Part's volumes for this check only (never persisted or replayed into the sidecar); rotate runs before translate.");
+
 server.registerTool(
   "check_interference",
   {
@@ -806,9 +823,10 @@ server.registerTool(
       partA: z.string().optional().describe("Operand A: a Part name, resolved to its assigned volumes (mutually exclusive with 'a')"),
       partB: z.string().optional().describe("Operand B: a Part name, resolved to its assigned volumes (mutually exclusive with 'b')"),
       minClearance: minClearanceSchema,
+      pose: poseMapSchema,
     },
   },
-  wrap((args: { path: string; a?: string[]; b?: string[]; partA?: string; partB?: string; minClearance?: number }) => checkInterferenceTool(ctx, args))
+  wrap((args: { path: string; a?: string[]; b?: string[]; partA?: string; partB?: string; minClearance?: number; pose?: Record<string, unknown> }) => checkInterferenceTool(ctx, args))
 );
 
 server.registerTool(
@@ -822,9 +840,56 @@ server.registerTool(
       maxPairs: z.number().int().min(0).optional().describe("Work budget: evaluate at most this many pairs in i<j order; the rest return unchecked:true (not clash-free)"),
       maxBooleans: z.number().int().min(0).optional().describe("Work budget: run at most this many real booleans (a clearance distance query counts as one more unit for its pair); screened pairs are free and always reported"),
       minClearance: minClearanceSchema,
+      pose: poseMapSchema,
     },
   },
-  wrap((args: { path: string; parts?: string[]; maxPairs?: number; maxBooleans?: number; minClearance?: number }) => checkInterferenceAllTool(ctx, args))
+  wrap((args: { path: string; parts?: string[]; maxPairs?: number; maxBooleans?: number; minClearance?: number; pose?: Record<string, unknown> }) => checkInterferenceAllTool(ctx, args))
+);
+
+server.registerTool(
+  "check_pose_sweep",
+  {
+    description:
+      "Facts only (roadmap 'Kinematic mates, named poses and pose-swept clearance', checking-only slice): sweep one moving Part through evenly spaced poses — a rotation about {axisPoint, axisDir} from fromDeg to toDeg, or a translation from one vector to another (give exactly one) — and run the exact assembly-wide interference check at each pose without writing a pose into the op list or sidecar. `steps` is 2–64 (default 5, inclusive endpoints); `parts` narrows the compared Parts (default every Part with assigned solids; must include movingPart). Each pose row carries its t (0..1), parameter (degrees or vector), partial flag and the same pair facts as check_interference_all (partA/partB/hasOverlap/overlapVolume/clearance/withinClearance/…); the response reports poseCount, firstCollision (first pose/pair with a real overlap, or null) and elapsedMs. maxPairs/maxBooleans/minClearance apply per pose. Read-only; B-rep sources only headless.",
+    inputSchema: {
+      path: modelPath,
+      movingPart: z.string().describe("The Part to move across the sweep (must have assigned solids)"),
+      rotate: z
+        .object({
+          axisPoint: z.tuple([z.number(), z.number(), z.number()]),
+          axisDir: z.tuple([z.number(), z.number(), z.number()]),
+          fromDeg: z.number(),
+          toDeg: z.number(),
+        })
+        .optional()
+        .describe("Rotation sweep: angle from fromDeg to toDeg about axisPoint along axisDir (degrees); mutually exclusive with translate"),
+      translate: z
+        .object({
+          from: z.tuple([z.number(), z.number(), z.number()]),
+          to: z.tuple([z.number(), z.number(), z.number()]),
+        })
+        .optional()
+        .describe("Translation sweep: interpolate from vector from to vector to (mm); mutually exclusive with rotate"),
+      steps: z.number().int().min(2).max(64).optional().describe("Samples across the sweep, inclusive of both endpoints (default 5, max 64)"),
+      parts: z.array(z.string()).optional().describe("Part names to compare at each pose (default: every Part with assigned solids)"),
+      maxPairs: z.number().int().min(0).optional().describe("Per-pose work budget: evaluate at most this many pairs (unchecked pairs are not clash-free)"),
+      maxBooleans: z.number().int().min(0).optional().describe("Per-pose work budget: at most this many real booleans/distance queries (screened pairs are free)"),
+      minClearance: minClearanceSchema,
+    },
+  },
+  wrap(
+    (args: {
+      path: string;
+      movingPart: string;
+      rotate?: { axisPoint: [number, number, number]; axisDir: [number, number, number]; fromDeg: number; toDeg: number };
+      translate?: { from: [number, number, number]; to: [number, number, number] };
+      steps?: number;
+      parts?: string[];
+      maxPairs?: number;
+      maxBooleans?: number;
+      minClearance?: number;
+    }) => checkPoseSweepTool(ctx, args)
+  )
 );
 
 server.registerTool(
@@ -2951,6 +3016,18 @@ server.registerTool(
   wrap((args: { libraryPath?: string; name: string; path: string }) =>
     applyMeshPreset({ ...args, extensionPath })
   )
+);
+
+server.registerTool(
+  "recommended_mesh_size",
+  {
+    description:
+      "Read the physics-recommended element size a VSCode-MDPA-Preview handoff manifest carries (roadmap 'Physics-calibrated size presets'): accepts `recommendedElementSize` + `recommendedSizeRule` (the sibling's flat spelling) or nested `recommendedSize {value, rule, source}`, converts the value to CAD-native mm using the manifest's `unit.scaleFactor` when present, and reports `value`, `rawValue`, `rule`, `source`, `unit`, `scaleFactor` and `unitConverted` — facts only, no file written. The FE Mesh panel's **Manifest…** pick is the interactive twin; pass `value` as `set_mesh_options` sizeMax (or a preset) to use it. `path` is the handoff manifest JSON file, not a CAD model.",
+    inputSchema: {
+      path: z.string().describe("Absolute path to the handoff manifest JSON file (e.g. mesh.mdpa.handoff.json)"),
+    },
+  },
+  wrap((args: { path: string }) => recommendedMeshSize(args))
 );
 
 server.registerTool(

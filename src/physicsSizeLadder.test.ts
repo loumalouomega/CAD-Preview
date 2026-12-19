@@ -11,6 +11,7 @@ import {
   physicsSizeForMaxExtent,
   physicsSizeLevelSpec,
   recommendedSizeFromHandoffJson,
+  recommendedSizeInMm,
 } from "./physicsSizeLadder";
 
 describe("physics size ladder", () => {
@@ -69,5 +70,37 @@ describe("physics size ladder", () => {
     expect(parseRecommendedSize({ recommendedElementSize: 1 })).toEqual({ value: 1, rule: "unknown" });
     expect(recommendedSizeFromHandoffJson('{"recommendedElementSize": 3, "recommendedSizeRule": "ladder"}')).toEqual({ value: 3, rule: "ladder" });
     expect(recommendedSizeFromHandoffJson("nope")).toBeUndefined();
+  });
+
+  it("reads manifest unit metadata and converts the recommended size to native mm", () => {
+    // Export unit metres: scaleFactor 0.001 (mm -> m), so a 0.005 m recommendation is 5 mm.
+    const metres = parseRecommendedSize({
+      recommendedElementSize: 0.005,
+      recommendedSizeRule: "wall-y-plus",
+      unit: { unit: "m", scaleFactor: 0.001 },
+    });
+    expect(metres).toEqual({ value: 0.005, rule: "wall-y-plus", unit: "m", scaleFactor: 0.001 });
+    expect(recommendedSizeInMm(metres!)).toBeCloseTo(5, 12);
+    // No unit block: raw number is taken as native mm.
+    const bare = parseRecommendedSize({ recommendedElementSize: 2.5, recommendedSizeRule: "ladder" });
+    expect(recommendedSizeInMm(bare!)).toBe(2.5);
+    // Nested spelling inherits the manifest's unit block too.
+    const nested = parseRecommendedSize({
+      recommendedSize: { value: 1.5, rule: "wavelength", source: "case" },
+      unit: { unit: "in", scaleFactor: 1 / 25.4 },
+    });
+    expect(nested).toMatchObject({ value: 1.5, rule: "wavelength", source: "case", unit: "in", scaleFactor: 1 / 25.4 });
+    expect(recommendedSizeInMm(nested!)).toBeCloseTo(38.1, 10);
+    // Invalid unit metadata is ignored rather than poisoning the recommendation.
+    expect(parseRecommendedSize({
+      recommendedElementSize: 3,
+      recommendedSizeRule: "ladder",
+      unit: { unit: " ", scaleFactor: 0 },
+    })).toEqual({ value: 3, rule: "ladder" });
+    expect(recommendedSizeFromHandoffJson(JSON.stringify({
+      recommendedElementSize: 0.01,
+      recommendedSizeRule: "wall-y-plus",
+      unit: { unit: "m", scaleFactor: 0.001 },
+    }))).toMatchObject({ value: 0.01, unit: "m", scaleFactor: 0.001 });
   });
 });

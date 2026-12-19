@@ -482,6 +482,8 @@ type HostToWebview =
       warnings: string[];
     }
   | { type: 'sizeMapFileResult'; requestId: string; ok: false; cancelled?: boolean; message: string }
+  | { type: 'recommendedSizeResult'; requestId: string; ok: true; path: string; value: number; rawValue: number; rule: string; source?: string; unit?: string; scaleFactor?: number }
+  | { type: 'recommendedSizeResult'; requestId: string; ok: false; cancelled?: boolean; message: string }
   | { type: 'meshingPresets'; presets: MeshPresetSummary[] }
   | { type: 'scadParams'; params: ScadParameter[] }
   | { type: 'scadOverrides'; overrides: Record<string, ScadValue> }
@@ -492,7 +494,7 @@ type HostToWebview =
   | { type: 'meshSweepResult'; requestId: string; runs: MeshSweepRun[]; cancelled: boolean; warnings: string[]; note: string; outputDir: string | null }
   | { type: 'meshSweepError'; requestId: string; message: string }
   | { type: 'meshingJobSettled'; requestId: string }
-  | ({ type: 'viewerDefaults' } & ViewerDefaults)
+  | ({ type: 'viewerDefaults'; uiLocale?: string } & ViewerDefaults)
   | { type: 'screenshotRequest'; requestId: string }
   | { type: 'standardPartsSearchResult'; requestId: string; items: StandardPart[]; page: number; totalPages: number; total: number }
   | { type: 'standardPartsSearchError'; requestId: string; message: string }
@@ -774,6 +776,10 @@ Sent once, right after `parts`, once the host has read the mesh-options sidecar 
 }
 ```
 
+### `recommendedSizeRequest` / `recommendedSizeResult`
+
+Sent by the FE Mesh panel's **Recommended ▸ Manifest…** button. The webview posts `{ type: "recommendedSizeRequest", requestId }`; the host opens a JSON file, parses `recommendedElementSize` + `recommendedSizeRule` (or nested `recommendedSize {value, rule, source}`) through `src/physicsSizeLadder.ts` and answers `recommendedSizeResult`. On `ok: true`, `value` is already converted to native millimetres using the manifest's `unit.scaleFactor` when present, while `rawValue`, `rule`, `source?`, `unit?`, `scaleFactor?` and `path` are display facts; the panel's **Use size** then sets Size max only (never generates). A stale `requestId` is ignored; `ok: false, cancelled: true` is a dismissed dialog (no error), other failures show inline. The read-only MCP `recommended_mesh_size` tool returns the same conversion without writing anything.
+
 ### `sizeMapFileRequest` / `sizeMapFileResult`
 
 Sent by the FE Mesh panel's **Size map file ▸ Choose size map…** button (roadmap "Size field from a previous solution"). The request carries the current `sizeMin`/`sizeMax`; the host opens a size-map mesh file (a meshio++-readable mesh carrying one scalar `point_data` array), resolves it through the shared `resolveSizeFieldFile` path (`src/sizeFieldFile.ts`, same logic as MCP `sizeFieldFile`), clamps sizes to those bounds and replies `sizeMapFileResult`. On `ok: true`, `sizeField` is the resolved sample list ready for `MeshOptions.sizeField` — the webview stores it via `meshingChanged` (so `.mesh.json` persists the samples and the handoff manifest's `{samples, hash}` describes them), while `path`/`field`/`sha256`/`warnings` are display-only provenance. A stale `requestId` is ignored; `ok: false, cancelled: true` is a dismissed dialog (no status error), any other failure posts a message shown under the row.
@@ -856,10 +862,10 @@ Undo or redo the last op on the webview's edit stack — exactly what Ctrl+Z, Ct
 
 ### `viewerDefaults`
 
-Sent once, alongside `parts`/`meshingOptions` in the `ready` handshake, reading `workspace.getConfiguration("cadPreview")` (`src/viewerDefaults.ts`'s `normalizeViewerDefaults` is the tolerance gate — same clamp-per-field style as `validateMeshOptions`). Arrives in no deterministic order relative to `geometry`/`loadUrl` (B-rep tessellation is async), so the webview's handler must tolerate either order — `background`/`showGridAndAxes` apply immediately (scene-level), `upAxis` is stored and applied at the next `Viewer.setModel()` call, and `meshSizePreset` feeds the same bbox-derived seed `syncMeshSizeSeed()` already computes. `navigationPreset` (`"default"`, `"fusion"` or `"touchpad"`; anything else falls back to `"default"`) maps the mouse buttons on every pane's `OrbitControls` through the one table in `src/navigationPresets. `touchpad` also gives the table a `wheel: "pan"` field: `Viewer.onTouchpadWheel` (capture, non-passive, before OrbitControls) pans the pane under the pointer by `wheelPanOffset` for a plain wheel event and leaves a Ctrl-wheel pinch to OrbitControls' zoom.ts`. `singleKeyCommands` mirrors `cadPreview.singleKeyCommands` (default `false`; anything but a real boolean falls back to it) and gates the webview's single-letter command keys and Shift+R; Ctrl+K / `/` command search is always on. `keymap` mirrors `cadPreview.keymap` (default `{}`; non-object or non-string entries are dropped) as command-id to single-key overrides (or `""` to unbind), validated in the webview with any unknown ids or duplicate keys shown in the `?` shortcuts sheet. `ribbon` mirrors `cadPreview.ribbon` (default `false`) and sets the ribbon's *initial* hidden state; a `ribbonHidden` boolean restored from the sidecar (written only when it differs from this default) wins, in either arrival order. `tessellationQuality` mirrors `cadPreview.tessellationQuality` (`"draft"`, `"standard"`, or `"fine"`) so the Browser's Document group can display it. These are cross-document **defaults only** — a persisted per-document `.mesh.json` value or the toolbar Grid toggle always wins once set.
+Sent once, alongside `parts`/`meshingOptions` in the `ready` handshake, reading `workspace.getConfiguration("cadPreview")` (`src/viewerDefaults.ts`'s `normalizeViewerDefaults` is the tolerance gate — same clamp-per-field style as `validateMeshOptions`). Arrives in no deterministic order relative to `geometry`/`loadUrl` (B-rep tessellation is async), so the webview's handler must tolerate either order — `background`/`showGridAndAxes` apply immediately (scene-level), `upAxis` is stored and applied at the next `Viewer.setModel()` call, and `meshSizePreset` feeds the same bbox-derived seed `syncMeshSizeSeed()` already computes. `navigationPreset` (`"default"`, `"fusion"` or `"touchpad"`; anything else falls back to `"default"`) maps the mouse buttons on every pane's `OrbitControls` through the one table in `src/navigationPresets. `touchpad` also gives the table a `wheel: "pan"` field: `Viewer.onTouchpadWheel` (capture, non-passive, before OrbitControls) pans the pane under the pointer by `wheelPanOffset` for a plain wheel event and leaves a Ctrl-wheel pinch to OrbitControls' zoom.ts`. `singleKeyCommands` mirrors `cadPreview.singleKeyCommands` (default `false`; anything but a real boolean falls back to it) and gates the webview's single-letter command keys and Shift+R; Ctrl+K / `/` command search is always on. `keymap` mirrors `cadPreview.keymap` (default `{}`; non-object or non-string entries are dropped) as command-id to single-key overrides (or `""` to unbind), validated in the webview with any unknown ids or duplicate keys shown in the `?` shortcuts sheet. `ribbon` mirrors `cadPreview.ribbon` (default `false`) and sets the ribbon's *initial* hidden state; a `ribbonHidden` boolean restored from the sidecar (written only when it differs from this default) wins, in either arrival order. `tessellationQuality` mirrors `cadPreview.tessellationQuality` (`"draft"`, `"standard"`, or `"fine"`) so the Browser's Document group can display it. `uiLocale` is the additive host display locale (`vscode.env.language`, e.g. `"es"`); the webview seeds `setDisplayLocale` from it so decimal/group formatting follows the VS Code UI language (absent = `en-US`, keeping the harness/English output byte-identical). These are cross-document **defaults only** — a persisted per-document `.mesh.json` value or the toolbar Grid toggle always wins once set.
 
 ```json
-{ "type": "viewerDefaults", "background": "#1e1e1e", "meshSizePreset": "medium", "showGridAndAxes": true, "upAxis": "y", "singleKeyCommands": false, "ribbon": true, "tessellationQuality": "standard", "keymap": {} }
+{ "type": "viewerDefaults", "background": "#1e1e1e", "meshSizePreset": "medium", "showGridAndAxes": true, "upAxis": "y", "singleKeyCommands": false, "ribbon": true, "tessellationQuality": "standard", "keymap": {}, "uiLocale": "en-US" }
 ```
 
 ### `documentInfo`
@@ -1213,6 +1219,7 @@ type WebviewToHost =
   | { type: 'exportError'; requestId: string; message: string }
   | { type: 'meshingChanged'; options: MeshOptions }
   | { type: 'sizeMapFileRequest'; requestId: string; sizeMin: number; sizeMax: number }
+  | { type: 'recommendedSizeRequest'; requestId: string }
   | { type: 'meshingGenerate'; requestId: string; options: MeshOptions; stl?: string }
   | { type: 'meshSweepRequest'; requestId: string; sizes: number[]; options: MeshOptions; stl?: string; writeOutputs?: boolean }
   | { type: 'meshingExport'; requestId: string; target: MeshExportFormatId; options: MeshOptions; stl?: string; unit?: DisplayUnit; manifest?: boolean }

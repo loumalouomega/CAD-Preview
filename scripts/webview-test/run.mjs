@@ -2441,6 +2441,34 @@ test("dock status: counts follow the geometry, the mesh stat follows the overlay
     `the mesh stat reports the result's own element count in the short form, and the node count lives in the tooltip (got ${JSON.stringify(await text("vc-count-mesh"))})`
   );
 
+  // Display locale comes from the host (vscode.env.language) on viewerDefaults:
+  // switching to es re-renders already-written dock text with Spanish grouping
+  // ("10.000"), and back to en-US restores it without touching the data.
+  const defaultsWithLocale = (uiLocale) => ({
+    type: "viewerDefaults",
+    background: "#1e1e1e",
+    meshSizePreset: "medium",
+    showGridAndAxes: true,
+    upAxis: "y",
+    singleKeyCommands: false,
+    ribbon: false,
+    tessellationQuality: "standard",
+    keymap: {},
+    uiLocale,
+  });
+  await post(page, defaultsWithLocale("es"));
+  await sleep(150);
+  assert(
+    (await text("vc-count-mesh")) === "mesh 10.000 el",
+    `viewerDefaults.uiLocale switches display number formatting to Spanish and re-renders existing dock text (got ${JSON.stringify(await text("vc-count-mesh"))})`
+  );
+  await post(page, defaultsWithLocale("en-US"));
+  await sleep(150);
+  assert(
+    (await text("vc-count-mesh")) === "mesh 10,000 el",
+    `switching back to en-US restores comma grouping (got ${JSON.stringify(await text("vc-count-mesh"))})`
+  );
+
   await page.click("#meshing-clear");
   await sleep(300);
   assert((await text("vc-count-mesh")) === null, "Clear removes the stat along with the overlay it described");
@@ -11591,6 +11619,140 @@ test("FE Mesh: the physics size ladder posts model-relative sizes (flow halves t
     el.dispatchEvent(new Event("change", { bubbles: true }));
   });
   assert(!(await lastOptions())?.curvatureElements, "clearing Curvature elements omits the option");
+});
+
+test("FE Mesh: recommended handoff size, acoustic wavelength preset and narrow-region cells round-trip", async (page) => {
+  await populate(page);
+  const lastOptions = () => page.evaluate(() => (window.__sent ?? []).filter((m) => m.type === "meshingChanged").at(-1)?.options ?? null);
+  const recStatus = () => page.evaluate(() => {
+    const note = document.getElementById("meshing-recommended-status");
+    const apply = document.getElementById("meshing-recommended-apply");
+    return {
+      text: note?.textContent ?? "",
+      title: note?.title ?? "",
+      isError: note?.classList.contains("meshing-status-error") ?? false,
+      hidden: apply?.hidden ?? null,
+      rendered: apply ? apply.offsetParent !== null : null,
+    };
+  });
+  const initial = await recStatus();
+  assert(initial.hidden === true && initial.rendered === false, `the recommended Apply button starts genuinely invisible (got ${JSON.stringify(initial)})`);
+
+  await page.evaluate(() => { window.__sent.length = 0; });
+  await page.click("#meshing-recommended-pick");
+  await page.waitForFunction(() => (window.__sent ?? []).some((m) => m.type === "recommendedSizeRequest"), null, { timeout: 5000 });
+  const req1 = await page.evaluate(() => (window.__sent ?? []).findLast((m) => m.type === "recommendedSizeRequest"));
+  assert(typeof req1.requestId === "string", "the recommended pick posts a requestId");
+
+  // Stale reply is ignored.
+  await post(page, { type: "recommendedSizeResult", requestId: "stale-id", ok: true, path: "/tmp/stale.handoff.json", value: 1, rawValue: 1, rule: "ladder" });
+  await sleep(100);
+  const afterStale = await recStatus();
+  assert(afterStale.hidden === true && afterStale.rendered === false && afterStale.text.startsWith("Optional:"), `a stale recommendedSizeResult is ignored (got ${JSON.stringify(afterStale)})`);
+
+  // Error surfaces inline with no Apply.
+  await post(page, { type: "recommendedSizeResult", requestId: req1.requestId, ok: false, message: "No positive recommendedElementSize found" });
+  await sleep(100);
+  const errored = await recStatus();
+  assert(errored.isError && /No positive recommendedElementSize/.test(errored.text) && errored.hidden === true, `an error shows inline without enabling Apply (got ${JSON.stringify(errored)})`);
+
+  // Cancelled dialog resets quietly.
+  await page.click("#meshing-recommended-pick");
+  await page.waitForFunction(() => (window.__sent ?? []).filter((m) => m.type === "recommendedSizeRequest").length >= 2, null, { timeout: 5000 });
+  const req2 = await page.evaluate(() => (window.__sent ?? []).findLast((m) => m.type === "recommendedSizeRequest"));
+  await post(page, { type: "recommendedSizeResult", requestId: req2.requestId, ok: false, cancelled: true, message: "No handoff manifest chosen." });
+  await sleep(100);
+  const cancelled = await recStatus();
+  assert(!cancelled.isError && cancelled.hidden === true && cancelled.text.startsWith("Optional:"), `a cancelled dialog returns to the hint (got ${JSON.stringify(cancelled)})`);
+
+  // A real recommendation: native-mm conversion (0.005 m -> 5 mm), provenance in the tooltip, visible Apply.
+  await page.click("#meshing-recommended-pick");
+  await page.waitForFunction(() => (window.__sent ?? []).filter((m) => m.type === "recommendedSizeRequest").length >= 3, null, { timeout: 5000 });
+  const req3 = await page.evaluate(() => (window.__sent ?? []).findLast((m) => m.type === "recommendedSizeRequest"));
+  await post(page, {
+    type: "recommendedSizeResult",
+    requestId: req3.requestId,
+    ok: true,
+    path: "/work/flex.handoff.json",
+    value: 5,
+    rawValue: 0.005,
+    rule: "wall-y-plus",
+    source: "case",
+    unit: "m",
+    scaleFactor: 0.001,
+  });
+  await sleep(120);
+  const offered = await recStatus();
+  assert(!offered.isError && /Recommended: 5 mm/.test(offered.text) && /wall-y-plus/.test(offered.text) && /0\.005/.test(offered.text), `the row shows the converted recommendation and rule (got ${JSON.stringify(offered)})`);
+  assert(offered.title.includes("/work/flex.handoff.json") && /source case/.test(offered.title), "the tooltip carries the manifest path and source");
+  assert(offered.hidden === false && offered.rendered === true, `Apply becomes genuinely visible once a recommendation exists (got ${JSON.stringify(offered)})`);
+
+  await page.evaluate(() => { window.__sent.length = 0; });
+  await page.click("#meshing-recommended-apply");
+  await sleep(120);
+  assert(Math.abs((await lastOptions())?.sizeMax - 5) < 1e-9, `Apply sets Size max to the recommended 5 mm without generating (got ${JSON.stringify(await lastOptions())})`);
+  const applied = await recStatus();
+  assert(applied.hidden === true && applied.rendered === false && /Applied recommended size 5 mm/.test(applied.text), `Apply hides itself and reports what it wrote (got ${JSON.stringify(applied)})`);
+
+  // Acoustic rule h = c / (5 f_max): invalid input is refused inline without posting, valid sets Size max.
+  await page.evaluate(() => { window.__sent.length = 0; });
+  await page.evaluate(() => {
+    document.getElementById("meshing-acoustic-speed").value = "0";
+    document.getElementById("meshing-acoustic-freq").value = "1000";
+    document.getElementById("meshing-acoustic-apply").click();
+  });
+  await sleep(120);
+  const acBad = await page.evaluate(() => ({
+    posted: (window.__sent ?? []).some((m) => m.type === "meshingChanged"),
+    text: document.getElementById("meshing-acoustic-status")?.textContent ?? "",
+    isError: document.getElementById("meshing-acoustic-status")?.classList.contains("meshing-status-error") ?? false,
+  }));
+  assert(!acBad.posted && acBad.isError && /wave speed > 0/.test(acBad.text), `an invalid acoustic input posts nothing and explains the requirement (got ${JSON.stringify(acBad)})`);
+  await page.evaluate(() => {
+    document.getElementById("meshing-acoustic-speed").value = "1500";
+    document.getElementById("meshing-acoustic-freq").value = "1000";
+    document.getElementById("meshing-acoustic-apply").click();
+  });
+  await sleep(120);
+  assert(Math.abs((await lastOptions())?.sizeMax - 300) < 1e-9, `Acoustic Apply writes c/(5·f_max) = 300 mm for 1500 m/s at 1000 Hz (got ${JSON.stringify(await lastOptions())})`);
+  const acNote = await page.evaluate(() => document.getElementById("meshing-acoustic-status")?.textContent ?? "");
+  assert(/300/.test(acNote) && /1500/.test(acNote) && /1000/.test(acNote), `the acoustic row states the applied size and inputs (got ${JSON.stringify(acNote)})`);
+
+  // Narrow-region cells field: integer 1–100 posts the option, clearing removes it.
+  // Open Advanced settings if the field is inside a collapsed section.
+  await page.evaluate(() => {
+    const adv = [...document.querySelectorAll("#meshing-body .meshing-section-header")].find((b) => /Advanced settings/.test(b.textContent ?? ""));
+    adv?.click();
+  });
+  await sleep(120);
+  await page.evaluate(() => { window.__sent.length = 0; });
+  await page.evaluate(() => {
+    const el = document.getElementById("meshing-narrow-region-cells");
+    el.value = "3";
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await sleep(120);
+  assert((await lastOptions())?.narrowRegionCells === 3, `Narrow-region cells posts 3 (got ${JSON.stringify(await lastOptions())})`);
+  await page.evaluate(() => {
+    const el = document.getElementById("meshing-narrow-region-cells");
+    el.value = "101";
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await sleep(120);
+  assert((await lastOptions())?.narrowRegionCells === undefined, "an out-of-range narrow-region count omits the option");
+  await page.evaluate(() => {
+    const el = document.getElementById("meshing-narrow-region-cells");
+    el.value = "3";
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await sleep(80);
+  await page.evaluate(() => {
+    const el = document.getElementById("meshing-narrow-region-cells");
+    el.value = "";
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await sleep(120);
+  assert((await lastOptions())?.narrowRegionCells === undefined, "clearing Narrow-region cells omits the option");
 });
 
 test("FE Mesh Part sizes: Layer toggle (edge parts only) expands, commits a boundary layer with its plan, rejects, and clears", async (page) => {

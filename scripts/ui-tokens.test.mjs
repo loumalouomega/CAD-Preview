@@ -1,0 +1,74 @@
+import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import * as path from 'node:path';
+import {
+  canonicalTokenMap,
+  checkViewerCss,
+  extractMarkedBlock,
+  markedTokenSection,
+  renderTokenSection,
+  replaceMarkedBlock,
+  validateCanonical,
+} from './ui-tokens.mjs';
+import { extractUiTokens } from './ui-drift-check.mjs';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const doc = JSON.parse(readFileSync(path.join(ROOT, 'design/ui-tokens.json'), 'utf8'));
+const css = readFileSync(path.join(ROOT, 'media/viewer.css'), 'utf8');
+
+describe('shared UI token generator', () => {
+  it('keeps media/viewer.css byte-identical to the canonical design/ui-tokens.json section', () => {
+    expect(checkViewerCss(css, doc)).toEqual({ ok: true });
+    expect(extractMarkedBlock(css)).toBe(markedTokenSection(doc));
+  });
+
+  it('canonical tokens match what media/viewer.css declares (29 tokens, base + overrides)', () => {
+    const base = canonicalTokenMap(doc);
+    expect(Object.keys(base)).toHaveLength(29);
+    const cssTokens = extractUiTokens(css);
+    for (const name of Object.keys(base)) expect(cssTokens).toHaveProperty(name);
+    expect(cssTokens['--ui-r-xs']).toBe(base['--ui-r-xs']);
+    expect(cssTokens['--ui-s-5']).toBe(base['--ui-s-5']);
+    // Last declaration wins in the flattened CSS view: HC overrides the icon
+    // accent and light overrides the elevation shadows.
+    expect(cssTokens['--ui-icon-accent']).toBe('currentColor');
+    expect(cssTokens['--ui-elev-1']).toBe('0 1px 2px rgba(0, 0, 0, 0.12)');
+    expect(base['--ui-icon-accent']).toBe('var(--vscode-button-background, var(--vscode-focusBorder, #0e639c))');
+  });
+
+  it('fails the gate when a local edit diverges from the canonical source', () => {
+    const drifted = css.replace('--ui-r-xs: 3px;', '--ui-r-xs: 4px;');
+    expect(drifted).not.toBe(css);
+    const result = checkViewerCss(drifted, doc);
+    expect(result.ok).toBe(false);
+    expect(result.message).toMatch(/drifted from design\/ui-tokens\.json/);
+    const missing = css.replace(/\/\* GENERATED:UI_TOKENS:START[^\n]*\n/, '');
+    expect(checkViewerCss(missing, doc).ok).toBe(false);
+  });
+
+  it('--write regenerates from canonical: changing a token value rewrites the CSS and the gate follows', () => {
+    const updated = structuredClone(doc);
+    updated.base.groups[0].tokens[0].value = '4px';
+    const written = replaceMarkedBlock(css, updated);
+    expect(written).toContain('--ui-r-xs: 4px;');
+    expect(written).not.toContain('--ui-r-xs: 3px;');
+    expect(checkViewerCss(written, updated)).toEqual({ ok: true });
+    expect(checkViewerCss(written, doc).ok).toBe(false);
+    expect(renderTokenSection(updated)).toContain(':root {');
+  });
+
+  it('rejects colour leaks, duplicate names and unknown overrides with clear messages', () => {
+    const color = structuredClone(doc);
+    color.base.groups[0].tokens[0].value = '#ff00ff';
+    expect(() => validateCanonical(color)).toThrow(/carries a colour/);
+
+    const duplicate = structuredClone(doc);
+    duplicate.base.groups[0].tokens[1].name = '--ui-r-xs';
+    expect(() => validateCanonical(duplicate)).toThrow(/duplicate token --ui-r-xs/);
+
+    const unknown = structuredClone(doc);
+    unknown.overrides[0].tokens[0].name = '--ui-not-declared';
+    expect(() => validateCanonical(unknown)).toThrow(/not declared in base/);
+  });
+});

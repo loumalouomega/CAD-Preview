@@ -1,5 +1,8 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, afterEach } from "vitest";
 import { formatEntityCounts, formatMeshStats, formatMeshStatsLong, formatMeshHeaderStat, formatCursor, unsavedEditsLabel } from "./dockStats";
+import { setDisplayLocale } from "../localeFormat";
+
+afterEach(() => setDisplayLocale("en-US"));
 
 describe("formatEntityCounts", () => {
   it("reads as a plain list of facts", () => {
@@ -21,6 +24,15 @@ describe("formatEntityCounts", () => {
 
   it("reports no solid count — the free-face 'Sketches' group would make it off by one", () => {
     expect(formatEntityCounts({ faces: 6, edges: 12, points: 8 })).not.toMatch(/solid/i);
+  });
+
+  it("uses the active display locale for grouping and fixed decimals", () => {
+    setDisplayLocale("es");
+    expect(formatEntityCounts({ faces: 12480, edges: 1000, points: 999 })).toBe("12.480 faces · 1000 edges · 999 points");
+    expect(formatMeshStats({ nodes: 12480, elements: 51200, minQuality: 0.4123 })).toBe("mesh 51.200 el · min SICN 0,412");
+    expect(formatMeshHeaderStat({ nodes: 400, elements: 1248 })).toBe("1248 el");
+    // The cursor readout stays dot-decimal with a hyphen so it pastes cleanly.
+    expect(formatCursor([142.06, -18.4, 27], "mm")).toBe("x 142.06  y -18.40  z 27.00 mm");
   });
 });
 

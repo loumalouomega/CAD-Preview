@@ -5,10 +5,67 @@
  * Requires a display server. On a headless Linux CI box that means
  * `xvfb-run -a npm run test:integration`; the workflow does this.
  */
+import * as crypto from "crypto";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 import { runTests } from "@vscode/test-electron";
+
+/**
+ * Language packs installed under `.vscode-test/extensions` are discovered by
+ * VS Code into `<user-data-dir>/languagepacks.json` *during* the first launch,
+ * after the main process has already resolved NLS for that window — so a fresh
+ * per-run user-data-dir would always start in English even with `--locale=es`
+ * and the pack installed. Pre-seed the same file VS Code writes (identical
+ * schema, md5(id + version) hash) from the installed pack so the single test
+ * launch resolves the requested locale. The heading comment in
+ * `test/integration/suite/index.ts` explains the local/CI setup.
+ */
+function seedLanguagePack(userDataDir: string, locale: string, repoRoot: string): boolean {
+  const extensionsRoot = path.join(repoRoot, ".vscode-test", "extensions");
+  let entries: string[];
+  try {
+    entries = fs.readdirSync(extensionsRoot);
+  } catch {
+    return false;
+  }
+  for (const entry of entries) {
+    if (entry.startsWith(".")) continue;
+    const dir = path.join(extensionsRoot, entry);
+    let manifest: {
+      name?: string;
+      publisher?: string;
+      version?: string;
+      contributes?: { localizations?: Array<{ languageId?: string; languageName?: string; localizedLanguageName?: string; translations?: Array<{ id?: string; path?: string }> }> };
+    };
+    try {
+      manifest = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8"));
+    } catch {
+      continue;
+    }
+    const localizations = manifest.contributes?.localizations;
+    if (!Array.isArray(localizations) || typeof manifest.name !== "string" || typeof manifest.publisher !== "string" || typeof manifest.version !== "string") continue;
+    for (const loc of localizations) {
+      if (loc?.languageId !== locale || !Array.isArray(loc.translations) || loc.translations.length === 0) continue;
+      if (!loc.translations.every((tr) => typeof tr?.id === "string" && typeof tr?.path === "string")) continue;
+      const id = `${manifest.publisher}.${manifest.name}`.toLowerCase();
+      const translations: Record<string, string> = {};
+      for (const tr of loc.translations) translations[tr.id as string] = path.join(dir, tr.path as string);
+      const hash = crypto.createHash("md5").update(id).update(manifest.version).digest("hex");
+      const data = {
+        [locale]: {
+          hash,
+          extensions: [{ extensionIdentifier: { id }, version: manifest.version }],
+          translations,
+          label: loc.localizedLanguageName ?? loc.languageName ?? locale,
+        },
+      };
+      fs.writeFileSync(path.join(userDataDir, "languagepacks.json"), JSON.stringify(data), "utf8");
+      return true;
+    }
+  }
+  return false;
+}
 
 async function main(): Promise<void> {
   // This file is bundled to `test/integration/.build/`, so the repo root is
@@ -25,16 +82,24 @@ async function main(): Promise<void> {
   // would inherit whatever folders a previous run left behind instead of the
   // workspace it assumes.
   const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "cad-preview-vscode-user-data-"));
-  // Roadmap 5.2 probe step 2: `--locale` alone does not reach the extension
-  // host in this harness (argv carries no locale); `argv.json` in the
-  // user-data dir is the documented locale source VS Code actually reads.
+  // Multilingual UI probe step 2: `CAD_PREVIEW_TEST_LOCALE=es` launches the
+  // window in that locale with `--locale`. The language pack must be installed
+  // under `.vscode-test/extensions` (e.g. `code --extensions-dir .vscode-test/extensions
+  // --install-extension ms-ceintl.vscode-language-pack-es`); seed the
+  // `languagepacks.json` VS Code would write so the fresh per-run user-data dir
+  // resolves the locale on its first launch.
   if (process.env.CAD_PREVIEW_TEST_LOCALE) {
-    fs.writeFileSync(path.join(userDataDir, "argv.json"), JSON.stringify({ locale: process.env.CAD_PREVIEW_TEST_LOCALE }));
     fs.mkdirSync(path.join(userDataDir, "User"), { recursive: true });
     fs.writeFileSync(
       path.join(userDataDir, "User", "settings.json"),
       JSON.stringify({ "workbench.displayLanguage": process.env.CAD_PREVIEW_TEST_LOCALE })
     );
+    const seeded = seedLanguagePack(userDataDir, process.env.CAD_PREVIEW_TEST_LOCALE, extensionDevelopmentPath);
+    if (!seeded) {
+      console.warn(
+        `test/integration: no ${process.env.CAD_PREVIEW_TEST_LOCALE} language pack found under .vscode-test/extensions — the l10n locale assertions will fail until it is installed.`
+      );
+    }
   }
   // The window opens WITH a workspace folder (an empty staging root, deleted
   // with everything else afterwards). A window that starts with NO workspace
@@ -74,7 +139,7 @@ async function main(): Promise<void> {
         launchRoot,
         `--user-data-dir=${userDataDir}`,
         "--enable-unsafe-swiftshader",
-        // Roadmap 5.2 probe step 2: CAD_PREVIEW_TEST_LOCALE=es launches the
+        // Multilingual UI probe step 2: CAD_PREVIEW_TEST_LOCALE=es launches the
         // test VS Code in Spanish so the l10n case can assert resolution.
         ...(process.env.CAD_PREVIEW_TEST_LOCALE ? [`--locale=${process.env.CAD_PREVIEW_TEST_LOCALE}`] : []),
       ],

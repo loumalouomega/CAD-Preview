@@ -22,6 +22,7 @@ import {
 } from "./sidecarRevision";
 import { createKernelClient, DEFAULT_TIMEOUT_MS, JobCancelledError, type KernelClient, type ScopedPipeline } from "./kernelClient";
 import { normalizeTessellationQuality, tessellationParamsFor } from "./tessellationQuality";
+import { recommendedSizeFromHandoffJson, recommendedSizeInMm } from "./physicsSizeLadder";
 import { detectStepLengthUnit } from "./stepUnits";
 import { detectIgesLengthUnit } from "./igesUnits";
 import { buildPartsFromMeshioRegions } from "./meshioRegionParts";
@@ -96,6 +97,7 @@ import { SIZE_MAX_SENTINEL, applyStlPartSizeOverride, scaleMeshOptionsForUnit, s
 import type { MeshOptions } from "./meshOptions";
 import { viewerBodyHtml } from "./viewerDom";
 import { normalizeViewerDefaults } from "./viewerDefaults";
+import { formatDisplayNumber } from "./localeFormat";
 import { buildPreprocessZip, readPreprocessZip } from "./preprocessArchive";
 import { parsePartsJson } from "./partsSidecar";
 import { parseLayersFile, layersWithDefault, resolveLayerDrawFilter, type LayerDrawSubset } from "./layersSidecar";
@@ -2722,6 +2724,54 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
         return;
       }
 
+      if (msg.type === "recommendedSizeRequest") {
+        // FE Mesh panel's "Manifest…" (roadmap "Physics-calibrated
+        // size presets"): read the sibling-written handoff's
+        // recommendedElementSize/recommendedSizeRule and return native mm for
+        // the panel's Apply (sets Size max only; never generates).
+        void (async () => {
+          try {
+            const picked = await vscode.window.showOpenDialog({
+              canSelectMany: false,
+              openLabel: "Use recommended size",
+              title: "Choose a handoff manifest carrying recommendedElementSize (VSCode-MDPA-Preview)",
+              filters: { "Handoff manifest": ["json"], "All files": ["*"] },
+            });
+            const fileUri = picked?.[0];
+            if (!fileUri) {
+              post({ type: "recommendedSizeResult", requestId: msg.requestId, ok: false, cancelled: true, message: "No handoff manifest chosen." });
+              return;
+            }
+            const text = Buffer.from(await vscode.workspace.fs.readFile(fileUri)).toString("utf8");
+            const rec = recommendedSizeFromHandoffJson(text);
+            if (!rec) {
+              post({
+                type: "recommendedSizeResult",
+                requestId: msg.requestId,
+                ok: false,
+                message: `No positive recommendedElementSize (or nested recommendedSize.value) found in ${path.basename(fileUri.fsPath)}.`,
+              });
+              return;
+            }
+            post({
+              type: "recommendedSizeResult",
+              requestId: msg.requestId,
+              ok: true,
+              path: fileUri.fsPath,
+              value: recommendedSizeInMm(rec),
+              rawValue: rec.value,
+              rule: rec.rule,
+              ...(rec.source ? { source: rec.source } : {}),
+              ...(rec.unit ? { unit: rec.unit } : {}),
+              ...(rec.scaleFactor !== undefined ? { scaleFactor: rec.scaleFactor } : {}),
+            });
+          } catch (err) {
+            post({ type: "recommendedSizeResult", requestId: msg.requestId, ok: false, message: (err as Error).message });
+          }
+        })();
+        return;
+      }
+
       if (msg.type === "sizeMapFileRequest") {
         // FE Mesh panel's "Choose size map…" (roadmap "Size field from a
         // previous solution"): the host owns the dialog and reads the mesh
@@ -5009,7 +5059,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
       tessellationQuality: cfg.get("tessellationQuality"),
       keymap: cfg.get("keymap"),
     });
-    post({ type: "viewerDefaults", ...defaults });
+    post({ type: "viewerDefaults", uiLocale: vscode.env.language, ...defaults });
   }
 
   /**
@@ -5274,7 +5324,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
       });
       post({
         type: "status",
-        text: `Mesh-aware STL: ${preview.triangleCount.toLocaleString("en-US")} triangles at ${preview.requestedChordal.toPrecision(3)} ${unit} chordal tolerance`,
+        text: `Mesh-aware STL: ${formatDisplayNumber(preview.triangleCount, vscode.env.language)} triangles at ${preview.requestedChordal.toPrecision(3)} ${unit} chordal tolerance`,
       });
     } catch (err) {
       post({ type: "error", message: (err as Error).message });

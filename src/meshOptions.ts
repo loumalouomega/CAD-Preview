@@ -565,6 +565,15 @@ export interface MeshOptions {
    */
   curvatureElements?: number;
   /**
+   * Narrow-region element count (roadmap "Physics-calibrated size presets"): for every
+   * annular or facing-plane passage `analyze_passages` finds on a B-rep, request at
+   * least this many elements across it (Gmsh Constant fields of width / count on both
+   * faces, composed into the shared Min background). Positive integer, Gmsh engine
+   * only; other engines refuse it by name or warn. Optional: absent = off, byte-stable
+   * sidecar.
+   */
+  narrowRegionCells?: number;
+  /**
    * Partitioned Kratos MDPA export (roadmap "KaHIP partitioning"): the number
    * of MPI ranks to split the domain cells over, one `<stem>_<rank>.mdpa` per
    * rank plus a `<stem>.partition.json` manifest. Only the two MDPA export
@@ -981,7 +990,7 @@ export const NO_BEHAVIOUR_CHANGE_FIELDS: readonly (keyof MeshOptions)[] = [
   "stlAngle", "engine", "ftetwildEpsRel", "ftetwildManifoldSurface", "ftetwildCoarsen", "ftetwildDisableFiltering",
   "octreeMaxLevel", "octreeSnap", "octreeTransition", "mpcVariables", "octreeMeshOutput", "octreeMeshMaxSize",
   "octreeMeshLevels", "meshcadMinAngle", "meshcadSmoothIterations", "meshcadCurvatureDeviation",
-  "meshcadCellsAcrossGaps", "meshcadGrading", "growthRate", "curvatureElements",
+  "meshcadCellsAcrossGaps", "meshcadGrading", "growthRate", "curvatureElements", "narrowRegionCells",
 ];
 
 /**
@@ -1155,6 +1164,9 @@ export function validateMeshOptions(raw: unknown): MeshOptions | null {
   if (isFiniteNumber(o.growthRate) && o.growthRate > 1) out.growthRate = o.growthRate;
   if (isFiniteNumber(o.curvatureElements) && o.curvatureElements >= 1 && o.curvatureElements <= 10000) {
     out.curvatureElements = Math.round(o.curvatureElements);
+  }
+  if (isFiniteNumber(o.narrowRegionCells) && o.narrowRegionCells >= 1 && o.narrowRegionCells <= 100) {
+    out.narrowRegionCells = Math.round(o.narrowRegionCells);
   }
   const periodic = validatePeriodicPairs(o.periodic);
   if (periodic.length > 0) out.periodic = periodic;

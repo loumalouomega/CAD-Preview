@@ -111,6 +111,7 @@ body.vscode-high-contrast-light {
  * `default-src 'none'` with no `font-src`, so a font could not load anyway.
  * `font-variant-numeric: tabular-nums` (see `.ui-num`) gives aligned digits with
  * no download. */
+/* GENERATED:UI_TOKENS:START — design/ui-tokens.json; run node scripts/ui-tokens.mjs --write */
 :root {
   /* Radii — replace the literal 3/4/5/6px scattered through this file. */
   --ui-r-xs: 3px; /* swatches, ticks, inline chips */
@@ -176,6 +177,7 @@ body.vscode-high-contrast-light {
   --ui-elev-2: 0 2px 8px rgba(0, 0, 0, 0.16);
   --ui-elev-3: 0 6px 20px rgba(0, 0, 0, 0.22);
 }
+/* GENERATED:UI_TOKENS:END */
 
 /* Aligned digits with no font download. Used on every numeric readout so a
  * changing value does not reflow its row. */
@@ -6418,6 +6420,9 @@ body.ribbon-compact #ribbon .ribbon-more-item .ribbon-label {
   flex: 1;
   margin-top: 0;
   white-space: nowrap;
+}
+#meshing-recommended-apply[hidden] {
+  display: none;
 }
 .meshing-size-map-controls .meshing-reset:disabled {
   opacity: 0.4;
