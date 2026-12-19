@@ -171,6 +171,7 @@ import type {
   measureExact,
   checkInterference,
   checkInterferenceAll,
+  checkInterferenceAllOverPoses,
   rebindPartsAcrossOps,
   rebindPartsAcrossSave,
   resolveBucketSelector,
@@ -281,6 +282,7 @@ import {
   type NamedPose,
   type PoseMap,
 } from "./poseTransforms";
+import { findJoint, jointSweepSamples, resolveJointPart, validateJoint, type Joint } from "./joints";
 import { SVG_VIEWS, type DimensionSource } from "./svgSilhouette";
 import type { hitTest } from "./hitTestService";
 import { NAMED_VIEW_NAMES, orbitDirection, resolveNamedView, type Vec3 } from "./viewDirections";
@@ -340,6 +342,7 @@ import {
   saveJournalPath,
 } from "./mcpSidecars";
 import { validateSketchConstraints, describeSketchConstraint, type SketchConstraint } from "./sketchConstraints";
+import { extendSketchOp, trimSketchOp } from "./sketchTrimExtend";
 import { currentRevision, revisionsOf } from "./mcpRevision";
 import {
   beginSave,
@@ -397,6 +400,7 @@ export interface Pipeline {
   measureExact: typeof measureExact;
   checkInterference: typeof checkInterference;
   checkInterferenceAll: typeof checkInterferenceAll;
+  checkInterferenceAllOverPoses: typeof checkInterferenceAllOverPoses;
   findInterfaces: typeof findInterfaces;
   rebindPartsAcrossOps: typeof rebindPartsAcrossOps;
   rebindPartsAcrossSave: typeof rebindPartsAcrossSave;
@@ -2227,6 +2231,84 @@ export async function deleteNamedPose(params: { path: string; name: string }) {
 }
 
 // ---------------------------------------------------------------------------
+// set_joint / delete_joint (roadmap 6.2 checking-only kinematic joints)
+//
+// Joints ride the parts sidecar beside `poses`: one moving Part, a resolved
+// axis (point + non-zero direction) and limits (degrees for revolute, model
+// units along the normalised axis for slider). `partId` is captured alongside
+// the authored name so Part renames follow the stable id; a deleted mapped id
+// is reported instead of being guessed onto a same-named Part. The resolved
+// axis vectors are authoritative (optional `axisFace` is provenance only), so
+// topology renumbering never changes the motion axis silently.
+
+export async function setJoint(params: {
+  path: string;
+  name: string;
+  type: unknown;
+  part: string;
+  axisPoint?: unknown;
+  axisDir?: unknown;
+  min: unknown;
+  max: unknown;
+  axisFace?: unknown;
+}) {
+  const modelPath = path.resolve(params.path);
+  requireRoute(modelPath);
+  const validated = validateJoint({
+    name: params.name,
+    type: params.type,
+    part: params.part,
+    ...(params.axisPoint !== undefined ? { axisPoint: params.axisPoint } : {}),
+    axisDir: params.axisDir,
+    min: params.min,
+    max: params.max,
+    ...(params.axisFace !== undefined ? { axisFace: params.axisFace } : {}),
+  });
+  if (!validated.ok) throw new Error(validated.message);
+  const warnings: string[] = [];
+  const { parts, poses, joints } = await readPartsFile(modelPath);
+  const matched = parts.find((p) => p.name === params.part.trim()) ?? parts.find((p) => p.id === params.part.trim());
+  if (!matched) warnings.push(`Joint part "${params.part}" does not match any Part — stored by name only.`);
+  const entry: Joint = {
+    ...validated.joint,
+    part: matched?.name ?? validated.joint.part,
+    ...(matched?.id ? { partId: matched.id } : {}),
+  };
+  const existingIndex = joints.findIndex((j) => j.name === entry.name);
+  const updated = [...joints];
+  if (existingIndex >= 0) updated[existingIndex] = entry;
+  else updated.push(entry);
+  await writeParts(modelPath, parts, poses, updated);
+  return {
+    name: entry.name,
+    created: existingIndex < 0,
+    joint: entry,
+    partId: entry.partId ?? null,
+    joints: updated.map((j) => j.name),
+    revision: await currentRevision(modelPath, "parts"),
+    warnings,
+  };
+}
+
+export async function deleteJoint(params: { path: string; name: string }) {
+  const modelPath = path.resolve(params.path);
+  requireRoute(modelPath);
+  const wanted = typeof params.name === "string" ? params.name.trim() : "";
+  if (!wanted) throw new Error("name must be a non-empty joint name.");
+  const { parts, poses, joints } = await readPartsFile(modelPath);
+  const updated = joints.filter((j) => j.name !== wanted);
+  const deleted = updated.length !== joints.length;
+  if (deleted) await writeParts(modelPath, parts, poses, updated);
+  return {
+    name: wanted,
+    deleted,
+    joints: updated.map((j) => j.name),
+    revision: await currentRevision(modelPath, "parts"),
+    warnings: deleted ? [] : [`Joint "${wanted}" was not found — nothing to delete.`],
+  };
+}
+
+// ---------------------------------------------------------------------------
 // check_pose_sweep (roadmap "Kinematic mates, named poses and pose-swept clearance")
 
 export interface PoseSweepResult {
@@ -2234,6 +2316,8 @@ export interface PoseSweepResult {
   supported: boolean;
   warnings: string[];
   movingPart?: string;
+  /** Set when the sweep came from a stored checking-only joint (limits min..max). */
+  joint?: string;
   poseCount?: number;
   steps?: number;
   poses?: Array<{
@@ -2260,16 +2344,18 @@ export interface PoseSweepResult {
  * `steps` evenly spaced poses (inclusive endpoints) and runs the assembly-wide
  * exact interference check at each, without writing a pose into the op list or
  * sidecar. Facts only: per-pose pair results and the first colliding pose/pair.
- * Checking-only slice — joints/named-pose storage and the viewer pose picker
- * remain open.
+ * Checking-only slice — joints/named-pose storage and the viewer pose/joint
+ * picker ride the parts sidecar; authoring/couplings remain out of scope.
  */
 export async function checkPoseSweepTool(
   ctx: ToolContext,
   params: {
     path: string;
-    movingPart: string;
+    movingPart?: string;
     rotate?: { axisPoint: Vec3; axisDir: Vec3; fromDeg: number; toDeg: number };
     translate?: { from: Vec3; to: Vec3 };
+    /** Named checking-only joint from the parts sidecar: resolves the moving Part and sweeps its `[min, max]` limits; exclusive with movingPart/rotate/translate. */
+    joint?: string;
     steps?: number;
     parts?: string[];
     maxPairs?: number;
@@ -2287,19 +2373,51 @@ export async function checkPoseSweepTool(
       warnings: [`${route.format} is a mesh-format source: pose-swept interference needs exact B-rep boolean geometry, not available headless.`],
     };
   }
-  const validated = validatePoseSweep({ ...(params.rotate ? { rotate: params.rotate } : {}), ...(params.translate ? { translate: params.translate } : {}) }, params.steps);
-  if (!validated.ok) throw new Error(validated.message);
-  if (typeof params.movingPart !== "string" || params.movingPart.trim() === "") {
-    throw new Error("movingPart must name a Part with assigned solids.");
+  const useJoint = params.joint !== undefined;
+  if (useJoint && (params.movingPart !== undefined || params.rotate !== undefined || params.translate !== undefined)) {
+    throw new Error("joint is mutually exclusive with movingPart, rotate and translate — a joint supplies the moving Part, axis and limits.");
   }
   const warnings: string[] = [];
   const allParts = await readParts(modelPath);
-  const moving = allParts.find((p) => p.name === params.movingPart);
+  let movingPart: string;
+  let samples: Array<{ index: number; t: number; parameter: number | Vec3; pose: import("./poseTransforms").PoseSpec }>;
+  let steps: number;
+  let jointName: string | undefined;
+  if (useJoint) {
+    const wanted = typeof params.joint === "string" ? params.joint.trim() : "";
+    if (!wanted) throw new Error("joint must name a stored joint.");
+    const { joints } = await readPartsFile(modelPath);
+    const entry = findJoint(joints, wanted);
+    if (!entry) {
+      throw new Error(`Joint "${wanted}" was not found — known joints: ${joints.map((j) => j.name).join(", ") || "(none)"}.`);
+    }
+    const jointPart = resolveJointPart(entry, allParts);
+    if (!jointPart) {
+      throw new Error(`Joint "${wanted}" refers to a Part that no longer exists (${entry.part}${entry.partId ? ` / ${entry.partId}` : ""}).`);
+    }
+    const sampled = jointSweepSamples(entry, params.steps);
+    if (!sampled.ok) throw new Error(sampled.message);
+    movingPart = jointPart.name;
+    samples = sampled.samples;
+    steps = sampled.steps;
+    jointName = entry.name;
+  } else {
+    if (params.movingPart === undefined) throw new Error("movingPart is required unless joint is given.");
+    const validated = validatePoseSweep({ ...(params.rotate ? { rotate: params.rotate } : {}), ...(params.translate ? { translate: params.translate } : {}) }, params.steps);
+    if (!validated.ok) throw new Error(validated.message);
+    if (typeof params.movingPart !== "string" || params.movingPart.trim() === "") {
+      throw new Error("movingPart must name a Part with assigned solids.");
+    }
+    movingPart = params.movingPart;
+    samples = poseSweepSamples(validated.sweep, validated.steps);
+    steps = validated.steps;
+  }
+  const moving = allParts.find((p) => p.name === movingPart);
   if (!moving) {
-    throw new Error(`movingPart "${params.movingPart}" was not found — known Parts: ${allParts.map((p) => p.name).join(", ") || "(none)"}`);
+    throw new Error(`movingPart "${movingPart}" was not found — known Parts: ${allParts.map((p) => p.name).join(", ") || "(none)"}`);
   }
   if (moving.volumes.length === 0) {
-    throw new Error(`movingPart "${params.movingPart}" has no assigned solids (volumes) — nothing to move.`);
+    throw new Error(`movingPart "${movingPart}" has no assigned solids (volumes) — nothing to move.`);
   }
   let selected: Part[];
   if (params.parts === undefined) {
@@ -2321,17 +2439,18 @@ export async function checkPoseSweepTool(
       selected.push(part);
     }
   }
-  if (!selected.some((p) => p.name === params.movingPart)) {
-    throw new Error(`movingPart "${params.movingPart}" must be among the compared parts (parts filter omitted it or marked it empty).`);
+  if (!selected.some((p) => p.name === movingPart)) {
+    throw new Error(`movingPart "${movingPart}" must be among the compared parts (parts filter omitted it or marked it empty).`);
   }
   if (selected.length < 2) {
     return {
       format: route.format,
       supported: true,
       warnings: [...warnings, "Fewer than two usable parts — nothing to compare."],
-      movingPart: params.movingPart,
+      movingPart,
+      ...(jointName ? { joint: jointName } : {}),
       poseCount: 0,
-      steps: validated.steps,
+      steps,
       poses: [],
       firstCollision: null,
       elapsedMs: 0,
@@ -2343,7 +2462,6 @@ export async function checkPoseSweepTool(
     return { format: route.format, supported: false, warnings: [...warnings, src.reason] };
   }
   const { bytes, format } = src;
-  const samples = poseSweepSamples(validated.sweep, validated.steps);
   const opts =
     params.maxPairs !== undefined || params.maxBooleans !== undefined || minClearance !== undefined
       ? { maxPairs: params.maxPairs, maxBooleans: params.maxBooleans, ...(minClearance !== undefined ? { minClearance } : {}) }
@@ -2353,20 +2471,31 @@ export async function checkPoseSweepTool(
   let firstCollision: PoseSweepResult["firstCollision"] = null;
   const t0 = Date.now();
   const seenWarnings = new Set<string>();
-  for (const sample of samples) {
-    const posed = appendPoseOps(baseOps, allParts, { [params.movingPart]: sample.pose });
+  const poseOpsList: EditOp[][] = samples.map((sample) => {
+    const posed = appendPoseOps([], allParts, { [movingPart]: sample.pose });
     for (const w of posed.warnings) if (!seenWarnings.has(w)) { seenWarnings.add(w); warnings.push(w); }
-    const result = await ctx.pipeline.checkInterferenceAll(
-      ctx.extensionPath,
-      bytes,
-      format as BRepFormat,
-      posed.ops,
-      selected.map((p) => p.volumes),
-      opts
-    );
+    return posed.ops;
+  });
+  // One kernel call parses/replays the base shape ONCE and applies each pose's
+  // ops to that in-memory base shape (a 20-pose sweep on a large assembly
+  // otherwise pays 20 full STEP parses — see checkInterferenceAllOverPoses).
+  const batch = await ctx.pipeline.checkInterferenceAllOverPoses(
+    ctx.extensionPath,
+    bytes,
+    format as BRepFormat,
+    baseOps,
+    poseOpsList,
+    selected.map((p) => p.volumes),
+    opts
+  );
+  if (batch.poses.length !== samples.length) {
+    throw new Error(`checkInterferenceAllOverPoses returned ${batch.poses.length} pose summaries for ${samples.length} samples — internal shape mismatch.`);
+  }
+  for (const sample of samples) {
+    const result = batch.poses[sample.index];
     for (const w of result.warnings) if (!seenWarnings.has(w)) { seenWarnings.add(w); warnings.push(w); }
     if (result.pairs.length !== C) {
-      throw new Error(`checkInterferenceAll returned ${result.pairs.length} pair(s) for ${selected.length} parts at pose ${sample.index} — internal shape mismatch, refusing to label them.`);
+      throw new Error(`checkInterferenceAllOverPoses returned ${result.pairs.length} pair(s) for ${selected.length} parts at pose ${sample.index} — internal shape mismatch, refusing to label them.`);
     }
     const namedPairs: Array<InterferencePairResult & { partA: string; partB: string }> = [];
     let k = 0;
@@ -2394,9 +2523,10 @@ export async function checkPoseSweepTool(
     format: route.format,
     supported: true,
     warnings,
-    movingPart: params.movingPart,
+    movingPart,
+    ...(jointName ? { joint: jointName } : {}),
     poseCount: samples.length,
-    steps: validated.steps,
+    steps,
     poses,
     firstCollision,
     elapsedMs: Date.now() - t0,
@@ -4996,7 +5126,7 @@ export async function getState(params: { path: string }) {
   requireRoute(modelPath);
   const { fullOps, variables, bakedThrough, configurations, activeConfiguration } = await readEditsResolved(modelPath);
   const activeEval = activeConfiguration ? evaluateEffective(variables, { configurations, activeConfiguration }) : null;
-  const { parts, poses: namedPoses } = await readPartsFile(modelPath);
+  const { parts, poses: namedPoses, joints } = await readPartsFile(modelPath);
   const { layers } = await readLayers(modelPath);
   const annotations = await readAnnotations(modelPath);
   const planes = await readPlanes(modelPath);
@@ -5040,6 +5170,10 @@ export async function getState(params: { path: string }) {
     // keys are authoring Part names plus optional stable partIds; use one via
     // check_interference/check_interference_all `namedPose`).
     namedPoses,
+    // Checking-only kinematic joints stored additively in the same parts
+    // sidecar (`joints` list; one moving Part + resolved axis + limits); use
+    // one via check_pose_sweep `joint`.
+    joints,
     // Presentation/drawing layers, distinct from Parts — see `list_layers`.
     layers,
     // Pinned interactively (Measure tool) or headlessly (pin_annotation) —
@@ -7880,6 +8014,88 @@ export async function solveSketchTool(
     constraints: described,
     report: result.report,
     skipped: result.skipped,
+    applied,
+    warnings,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// trim_extend_sketch (roadmap "Constrained 2D sketches", Phase 2)
+//
+// Pure intersection maths over the existing sketch ops (src/sketchTrimExtend.ts):
+// trimming shortens an addLine/addArc target from one end to the nearest
+// interior cutter intersection; extending lengthens the chosen end along the
+// target's own line/circle to the nearest cutter intersection beyond it. Only
+// the target op's numeric fields change (all other ops and constraint indices
+// are untouched), so the replay path sees the same op list. Conservative scope:
+// one curve stays one curve (mid-span trim refuses instead of splitting the op),
+// targets must be addLine/addArc with free numeric fields, cutters may be
+// addLine/addArc/addCircleProfile, and all referenced curves must be coplanar.
+// The CAD source is never written — only the edits sidecar.
+
+export async function trimExtendSketchTool(params: {
+  path: string;
+  action: "trim" | "extend";
+  targetOp: number;
+  cutterOps: number[];
+  pick?: Vec3;
+  end?: "start" | "end";
+  dryRun?: boolean;
+}) {
+  const modelPath = path.resolve(params.path);
+  const route = requireRoute(modelPath);
+  if (params.action !== "trim" && params.action !== "extend") {
+    throw new Error(`action must be "trim" or "extend" (got ${JSON.stringify(params.action)}).`);
+  }
+  if (params.pick !== undefined) {
+    if (!Array.isArray(params.pick) || params.pick.length !== 3 || !params.pick.every((n) => typeof n === "number" && Number.isFinite(n))) {
+      throw new Error("pick must be a finite [x, y, z] vector when supplied.");
+    }
+  }
+  if (params.end !== undefined && params.end !== "start" && params.end !== "end") {
+    throw new Error(`end must be "start" or "end" when supplied (got ${JSON.stringify(params.end)}).`);
+  }
+  const warnings: string[] = [];
+  const current = await readEditsResolved(modelPath);
+  if (Number.isInteger(params.targetOp) && params.targetOp >= 0 && params.targetOp < current.bakedThrough) {
+    throw new Error(
+      `targetOp ${params.targetOp} is inside the baked prefix (ops 0..${current.bakedThrough - 1} are already saved into ${path.basename(modelPath)} itself) — trim/extend cannot rewrite it; apply a compensating op instead.`
+    );
+  }
+  const result = params.action === "trim"
+    ? trimSketchOp(current.fullOps, params.targetOp, params.cutterOps, params.pick, params.end)
+    : extendSketchOp(current.fullOps, params.targetOp, params.cutterOps, {
+        ...(params.pick !== undefined ? { pick: params.pick } : {}),
+        ...(params.end !== undefined ? { end: params.end } : {}),
+      });
+  if (!result.ok) {
+    return {
+      format: route.format,
+      supported: false as const,
+      action: params.action,
+      targetOp: params.targetOp,
+      cutterOps: params.cutterOps,
+      applied: false,
+      reason: result.reason,
+      warnings,
+    };
+  }
+  let applied = false;
+  if (params.dryRun) {
+    warnings.push(`dryRun: the ${params.action} change was not persisted.`);
+  } else {
+    await writeEdits(modelPath, result.ops, current.variables, current.bakedThrough);
+    applied = true;
+  }
+  return {
+    format: route.format,
+    supported: true as const,
+    action: params.action,
+    targetOp: result.targetOp,
+    cutterOps: params.cutterOps,
+    changed: result.changed,
+    intersection: result.intersection,
+    message: result.message,
     applied,
     warnings,
   };

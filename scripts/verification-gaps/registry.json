@@ -898,13 +898,21 @@
       "id": "hanging-octree-mpc-kratos",
       "section": "All-hexahedra octree with multi-point constraints in MDPA (roadmap item, closed)",
       "gap": "no Kratos installation was available in this environment, so a hanging-node octree's exported MDPA (`Begin Constraints LinearMasterSlaveConstraint` blocks plus a `HangingNodes` SubModelPart) was checked only against Kratos' own reader SOURCE (`ModelPartIO::ReadConstraintsBlock`, model_part_io.cpp), against VSCode-MDPA-Preview's writer/reader of the same layout, and by an independent parse + patch test in `mcp:smoke` — never by actually reading the file into Kratos and solving with it.",
-      "status": "open"
+      "status": "closed",
+      "closedBy": [
+        "kratos: exported MDPA decks load in real Kratos 10.4.2 ModelPartIO (hanging constraints, prism volume, partition union)"
+      ],
+      "note": "The hanging-node octree MDPA was imported into a real Kratos 10.4.2 ModelPartIO: 2163 nodes, 1450 all-hexahedra elements, 1134 LinearMasterSlaveConstraint rows and the HangingNodes SubModelPart (1134 constraints) all load; prism/tet and partition decks are checked by the same integration case. A full structural solve still needs StructuralMechanicsApplication, which is not built in this Kratos checkout."
     },
     {
       "id": "partitioned-mdpa-kratos",
       "section": "Partitioned Kratos MDPA export (roadmap item, closed)",
       "gap": "no Kratos installation was available, so the per-rank files (global node/cell ids, an `InterfaceNodes` SubModelPart, neighbour lists only in `<stem>.partition.json`) were checked only against the single-file export of the same mesh (every element id once, node union and coordinates identical — `scripts/probe/examples/mdpa-partition.ts` and `mcp:smoke`), never by reading them into a Kratos MPI run; they are NOT Kratos' native `CommunicatorData` layout. The FE Mesh panel's save-dialog → sibling-files → overwrite-confirmation flow in `provider.ts` was not driven in a real Extension Development Host session either (the panel's controls are covered by `test:webview`, the headless writer by `mcp:smoke`).",
-      "status": "open"
+      "status": "closed",
+      "closedBy": [
+        "kratos: exported MDPA decks load in real Kratos 10.4.2 ModelPartIO (hanging constraints, prism volume, partition union)"
+      ],
+      "note": "Each of the four rank MDPA files loaded into a real Kratos 10.4.2 ModelPartIO: per-rank counts match the manifest, shared node ids carry identical coordinates, InterfaceNodes matches the neighbour union, and the unique 1282 element ids and rank volumes sum to 60; the files remain the documented plain-MDPA layout (not CommunicatorData), so an MPI run still needs a Kratos build with a parallel solver."
     },
     {
       "id": "surface-tools-dialogs",
@@ -920,7 +928,11 @@
       "id": "prism-layers-kratos",
       "section": "Surface Tools panel (meshio++ 17.23 project_to_cad / grow_prism_layers)",
       "gap": "no Kratos was available to read the prism-layer shell's Element3D6N MDPA back, nor the mixed wedge + tet volume (Element3D6N + Element3D4N) the meshcad engine now writes behind the inward cap; the element names are confirmed only against Kratos core registration, and the wedge/tet node order is verified positive in Gmsh's type-6/type-4 order, not in a solver.",
-      "status": "open"
+      "status": "closed",
+      "closedBy": [
+        "kratos: exported MDPA decks load in real Kratos 10.4.2 ModelPartIO (hanging constraints, prism volume, partition union)"
+      ],
+      "note": "The meshcad prism-layer MDPA loaded into a real Kratos 10.4.2 ModelPartIO as 520 nodes, 756 Element3D6N wedges + 367 Element3D4N tets with every element volume positive and total volume 60 (the 3x4x5 block); no solver application was needed for the geometry/import check."
     },
     {
       "id": "configurations-batch-command",

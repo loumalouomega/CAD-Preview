@@ -12470,6 +12470,221 @@ test("components: the title stays 'Components', and an assembly row counts its s
   assert(leaf && leaf.badgeTitle === "Faces", `a leaf row's count is its face count (got ${JSON.stringify(leaf)})`);
 });
 
+test("named poses: the Parts picker previews a stored pose display-only and restores Assembled", async (page) => {
+  await populate(page);
+  const boxState = () =>
+    page.evaluate(() => {
+      const box = document.getElementById("poses-box");
+      const sel = document.getElementById("pose-select");
+      return {
+        hidden: box?.hidden ?? null,
+        rendered: !!box && box.offsetParent !== null,
+        options: sel ? [...sel.options].map((o) => o.textContent) : [],
+        value: sel?.value ?? null,
+      };
+    });
+  const before = await boxState();
+  assert(before.hidden === true && before.rendered === false, `no named poses hides the picker (got ${JSON.stringify(before)})`);
+
+  await post(page, {
+    type: "namedPoses",
+    poses: [
+      { name: "Lifted", pose: { Body: { translate: [120, 0, 0] } } },
+      { name: "Tilted", pose: { Body: { rotate: { axisPoint: [0, 0, 0], axisDir: [0, 0, 1], angleDeg: 35 } } } },
+    ],
+  });
+  await sleep(250);
+  const shown = await boxState();
+  assert(shown.hidden === false && shown.rendered === true, "stored poses show the picker");
+  assert(eq(shown.options, ["Assembled", "Lifted", "Tilted"]) && shown.value === "", `the picker lists Assembled plus every pose (got ${JSON.stringify(shown.options)})`);
+
+  const sentBefore = await page.evaluate(() => (window.__sent ?? []).length);
+  const shot = async () =>
+    (await shotWithoutToast(page, () => page.locator("#app").screenshot())).toString("base64");
+  const difference = async (a, b) =>
+    page.evaluate(async ([a64, b64]) => {
+      const load = async (x) => {
+        const bmp = await createImageBitmap(await (await fetch(`data:image/png;base64,${x}`)).blob());
+        const c = document.createElement("canvas");
+        c.width = bmp.width;
+        c.height = bmp.height;
+        c.getContext("2d").drawImage(bmp, 0, 0);
+        return c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
+      };
+      const [da, db] = await Promise.all([load(a64), load(b64)]);
+      let changed = 0;
+      for (let i = 0; i < da.length; i += 4) {
+        if (Math.abs(da[i] - db[i]) + Math.abs(da[i + 1] - db[i + 1]) + Math.abs(da[i + 2] - db[i + 2]) > 12) changed++;
+      }
+      return changed;
+    }, [a, b]);
+
+  const assembled = await shot();
+  await page.selectOption("#pose-select", "Lifted");
+  await sleep(400);
+  const status = await page.textContent("#status");
+  assert(/Previewing pose "Lifted" — 1 part\(s\) moved, display only/.test(status ?? ""), `choosing a pose previews it with a display-only status (got ${JSON.stringify(status)})`);
+  const lifted = await shot();
+  const movedPixels = await difference(assembled, lifted);
+  assert(movedPixels > 500, `the preview actually moves the pose's solid in the viewport (${movedPixels} changed pixels)`);
+  assert(
+    !(await page.evaluate((n) => (window.__sent ?? []).slice(n).some((m) => m.type === "editsChanged" || m.type === "partsChanged"), sentBefore)),
+    "previewing a pose posts no editsChanged or partsChanged — it never writes geometry or a sidecar"
+  );
+
+  await page.selectOption("#pose-select", "Tilted");
+  await sleep(400);
+  assert((await page.inputValue("#pose-select")) === "Tilted", "switching poses selects the new one");
+  const tilted = await shot();
+  assert((await difference(lifted, tilted)) > 500, "switching to another pose replaces the previous transform from the pristine base");
+
+  await page.selectOption("#pose-select", "");
+  await sleep(400);
+  const restored = await shot();
+  const residual = await difference(assembled, restored);
+  assert(residual < 200, `choosing Assembled restores the original view (${residual} residual changed pixels)`);
+  assert((await page.inputValue("#pose-select")) === "", "the picker returns to Assembled");
+
+  await post(page, { type: "namedPoses", poses: [] });
+  await sleep(200);
+  const after = await boxState();
+  assert(after.hidden === true && after.rendered === false, "clearing named poses hides the picker again");
+});
+
+test("sketch panel: sketch curves show trim/extend controls even without constraints, and constraints enable Solve", async (page) => {
+  await populate(page);
+  const state = () =>
+    page.evaluate(() => {
+      const panel = document.getElementById("sketch-panel");
+      const button = (id) => document.getElementById(id);
+      return {
+        hidden: panel?.hidden ?? null,
+        body: document.getElementById("sketch-body")?.textContent ?? "",
+        trimDisabled: button("sketch-trim")?.disabled ?? null,
+        extendDisabled: button("sketch-extend")?.disabled ?? null,
+        endDisabled: button("sketch-end")?.disabled ?? null,
+        solveDisabled: button("sketch-solve")?.disabled ?? null,
+        endOptions: [...(button("sketch-end")?.options ?? [])].map((o) => o.value),
+      };
+    });
+  const before = await state();
+  assert(before.hidden === true, "no constraints and no sketch curves keeps the sketch panel hidden");
+
+  await post(page, { type: "sketchState", constraints: [], report: null, skipped: [], curves: [{ op: 0, kind: "addLine" }, { op: 1, kind: "addArc" }] });
+  await sleep(100);
+  const curves = await state();
+  assert(curves.hidden === false, "sketch curves show the sketch panel without constraints");
+  assert(/2 sketch curve\(s\).*Trim or Extend/.test(curves.body), `the panel explains trim/extend selection (got ${JSON.stringify(curves.body)})`);
+  assert(eq(curves.endOptions, ["start", "end"]), "the end selector offers start and end");
+  assert(curves.trimDisabled === false && curves.extendDisabled === false && curves.endDisabled === false, "trim/extend controls are enabled when curves exist");
+  assert(curves.solveDisabled === true, "Solve stays disabled with no constraints");
+
+  await post(page, {
+    type: "sketchState",
+    constraints: [{ index: 0, description: "fixed op0.start" }],
+    report: null,
+    skipped: [],
+    curves: [{ op: 0, kind: "addLine" }, { op: 1, kind: "addArc" }],
+  });
+  await sleep(100);
+  const constrained = await state();
+  assert(constrained.hidden === false && constrained.solveDisabled === false, "constraints enable Solve alongside trim/extend");
+  assert(constrained.body.includes("0: fixed op0.start"), "the constraint row is listed in the panel");
+
+  await post(page, { type: "sketchState", constraints: [], report: null, skipped: [], curves: [] });
+  await sleep(100);
+  assert((await state()).hidden === true, "clearing constraints and sketch curves hides the panel again");
+});
+
+test("joints: the Parts picker scrubs a stored joint across its limits display-only and restores Assembled", async (page) => {
+  await populate(page);
+  const boxState = () =>
+    page.evaluate(() => {
+      const box = document.getElementById("joints-box");
+      const sel = document.getElementById("joint-select");
+      const range = document.getElementById("joint-value");
+      return {
+        hidden: box?.hidden ?? null,
+        rendered: !!box && box.offsetParent !== null,
+        options: sel ? [...sel.options].map((o) => o.textContent) : [],
+        value: sel?.value ?? null,
+        rangeDisabled: range?.disabled ?? null,
+        rangeMin: range?.min ?? null,
+        rangeMax: range?.max ?? null,
+        rangeValue: range?.value ?? null,
+        label: document.getElementById("joint-value-label")?.textContent ?? null,
+      };
+    });
+  const before = await boxState();
+  assert(before.hidden === true && before.rendered === false, `no stored joints hides the joint picker (got ${JSON.stringify(before)})`);
+
+  await post(page, {
+    type: "joints",
+    joints: [{ name: "Hinge", type: "revolute", part: "Body", axisPoint: [0, 0, 0], axisDir: [0, 0, 1], min: 0, max: 90 }],
+  });
+  await sleep(250);
+  const shown = await boxState();
+  assert(shown.hidden === false && shown.rendered === true, "stored joints show the joint picker");
+  assert(eq(shown.options, ["Assembled", "Hinge"]) && shown.value === "" && shown.rangeDisabled === true, `the picker lists Assembled plus every joint (got ${JSON.stringify(shown)})`);
+
+  const sentBefore = await page.evaluate(() => (window.__sent ?? []).length);
+  const shot = async () =>
+    (await shotWithoutToast(page, () => page.locator("#app").screenshot())).toString("base64");
+  const difference = async (a, b) =>
+    page.evaluate(async ([a64, b64]) => {
+      const load = async (x) => {
+        const bmp = await createImageBitmap(await (await fetch(`data:image/png;base64,${x}`)).blob());
+        const c = document.createElement("canvas");
+        c.width = bmp.width;
+        c.height = bmp.height;
+        c.getContext("2d").drawImage(bmp, 0, 0);
+        return c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
+      };
+      const [da, db] = await Promise.all([load(a64), load(b64)]);
+      let changed = 0;
+      for (let i = 0; i < da.length; i += 4) {
+        if (Math.abs(da[i] - db[i]) + Math.abs(da[i + 1] - db[i + 1]) + Math.abs(da[i + 2] - db[i + 2]) > 12) changed++;
+      }
+      return changed;
+    }, [a, b]);
+
+  const assembled = await shot();
+  await page.selectOption("#joint-select", "Hinge");
+  await sleep(400);
+  const startStatus = await page.textContent("#status");
+  assert(/Previewing joint "Hinge" at 0° — 1 part\(s\) moved, display only/.test(startStatus ?? ""), `choosing a joint previews it at its lower limit with a display-only status (got ${JSON.stringify(startStatus)})`);
+  const controls = await boxState();
+  assert(controls.rangeDisabled === false && controls.rangeMin === "0" && controls.rangeMax === "90" && controls.rangeValue === "0" && controls.label === "0°", `the joint range adopts the joint limits (got ${JSON.stringify(controls)})`);
+  await page.evaluate(() => {
+    const range = document.getElementById("joint-value");
+    range.value = "90";
+    range.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await sleep(400);
+  const rotatedStatus = await page.textContent("#status");
+  assert(/Previewing joint "Hinge" at 90° — 1 part\(s\) moved, display only/.test(rotatedStatus ?? ""), `scrubbing the range previews the new joint angle (got ${JSON.stringify(rotatedStatus)})`);
+  const rotated = await shot();
+  const movedPixels = await difference(assembled, rotated);
+  assert(movedPixels > 500, `scrubbing the joint actually moves the joint's solid in the viewport (${movedPixels} changed pixels)`);
+  assert(
+    !(await page.evaluate((n) => (window.__sent ?? []).slice(n).some((m) => m.type === "editsChanged" || m.type === "partsChanged"), sentBefore)),
+    "previewing a joint posts no editsChanged or partsChanged — it never writes geometry or a sidecar"
+  );
+
+  await page.selectOption("#joint-select", "");
+  await sleep(400);
+  const restored = await shot();
+  const residual = await difference(assembled, restored);
+  assert(residual < 200, `choosing Assembled restores the original view (${residual} residual changed pixels)`);
+  const after = await boxState();
+  assert(after.value === "" && after.rangeDisabled === true && after.label === "—", `Assembled disables the range and resets the readout (got ${JSON.stringify(after)})`);
+
+  await post(page, { type: "joints", joints: [] });
+  await sleep(200);
+  const hiddenAgain = await boxState();
+  assert(hiddenAgain.hidden === true && hiddenAgain.rendered === false, "clearing stored joints hides the joint picker again");
+});
+
 test("parts: the panel hugs its rows instead of leaving an empty gap", async (page) => {
   await populate(page);
   const m = await page.evaluate(() => {

@@ -21,6 +21,8 @@ export interface SketchSolveReportView {
 
 export interface SketchPanelCallbacks {
   onSolve: () => void;
+  onTrim: (end: "start" | "end") => void;
+  onExtend: (end: "start" | "end") => void;
 }
 
 const STATUS_TEXT: Record<number, string> = {
@@ -33,15 +35,36 @@ const STATUS_TEXT: Record<number, string> = {
 export class SketchPanel {
   private readonly body: HTMLElement;
   private readonly solveButton: HTMLButtonElement | null;
+  private readonly trimButton: HTMLButtonElement | null;
+  private readonly extendButton: HTMLButtonElement | null;
+  private readonly endSelect: HTMLSelectElement | null;
+  private busy = false;
+  private hasConstraints = false;
+  private hasCurves = false;
 
   constructor(private readonly panel: HTMLElement, private readonly cb: SketchPanelCallbacks) {
     this.body = panel.querySelector("#sketch-body")!;
     this.solveButton = panel.querySelector("#sketch-solve");
+    this.trimButton = panel.querySelector("#sketch-trim");
+    this.extendButton = panel.querySelector("#sketch-extend");
+    this.endSelect = panel.querySelector("#sketch-end");
     this.solveButton?.addEventListener("click", () => cb.onSolve());
+    const chosenEnd = (): "start" | "end" => (this.endSelect?.value === "end" ? "end" : "start");
+    this.trimButton?.addEventListener("click", () => cb.onTrim(chosenEnd()));
+    this.extendButton?.addEventListener("click", () => cb.onExtend(chosenEnd()));
+    this.syncButtons();
+  }
+
+  private syncButtons(): void {
+    if (this.solveButton) this.solveButton.disabled = this.busy || !this.hasConstraints;
+    if (this.trimButton) this.trimButton.disabled = this.busy || !this.hasCurves;
+    if (this.extendButton) this.extendButton.disabled = this.busy || !this.hasCurves;
+    if (this.endSelect) this.endSelect.disabled = this.busy || !this.hasCurves;
   }
 
   setBusy(busy: boolean): void {
-    if (this.solveButton) this.solveButton.disabled = busy;
+    this.busy = busy;
+    this.syncButtons();
   }
 
   private message(text: string, isError = false): void {
@@ -64,19 +87,26 @@ export class SketchPanel {
     this.body.appendChild(row);
   }
 
-  /** Host state: empty list hides the panel; otherwise list + last report. */
+  /** Host state: hides when there are neither constraints nor trim/extend-eligible
+   * sketch curves; otherwise lists the last solve report (if any), a short
+   * trim/extend hint, and every constraint row. */
   setState(
     constraints: Array<{ index: number; description: string }>,
     report: SketchSolveReportView | null,
     skipped: Array<{ index: number; reason: string }>,
-    message?: string
+    message?: string,
+    curves: Array<{ op: number; kind: string }> = []
   ): void {
-    this.panel.hidden = constraints.length === 0;
+    this.hasConstraints = constraints.length > 0;
+    this.hasCurves = curves.length > 0;
+    this.panel.hidden = !this.hasConstraints && !this.hasCurves;
     this.setBusy(false);
     this.body.innerHTML = "";
-    if (constraints.length === 0) return;
+    if (this.panel.hidden) return;
     if (message) {
       this.message(message, true);
+    } else if (!this.hasConstraints) {
+      this.message(`${curves.length} sketch curve(s) — select the target curve first and one or more cutter curves (Line mode), choose Start or End, then Trim or Extend. A clean edit updates the target op's numbers; nothing else changes.`);
     } else if (!report) {
       this.message(`${constraints.length} constraint(s) — click Solve to run PlaneGCS. A clean solve writes the numbers back into the ops.`);
     } else {
@@ -86,6 +116,9 @@ export class SketchPanel {
       this.message(
         `${STATUS_TEXT[report.status] ?? `status ${report.status}`} · ${dofText}${conflictText}${redundantText} · ${report.solveMs} ms — facts; the verdict is yours.`
       );
+    }
+    if (this.hasCurves) {
+      this.message(`Trim/Extend: select the target sketch curve first, then 1+ cutter curves (Line mode) and choose Start or End (${curves.length} curve op(s) available).`);
     }
     const skippedByIndex = new Map(skipped.map((s) => [s.index, s.reason]));
     for (const c of constraints) {

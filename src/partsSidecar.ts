@@ -3,6 +3,7 @@ import { validateSelectorQuery } from "./selectorQuery";
 import { validateDensity } from "./materialDensity";
 import { validateMeshBoundaryLayer, validateMeshGrading, validateMeshStructured, validateMeshSwept } from "./meshOptions";
 import { validateNamedPoses, type NamedPose } from "./poseTransforms";
+import { validateJoints, type Joint } from "./joints";
 
 /** Pure (vscode-free) parse/serialize for the parts sidecar — unit-testable. */
 
@@ -14,6 +15,8 @@ interface SidecarFile {
   parts: Part[];
   /** Additive named-pose list (roadmap "Kinematic mates, named poses and pose-swept clearance"); omitted when empty so old sidecars stay byte-identical. */
   poses?: NamedPose[];
+  /** Additive checking-only kinematic joint list (roadmap 6.2); omitted when empty. */
+  joints?: Joint[];
 }
 
 function asStringArray(value: unknown): string[] {
@@ -40,17 +43,18 @@ function validatePartMaterial(value: unknown): PartMaterial | undefined {
  * malformed entries are dropped rather than throwing, so a hand-edited or
  * partially-corrupt sidecar never blocks opening the model.
  */
-export function parsePartsFile(text: string): { parts: Part[]; poses: NamedPose[] } {
+export function parsePartsFile(text: string): { parts: Part[]; poses: NamedPose[]; joints: Joint[] } {
   let data: unknown;
   try {
     data = JSON.parse(text);
   } catch {
-    return { parts: [], poses: [] };
+    return { parts: [], poses: [], joints: [] };
   }
   const file = data as Partial<SidecarFile> | null;
   const poses = validateNamedPoses(file?.poses);
+  const joints = validateJoints(file?.joints);
   const rawParts = file?.parts;
-  if (!Array.isArray(rawParts)) return { parts: [], poses };
+  if (!Array.isArray(rawParts)) return { parts: [], poses, joints };
 
   const parts: Part[] = [];
   for (const raw of rawParts) {
@@ -90,7 +94,7 @@ export function parsePartsFile(text: string): { parts: Part[]; poses: NamedPose[
       ...(axes ? { axes } : {}),
     });
   }
-  return { parts, poses };
+  return { parts, poses, joints };
 }
 
 /** Parses + validates the parts sidecar's Part list (kept for callers that do not need named poses). */
@@ -98,13 +102,24 @@ export function parsePartsJson(text: string): Part[] {
   return parsePartsFile(text).parts;
 }
 
-/** Serializes parts (and optional named poses) to the sidecar JSON text (pretty-printed, trailing newline). */
-export function serializePartsFile(sourceName: string, parts: Part[], poses: readonly NamedPose[] = []): string {
-  const file: SidecarFile = { version: SIDECAR_VERSION, source: sourceName, parts, ...(poses.length > 0 ? { poses: [...poses] } : {}) };
+/** Serializes parts (and optional named poses / joints) to the sidecar JSON text (pretty-printed, trailing newline). */
+export function serializePartsFile(
+  sourceName: string,
+  parts: Part[],
+  poses: readonly NamedPose[] = [],
+  joints: readonly Joint[] = []
+): string {
+  const file: SidecarFile = {
+    version: SIDECAR_VERSION,
+    source: sourceName,
+    parts,
+    ...(poses.length > 0 ? { poses: [...poses] } : {}),
+    ...(joints.length > 0 ? { joints: [...joints] } : {}),
+  };
   return JSON.stringify(file, null, 2) + "\n";
 }
 
 /** Serializes a parts-only parts sidecar; byte-compatible with a file that never stored named poses. */
 export function serializePartsJson(sourceName: string, parts: Part[]): string {
-  return serializePartsFile(sourceName, parts, []);
+  return serializePartsFile(sourceName, parts, [], []);
 }

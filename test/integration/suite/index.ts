@@ -386,6 +386,42 @@ test("l10n: host bundle and manifest resolve in the launched locale (multilingua
   assert(title === wantTitle, `manifest title resolves through package.nls (expected ${JSON.stringify(wantTitle)}, got ${JSON.stringify(cmd?.title)})`);
 });
 
+test("kratos: exported MDPA decks load in real Kratos 10.4.2 ModelPartIO (hanging constraints, prism volume, partition union)", async () => {
+  // Environment-gated: CI has no Kratos build, so set KRATOS_PYTHONPATH to a
+  // built Kratos bin/Release directory (python3 must import KratosMultiphysics)
+  // to run the real-deck import check. The runner builds the three decks from
+  // the real MCP server and imports each through Kratos' own ModelPartIO.
+  const kratosPath = process.env.KRATOS_PYTHONPATH;
+  if (!kratosPath || !fs.existsSync(kratosPath)) {
+    console.log("kratos verification skipped: set KRATOS_PYTHONPATH to a built Kratos bin/Release directory");
+    return;
+  }
+  const ext = vscode.extensions.getExtension(EXTENSION_ID);
+  assert(!!ext, "the extension is installed");
+  const script = path.join(ext!.extensionPath, "scripts", "verify-kratos", "run.mjs");
+  assert(fs.existsSync(script), `the Kratos verification runner ships (${script})`);
+  const result = await new Promise<{ code: number | null; out: string; err: string }>((resolve, reject) => {
+    const child = spawn(process.execPath, [script], {
+      stdio: ["ignore", "pipe", "pipe"],
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: "1", KRATOS_PYTHONPATH: kratosPath },
+    });
+    let out = "";
+    let err = "";
+    child.stdout.on("data", (c) => { out += c.toString("utf8"); });
+    child.stderr.on("data", (c) => { err += c.toString("utf8"); });
+    child.on("error", reject);
+    child.on("exit", (code) => resolve({ code, out, err }));
+  });
+  assert(
+    result.code === 0,
+    `the Kratos verification runner exits 0 (got ${result.code}): ${result.err.slice(-800)}\n${result.out.slice(-800)}`
+  );
+  assert(
+    /2163-node hanging octree \(1134 constraints\), 756 wedges \+ 367 tets \(volume 59\.9\d*\), 4-rank partition \(1282 cells, volume 60\) imported/.test(result.out),
+    `Kratos imported all three MDPA decks (got ${result.out.slice(-600)})`
+  );
+});
+
 test("inspect_step_pmi reads committed NIST AP242 CTC-01 PMI facts end to end", async () => {
   const ext = vscode.extensions.getExtension(EXTENSION_ID);
   assert(!!ext, "the extension is installed");

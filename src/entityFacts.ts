@@ -913,6 +913,191 @@ export interface InterferenceAllSummary {
  * non-converging boolean (never thrown). Cost scales O(n²) booleans worst-case;
  * the pre-filter cuts the real cost to only the geometrically-plausible pairs.
  */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function checkInterferencePairsOnShape(
+  oc: any,
+  shape: any,
+  groups: string[][],
+  options: InterferenceAllOptions | undefined,
+  cleanup: Array<{ delete(): void }>
+): InterferenceAllSummary {
+  const warnings: string[] = [];
+  const pairs: InterferencePairResult[] = [];
+  const solids = collectSolids(oc, shape, cleanup);
+  // NOTE: byId maps id → the RAW solid handle (s.solid), exactly like
+  // checkInterference above — `solid` here IS the TopoDS_Shape.
+  const byId = new Map(solids.map((s) => [s.id, s.solid]));
+
+  // Resolve every group's ids once; cache each solid's extent so a solid
+  // shared by several groups costs one bbox computation total.
+  const extentCache = new Map<string, { min: Vec3; max: Vec3 }>();
+  const extentOf = (id: string): { min: Vec3; max: Vec3 } | undefined => {
+    let ext = extentCache.get(id);
+    if (!ext) {
+      const solid = byId.get(id);
+      if (solid === undefined) return undefined;
+      ext = bboxExtent(oc, solid, cleanup);
+      extentCache.set(id, ext);
+    }
+    return ext;
+  };
+
+  interface ResolvedGroup {
+    ids: string[];
+    handles: unknown[];
+    unresolved: string[];
+    extent: { min: Vec3; max: Vec3 } | null;
+  }
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const resolved: ResolvedGroup[] = groups.map((group) => {
+    const handles: any[] = [];
+    const unresolved: string[] = [];
+    let min: Vec3 | null = null;
+    let max: Vec3 | null = null;
+    for (const id of group) {
+      const solid = byId.get(id);
+      if (solid === undefined) {
+        unresolved.push(id);
+        continue;
+      }
+      handles.push(solid);
+      const ext = extentOf(id)!;
+      if (min === null || max === null) {
+        min = [...ext.min];
+        max = [...ext.max];
+      } else {
+        for (let a = 0; a < 3; a++) {
+          if (ext.min[a] < min[a]) min[a] = ext.min[a];
+          if (ext.max[a] > max[a]) max[a] = ext.max[a];
+        }
+      }
+    }
+    if (unresolved.length > 0) {
+      warnings.push(`Group [${group.join(", ")}]: unresolved id(s) ${unresolved.join(", ")}.`);
+    }
+    if (handles.length === 0) {
+      warnings.push(
+        `Group [${group.join(", ")}] resolved to no solids — all of its pairs report no overlap (same graceful convention as single-pair check_interference).`
+      );
+      return { ids: [...group], handles, unresolved, extent: null };
+    }
+    return { ids: [...group], handles, unresolved, extent: { min: min!, max: max! } };
+  });
+
+  // With `minClearance` the gap on some axis must exceed it for the pair to
+  // be provably farther apart than the caller cares about; 0 reproduces the
+  // original strict-disjointness test exactly.
+  const minClearance = options?.minClearance;
+  const slack = minClearance ?? 0;
+  const strictlyDisjoint = (
+    a: { min: Vec3; max: Vec3 },
+    b: { min: Vec3; max: Vec3 }
+  ): boolean =>
+    a.max[0] + slack < b.min[0] || b.max[0] + slack < a.min[0] ||
+    a.max[1] + slack < b.min[1] || b.max[1] + slack < a.min[1] ||
+    a.max[2] + slack < b.min[2] || b.max[2] + slack < a.min[2];
+
+  // Bounded work budget (roadmap "Bounded assembly interference checks"):
+  // deterministic i<j enumeration order; maxPairs caps evaluated pairs,
+  // maxBooleans caps real booleans (screened pairs are free and always
+  // reported, even past the boolean budget). Unexhausted callers see
+  // byte-identical behavior to before this feature (no options).
+  const rawMaxPairs = options?.maxPairs;
+  const rawMaxBooleans = options?.maxBooleans;
+  const maxPairs =
+    rawMaxPairs === undefined ? Number.POSITIVE_INFINITY : Math.max(0, Math.floor(rawMaxPairs));
+  const maxBooleans =
+    rawMaxBooleans === undefined ? Number.POSITIVE_INFINITY : Math.max(0, Math.floor(rawMaxBooleans));
+  const bounded = Number.isFinite(maxPairs) || Number.isFinite(maxBooleans);
+  let booleansUsed = 0;
+  let evaluatedPairs = 0;
+
+  for (let i = 0; i < resolved.length; i++) {
+    for (let j = i + 1; j < resolved.length; j++) {
+      const gi = resolved[i];
+      const gj = resolved[j];
+      const base = { unresolvedA: gi.unresolved, unresolvedB: gj.unresolved };
+      if (evaluatedPairs >= maxPairs) {
+        pairs.push({ a: gi.ids, b: gj.ids, hasOverlap: false, overlapVolume: 0, unchecked: true, ...base });
+        continue;
+      }
+      if (gi.extent === null || gj.extent === null) {
+        pairs.push({ a: gi.ids, b: gj.ids, hasOverlap: false, overlapVolume: 0, ...base });
+        evaluatedPairs++;
+        continue;
+      }
+      if (strictlyDisjoint(gi.extent, gj.extent)) {
+        pairs.push({
+          a: gi.ids,
+          b: gj.ids,
+          hasOverlap: false,
+          overlapVolume: 0,
+          screenedByBbox: true,
+          // Provably farther apart than minClearance on some axis, so the
+          // answer to "within clearance?" is known without a distance query.
+          ...(minClearance !== undefined ? { withinClearance: false } : {}),
+          ...base,
+        });
+        evaluatedPairs++;
+        continue;
+      }
+      if (booleansUsed >= maxBooleans) {
+        pairs.push({ a: gi.ids, b: gj.ids, hasOverlap: false, overlapVolume: 0, unchecked: true, ...base });
+        continue;
+      }
+      const shapeA = combineSolids(oc, gi.handles, cleanup);
+      const shapeB = combineSolids(oc, gj.handles, cleanup);
+      const algo = new oc.BRepAlgoAPI_Common_3(shapeA, shapeB);
+      cleanup.push(algo);
+      booleansUsed++;
+      evaluatedPairs++;
+      // Clearance facts for a pair that does not overlap. The distance
+      // query is a second unit of kernel work for the pair, so it is charged
+      // to the same budget (the budget is checked before a pair starts, so
+      // it is overshot by at most this one query).
+      const clearanceFacts = (): Partial<ClearanceFacts> => {
+        if (minClearance === undefined) return {};
+        booleansUsed++;
+        return clearanceBetween(oc, shapeA, shapeB, minClearance, cleanup) ?? {};
+      };
+      if (!algo.IsDone()) {
+        pairs.push({ a: gi.ids, b: gj.ids, hasOverlap: false, overlapVolume: 0, ...clearanceFacts(), ...base });
+        continue;
+      }
+      const resultShape = algo.Shape();
+      cleanup.push(resultShape);
+      const overlapVolume = volumeOf(oc, resultShape, cleanup);
+      // Same degenerate-touching gate as checkInterference above.
+      const hasOverlap = overlapVolume > 1e-9;
+      pairs.push({
+        a: gi.ids,
+        b: gj.ids,
+        hasOverlap,
+        overlapVolume,
+        ...(hasOverlap ? {} : clearanceFacts()),
+        ...base,
+      });
+    }
+  }
+
+  const totalPairs = pairs.length;
+  const uncheckedCount = pairs.filter((p) => p.unchecked === true).length;
+  const checkedPairs = totalPairs - uncheckedCount;
+  const screenedPairs = pairs.filter((p) => p.screenedByBbox === true).length;
+  if (bounded && uncheckedCount > 0) {
+    const limits: string[] = [];
+    if (Number.isFinite(maxPairs)) limits.push(`maxPairs=${maxPairs}`);
+    if (Number.isFinite(maxBooleans)) limits.push(`maxBooleans=${maxBooleans} (used ${booleansUsed})`);
+    warnings.push(
+      `Partial result: ${uncheckedCount} of ${totalPairs} pair(s) unchecked (${limits.join(", ")}). ` +
+        `Unchecked pairs are NOT clash-free — re-run with a larger budget or an explicit parts subset.`
+    );
+  }
+
+  return { pairs, warnings, totalPairs, checkedPairs, screenedPairs, uncheckedCount };
+
+}
+
 export async function checkInterferenceAll(
   extensionPath: string,
   bytes: Uint8Array,
@@ -926,183 +1111,10 @@ export async function checkInterferenceAll(
   oc.FS.writeFile(tmpName, bytes);
 
   const cleanup: Array<{ delete(): void }> = [];
-  const warnings: string[] = [];
-  const pairs: InterferencePairResult[] = [];
   try {
     const baseShape = readShape(oc, tmpName, format, cleanup);
     const shape = applyEditsBRep(oc, baseShape, ops, cleanup);
-    const solids = collectSolids(oc, shape, cleanup);
-    // NOTE: byId maps id → the RAW solid handle (s.solid), exactly like
-    // checkInterference above — `solid` here IS the TopoDS_Shape.
-    const byId = new Map(solids.map((s) => [s.id, s.solid]));
-
-    // Resolve every group's ids once; cache each solid's extent so a solid
-    // shared by several groups costs one bbox computation total.
-    const extentCache = new Map<string, { min: Vec3; max: Vec3 }>();
-    const extentOf = (id: string): { min: Vec3; max: Vec3 } | undefined => {
-      let ext = extentCache.get(id);
-      if (!ext) {
-        const solid = byId.get(id);
-        if (solid === undefined) return undefined;
-        ext = bboxExtent(oc, solid, cleanup);
-        extentCache.set(id, ext);
-      }
-      return ext;
-    };
-
-    interface ResolvedGroup {
-      ids: string[];
-      handles: unknown[];
-      unresolved: string[];
-      extent: { min: Vec3; max: Vec3 } | null;
-    }
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const resolved: ResolvedGroup[] = groups.map((group) => {
-      const handles: any[] = [];
-      const unresolved: string[] = [];
-      let min: Vec3 | null = null;
-      let max: Vec3 | null = null;
-      for (const id of group) {
-        const solid = byId.get(id);
-        if (solid === undefined) {
-          unresolved.push(id);
-          continue;
-        }
-        handles.push(solid);
-        const ext = extentOf(id)!;
-        if (min === null || max === null) {
-          min = [...ext.min];
-          max = [...ext.max];
-        } else {
-          for (let a = 0; a < 3; a++) {
-            if (ext.min[a] < min[a]) min[a] = ext.min[a];
-            if (ext.max[a] > max[a]) max[a] = ext.max[a];
-          }
-        }
-      }
-      if (unresolved.length > 0) {
-        warnings.push(`Group [${group.join(", ")}]: unresolved id(s) ${unresolved.join(", ")}.`);
-      }
-      if (handles.length === 0) {
-        warnings.push(
-          `Group [${group.join(", ")}] resolved to no solids — all of its pairs report no overlap (same graceful convention as single-pair check_interference).`
-        );
-        return { ids: [...group], handles, unresolved, extent: null };
-      }
-      return { ids: [...group], handles, unresolved, extent: { min: min!, max: max! } };
-    });
-
-    // With `minClearance` the gap on some axis must exceed it for the pair to
-    // be provably farther apart than the caller cares about; 0 reproduces the
-    // original strict-disjointness test exactly.
-    const minClearance = options?.minClearance;
-    const slack = minClearance ?? 0;
-    const strictlyDisjoint = (
-      a: { min: Vec3; max: Vec3 },
-      b: { min: Vec3; max: Vec3 }
-    ): boolean =>
-      a.max[0] + slack < b.min[0] || b.max[0] + slack < a.min[0] ||
-      a.max[1] + slack < b.min[1] || b.max[1] + slack < a.min[1] ||
-      a.max[2] + slack < b.min[2] || b.max[2] + slack < a.min[2];
-
-    // Bounded work budget (roadmap "Bounded assembly interference checks"):
-    // deterministic i<j enumeration order; maxPairs caps evaluated pairs,
-    // maxBooleans caps real booleans (screened pairs are free and always
-    // reported, even past the boolean budget). Unexhausted callers see
-    // byte-identical behavior to before this feature (no options).
-    const rawMaxPairs = options?.maxPairs;
-    const rawMaxBooleans = options?.maxBooleans;
-    const maxPairs =
-      rawMaxPairs === undefined ? Number.POSITIVE_INFINITY : Math.max(0, Math.floor(rawMaxPairs));
-    const maxBooleans =
-      rawMaxBooleans === undefined ? Number.POSITIVE_INFINITY : Math.max(0, Math.floor(rawMaxBooleans));
-    const bounded = Number.isFinite(maxPairs) || Number.isFinite(maxBooleans);
-    let booleansUsed = 0;
-    let evaluatedPairs = 0;
-
-    for (let i = 0; i < resolved.length; i++) {
-      for (let j = i + 1; j < resolved.length; j++) {
-        const gi = resolved[i];
-        const gj = resolved[j];
-        const base = { unresolvedA: gi.unresolved, unresolvedB: gj.unresolved };
-        if (evaluatedPairs >= maxPairs) {
-          pairs.push({ a: gi.ids, b: gj.ids, hasOverlap: false, overlapVolume: 0, unchecked: true, ...base });
-          continue;
-        }
-        if (gi.extent === null || gj.extent === null) {
-          pairs.push({ a: gi.ids, b: gj.ids, hasOverlap: false, overlapVolume: 0, ...base });
-          evaluatedPairs++;
-          continue;
-        }
-        if (strictlyDisjoint(gi.extent, gj.extent)) {
-          pairs.push({
-            a: gi.ids,
-            b: gj.ids,
-            hasOverlap: false,
-            overlapVolume: 0,
-            screenedByBbox: true,
-            // Provably farther apart than minClearance on some axis, so the
-            // answer to "within clearance?" is known without a distance query.
-            ...(minClearance !== undefined ? { withinClearance: false } : {}),
-            ...base,
-          });
-          evaluatedPairs++;
-          continue;
-        }
-        if (booleansUsed >= maxBooleans) {
-          pairs.push({ a: gi.ids, b: gj.ids, hasOverlap: false, overlapVolume: 0, unchecked: true, ...base });
-          continue;
-        }
-        const shapeA = combineSolids(oc, gi.handles, cleanup);
-        const shapeB = combineSolids(oc, gj.handles, cleanup);
-        const algo = new oc.BRepAlgoAPI_Common_3(shapeA, shapeB);
-        cleanup.push(algo);
-        booleansUsed++;
-        evaluatedPairs++;
-        // Clearance facts for a pair that does not overlap. The distance
-        // query is a second unit of kernel work for the pair, so it is charged
-        // to the same budget (the budget is checked before a pair starts, so
-        // it is overshot by at most this one query).
-        const clearanceFacts = (): Partial<ClearanceFacts> => {
-          if (minClearance === undefined) return {};
-          booleansUsed++;
-          return clearanceBetween(oc, shapeA, shapeB, minClearance, cleanup) ?? {};
-        };
-        if (!algo.IsDone()) {
-          pairs.push({ a: gi.ids, b: gj.ids, hasOverlap: false, overlapVolume: 0, ...clearanceFacts(), ...base });
-          continue;
-        }
-        const resultShape = algo.Shape();
-        cleanup.push(resultShape);
-        const overlapVolume = volumeOf(oc, resultShape, cleanup);
-        // Same degenerate-touching gate as checkInterference above.
-        const hasOverlap = overlapVolume > 1e-9;
-        pairs.push({
-          a: gi.ids,
-          b: gj.ids,
-          hasOverlap,
-          overlapVolume,
-          ...(hasOverlap ? {} : clearanceFacts()),
-          ...base,
-        });
-      }
-    }
-
-    const totalPairs = pairs.length;
-    const uncheckedCount = pairs.filter((p) => p.unchecked === true).length;
-    const checkedPairs = totalPairs - uncheckedCount;
-    const screenedPairs = pairs.filter((p) => p.screenedByBbox === true).length;
-    if (bounded && uncheckedCount > 0) {
-      const limits: string[] = [];
-      if (Number.isFinite(maxPairs)) limits.push(`maxPairs=${maxPairs}`);
-      if (Number.isFinite(maxBooleans)) limits.push(`maxBooleans=${maxBooleans} (used ${booleansUsed})`);
-      warnings.push(
-        `Partial result: ${uncheckedCount} of ${totalPairs} pair(s) unchecked (${limits.join(", ")}). ` +
-          `Unchecked pairs are NOT clash-free — re-run with a larger budget or an explicit parts subset.`
-      );
-    }
-
-    return { pairs, warnings, totalPairs, checkedPairs, screenedPairs, uncheckedCount };
+    return checkInterferencePairsOnShape(oc, shape, groups, options, cleanup);
   } catch (err) {
     throw wrapOcctFault(err);
   } finally {
@@ -1120,6 +1132,72 @@ export async function checkInterferenceAll(
     }
   }
 }
+
+export interface InterferenceAllPosesSummary {
+  /** One per pose, in input order; each is the same shape as checkInterferenceAll. */
+  poses: InterferenceAllSummary[];
+}
+
+/**
+ * Pose-swept sibling of {@link checkInterferenceAll}: parses and replays the
+ * base source ONCE, then applies each pose's appended rotate/translate ops to
+ * that in-memory base shape and runs the full pair check per pose. A 20-pose
+ * sweep on a large assembly otherwise pays 20 full STEP parses; the per-pose
+ * work here is only the cheap rigid transform(s) plus the bounded booleans.
+ * Poses are applied to the pristine base shape each time (never compounded).
+ */
+export async function checkInterferenceAllOverPoses(
+  extensionPath: string,
+  bytes: Uint8Array,
+  format: BRepFormat,
+  ops: EditOp[],
+  poseOps: EditOp[][],
+  groups: string[][],
+  options?: InterferenceAllOptions
+): Promise<InterferenceAllPosesSummary> {
+  const oc = await getOcct(extensionPath);
+  const tmpName = `/cbp.${format}`;
+  oc.FS.writeFile(tmpName, bytes);
+
+  const cleanup: Array<{ delete(): void }> = [];
+  try {
+    const baseShape = readShape(oc, tmpName, format, cleanup);
+    const base = applyEditsBRep(oc, baseShape, ops, cleanup);
+    const poses: InterferenceAllSummary[] = [];
+    for (const pose of poseOps) {
+      const poseCleanup: Array<{ delete(): void }> = [];
+      try {
+        const posed = applyEditsBRep(oc, base, pose, poseCleanup);
+        poses.push(checkInterferencePairsOnShape(oc, posed, groups, options, poseCleanup));
+      } finally {
+        for (let i = poseCleanup.length - 1; i >= 0; i--) {
+          try {
+            poseCleanup[i].delete();
+          } catch {
+            /* ignore */
+          }
+        }
+      }
+    }
+    return { poses };
+  } catch (err) {
+    throw wrapOcctFault(err);
+  } finally {
+    for (let i = cleanup.length - 1; i >= 0; i--) {
+      try {
+        cleanup[i].delete();
+      } catch {
+        /* ignore */
+      }
+    }
+    try {
+      oc.FS.unlink(tmpName);
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function areaOf(oc: any, handle: any, cleanup: Array<{ delete(): void }>): number {

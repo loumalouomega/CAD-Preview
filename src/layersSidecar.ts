@@ -149,14 +149,17 @@ export interface LayerDrawSubset {
 export function resolveLayerDrawFilter(
   layers: readonly Layer[],
   names: readonly string[]
-): { subsets: LayerDrawSubset[]; warnings: string[] } {
+): { subsets: LayerDrawSubset[]; warnings: string[]; unknownLayers: Array<{ name: string; known: string }> } {
   const full = layersWithDefault(layers);
   const subsets: LayerDrawSubset[] = [];
   const warnings: string[] = [];
+  const unknownLayers: Array<{ name: string; known: string }> = [];
   for (const name of names) {
     const layer = full.find((l) => l.id === name) ?? full.find((l) => l.name === name);
     if (!layer) {
-      warnings.push(`Unknown layer "${name}" — known: ${full.map((l) => `"${l.name}" (${l.id})`).join(", ")}. Skipped.`);
+      const known = full.map((l) => `"${l.name}" (${l.id})`).join(", ");
+      warnings.push(`Unknown layer "${name}" — known: ${known}. Skipped.`);
+      unknownLayers.push({ name, known });
       continue;
     }
     if (!subsets.some((s) => s.id === layer.id)) {
@@ -170,7 +173,7 @@ export function resolveLayerDrawFilter(
       });
     }
   }
-  return { subsets, warnings };
+  return { subsets, warnings, unknownLayers };
 }
 
 /**

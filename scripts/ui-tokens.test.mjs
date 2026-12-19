@@ -84,10 +84,15 @@ describe('shared UI recipe generator', () => {
   it('keeps media/viewer.css byte-identical to the canonical design/ui-recipes.json section', () => {
     expect(checkRecipeCss(css, recipes)).toEqual({ ok: true });
     expect(extractRecipeBlock(css)).toBe(markedRecipeSection(recipes));
-    expect(recipes.recipes.map((r) => r.name)).toEqual(['ui-num', 'ui-glyph', 'ui-badge', 'ui-dot']);
+    expect(recipes.recipes.map((r) => r.name)).toEqual([
+      'ui-num', 'ui-glyph', 'ui-badge', 'ui-dot',
+      'ui-button', 'ui-icon-button', 'ui-field', 'ui-segmented', 'ui-section-header', 'ui-toast', 'ui-spinner',
+    ]);
     const rendered = renderRecipeSection(recipes);
     expect(rendered).toContain('.ui-badge:empty {');
     expect(rendered).toContain('.ui-dot-ok {');
+    expect(rendered).toContain('.ui-segmented > button.active {');
+    expect(rendered).toContain('@keyframes ui-spin {');
   });
 
   it('fails the gate when a recipe rule drifts or the markers disappear', () => {
@@ -121,5 +126,9 @@ describe('shared UI recipe generator', () => {
     const badSelector = structuredClone(recipes);
     badSelector.recipes[0].rules[0].selector = '.ui-num { color: red }';
     expect(() => validateRecipes(badSelector)).toThrow(/invalid selector/);
+
+    const badKeyframes = structuredClone(recipes);
+    badKeyframes.recipes.find((r) => r.name === 'ui-spinner').keyframes[0].frames[0].declarations[0][1] = '#fff';
+    expect(() => validateRecipes(badKeyframes)).toThrow(/literal colour/);
   });
 });

@@ -87,3 +87,32 @@ export function formatFixedNumber(value: number, digits: number, locale: string 
     maximumFractionDigits: digits,
   });
 }
+
+const pluralRulesCache = new Map<string, Intl.PluralRules>();
+
+/** CLDR plural category for a count in `locale` (default: active display locale), `en-US` fallback. */
+export function pluralCategory(count: number, locale: string = activeLocale): Intl.LDMLPluralRule {
+  const tag = normalizeDisplayLocale(locale);
+  let rules = pluralRulesCache.get(tag);
+  if (!rules) {
+    rules = new Intl.PluralRules(tag);
+    pluralRulesCache.set(tag, rules);
+  }
+  return rules.select(count);
+}
+
+/**
+ * Picks the localized plural form for `count` through `Intl.PluralRules`
+ * (roadmap "Multilingual user interface" Phase 2 plural polish). A caller
+ * supplies at least `one` and `other`; languages that use `zero`/`two`/`few`/
+ * `many` may add those keys, and anything not present falls back to `other`.
+ * The count itself stays in the caller's string (format it with
+ * `formatDisplayNumber` when it is user-visible).
+ */
+export function selectPlural<T>(
+  count: number,
+  forms: Partial<Record<Intl.LDMLPluralRule, T>> & { other: T },
+  locale: string = activeLocale
+): T {
+  return forms[pluralCategory(count, locale)] ?? forms.other;
+}

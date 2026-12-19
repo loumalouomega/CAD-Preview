@@ -96,7 +96,7 @@ import { targetSizeForPreset } from "./meshSizeHeuristics";
 import { SIZE_MAX_SENTINEL } from "../meshOptions";
 import type { MeshSizePreset } from "../viewerDefaults";
 import { DEFAULT_TESSELLATION_QUALITY, normalizeTessellationQuality, type TessellationQuality } from "../tessellationQuality";
-import { setDisplayLocale } from "../localeFormat";
+import { formatDisplayNumber, setDisplayLocale } from "../localeFormat";
 import type { SketchOpEntities } from "../protocol";
 import { applyEditsMesh } from "./meshEdits";
 import { initManifoldBrowser } from "./manifoldBrowser";
@@ -125,6 +125,9 @@ import { buildWakeRegion } from "../wakeRegion";
 import { MAX_REFINEMENT_REGIONS } from "../meshOptions";
 import { modelSpaceBounds, unionSelectionBounds } from "./selectionBounds";
 import { captureExplodeBase, applyExplodePreview, resetExplodePreview, type ExplodeBase } from "./explodePreview";
+import { capturePosePreview, applyPosePreview, resetPosePreview, type PosePreviewBase } from "./posePreview";
+import { resolveNamedPose, type NamedPose } from "../poseTransforms";
+import { jointPoseAt, resolveJointPart, type Joint } from "../joints";
 import { applyTranslateDelta, applyRotateDelta, applyScaleDelta, quaternionToAxisAngle, snapTranslateDelta, nearestSnapPoint, gizmoDeltaToModelSpace, type TransformBase } from "./gizmoTransform";
 import { axisParamForRay, snapHandleLength, formatHandleValue, formatHandleBox, type NumericFieldBinding } from "./handleDrag";
 import {
@@ -1275,6 +1278,223 @@ function cancelExplodePreview(): void {
   }
   explodePreviewBases = null;
 }
+
+// ── Named-pose + joint preview pickers (roadmap 6.2) ─────────────────────
+// Poses and checking-only joints ride `<model>.parts.json` (authored by
+// set_named_pose / set_joint) and the host posts them as `namedPoses` and
+// `joints`. Selecting a pose or scrubbing a joint applies the ordinary rotate/
+// translate affine to the named Part's top-level solid groups for inspection
+// only; nothing is committed, written or persisted. Both pickers share one
+// pristine-base snapshot and are mutually exclusive (Assembled restores both).
+let namedPoses: NamedPose[] = [];
+let storedJoints: Joint[] = [];
+let activePoseName: string | null = null;
+let activeJointName: string | null = null;
+let activeJointValue = 0;
+let posePreviewBases: PosePreviewBase[] | null = null;
+const poseBox = document.getElementById("poses-box");
+const poseSelect = document.getElementById("pose-select") as HTMLSelectElement | null;
+const jointsBox = document.getElementById("joints-box");
+const jointSelect = document.getElementById("joint-select") as HTMLSelectElement | null;
+const jointValueInput = document.getElementById("joint-value") as HTMLInputElement | null;
+const jointValueLabel = document.getElementById("joint-value-label");
+
+function resetJointValueInput(): void {
+  if (!jointValueInput) return;
+  jointValueInput.disabled = true;
+  jointValueInput.min = "0";
+  jointValueInput.max = "100";
+  jointValueInput.step = "1";
+  jointValueInput.value = "0";
+  if (jointValueLabel) jointValueLabel.textContent = "—";
+}
+
+function syncJointControls(): void {
+  const joint = activeJointName ? storedJoints.find((j) => j.name === activeJointName) : undefined;
+  if (jointSelect) jointSelect.value = activeJointName ?? "";
+  if (!joint) {
+    resetJointValueInput();
+    return;
+  }
+  activeJointValue = Math.min(joint.max, Math.max(joint.min, activeJointValue));
+  if (jointValueInput) {
+    const span = joint.max - joint.min;
+    const step = span > 0 ? (span >= 20 ? 1 : span / 100) : 1;
+    jointValueInput.disabled = false;
+    jointValueInput.min = String(joint.min);
+    jointValueInput.max = String(joint.max);
+    jointValueInput.step = String(step);
+    jointValueInput.value = String(activeJointValue);
+  }
+  if (jointValueLabel) {
+    const unit = joint.type === "revolute" ? "°" : "";
+    jointValueLabel.textContent = `${formatDisplayNumber(activeJointValue, undefined, { maximumFractionDigits: 4 })}${unit}`;
+  }
+}
+
+function renderJointPicker(): void {
+  if (!jointsBox || !jointSelect) return;
+  if (activeJointName && !storedJoints.some((j) => j.name === activeJointName)) {
+    activeJointName = null;
+    activeJointValue = 0;
+    if (!activePoseName) {
+      const model = viewer.getModel();
+      if (model && posePreviewBases) {
+        resetPosePreview(posePreviewBases);
+        viewer.requestRender();
+      }
+      posePreviewBases = null;
+    }
+  }
+  jointsBox.hidden = storedJoints.length === 0;
+  jointSelect.innerHTML = "";
+  const assembled = document.createElement("option");
+  assembled.value = "";
+  assembled.textContent = "Assembled";
+  jointSelect.appendChild(assembled);
+  for (const joint of storedJoints) {
+    const option = document.createElement("option");
+    option.value = joint.name;
+    option.textContent = joint.name;
+    jointSelect.appendChild(option);
+  }
+  jointSelect.disabled = storedJoints.length === 0;
+  syncJointControls();
+}
+
+function renderPosePicker(): void {
+  if (!poseBox || !poseSelect) return;
+  if (activePoseName && !namedPoses.some((p) => p.name === activePoseName)) {
+    activePoseName = null;
+    if (!activeJointName) {
+      const model = viewer.getModel();
+      if (model && posePreviewBases) {
+        resetPosePreview(posePreviewBases);
+        viewer.requestRender();
+      }
+      posePreviewBases = null;
+    }
+  }
+  poseBox.hidden = namedPoses.length === 0;
+  const wanted = activePoseName ?? "";
+  poseSelect.innerHTML = "";
+  const assembled = document.createElement("option");
+  assembled.value = "";
+  assembled.textContent = "Assembled";
+  poseSelect.appendChild(assembled);
+  for (const pose of namedPoses) {
+    const option = document.createElement("option");
+    option.value = pose.name;
+    option.textContent = pose.name;
+    poseSelect.appendChild(option);
+  }
+  poseSelect.value = wanted;
+  poseSelect.disabled = namedPoses.length === 0;
+}
+
+/** Restores the assembled display and clears both picker states. */
+function clearAssemblyPreview(): void {
+  const model = viewer.getModel();
+  if (model && posePreviewBases) resetPosePreview(posePreviewBases);
+  posePreviewBases = null;
+  activePoseName = null;
+  activeJointName = null;
+  activeJointValue = 0;
+  if (poseSelect) poseSelect.value = "";
+  syncJointControls();
+  if (model) viewer.requestRender();
+}
+
+/** Applies a named pose from the picker, or `""` (Assembled) to restore. */
+function applyPoseByName(name: string): void {
+  cancelExplodePreview();
+  const model = viewer.getModel();
+  if (!name) {
+    clearAssemblyPreview();
+    return;
+  }
+  const entry = namedPoses.find((p) => p.name === name);
+  if (!entry || !model) {
+    clearAssemblyPreview();
+    if (entry && !model) setStatus("Open a model to preview a named pose.", true);
+    return;
+  }
+  const parts = partsModel.list();
+  const resolved = resolveNamedPose(entry, parts);
+  if (Object.keys(resolved.pose).length === 0) {
+    clearAssemblyPreview();
+    const why = resolved.warnings.length > 0 ? resolved.warnings.join(" ") : "no matching Parts.";
+    setStatus(`Named pose "${name}" moves no current Part — ${why}`, true);
+    return;
+  }
+  if (!posePreviewBases) posePreviewBases = capturePosePreview(model);
+  const result = applyPosePreview(posePreviewBases, parts, resolved.pose);
+  activePoseName = name;
+  activeJointName = null;
+  activeJointValue = 0;
+  renderPosePicker();
+  syncJointControls();
+  viewer.requestRender();
+  const warnings = [...resolved.warnings, ...result.warnings];
+  setStatus(
+    `Previewing pose "${name}" — ${result.movedParts.length} part(s) moved, display only (no edit op or sidecar write).${warnings.length ? ` ${warnings.join(" ")}` : ""}`,
+    result.movedParts.length === 0
+  );
+}
+
+/** Applies a stored checking-only joint at `parameter` (limited to [min, max]),
+ * or `""` (Assembled) to restore. */
+function applyJointPreview(name: string, parameter?: number): void {
+  cancelExplodePreview();
+  const model = viewer.getModel();
+  if (!name) {
+    clearAssemblyPreview();
+    return;
+  }
+  const joint = storedJoints.find((j) => j.name === name);
+  if (!joint || !model) {
+    clearAssemblyPreview();
+    if (joint && !model) setStatus("Open a model to preview a joint.", true);
+    return;
+  }
+  const parts = partsModel.list();
+  const part = resolveJointPart(joint, parts);
+  if (!part) {
+    clearAssemblyPreview();
+    setStatus(`Joint "${name}" refers to a Part that no longer exists (${joint.part}${joint.partId ? ` / ${joint.partId}` : ""}).`, true);
+    return;
+  }
+  const requested = parameter !== undefined && Number.isFinite(parameter)
+    ? parameter
+    : activeJointName === name
+      ? activeJointValue
+      : joint.min;
+  const value = Math.min(joint.max, Math.max(joint.min, requested));
+  if (!posePreviewBases) posePreviewBases = capturePosePreview(model);
+  const pose = jointPoseAt(joint, value);
+  const result = applyPosePreview(posePreviewBases, parts, { [part.name]: pose });
+  activeJointName = name;
+  activeJointValue = value;
+  activePoseName = null;
+  renderPosePicker();
+  syncJointControls();
+  viewer.requestRender();
+  const unit = joint.type === "revolute" ? "°" : "";
+  setStatus(
+    `Previewing joint "${name}" at ${formatDisplayNumber(value, undefined, { maximumFractionDigits: 4 })}${unit} — ${result.movedParts.length} part(s) moved, display only (no edit op or sidecar write).${result.warnings.length ? ` ${result.warnings.join(" ")}` : ""}`,
+    result.movedParts.length === 0
+  );
+}
+
+poseSelect?.addEventListener("change", () => applyPoseByName(poseSelect.value));
+jointSelect?.addEventListener("change", () => applyJointPreview(jointSelect.value));
+jointValueInput?.addEventListener("input", () => {
+  if (!activeJointName) return;
+  const value = Number(jointValueInput.value);
+  if (Number.isFinite(value)) applyJointPreview(activeJointName, value);
+});
+renderPosePicker();
+renderJointPicker();
 
 // ── Transform Gizmo (roadmap "Transform gizmo", closed) ──────────────────
 // Three.js's own `TransformControls` (viewer.ts's thin wrapper) drives a
@@ -3431,11 +3651,44 @@ const curvaturePanel = new CurvaturePanel(document.getElementById("curvature-pan
   },
 });
 
+function requestSketchTrimExtend(action: "trim" | "extend", end: "start" | "end"): void {
+  const edgeIds = selection.list().filter((e) => e.entityType === "line").map((e) => e.entityId);
+  if (edgeIds.length < 2) {
+    setStatus("Select the target sketch curve first, then one or more cutter curves (Line mode), then Trim or Extend.", true);
+    return;
+  }
+  const opForEdge = new Map<string, number>();
+  for (const s of lastSketchEntities) {
+    for (const id of s.edgeIds) if (!opForEdge.has(id)) opForEdge.set(id, s.op);
+  }
+  const ops: number[] = [];
+  for (const id of edgeIds) {
+    const op = opForEdge.get(id);
+    if (op === undefined) {
+      setStatus(`${id} is not a free sketch curve edge produced by an addLine/addArc/addCircleProfile op — trim/extend needs sketch curve selections (Line mode).`, true);
+      return;
+    }
+  }
+  const targetOp = opForEdge.get(edgeIds[0])!;
+  for (const id of edgeIds.slice(1)) {
+    const op = opForEdge.get(id)!;
+    if (op !== targetOp && !ops.includes(op)) ops.push(op);
+  }
+  if (ops.length === 0) {
+    setStatus("The selected edges all belong to the target op — select at least one cutter curve from another sketch op.", true);
+    return;
+  }
+  sketchPanel.setBusy(true);
+  post({ type: "sketchTrimExtendRequest", action, targetOp, cutterOps: ops, end });
+}
+
 const sketchPanel = new SketchPanel(document.getElementById("sketch-panel")!, {
   onSolve: () => {
     sketchPanel.setBusy(true);
     post({ type: "sketchSolveRequest" });
   },
+  onTrim: (end) => requestSketchTrimExtend("trim", end),
+  onExtend: (end) => requestSketchTrimExtend("extend", end),
 });
 
 function setCurvatureEligible(eligible: boolean): void {
@@ -5165,6 +5418,12 @@ function rebuildMeshModel(opts?: { autoFit?: boolean }): void {
   renderDockCursor();
   cancelOpPreview(); // setModel() already cleared the overlay; this also kills any pending/in-flight preview request
   explodePreviewBases = null; // stale references to the just-replaced model's objects
+  posePreviewBases = null; // ditto — the pose/joint pickers re-capture the new model's pristine bases
+  activePoseName = null;
+  activeJointName = null;
+  activeJointValue = 0;
+  renderPosePicker();
+  renderJointPicker();
   gizmoTargets = null; // ditto — a fresh drag re-resolves targets from the new model
   viewer.detachTransformGizmo();
   hideInspectorCard(); // its facts describe the pre-edit shape, and ids may have been renumbered
@@ -8266,6 +8525,12 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
         renderDockCursor();
         cancelOpPreview(); // setModel() cleared the overlay; kill any pending/in-flight preview too
         explodePreviewBases = null; // stale references to the just-replaced model's objects
+        posePreviewBases = null; // ditto — the pose/joint pickers re-capture the new model's pristine bases
+        activePoseName = null;
+        activeJointName = null;
+        activeJointValue = 0;
+        renderPosePicker();
+        renderJointPicker();
         gizmoTargets = null; // ditto — a fresh drag re-resolves targets from the new model
         lastRawMassProperties = null; // stale — refers to the just-replaced model
         lastMeasurement = null; // stale entity ids — refer to the just-replaced model
@@ -8382,7 +8647,20 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
       showTree(msg.root, msg.upgrade === true);
       break;
 
+    case "namedPoses":
+      namedPoses = Array.isArray(msg.poses) ? msg.poses : [];
+      renderPosePicker();
+      if (namedPoses.length > 0) showSidebar();
+      break;
+
+    case "joints":
+      storedJoints = Array.isArray(msg.joints) ? msg.joints : [];
+      renderJointPicker();
+      if (storedJoints.length > 0) showSidebar();
+      break;
+
     case "parts":
+      if (activePoseName || activeJointName) clearAssemblyPreview();
       partsModel.load(msg.parts);
       visibilityState.onPartCountChanged(partsModel.size);
       refreshColors(); // also re-applies visibility state, see refreshColors()
@@ -9317,7 +9595,7 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
       curvaturePanel.renderMessage(msg.message, true);
       break;
     case "sketchState":
-      sketchPanel.setState(msg.constraints, msg.report, msg.skipped, msg.message);
+      sketchPanel.setState(msg.constraints, msg.report, msg.skipped, msg.message, msg.curves ?? []);
       break;
     case "sheetResult": {
       if (msg.requestId !== sheetRequestId) break; // stale — a newer check/load superseded it

@@ -14,15 +14,17 @@ import { batchReportHtml } from "./batchExport";
 import { ROUTED_EXTENSIONS } from "./fileRouter";
 import { readEdits } from "./mcpSidecars";
 
-const TARGET_LABELS: Record<BatchTarget, string> = {
-  step: "STEP (.step)",
-  iges: "IGES (.iges)",
-  brep: "BREP (.brep)",
-  svg: "Technical drawing — SVG (front view)",
-  dxf: "Technical drawing — DXF (front view)",
-  "sheet-svg": "Drawing sheet — SVG",
-  "sheet-dxf": "Drawing sheet — DXF",
-};
+function batchTargetLabel(target: BatchTarget): string {
+  switch (target) {
+    case "step": return vscode.l10n.t("STEP (.step)");
+    case "iges": return vscode.l10n.t("IGES (.iges)");
+    case "brep": return vscode.l10n.t("BREP (.brep)");
+    case "svg": return vscode.l10n.t("Technical drawing — SVG (front view)");
+    case "dxf": return vscode.l10n.t("Technical drawing — DXF (front view)");
+    case "sheet-svg": return vscode.l10n.t("Drawing sheet — SVG");
+    case "sheet-dxf": return vscode.l10n.t("Drawing sheet — DXF");
+  }
+}
 
 let batchCounter = 0;
 
@@ -40,15 +42,15 @@ export async function runBatchExportCommand(
 ): Promise<Awaited<ReturnType<typeof batchExportTool>> | undefined> {
   const inputs = await vscode.window.showOpenDialog({
     canSelectMany: true,
-    openLabel: "Batch export",
-    title: "Batch export — pick CAD/mesh files",
-    filters: { "CAD and mesh files": ROUTED_EXTENSIONS.map((e) => e.replace(/^\./, "")) },
+    openLabel: vscode.l10n.t("Batch export"),
+    title: vscode.l10n.t("Batch export — pick CAD/mesh files"),
+    filters: { [vscode.l10n.t("CAD and mesh files")]: ROUTED_EXTENSIONS.map((e) => e.replace(/^\./, "")) },
   });
   if (!inputs || inputs.length === 0) return undefined;
 
   const targetPick = await vscode.window.showQuickPick(
-    BATCH_TARGETS.map((t) => ({ label: TARGET_LABELS[t], target: t })),
-    { title: "Batch export — target", placeHolder: "Export every file to…" }
+    BATCH_TARGETS.map((t) => ({ label: batchTargetLabel(t), target: t })),
+    { title: vscode.l10n.t("Batch export — target"), placeHolder: vscode.l10n.t("Export every file to…") }
   );
   if (!targetPick) return undefined;
 
@@ -56,19 +58,19 @@ export async function runBatchExportCommand(
     canSelectFiles: false,
     canSelectFolders: true,
     canSelectMany: false,
-    openLabel: "Export here",
-    title: "Batch export — destination folder",
+    openLabel: vscode.l10n.t("Export here"),
+    title: vscode.l10n.t("Batch export — destination folder"),
     defaultUri: vscode.Uri.file(path.dirname(inputs[0].fsPath)),
   });
   if (!outDirs || outDirs.length === 0) return undefined;
 
   const collisionPick = await vscode.window.showQuickPick(
     [
-      { label: "Skip existing outputs", policy: "skip" as const },
-      { label: "Add a numeric suffix", policy: "suffix" as const },
-      { label: "Overwrite existing outputs", policy: "overwrite" as const, description: "inputs are never overwritten" },
+      { label: vscode.l10n.t("Skip existing outputs"), policy: "skip" as const },
+      { label: vscode.l10n.t("Add a numeric suffix"), policy: "suffix" as const },
+      { label: vscode.l10n.t("Overwrite existing outputs"), policy: "overwrite" as const, description: vscode.l10n.t("inputs are never overwritten") },
     ],
-    { title: "Batch export — when an output already exists" }
+    { title: vscode.l10n.t("Batch export — when an output already exists") }
   );
   if (!collisionPick) return undefined;
 
@@ -79,10 +81,10 @@ export async function runBatchExportCommand(
   if (stored.some((e) => (e?.configurations?.length ?? 0) > 0)) {
     const configPick = await vscode.window.showQuickPick(
       [
-        { label: "Export as currently configured", perConfiguration: false },
-        { label: "One file per configuration", perConfiguration: true, description: "<name>-<configuration>.<ext>; the active configuration is not changed" },
+        { label: vscode.l10n.t("Export as currently configured"), perConfiguration: false },
+        { label: vscode.l10n.t("One file per configuration"), perConfiguration: true, description: vscode.l10n.t("<name>-<configuration>.<ext>; the active configuration is not changed") },
       ],
-      { title: "Batch export — configurations" }
+      { title: vscode.l10n.t("Batch export — configurations") }
     );
     if (!configPick) return undefined;
     perConfiguration = configPick.perConfiguration;
@@ -90,7 +92,7 @@ export async function runBatchExportCommand(
 
   const owner = `batch-${++batchCounter}`;
   const result = await vscode.window.withProgress(
-    { location: vscode.ProgressLocation.Notification, title: "CAD Preview: Batch export", cancellable: true },
+    { location: vscode.ProgressLocation.Notification, title: vscode.l10n.t("CAD Preview: Batch export"), cancellable: true },
     async (progress, token) => {
       const abort = new AbortController();
       const sub = token.onCancellationRequested(() => abort.abort());
@@ -111,7 +113,7 @@ export async function runBatchExportCommand(
       }
     }
   );
-  showBatchReport(result.rows, result.summary, `Batch export → ${TARGET_LABELS[result.target]}`, result.warnings);
+  showBatchReport(result.rows, result.summary, `${vscode.l10n.t("Batch export")} → ${batchTargetLabel(result.target)}`, result.warnings);
   const s = result.summary;
   void vscode.window.showInformationMessage(
     vscode.l10n.t(
@@ -131,7 +133,7 @@ function showBatchReport(
   title: string,
   warnings: string[]
 ): void {
-  const panel = vscode.window.createWebviewPanel("cadPreviewBatchReport", "Batch Export — CAD Preview", vscode.ViewColumn.Active, {
+  const panel = vscode.window.createWebviewPanel("cadPreviewBatchReport", vscode.l10n.t("Batch Export — CAD Preview"), vscode.ViewColumn.Active, {
     enableScripts: false,
     localResourceRoots: [],
   });

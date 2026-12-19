@@ -140,3 +140,20 @@ describe("assertNotSourcePath", () => {
     expect(() => assertNotSourcePath("/a/b.stp", "/a/out.msh")).not.toThrow();
   });
 });
+
+describe("joints in mcpSidecars", () => {
+  it("preserves stored joints and poses when a later Part write omits them, and round-trips explicit lists", async () => {
+    const parts = [{ name: "Lid", color: "#fff", volumes: ["solid-1"], surfaces: [], lines: [], points: [] }];
+    const poses = [{ name: "open", pose: { Lid: { translate: [0, 0, 10] as [number, number, number] } } }];
+    const joints = [{ name: "hinge", type: "revolute" as const, part: "Lid", axisPoint: [0, 0, 0] as [number, number, number], axisDir: [0, 1, 0] as [number, number, number], min: 0, max: 90 }];
+    await writeParts(model, parts, poses, joints);
+    expect(await readPartsFile(model)).toEqual({ parts, poses, joints });
+    await writeParts(model, parts);
+    expect(await readPartsFile(model)).toEqual({ parts, poses, joints });
+    await writeParts(model, parts, poses, []);
+    expect((await readPartsFile(model)).joints).toEqual([]);
+    await writeParts(model, parts, [], joints);
+    expect((await readPartsFile(model)).poses).toEqual([]);
+    expect((await readPartsFile(model)).joints).toEqual(joints);
+  });
+});
