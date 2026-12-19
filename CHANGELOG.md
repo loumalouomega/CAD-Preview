@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 
 ## [Unreleased]
 
+## [4.4.0] - 2026-12-19
+
 ### Added
 
 - **Checking-only kinematic joints and joint sweeps (roadmap 6.2).** `<model>.parts.json` gains an additive top-level `joints` list (`src/joints.ts`: `{name, type:"revolute"|"slider", part, partId?, axisPoint, axisDir, min, max, axisFace?}`, omitted when empty, tolerant last-wins parse; both stores preserve stored joints when a Part write omits them). New revision-guarded MCP tools `set_joint` and `delete_joint` (one moving Part, resolved authoritative axis vectors with `axisFace` provenance only, inclusive limits in degrees for revolute and normalised-direction model units for slider, stable `partId` captured so renames follow); `get_state` reports `joints`; `check_pose_sweep` accepts `joint` XOR `movingPart`/`rotate`/`translate`, resolves the moving Part by stable id first, samples the joint limits and reports `joint`. A renamed Part keeps its joint; a deleted mapped id refuses the sweep instead of guessing a same-named Part. `mcp:smoke` pins set → rename → joint sweep parameters `[0,10,20]` and first collision overlap 700 → mixed-argument refusal → delete; unit tests cover validation, id-first resolution, upsert/delete and the tool branch. The interactive twin is the Parts panel's display-only joint picker/limit scrubber below.
@@ -1400,7 +1402,8 @@ This release republishes v1.9.0's full changelog (below) unchanged; v1.9.0 itsel
 
 - Initial release: read-only 3D preview for CAD and mesh files (STEP, IGES, BREP, STL, OBJ, PLY, glTF) inside a VS Code custom editor, using OpenCascade.js (OCCT WASM) in the extension host for B-rep formats and Three.js in the webview for rendering.
 
-[Unreleased]: https://github.com/loumalouomega/CAD-Preview/compare/v4.3.0...HEAD
+[Unreleased]: https://github.com/loumalouomega/CAD-Preview/compare/v4.4.0...HEAD
+[4.4.0]: https://github.com/loumalouomega/CAD-Preview/compare/v4.3.0...v4.4.0
 [4.3.0]: https://github.com/loumalouomega/CAD-Preview/compare/v4.2.0...v4.3.0
 [4.2.0]: https://github.com/loumalouomega/CAD-Preview/compare/v4.1.1...v4.2.0
 [4.1.1]: https://github.com/loumalouomega/CAD-Preview/compare/v4.1.0...v4.1.1
