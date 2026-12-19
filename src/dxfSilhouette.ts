@@ -467,7 +467,7 @@ export function sheetDxf(layout: SheetLayout, options: { title?: string } = {}):
       for (const c of view.holeMarks.callouts) {
         w.lines("CENTER", [c.leader]);
         // %%c is DXF's diameter code; "×" is outside the ASCII-safe TEXT set.
-        w.text("CENTER", c.label.x, c.label.y, c.label.height, c.text.replace(/Ø/g, "%%c").replace(/×/g, "x").replace(/↧/g, "DEEP "), "middle");
+        w.text("CENTER", c.label.x, c.label.y, c.label.height, c.text.replace(/Ø/g, "%%c").replace(/×/g, "x").replace(/↧/g, "DEEP ").replace(/⌴/g, "CBORE ").replace(/⌵/g, "CSK ").replace(/°/g, " DEG"), "middle");
       }
     }
     if (view.dimensions && view.dimensions.drawings.length > 0) w.dimensions(view.dimensions);

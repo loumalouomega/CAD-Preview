@@ -6844,6 +6844,35 @@ try {
       await call("export_drawing_sheet", { path: holeSheetModel, outputPath: holeDxfOut, format: "dxf", holeCallouts: true });
       const holeDxf = fs.readFileSync(holeDxfOut, "utf8");
       assert(holeDxf.includes("\nCENTER\n") && holeDxf.includes("4x %%c1 THRU"), "DXF puts the marks and callout on the CENTER layer");
+
+      // Counterbored + countersunk holes get compound callouts with the wider mouth,
+      // its depth and the stem bore — live recognition from concave cylinders/cone.
+      const cbModel = path.join(dir, "sheet-cbore.stp");
+      fs.copyFileSync(path.join(ROOT, "examples", "STP", "block.stp"), cbModel);
+      const cbOps = await call("apply_edit_ops", {
+        path: cbModel,
+        ops: [
+          { op: "addCounterboreHole", targets: ["solid-0"], position: [-0.7, -0.8, 2.5], axis: [0, 0, -1], radius: 0.35, depth: 6, cbRadius: 0.55, cbDepth: 1.5 },
+          { op: "addCountersinkHole", targets: ["solid-0"], position: [0.7, 0.8, 2.5], axis: [0, 0, -1], radius: 0.35, depth: 6, csRadius: 0.6, csAngleDeg: 90 },
+        ],
+      });
+      assert(cbOps.applied === 2, `counterbore/countersink fixture applies both ops (got ${cbOps.applied})`);
+      const cbSvgOut = path.join(dir, "sheet-cbore.svg");
+      const cbMarked = await call("export_drawing_sheet", { path: cbModel, outputPath: cbSvgOut, holeCallouts: true });
+      const cbByView = Object.fromEntries(cbMarked.views.map((v) => [v.name, v.holeMarkCount]));
+      const cbSvg = fs.readFileSync(cbSvgOut, "utf8");
+      assert(cbByView.front === 2 && cbByView.top === 0 && cbByView.right === 0, `compound holes mark only the axis view (got ${JSON.stringify(cbByView)})`);
+      assert(
+        cbSvg.includes("1× ⌴ Ø1.1 ↧1.5, Ø0.7 THRU") && cbSvg.includes("1× ⌵ Ø1.2 × 90° ↧0.25, Ø0.7 THRU"),
+        `compound hole callouts carry mouth diameter/depth and stem bore (got ${(cbSvg.match(/1× [^<]*/g) ?? []).join(" | ")})`
+      );
+      const cbDxfOut = path.join(dir, "sheet-cbore.dxf");
+      await call("export_drawing_sheet", { path: cbModel, outputPath: cbDxfOut, format: "dxf", holeCallouts: true });
+      const cbDxf = fs.readFileSync(cbDxfOut, "utf8");
+      assert(
+        cbDxf.includes("CBORE %%c1.1 DEEP 1.5, %%c0.7 THRU") && cbDxf.includes("CSK %%c1.2 x 90 DEG DEEP 0.25, %%c0.7 THRU"),
+        "DXF writes the counterbore/countersink callouts with ASCII-safe symbols on CENTER"
+      );
       // The four bores are fitted back to true circles (not 4 N-gons) in a plain
       // silhouette/technical DXF; arcTolerance-free default, radius 0.5 within 1 %.
       const arcDxfOut = path.join(dir, "sheet-holes-arcs.dxf");

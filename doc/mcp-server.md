@@ -569,10 +569,13 @@ sight: a centre cross per hole and one leader callout per hole group, in the ort
 looking down the axis only (a side view and the iso view get none). A group is holes of one size,
 axis and through/blind class, so four identical drilled holes read `4× Ø5 THRU`; a blind group reads
 `2× Ø5 ↧6` with its depth, and a nearest standard designation within 5 % of the diameter is appended
-as a fact (`(M6 TAP DRILL)`), never a tolerance class. Holes are the *concave* cylinders (a boss or
-shaft is skipped), a hole split into several cylinder faces on one axis counts once, and `THRU`
-means the hole's axial extent spans the model's extent along that axis — a facts check on the
-tessellation, not a feature recognition (counterbore, countersink and thread are not annotated).
+as a fact (`(M6 TAP DRILL)`), never a tolerance class. Holes are the *concave* cylinders/cones (a
+boss or shaft is skipped), a hole split into several cylinder faces on one axis counts once, and
+`THRU` means the hole's total axial extent spans the model's extent along that axis. Coaxial
+concave cylinders of different radii meeting end-to-end are combined into a counterbore callout
+(`2× ⌴ Ø8 ↧3, Ø4 THRU`), and a coaxial concave cone whose small end meets a cylinder end becomes a
+countersink callout (`1× ⌵ Ø8 × 90° ↧2, Ø4 THRU`); depths are each feature's own axial extent and
+the stem depth is reported from the stem segment. Threads remain unannotated.
 SVG puts the marks in a `CENTER` group inside the view; DXF puts them on a `CENTER` layer (the
 diameter sign is written as `%%c`). A mesh source draws without marks and warns.
 

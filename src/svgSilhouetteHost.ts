@@ -26,7 +26,7 @@
 
 import { getOcct, readShape, wrapOcctFault } from "./occtService";
 import { applyEditsBRep, collectFaces, faceSurfaceInfo } from "./occtOperations";
-import { extractHoles, groupHoleCallouts, type CylinderFace } from "./holeCallouts";
+import { extractHoles, groupHoleCallouts, type ConeFace, type CylinderFace } from "./holeCallouts";
 import { enumerateEdges } from "./edgeEnumeration";
 import { tessellateByGroup } from "./meshExtract";
 import { tessellationParamsFor, type TessellationQuality } from "./tessellationQuality";
@@ -488,6 +488,8 @@ async function loadDrawingMesh(
   edgeLines?: Array<{ id: string; positions: Float32Array }>;
   /** Analytic cylinder facts per `face-N` (only when `wantCylinders`). */
   cylinders?: CylinderFace[];
+  /** Analytic cone facts per `face-N` (only when `wantCylinders`), for countersink openings. */
+  cones?: ConeFace[];
 }> {
   if (source.kind !== "brep") return { mesh: meshFromSource(source) };
 
@@ -506,10 +508,12 @@ async function loadDrawingMesh(
     // `i` IS `edge-i`.
     const edgeLines = enumerateEdges(oc, shape, cleanup).map((e, i) => ({ id: `edge-${i}`, positions: e.positions }));
     let cylinders: CylinderFace[] | undefined;
+    let cones: ConeFace[] | undefined;
     if (wantCylinders) {
       // `collectFaces` order IS the `face-N` numbering `tessellateByGroup`
       // stamped on every triangle, so index `i` is `face-i`.
       cylinders = [];
+      cones = [];
       const faces = collectFaces(oc, shape, cleanup);
       for (let i = 0; i < faces.length; i++) {
         const info = faceSurfaceInfo(oc, faces[i], cleanup);
@@ -520,10 +524,17 @@ async function loadDrawingMesh(
             axisLocation: info.params.axisLocation,
             axisDirection: info.params.axisDirection,
           });
+        } else if (info.params?.kind === "cone") {
+          cones.push({
+            faceId: `face-${i}`,
+            axisLocation: info.params.axisLocation,
+            axisDirection: info.params.axisDirection,
+            semiAngleDeg: info.params.semiAngleDeg,
+          });
         }
       }
     }
-    return { ...tessellated, edgeLines, ...(cylinders ? { cylinders } : {}) };
+    return { ...tessellated, edgeLines, ...(cylinders ? { cylinders } : {}), ...(cones ? { cones } : {}) };
   } catch (err) {
     throw wrapOcctFault(err);
   } finally {
@@ -629,7 +640,7 @@ export async function exportDrawingSheet(
   if (options.views.length === 0) throw new Error("A drawing sheet needs at least one view.");
   const quality = options.quality ?? "fine";
   const wantHoles = options.holeCallouts === true;
-  const { mesh, triangleFace, triangleFaceId, triangleGroupId, edgeLines, cylinders } = await loadDrawingMesh(
+  const { mesh, triangleFace, triangleFaceId, triangleGroupId, edgeLines, cylinders, cones } = await loadDrawingMesh(
     extensionPath,
     source,
     quality,
@@ -640,7 +651,7 @@ export async function exportDrawingSheet(
   }
   const holeGroups =
     wantHoles && cylinders && triangleFaceId
-      ? groupHoleCallouts(extractHoles(mesh.positions, mesh.indices, triangleFaceId, cylinders))
+      ? groupHoleCallouts(extractHoles(mesh.positions, mesh.indices, triangleFaceId, cylinders, cones ?? []))
       : [];
   /** Centre marks + callouts for one orthographic view looking along a hole axis. */
   const holeMarksFor = (
