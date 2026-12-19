@@ -3231,7 +3231,7 @@ test("Empty-tail Export save-in-place still confirms and stays consistent", asyn
     await sleep(2000);
   });
   assert(
-    record.warnings.length === 1 && /0 edit op\(s\)/.test(record.warnings[0]?.message ?? ""),
+    record.warnings.length === 1 && /0 edit ops/.test(record.warnings[0]?.message ?? ""),
     `the empty tail still confirms by name (saw ${JSON.stringify(record.warnings.map((w) => w.message))})`
   );
   assert(record.saveDialogs.length === 0, "save-in-place shows no save dialog");
