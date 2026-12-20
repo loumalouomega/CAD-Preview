@@ -84,6 +84,7 @@ import {
   getState,
   applyEditOps,
   importSvgTool,
+  importDxfTool,
   addTextTool,
   nacaSectionTool,
   wingFromSectionsTool,
@@ -1502,12 +1503,22 @@ describe("show_preview", () => {
     expect(result.warnings.some((w) => /PNG images instead/.test(w))).toBe(true);
   });
 
-  it("rejects a bad maxPageBytes, declines meshes, and returns supported:false if fallback render is unavailable", async () => {
+  it("previews a mesh source's own triangles, rejects a bad maxPageBytes, and returns supported:false if fallback render is unavailable", async () => {
     const c = ctx();
     await expect(showPreviewTool(c, { path: stpModel, maxPageBytes: 10 })).rejects.toThrow(/maxPageBytes/);
-    const mesh = await showPreviewTool(c, { path: stlModel });
-    expect(mesh.supported).toBe(false);
-    expect(mesh.warnings[0]).toMatch(/render_snapshot/);
+    // OBJ (a native mesh-parser format) resolves through parseToWeldedMesh -> STL; its 12 cube
+    // triangles become the resource page directly, with no B-rep tessellation block.
+    const mesh = await showPreviewTool(c, { path: objModel, tessellationQuality: "fine" });
+    expect(mesh.supported).toBe(true);
+    expect(mesh.mode).toBe("resource");
+    expect(mesh.triangleCount).toBe(12);
+    expect(mesh.tessellation).toBeUndefined();
+    expect(mesh.warnings.join(" ")).toMatch(/tessellationQuality applies to B-rep tessellation only/);
+    expect(c.pipeline.loadBRep).not.toHaveBeenCalled();
+    // An empty STL has no triangles to preview, with an honest supported:false.
+    const empty = await showPreviewTool(c, { path: stlModel });
+    expect(empty.supported).toBe(false);
+    expect(empty.warnings.join(" ")).toMatch(/no triangles to preview/);
     const c2 = ctx(fakePipeline({ renderSnapshot: vi.fn(async () => ({ supported: false, reason: "no browser", images: [] })) }));
     const fallback = await showPreviewTool(c2, { path: stpModel, maxPageBytes: 1024 });
     expect(fallback.supported).toBe(false);
@@ -3468,6 +3479,53 @@ describe("import_svg", () => {
   });
 });
 
+describe("import_dxf", () => {
+  const entities = (...lines: string[]) => ["0", "SECTION", "2", "ENTITIES", ...lines, "0", "ENDSEC", "0", "EOF"].join("\n");
+  it("imports LINE/CIRCLE/ARC/LWPOLYLINE/SPLINE as sketch ops, counts kinds, and persists through the edits sidecar", async () => {
+    const dxfPath = path.join(dir, "shape.dxf");
+    await fs.writeFile(
+      dxfPath,
+      entities(
+        "0", "LINE", "10", "0", "20", "0", "11", "10", "21", "0",
+        "0", "CIRCLE", "10", "2", "20", "3", "40", "5",
+        "0", "ARC", "10", "0", "20", "0", "40", "5", "50", "0", "51", "90",
+        "0", "LWPOLYLINE", "70", "1", "10", "0", "20", "0", "10", "10", "20", "0", "10", "10", "20", "10", "10", "0", "20", "10"
+      )
+    );
+    const c = ctx();
+    const result = await importDxfTool(c, { path: stpModel, dxfPath });
+    expect(result.supported).toBe(true);
+    expect(result.entities).toBe(4);
+    expect(result.counts).toEqual({ lines: 1, polylines: 1, circles: 1, arcs: 1, splines: 0 });
+    expect(result.warnings).toEqual([]);
+    const edits = await readEdits(stpModel);
+    expect(edits.ops.map((o) => o.op)).toEqual(["addLine", "addCircleProfile", "addArc", "addPolyline"]);
+    expect(edits.ops[3]).toMatchObject({ op: "addPolyline", closed: true });
+  });
+  it("dryRun previews counts without writing; empty DXF warns and writes nothing", async () => {
+    const dxfPath = path.join(dir, "one.dxf");
+    await fs.writeFile(dxfPath, entities("0", "LINE", "10", "0", "20", "0", "11", "3", "21", "4"));
+    const dry = await importDxfTool(ctx(), { path: stpModel, dxfPath, dryRun: true });
+    expect(dry.dryRun).toBe(true);
+    expect(dry.entities).toBe(1);
+    expect((await readEdits(stpModel)).ops).toHaveLength(0);
+    const empty = path.join(dir, "empty.dxf");
+    await fs.writeFile(empty, "0\nSECTION\n2\nHEADER\n0\nENDSEC\n0\nEOF\n");
+    const noEnt = await importDxfTool(ctx(), { path: stpModel, dxfPath: empty });
+    expect(noEnt.supported).toBe(true);
+    expect(noEnt.entities).toBe(0);
+    expect(noEnt.warnings.some((w) => /ENTITIES/.test(w))).toBe(true);
+  });
+  it("refuses a mesh source and rejects dxfPath equal to the model path", async () => {
+    const dxfPath = path.join(dir, "shape2.dxf");
+    await fs.writeFile(dxfPath, entities("0", "LINE", "10", "0", "20", "0", "11", "1", "21", "0"));
+    const mesh = await importDxfTool(ctx(), { path: stlModel, dxfPath });
+    expect(mesh.supported).toBe(false);
+    expect(mesh.warnings[0]).toMatch(/no sketch\/exact topology/);
+    await expect(importDxfTool(ctx(), { path: stpModel, dxfPath: stpModel })).rejects.toThrow(/must not be the model file itself/);
+  });
+});
+
 describe("add_text", () => {
   it("rejects mesh sources without rendering and validates text/size", async () => {
     const c = ctx();
@@ -5227,6 +5285,27 @@ describe("solve_sketch", () => {
     const side2 = JSON.parse(await fs.readFile(editsSidecarPath(stpModel), "utf8")) as { variables: Array<{ name: string }>; sketchConstraints: unknown[] };
     expect(side2.variables.map((v) => v.name)).toEqual(["D1"]);
     expect(side2.sketchConstraints).toHaveLength(1);
+
+    // New diameter / pointLineDistance kinds pass their operand refs through.
+    await fs.rm(editsSidecarPath(stpModel), { force: true });
+    await writeEdits(stpModel, [
+      { op: "addLine", start: [0, 0, 0], end: [10, 0, 0] },
+      { op: "addPoint", position: [2, 3, 0] },
+      { op: "addCircleProfile", center: [0, 0, 0], normal: [0, 0, 1], radius: 4 },
+    ], [], 0);
+    const pld = await sketchDimensionTool(ctx(fakePipeline()), {
+      path: stpModel, kind: "pointLineDistance", a: { op: 1, at: "position" }, line: { op: 0 }, value: 5, variable: "H", solve: false,
+    });
+    expect(pld).toMatchObject({ supported: true, applied: true });
+    const dia = await sketchDimensionTool(ctx(fakePipeline()), {
+      path: stpModel, kind: "diameter", entity: { op: 2 }, value: 9, variable: "DIA", solve: false,
+    });
+    expect(dia).toMatchObject({ supported: true, applied: true });
+    const side3 = JSON.parse(await fs.readFile(editsSidecarPath(stpModel), "utf8")) as { sketchConstraints: unknown[] };
+    expect(side3.sketchConstraints).toEqual([
+      { kind: "pointLineDistance", point: { op: 1, at: "position" }, line: { op: 0 }, value: 5, expr: "H" },
+      { kind: "diameter", entity: { op: 2 }, value: 9, expr: "DIA" },
+    ]);
   });
 
   it("does not persist on a conflicted solve and names it", async () => {

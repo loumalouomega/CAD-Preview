@@ -11,18 +11,23 @@
  * as `svgImport.ts` does for `<path>` — this module never touches OCCT or
  * the mesh engine.
  *
- * **Scope, stated plainly, not a silent gap**: only model-space `ENTITIES`
- * (AutoCAD R12/2000 ASCII DXF, group-code/value pairs) are read. Blocks,
- * layers, INSERT, TEXT/MTEXT, DIMENSION, HATCH, 3D solids, paper-space
- * viewports, and `transform` are not applied — an entity drawn inside a
- * block/INSERT imports at its raw coordinates, same limitation as
- * `svgImport.ts`'s untransformed `<path>`. Only `LINE`, `LWPOLYLINE` (with
+ * **Scope, stated plainly, not a silent gap**: model-space `ENTITIES` and
+ * `BLOCKS` definitions (AutoCAD R12/2000 ASCII DXF, group-code/value pairs)
+ * are read. `INSERT` references expand with their insertion point, block base
+ * point, X/Y scale and rotation (nested blocks compose the transforms,
+ * recursive depth capped at 16 and cycles refused); MINSERT arrays
+ * (columns/rows > 1) are skipped with a warning. `LINE`, `LWPOLYLINE` (with
  * bulge arcs), `POLYLINE`/`VERTEX`/`SEQEND`, `CIRCLE`, `ARC`, and `SPLINE`
- * (control points) are handled; everything else is skipped. All geometry is
- * placed flat in the XY plane at z=0, 1 DXF drawing unit = 1mm, **Y-up native**
- * (no Y-negation — DXF is already Y-up, unlike SVG's Y-down), matching this
- * codebase's cascade unit. A poorly-scaled source is fixed afterward with the
- * EXISTING `scale`/`translate`/`rotate` ops, same as any other placement tweak.
+ * (control points) are handled; everything else (TEXT/MTEXT, DIMENSION,
+ * HATCH, ATTRIB/ATTDEF, 3D solids, paper space, ...) is skipped. Circular
+ * geometry (CIRCLE/ARC/bulged polylines) needs a similarity transform — a
+ * non-uniformly scaled INSERT skips it with a warning rather than turning it
+ * into a wrong circle, while LINE/SPLINE/straight polylines accept any affine
+ * transform. All geometry is placed flat in the XY plane at z=0, 1 DXF drawing
+ * unit = 1mm, **Y-up native** (no Y-negation — DXF is already Y-up, unlike
+ * SVG's Y-down), matching this codebase's cascade unit. A poorly-scaled source
+ * is fixed afterward with the EXISTING `scale`/`translate`/`rotate` ops, same
+ * as any other placement tweak.
  */
 
 import type { EditOp } from "./editOps";
@@ -111,6 +116,133 @@ function splitRawEntities(pairs: Array<[number, string]>, range: { start: number
   }
   if (current) entities.push(current);
   return entities;
+}
+
+// ---------------------------------------------------------------------------
+// 2D transforms for INSERT/block expansion
+
+/** Affine 2D transform: x' = a*x + b*y + tx, y' = c*x + d*y + ty. */
+export interface DxfTransform {
+  a: number;
+  b: number;
+  tx: number;
+  c: number;
+  d: number;
+  ty: number;
+}
+
+const IDENTITY_XFORM: DxfTransform = { a: 1, b: 0, tx: 0, c: 0, d: 1, ty: 0 };
+
+function applyXform(t: DxfTransform, x: number, y: number): [number, number] {
+  return [t.a * x + t.b * y + t.tx, t.c * x + t.d * y + t.ty];
+}
+
+function composeXform(outer: DxfTransform, inner: DxfTransform): DxfTransform {
+  return {
+    a: outer.a * inner.a + outer.b * inner.c,
+    b: outer.a * inner.b + outer.b * inner.d,
+    tx: outer.a * inner.tx + outer.b * inner.ty + outer.tx,
+    c: outer.c * inner.a + outer.d * inner.c,
+    d: outer.c * inner.b + outer.d * inner.d,
+    ty: outer.c * inner.tx + outer.d * inner.ty + outer.ty,
+  };
+}
+
+function translationXform(tx: number, ty: number): DxfTransform {
+  return { a: 1, b: 0, tx, c: 0, d: 1, ty };
+}
+
+function rotationXform(deg: number): DxfTransform {
+  const rad = (deg * Math.PI) / 180;
+  const c = Math.cos(rad);
+  const s = Math.sin(rad);
+  return { a: c, b: -s, tx: 0, c: s, d: c, ty: 0 };
+}
+
+function scalingXform(sx: number, sy: number): DxfTransform {
+  return { a: sx, b: 0, tx: 0, c: 0, d: sy, ty: 0 };
+}
+
+/** Similarity (uniform scale + rotation, possibly reflected) scale/reflection, or null when the linear part shears (e.g. rotated non-uniform scale). */
+function similarityOf(t: DxfTransform): { scale: number; reflection: boolean } | null {
+  const sx = Math.hypot(t.a, t.c);
+  const sy = Math.hypot(t.b, t.d);
+  const tol = 1e-9 * Math.max(1, sx, sy);
+  if (!(sx > 0) || !(sy > 0) || Math.abs(sx - sy) > tol) return null;
+  if (Math.abs(t.a * t.b + t.c * t.d) > tol) return null;
+  const det = t.a * t.d - t.b * t.c;
+  return { scale: sx, reflection: det < 0 };
+}
+
+/** True when the linear part is s*I with s>0 (pure translation / uniform positive scale): stored angles stay exact. */
+function preservesAngles(t: DxfTransform): boolean {
+  const s = t.a;
+  if (!(s > 0)) return false;
+  const tol = 1e-12 * Math.max(1, s);
+  return Math.abs(t.b) <= tol && Math.abs(t.c) <= tol && Math.abs(t.d - s) <= tol;
+}
+
+function mapAngle(t: DxfTransform, deg: number): number {
+  const rad = (deg * Math.PI) / 180;
+  const x = Math.cos(rad);
+  const y = Math.sin(rad);
+  return (Math.atan2(t.c * x + t.d * y, t.a * x + t.b * y) * 180) / Math.PI;
+}
+
+export interface DxfBlock {
+  name: string;
+  base: [number, number];
+  entities: RawEntity[];
+}
+
+function findSectionRange(pairs: Array<[number, string]>, sectionName: string): { start: number; end: number } | null {
+  for (let i = 0; i < pairs.length - 1; i++) {
+    const [code, value] = pairs[i];
+    if (code === 0 && value === "SECTION") {
+      const next = pairs[i + 1];
+      if (next && next[0] === 2 && next[1].trim().toUpperCase() === sectionName.toUpperCase()) {
+        let endIdx = pairs.length;
+        for (let j = i + 2; j < pairs.length; j++) {
+          const [c, v] = pairs[j];
+          if (c === 0 && (v === "ENDSEC" || v === "EOF")) { endIdx = j; break; }
+        }
+        return { start: i + 2, end: endIdx };
+      }
+    }
+  }
+  return null;
+}
+
+function parseBlocks(pairs: Array<[number, string]>, warnings: string[]): Map<string, DxfBlock> {
+  const blocks = new Map<string, DxfBlock>();
+  const range = findSectionRange(pairs, "BLOCKS");
+  if (!range) return blocks;
+  const raw = splitRawEntities(pairs, range);
+  let current: DxfBlock | null = null;
+  for (const e of raw) {
+    const t = e.type.toUpperCase();
+    if (t === "BLOCK") {
+      if (current && current.name) {
+        blocks.set(current.name.toUpperCase(), current);
+        warnings.push(`Block "${current.name}" had no ENDBLK — definition ended at the next BLOCK.`);
+      }
+      const name = (firstValue(e, 2) ?? firstValue(e, 3) ?? "").trim();
+      const base: [number, number] = [parseDouble(firstValue(e, 10), 0), parseDouble(firstValue(e, 20), 0)];
+      current = { name, base, entities: [] };
+    } else if (t === "ENDBLK") {
+      if (current) {
+        if (current.name) blocks.set(current.name.toUpperCase(), current);
+        current = null;
+      }
+    } else if (current) {
+      current.entities.push(e);
+    }
+  }
+  if (current && current.name) {
+    blocks.set(current.name.toUpperCase(), current);
+    warnings.push(`Block "${current.name}" had no ENDBLK — definition ran to the end of the BLOCKS section.`);
+  }
+  return blocks;
 }
 
 // Helpers to read typed values from a RawEntity's pairs
@@ -232,27 +364,35 @@ function hasRepeatedConsecutive(points: Vec3[]): boolean {
 // ---------------------------------------------------------------------------
 // Entity handlers
 
-function handleLine(entity: RawEntity, ops: EditOp[]): void {
+function handleLine(entity: RawEntity, ops: EditOp[], xform: DxfTransform = IDENTITY_XFORM): void {
   const x1 = parseDouble(firstValue(entity, 10), NaN);
   const y1 = parseDouble(firstValue(entity, 20), NaN);
   const x2 = parseDouble(firstValue(entity, 11), NaN);
   const y2 = parseDouble(firstValue(entity, 21), NaN);
   if (!Number.isFinite(x1) || !Number.isFinite(y1) || !Number.isFinite(x2) || !Number.isFinite(y2)) return;
-  const start: Vec3 = [x1, y1, 0];
-  const end: Vec3 = [x2, y2, 0];
+  const [tx1, ty1] = applyXform(xform, x1, y1);
+  const [tx2, ty2] = applyXform(xform, x2, y2);
+  const start: Vec3 = [tx1, ty1, 0];
+  const end: Vec3 = [tx2, ty2, 0];
   if (pointsEqual(start, end)) return;
   ops.push({ op: "addLine", start, end });
 }
 
-function handleCircle(entity: RawEntity, ops: EditOp[]): void {
+function handleCircle(entity: RawEntity, ops: EditOp[], xform: DxfTransform = IDENTITY_XFORM, warnings: string[] = [], where = ""): void {
   const cx = parseDouble(firstValue(entity, 10), NaN);
   const cy = parseDouble(firstValue(entity, 20), NaN);
   const r = parseDouble(firstValue(entity, 40), NaN);
   if (!Number.isFinite(cx) || !Number.isFinite(cy) || !Number.isFinite(r) || r <= 0) return;
-  ops.push({ op: "addCircleProfile", center: [cx, cy, 0], normal: [0, 0, 1], radius: r });
+  const sim = similarityOf(xform);
+  if (!sim) {
+    warnings.push(`Skipped CIRCLE at (${cx}, ${cy})${where}: a non-uniformly scaled INSERT would turn it into an ellipse.`);
+    return;
+  }
+  const [tx, ty] = applyXform(xform, cx, cy);
+  ops.push({ op: "addCircleProfile", center: [tx, ty, 0], normal: [0, 0, 1], radius: r * sim.scale });
 }
 
-function handleArc(entity: RawEntity, ops: EditOp[]): void {
+function handleArc(entity: RawEntity, ops: EditOp[], xform: DxfTransform = IDENTITY_XFORM, warnings: string[] = [], where = ""): void {
   const cx = parseDouble(firstValue(entity, 10), NaN);
   const cy = parseDouble(firstValue(entity, 20), NaN);
   const r = parseDouble(firstValue(entity, 40), NaN);
@@ -260,10 +400,38 @@ function handleArc(entity: RawEntity, ops: EditOp[]): void {
   const a1 = parseDouble(firstValue(entity, 51), NaN);
   if (!Number.isFinite(cx) || !Number.isFinite(cy) || !Number.isFinite(r) || r <= 0 || !Number.isFinite(a0) || !Number.isFinite(a1)) return;
   if (a0 === a1) return;
-  ops.push({ op: "addArc", center: [cx, cy, 0], normal: [0, 0, 1], radius: r, startAngleDeg: a0, endAngleDeg: a1 });
+  const sim = similarityOf(xform);
+  if (!sim) {
+    warnings.push(`Skipped ARC at (${cx}, ${cy})${where}: a non-uniformly scaled INSERT would turn it into an ellipse.`);
+    return;
+  }
+  const [tx, ty] = applyXform(xform, cx, cy);
+  let startAngleDeg = a0;
+  let endAngleDeg = a1;
+  if (!preservesAngles(xform)) {
+    const sa = mapAngle(xform, a0);
+    const ea = mapAngle(xform, a1);
+    // A reflection reverses the sweep direction; swap so addArc's CCW convention draws the same arc.
+    if (sim.reflection) {
+      startAngleDeg = ea;
+      endAngleDeg = sa;
+    } else {
+      startAngleDeg = sa;
+      endAngleDeg = ea;
+    }
+  }
+  if (startAngleDeg === endAngleDeg) return;
+  ops.push({
+    op: "addArc",
+    center: [tx, ty, 0],
+    normal: [0, 0, 1],
+    radius: r * sim.scale,
+    startAngleDeg,
+    endAngleDeg,
+  });
 }
 
-function handleSpline(entity: RawEntity, ops: EditOp[]): void {
+function handleSpline(entity: RawEntity, ops: EditOp[], xform: DxfTransform = IDENTITY_XFORM): void {
   // Collect control points: repeated 10/20/30 groups
   const xs = allValues(entity, 10).map(Number);
   const ys = allValues(entity, 20).map(Number);
@@ -274,55 +442,41 @@ function handleSpline(entity: RawEntity, ops: EditOp[]): void {
   for (let i = 0; i < n; i++) {
     const x = xs[i], y = ys[i], z = zs[i] ?? 0;
     if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) continue;
-    points.push([x, y, z]);
+    const [tx, ty] = applyXform(xform, x, y);
+    points.push([tx, ty, z]);
   }
   if (points.length < 2) return;
   if (hasRepeatedConsecutive(points)) return;
   ops.push({ op: "addSpline", points });
 }
 
-function handleLwPolyline(entity: RawEntity, ops: EditOp[]): void {
-  // 70 closed flag bit 0
-  const flags = parseIntCode(firstValue(entity, 70), 0);
-  const closed = (flags & 1) !== 0;
-  // Collect vertices: each 10 starts a new vertex, with paired 20 and following 42 (bulge for segment starting at this vertex)
-  const vertices: Array<{ x: number; y: number; bulge: number }> = [];
-  let cur: { x?: number; y?: number; bulge: number } | null = null;
-  for (const [code, val] of entity.pairs) {
-    if (code === 10) {
-      if (cur && cur.x !== undefined && cur.y !== undefined) vertices.push({ x: cur.x, y: cur.y, bulge: cur.bulge });
-      cur = { bulge: 0 };
-      const n = Number(val);
-      if (Number.isFinite(n)) cur.x = n;
-    } else if (code === 20) {
-      if (cur) {
-        const n = Number(val);
-        if (Number.isFinite(n)) cur.y = n;
-      }
-    } else if (code === 42) {
-      if (cur) {
-        const n = Number(val);
-        if (Number.isFinite(n)) cur.bulge = n;
-      }
-    }
-  }
-  if (cur && cur.x !== undefined && cur.y !== undefined) vertices.push({ x: cur.x, y: cur.y, bulge: cur.bulge });
-  if (vertices.length < 2) return;
-  // Filter degenerate consecutive duplicate positions before processing
-  const filtered: typeof vertices = [];
-  for (const v of vertices) {
-    if (filtered.length > 0 && filtered[filtered.length - 1].x === v.x && filtered[filtered.length - 1].y === v.y) continue;
-    filtered.push(v);
-  }
-  if (filtered.length < 2) return;
-  // If closed, ensure we don't have duplicate closing vertex that equals first
-  let verts = filtered;
-  if (closed && verts.length >= 2 && verts[0].x === verts[verts.length - 1].x && verts[0].y === verts[verts.length - 1].y) {
-    // DXF may duplicate first vertex at end when closed — remove last to avoid zero-length closing segment
-    verts = verts.slice(0, -1);
-    if (verts.length < 2) return;
-  }
+interface PolyVertex {
+  x: number;
+  y: number;
+  bulge: number;
+}
 
+/** Transforms a polyline vertex list; returns null (warning pushed) when an arc bulge meets a non-similarity transform. */
+function transformVertices(
+  vertices: PolyVertex[],
+  xform: DxfTransform,
+  warnings: string[],
+  kind: string,
+  where: string
+): PolyVertex[] | null {
+  const hasBulge = vertices.some((v) => v.bulge !== 0);
+  const sim = hasBulge ? similarityOf(xform) : null;
+  if (hasBulge && !sim) {
+    warnings.push(`Skipped ${kind}${where}: a non-uniformly scaled INSERT would turn its bulge arcs into ellipses.`);
+    return null;
+  }
+  return vertices.map((v) => {
+    const [tx, ty] = applyXform(xform, v.x, v.y);
+    return { x: tx, y: ty, bulge: sim?.reflection ? -v.bulge : v.bulge };
+  });
+}
+
+function emitPolylineSegments(verts: PolyVertex[], closed: boolean, ops: EditOp[]): void {
   const hasBulge = verts.some((v) => v.bulge !== 0);
   if (!hasBulge) {
     // Single polyline op for the whole outline
@@ -366,10 +520,67 @@ function handleLwPolyline(entity: RawEntity, ops: EditOp[]): void {
   }
 }
 
-function handlePolylineWithVertices(polyline: RawEntity, vertexEntities: RawEntity[], ops: EditOp[]): void {
+function preparePolylineVerts(
+  vertices: PolyVertex[],
+  closed: boolean,
+  xform: DxfTransform,
+  warnings: string[],
+  kind: string,
+  where: string
+): PolyVertex[] | null {
+  if (vertices.length < 2) return null;
+  // Filter degenerate consecutive duplicate positions before processing
+  const filtered: PolyVertex[] = [];
+  for (const v of vertices) {
+    if (filtered.length > 0 && filtered[filtered.length - 1].x === v.x && filtered[filtered.length - 1].y === v.y) continue;
+    filtered.push(v);
+  }
+  if (filtered.length < 2) return null;
+  // If closed, ensure we don't have duplicate closing vertex that equals first
+  let verts = filtered;
+  if (closed && verts.length >= 2 && verts[0].x === verts[verts.length - 1].x && verts[0].y === verts[verts.length - 1].y) {
+    // DXF may duplicate first vertex at end when closed — remove last to avoid zero-length closing segment
+    verts = verts.slice(0, -1);
+    if (verts.length < 2) return null;
+  }
+  return transformVertices(verts, xform, warnings, kind, where);
+}
+
+function handleLwPolyline(entity: RawEntity, ops: EditOp[], xform: DxfTransform = IDENTITY_XFORM, warnings: string[] = [], where = ""): void {
+  // 70 closed flag bit 0
+  const flags = parseIntCode(firstValue(entity, 70), 0);
+  const closed = (flags & 1) !== 0;
+  // Collect vertices: each 10 starts a new vertex, with paired 20 and following 42 (bulge for segment starting at this vertex)
+  const vertices: PolyVertex[] = [];
+  let cur: { x?: number; y?: number; bulge: number } | null = null;
+  for (const [code, val] of entity.pairs) {
+    if (code === 10) {
+      if (cur && cur.x !== undefined && cur.y !== undefined) vertices.push({ x: cur.x, y: cur.y, bulge: cur.bulge });
+      cur = { bulge: 0 };
+      const n = Number(val);
+      if (Number.isFinite(n)) cur.x = n;
+    } else if (code === 20) {
+      if (cur) {
+        const n = Number(val);
+        if (Number.isFinite(n)) cur.y = n;
+      }
+    } else if (code === 42) {
+      if (cur) {
+        const n = Number(val);
+        if (Number.isFinite(n)) cur.bulge = n;
+      }
+    }
+  }
+  if (cur && cur.x !== undefined && cur.y !== undefined) vertices.push({ x: cur.x, y: cur.y, bulge: cur.bulge });
+  const verts = preparePolylineVerts(vertices, closed, xform, warnings, "LWPOLYLINE", where);
+  if (!verts) return;
+  emitPolylineSegments(verts, closed, ops);
+}
+
+function handlePolylineWithVertices(polyline: RawEntity, vertexEntities: RawEntity[], ops: EditOp[], xform: DxfTransform = IDENTITY_XFORM, warnings: string[] = [], where = ""): void {
   const flags = parseIntCode(firstValue(polyline, 70), 0);
   const closed = (flags & 1) !== 0;
-  const vertices: Array<{ x: number; y: number; bulge: number }> = [];
+  const vertices: PolyVertex[] = [];
   for (const v of vertexEntities) {
     const x = parseDouble(firstValue(v, 10), NaN);
     const y = parseDouble(firstValue(v, 20), NaN);
@@ -377,51 +588,122 @@ function handlePolylineWithVertices(polyline: RawEntity, vertexEntities: RawEnti
     if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
     vertices.push({ x, y, bulge });
   }
-  if (vertices.length < 2) return;
-  // Filter consecutive duplicates
-  const filtered: typeof vertices = [];
-  for (const v of vertices) {
-    if (filtered.length > 0 && filtered[filtered.length - 1].x === v.x && filtered[filtered.length - 1].y === v.y) continue;
-    filtered.push(v);
-  }
-  if (filtered.length < 2) return;
-  let verts = filtered;
-  if (closed && verts.length >= 2 && verts[0].x === verts[verts.length - 1].x && verts[0].y === verts[verts.length - 1].y) {
-    verts = verts.slice(0, -1);
-    if (verts.length < 2) return;
-  }
-  const hasBulge = verts.some((v) => v.bulge !== 0);
-  if (!hasBulge) {
-    const points: Vec3[] = verts.map((v) => [v.x, v.y, 0] as Vec3);
-    if (closed) {
-      if (points.length < 3) return;
-      if (pointsEqual(points[0], points[points.length - 1])) return;
-    }
-    if (hasRepeatedConsecutive(points)) return;
-    ops.push({ op: "addPolyline", points, closed });
+  const verts = preparePolylineVerts(vertices, closed, xform, warnings, "POLYLINE", where);
+  if (!verts) return;
+  emitPolylineSegments(verts, closed, ops);
+}
+
+function handleInsert(
+  entity: RawEntity,
+  ops: EditOp[],
+  xform: DxfTransform,
+  blocks: Map<string, DxfBlock>,
+  warnings: string[],
+  where: string,
+  depth: number,
+  stack: Set<string>
+): void {
+  const name = (firstValue(entity, 2) ?? "").trim();
+  if (!name) return;
+  const cols = parseIntCode(firstValue(entity, 70), 1);
+  const rows = parseIntCode(firstValue(entity, 71), 1);
+  if (cols > 1 || rows > 1) {
+    warnings.push(`Skipped INSERT "${name}"${where}: MINSERT arrays (${cols} columns × ${rows} rows) are not expanded.`);
     return;
   }
-  const segCount = closed ? verts.length : verts.length - 1;
-  for (let i = 0; i < segCount; i++) {
-    const a = verts[i];
-    const b = verts[(i + 1) % verts.length];
-    if (a.x === b.x && a.y === b.y) continue;
-    if (a.bulge !== 0) {
-      const arc = bulgeToArc([a.x, a.y], [b.x, b.y], a.bulge);
-      if (!arc) {
-        const start: Vec3 = [a.x, a.y, 0];
-        const end: Vec3 = [b.x, b.y, 0];
-        if (!pointsEqual(start, end)) ops.push({ op: "addLine", start, end });
-        continue;
+  if (depth >= 16) {
+    warnings.push(`Skipped INSERT "${name}"${where}: block nesting exceeds 16 levels.`);
+    return;
+  }
+  const key = name.toUpperCase();
+  const block = blocks.get(key);
+  if (!block) {
+    warnings.push(`Skipped INSERT "${name}"${where}: block definition not found.`);
+    return;
+  }
+  if (stack.has(key)) {
+    warnings.push(`Skipped INSERT "${name}"${where}: cyclic block reference.`);
+    return;
+  }
+  const ix = parseDouble(firstValue(entity, 10), 0);
+  const iy = parseDouble(firstValue(entity, 20), 0);
+  const sx = parseDouble(firstValue(entity, 41), 1);
+  const sy = parseDouble(firstValue(entity, 42), 1);
+  const rot = parseDouble(firstValue(entity, 50), 0);
+  if (![ix, iy, sx, sy, rot].every(Number.isFinite) || sx === 0 || sy === 0) {
+    warnings.push(`Skipped INSERT "${name}"${where}: non-finite insertion/scale/rotation or zero scale.`);
+    return;
+  }
+  const local = composeXform(
+    translationXform(ix, iy),
+    composeXform(rotationXform(rot), composeXform(scalingXform(sx, sy), translationXform(-block.base[0], -block.base[1])))
+  );
+  const combined = composeXform(xform, local);
+  const nextStack = new Set(stack);
+  nextStack.add(key);
+  const childWhere = where ? `${where} > "${block.name}"` : ` inside block "${block.name}"`;
+  processEntityList(block.entities, ops, blocks, combined, warnings, childWhere, depth + 1, nextStack);
+}
+
+function processEntityList(
+  rawEntities: RawEntity[],
+  ops: EditOp[],
+  blocks: Map<string, DxfBlock>,
+  xform: DxfTransform,
+  warnings: string[],
+  where: string,
+  depth = 0,
+  stack: Set<string> = new Set()
+): void {
+  // Walk raw entities, grouping POLYLINE + VERTEX chains
+  for (let i = 0; i < rawEntities.length; i++) {
+    const e = rawEntities[i];
+    const t = e.type.toUpperCase();
+    try {
+      switch (t) {
+        case "LINE":
+          handleLine(e, ops, xform);
+          break;
+        case "CIRCLE":
+          handleCircle(e, ops, xform, warnings, where);
+          break;
+        case "ARC":
+          handleArc(e, ops, xform, warnings, where);
+          break;
+        case "SPLINE":
+          handleSpline(e, ops, xform);
+          break;
+        case "LWPOLYLINE":
+          handleLwPolyline(e, ops, xform, warnings, where);
+          break;
+        case "POLYLINE": {
+          const verts: RawEntity[] = [];
+          let j = i + 1;
+          while (j < rawEntities.length) {
+            const nxt = rawEntities[j];
+            if (nxt.type.toUpperCase() === "VERTEX") { verts.push(nxt); j++; }
+            else if (nxt.type.toUpperCase() === "SEQEND") { j++; break; }
+            else break;
+          }
+          handlePolylineWithVertices(e, verts, ops, xform, warnings, where);
+          // Advance i to last consumed
+          i = j - 1;
+          break;
+        }
+        case "INSERT":
+          handleInsert(e, ops, xform, blocks, warnings, where, depth, stack);
+          break;
+        case "VERTEX":
+        case "SEQEND":
+          // Handled as part of POLYLINE above; standalone VERTEX outside a
+          // POLYLINE chain is not meaningful — skip.
+          break;
+        default:
+          // Unsupported entity (TEXT, MTEXT, DIMENSION, HATCH, ATTRIB, ...)
+          break;
       }
-      if (arc.radius <= 0) continue;
-      if (arc.startAngleDeg === arc.endAngleDeg) continue;
-      ops.push({ op: "addArc", center: [arc.center[0], arc.center[1], 0], normal: [0, 0, 1], radius: arc.radius, startAngleDeg: arc.startAngleDeg, endAngleDeg: arc.endAngleDeg });
-    } else {
-      const start: Vec3 = [a.x, a.y, 0];
-      const end: Vec3 = [b.x, b.y, 0];
-      if (pointsEqual(start, end)) continue;
-      ops.push({ op: "addLine", start, end });
+    } catch {
+      warnings.push(`Skipped malformed ${t} entity.`);
     }
   }
 }
@@ -444,54 +726,8 @@ export function parseDxf(text: string): DxfParseResult {
     return { ops, warnings: ["No ENTITIES section found — nothing to import."] };
   }
   const rawEntities = splitRawEntities(pairs, range);
-  // Walk raw entities, grouping POLYLINE + VERTEX chains
-  for (let i = 0; i < rawEntities.length; i++) {
-    const e = rawEntities[i];
-    const t = e.type.toUpperCase();
-    try {
-      switch (t) {
-        case "LINE":
-          handleLine(e, ops);
-          break;
-        case "CIRCLE":
-          handleCircle(e, ops);
-          break;
-        case "ARC":
-          handleArc(e, ops);
-          break;
-        case "SPLINE":
-          handleSpline(e, ops);
-          break;
-        case "LWPOLYLINE":
-          handleLwPolyline(e, ops);
-          break;
-        case "POLYLINE": {
-          const verts: RawEntity[] = [];
-          let j = i + 1;
-          while (j < rawEntities.length) {
-            const nxt = rawEntities[j];
-            if (nxt.type.toUpperCase() === "VERTEX") { verts.push(nxt); j++; }
-            else if (nxt.type.toUpperCase() === "SEQEND") { j++; break; }
-            else break;
-          }
-          handlePolylineWithVertices(e, verts, ops);
-          // Advance i to last consumed
-          i = j - 1;
-          break;
-        }
-        case "VERTEX":
-        case "SEQEND":
-          // Handled as part of POLYLINE above; standalone VERTEX outside a
-          // POLYLINE chain is not meaningful — skip.
-          break;
-        default:
-          // Unsupported entity (INSERT, TEXT, MTEXT, DIMENSION, HATCH, etc.)
-          break;
-      }
-    } catch {
-      warnings.push(`Skipped malformed ${t} entity.`);
-    }
-  }
+  const blocks = parseBlocks(pairs, warnings);
+  processEntityList(rawEntities, ops, blocks, IDENTITY_XFORM, warnings, "");
   return { ops, warnings };
 }
 

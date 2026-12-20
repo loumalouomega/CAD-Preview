@@ -31,6 +31,8 @@ const MESHIO_18_1_OPS: ReadonlySet<MeshioOpId> = new Set<MeshioOpId>([
   // meshio++ 20 scan / surface editing
   "flipNormals", "removeIslands", "offsetSurface", "thicken", "hollow", "clip", "autoAlign", "silhouette",
   "thickness", "colorize", "exaggerate",
+  // meshio++ 21 scan cleanup
+  "filterPoints", "subsamplePoints", "denoiseSurface",
 ]);
 
 /** Which `meshOpsExtra` rows each operation shows. */
@@ -54,6 +56,9 @@ const OPS_EXTRA_FIELDS: Partial<Record<MeshioOpId, string[]>> = {
   thickness: ["probe", "coneAngle", "rayMax"],
   colorize: ["field", "cmap"],
   exaggerate: ["field", "scale"],
+  filterPoints: ["statisticalK", "stdRatio", "radius", "minNeighbors", "voxelSize", "minDistance", "voxelMode"],
+  subsamplePoints: ["count", "subsampleMethod", "seed", "recordIds"],
+  denoiseSurface: ["denoiseMethod", "normalIterations", "vertexIterations", "fixBoundary", "guardFoldover", "region"],
 };
 
 export interface ModelExtents {
@@ -1793,6 +1798,41 @@ export class MeshingPanel {
     extra.cmap.title = "Colorize: a colormap name (viridis, plasma, coolwarm, ...)";
     extra.scale = this.numberField(opsForm, "Scale", 10);
     extra.scale.title = "Exaggerate: displacement per unit of deviation";
+    // meshio++ 21 point-cloud / surface cleanup rows
+    extra.statisticalK = this.numberField(opsForm, "Outlier k", 0);
+    extra.statisticalK.title = "Filter points: statistical outlier step, neighbour count (0 = off)";
+    extra.statisticalK.step = "1";
+    extra.stdRatio = this.numberField(opsForm, "Std ratio", 0);
+    extra.stdRatio.title = "Filter points: standard deviations above the mean distance for the statistical step (0 = upstream default)";
+    extra.radius = this.numberField(opsForm, "Radius outlier", 0);
+    extra.radius.title = "Filter points: radius outlier step, neighbourhood radius in source units (0 = off)";
+    extra.minNeighbors = this.numberField(opsForm, "Min neighbors", 0);
+    extra.minNeighbors.title = "Filter points: points with fewer neighbours inside the radius are outliers (0 = upstream default)";
+    extra.minNeighbors.step = "1";
+    extra.voxelSize = this.numberField(opsForm, "Voxel size", 0);
+    extra.voxelSize.title = "Filter points: voxel thinning cell size in source units (0 = off)";
+    extra.minDistance = this.numberField(opsForm, "Poisson min", 0);
+    extra.minDistance.title = "Filter points: Poisson-disk thinning minimum spacing in source units (0 = off)";
+    extra.voxelMode = this.select(opsForm, "Voxel pick", [["nearest", "nearest real point to the cell mean"], ["average", "average the cell's points"]]);
+    extra.count = this.numberField(opsForm, "Points to keep", 100);
+    extra.count.title = "Subsample points: exact number of points to select";
+    extra.count.min = "1";
+    extra.count.step = "1";
+    extra.subsampleMethod = this.select(opsForm, "Sampling", [["farthest", "farthest-point (max spread)"], ["grid", "grid lattice"], ["random", "random"]]);
+    extra.seed = this.textField(opsForm, "Seed", "");
+    extra.seed.title = "Subsample random: seed (empty = upstream default)";
+    extra.recordIds = this.select(opsForm, "Point ids", [["false", "no"], ["true", "store budget:original_point_id"]]);
+    extra.denoiseMethod = this.select(opsForm, "Denoise method", [["bilateral", "bilateral"], ["guided", "guided"]]);
+    extra.normalIterations = this.numberField(opsForm, "Normal iterations", 0);
+    extra.normalIterations.title = "Denoise surface: normal-estimation passes (0 = upstream default)";
+    extra.normalIterations.step = "1";
+    extra.vertexIterations = this.numberField(opsForm, "Vertex iterations", 0);
+    extra.vertexIterations.title = "Denoise surface: vertex-update passes (0 = upstream default)";
+    extra.vertexIterations.step = "1";
+    extra.fixBoundary = this.select(opsForm, "Boundary points", [["true", "fix boundary points"], ["false", "let boundary move"]]);
+    extra.fixBoundary.title = "Denoise surface: keep boundary vertices fixed";
+    extra.guardFoldover = this.select(opsForm, "Fold-over guard", [["true", "skip fold-over moves"], ["false", "allow fold-over"]]);
+    extra.guardFoldover.title = "Denoise surface: skip a vertex update that would invert a triangle";
     const opsRunRow = document.createElement("div");
     opsRunRow.className = "ui-field";
     this.meshOpsRun = document.createElement("button");
@@ -2545,6 +2585,53 @@ export class MeshingPanel {
           const scale = Number(text("scale"));
           if (Number.isFinite(scale)) spec.scale = scale;
         }
+        break;
+      }
+      case "filterPoints": {
+        const k = positive("statisticalK");
+        if (k !== undefined) spec.statisticalK = Math.floor(k);
+        const ratio = positive("stdRatio");
+        if (ratio !== undefined) spec.stdRatio = ratio;
+        const radius = positive("radius");
+        if (radius !== undefined) spec.radius = radius;
+        const neighbors = positive("minNeighbors");
+        if (neighbors !== undefined) spec.minNeighbors = Math.floor(neighbors);
+        const voxel = positive("voxelSize");
+        if (voxel !== undefined) {
+          spec.voxelSize = voxel;
+          spec.voxelMode = text("voxelMode") as "nearest" | "average";
+        }
+        const spacing = positive("minDistance");
+        if (spacing !== undefined) spec.minDistance = spacing;
+        if (spec.statisticalK === undefined && spec.radius === undefined && spec.voxelSize === undefined && spec.minDistance === undefined) {
+          return "Set Outlier k, Radius outlier, Voxel size or Poisson min: with none enabled filtering does nothing.";
+        }
+        break;
+      }
+      case "subsamplePoints": {
+        const count = positive("count");
+        if (count === undefined) return "Enter how many points to keep (a positive integer).";
+        spec.count = Math.floor(count);
+        spec.method = text("subsampleMethod") as "farthest" | "grid" | "random";
+        const seedText = text("seed");
+        if (seedText !== "") {
+          const seed = Number(seedText);
+          if (!Number.isFinite(seed)) return "Seed must be a number.";
+          spec.seed = Math.floor(seed);
+        }
+        spec.recordIds = text("recordIds") === "true";
+        break;
+      }
+      case "denoiseSurface": {
+        spec.method = text("denoiseMethod") as "bilateral" | "guided";
+        const normalIters = positive("normalIterations");
+        if (normalIters !== undefined) spec.normalIterations = Math.floor(normalIters);
+        const vertexIters = positive("vertexIterations");
+        if (vertexIters !== undefined) spec.vertexIterations = Math.floor(vertexIters);
+        spec.fixBoundary = text("fixBoundary") === "true";
+        spec.guardFoldover = text("guardFoldover") === "true";
+        const region = text("region");
+        if (region) spec.region = region;
         break;
       }
       default:

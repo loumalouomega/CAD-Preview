@@ -49,6 +49,10 @@ export const MESHIO_OP_IDS = [
   "thickness",
   "colorize",
   "exaggerate",
+  // meshio++ 21 scan cleanup
+  "filterPoints",
+  "subsamplePoints",
+  "denoiseSurface",
 ] as const;
 
 export type MeshioOpId = (typeof MESHIO_OP_IDS)[number];
@@ -164,6 +168,31 @@ export interface MeshioOpSpec {
   cmap?: string;
   scale?: number;
   clamp?: number;
+  /** meshio++ 21 point-cloud / surface cleanup. */
+  /** `filterPoints`: statistical outlier step (`statisticalK` neighbours, `stdRatio` std above the mean). */
+  statisticalK?: number;
+  stdRatio?: number;
+  /** `filterPoints`: radius outlier step (`radius`, `minNeighbors`). */
+  radius?: number;
+  minNeighbors?: number;
+  /** `filterPoints`: voxel thinning cell size (`voxelMode` nearest|average). */
+  voxelSize?: number;
+  voxelMode?: "nearest" | "average";
+  /** `filterPoints`: Poisson-disk thinning minimum distance; also shared as a spacing name. */
+  minDistance?: number;
+  /** `subsamplePoints`: count kept, sampling rule, seed, optional start index / bounds / max lattice cells, record original ids. */
+  count?: number;
+  seed?: number;
+  start?: number;
+  bounds?: number[];
+  maxCells?: number;
+  recordIds?: boolean;
+  /** `denoiseSurface`: method name, normal/vertex iteration counts, sigmas, boundary/fold-over guards. */
+  normalIterations?: number;
+  vertexIterations?: number;
+  sigmaSpatial?: number;
+  sigmaNormal?: number;
+  guardFoldover?: boolean;
 }
 
 /** Short human-readable label per operation, for the panel `<select>`. */
@@ -203,6 +232,9 @@ export const MESHIO_OP_LABELS: Record<MeshioOpId, string> = {
   thickness: "Wall thickness (ray / sphere / cone)",
   colorize: "Colorize a field (red, green, blue data)",
   exaggerate: "Exaggerate a deviation field",
+  filterPoints: "Filter points (statistical / radius / voxel / Poisson)",
+  subsamplePoints: "Subsample points (farthest / grid / random)",
+  denoiseSurface: "Denoise surface (bilateral / guided)",
 };
 
 /** Ops whose result is a derived mesh or a data array rather than an edit of the source's cells. */
@@ -237,8 +269,10 @@ export function validateMeshioOpSpec(raw: unknown): MeshioOpSpec | null {
   if (iterations !== undefined) spec.iterations = Math.max(1, Math.floor(iterations));
   const levels = num(r.levels);
   if (levels !== undefined) spec.levels = Math.max(1, Math.floor(levels));
-  if (typeof r.method === "string" && (r.method === "taubin" || r.method === "laplacian")) {
-    spec.method = r.method;
+  if (typeof r.method === "string") {
+    if (op === "smooth" && (r.method === "taubin" || r.method === "laplacian")) spec.method = r.method;
+    else if (op === "subsamplePoints" && (r.method === "farthest" || r.method === "grid" || r.method === "random")) spec.method = r.method;
+    else if (op === "denoiseSurface" && (r.method === "bilateral" || r.method === "guided")) spec.method = r.method;
   }
   if (typeof r.mode === "string" && (r.mode === "linearize" || r.mode === "simplexify" || r.mode === "elevate")) {
     spec.mode = r.mode;
@@ -397,6 +431,42 @@ export function validateMeshioOpSpec(raw: unknown): MeshioOpSpec | null {
   if (scale !== undefined) spec.scale = scale;
   const clamp = nonNegative(r.clamp);
   if (clamp !== undefined) spec.clamp = clamp;
+  // meshio++ 21 point-cloud / surface cleanup (shape gate only; kernel reports what it cannot honour).
+  const statisticalK = positive(r.statisticalK);
+  if (statisticalK !== undefined) spec.statisticalK = Math.floor(statisticalK);
+  const stdRatio = positive(r.stdRatio);
+  if (stdRatio !== undefined) spec.stdRatio = stdRatio;
+  const radius = positive(r.radius);
+  if (radius !== undefined) spec.radius = radius;
+  const minNeighbors = nonNegative(r.minNeighbors);
+  if (minNeighbors !== undefined) spec.minNeighbors = Math.floor(minNeighbors);
+  const voxelSize = positive(r.voxelSize);
+  if (voxelSize !== undefined) spec.voxelSize = voxelSize;
+  if (r.voxelMode === "nearest" || r.voxelMode === "average") spec.voxelMode = r.voxelMode;
+  const minDistance = positive(r.minDistance);
+  if (minDistance !== undefined) spec.minDistance = minDistance;
+  const count = positive(r.count);
+  if (count !== undefined) spec.count = Math.floor(count);
+  const seed = num(r.seed);
+  if (seed !== undefined) spec.seed = Math.floor(seed);
+  const start = nonNegative(r.start);
+  if (start !== undefined) spec.start = Math.floor(start);
+  const bounds = r.bounds;
+  if (Array.isArray(bounds) && bounds.length === 6 && bounds.every((x) => typeof x === "number" && Number.isFinite(x))) {
+    spec.bounds = bounds as number[];
+  }
+  const maxCells = positive(r.maxCells);
+  if (maxCells !== undefined) spec.maxCells = Math.floor(maxCells);
+  if (typeof r.recordIds === "boolean") spec.recordIds = r.recordIds;
+  const normalIterations = nonNegative(r.normalIterations);
+  if (normalIterations !== undefined) spec.normalIterations = Math.floor(normalIterations);
+  const vertexIterations = nonNegative(r.vertexIterations);
+  if (vertexIterations !== undefined) spec.vertexIterations = Math.floor(vertexIterations);
+  const sigmaSpatial = nonNegative(r.sigmaSpatial);
+  if (sigmaSpatial !== undefined) spec.sigmaSpatial = sigmaSpatial;
+  const sigmaNormal = nonNegative(r.sigmaNormal);
+  if (sigmaNormal !== undefined) spec.sigmaNormal = sigmaNormal;
+  if (typeof r.guardFoldover === "boolean") spec.guardFoldover = r.guardFoldover;
   // Ops that cannot run without one specific argument are refused up front, like discretizeLevelset.
   if ((op === "offsetSurface" || op === "thicken" || op === "hollow") && spec.distance === undefined) return null;
   if (op === "clip" && (spec.normal === undefined || spec.origin === undefined)) return null;
@@ -404,5 +474,7 @@ export function validateMeshioOpSpec(raw: unknown): MeshioOpSpec | null {
   if (op === "prepareMetric" && spec.arrays === undefined) return null;
   if (op === "morph" && spec.array === undefined) return null;
   if (op === "geodesicDistance" && spec.sources === undefined && spec.sourceRegion === undefined) return null;
+  if (op === "filterPoints" && spec.statisticalK === undefined && spec.radius === undefined && spec.voxelSize === undefined && spec.minDistance === undefined) return null;
+  if (op === "subsamplePoints" && spec.count === undefined) return null;
   return spec;
 }

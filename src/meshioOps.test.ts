@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 import { MESHIO_OP_IDS, MESHIO_OP_LABELS, validateMeshioOpSpec } from "./meshioOps";
 
 describe("meshioOps", () => {
-  it("covers the thirty-five transform_mesh operations", () => {
+  it("covers the thirty-eight transform_mesh operations", () => {
     expect([...MESHIO_OP_IDS].sort()).toEqual(
-      ["adapt", "adaptVolume", "agglomerate", "clean", "convertCells", "convertCoordinates", "convexHull", "decimate", "delaunay2d", "discretizeLevelset", "estimateNormals", "geodesicDistance", "laplacianEigenmodes", "morph", "optimizeVolume", "parameterize", "polyToTet", "prepareMetric", "reconstructSurface", "refine", "smooth", "subdivide", "tetToPoly", "untangle", "flipNormals", "removeIslands", "offsetSurface", "thicken", "hollow", "clip", "autoAlign", "silhouette", "thickness", "colorize", "exaggerate"].sort()
+      ["adapt", "adaptVolume", "agglomerate", "clean", "convertCells", "convertCoordinates", "convexHull", "decimate", "delaunay2d", "discretizeLevelset", "estimateNormals", "geodesicDistance", "laplacianEigenmodes", "morph", "optimizeVolume", "parameterize", "polyToTet", "prepareMetric", "reconstructSurface", "refine", "smooth", "subdivide", "tetToPoly", "untangle", "flipNormals", "removeIslands", "offsetSurface", "thicken", "hollow", "clip", "autoAlign", "silhouette", "thickness", "colorize", "exaggerate", "filterPoints", "subsamplePoints", "denoiseSurface"].sort()
     );
     for (const id of MESHIO_OP_IDS) expect(MESHIO_OP_LABELS[id].length).toBeGreaterThan(0);
   });
@@ -118,5 +118,28 @@ describe("meshioOps", () => {
       op: "adaptVolume", hmin: 0, hmax: -2, qualityMetric: "max_dihedral", boundarySizing: "auto",
       hausdRelative: "yes", targetMinDihedral: 95, featureAngle: 200, cornerAngle: -1, maxNormalDeviation: 91,
     })).toEqual({ op: "adaptVolume" });
+  });
+
+  it("validates the 21 scan-cleanup ops", () => {
+    // filterPoints needs at least one enabled step; each option round-trips with range checks.
+    expect(validateMeshioOpSpec({ op: "filterPoints" })).toBeNull();
+    expect(validateMeshioOpSpec({ op: "filterPoints", stdRatio: 2 })).toBeNull();
+    expect(validateMeshioOpSpec({ op: "filterPoints", statisticalK: 7.9, stdRatio: 2.5, radius: 0.4, minNeighbors: 3.2, voxelSize: 1.5, minDistance: 0.8, voxelMode: "average" }))
+      .toEqual({ op: "filterPoints", statisticalK: 7, stdRatio: 2.5, radius: 0.4, minNeighbors: 3, voxelSize: 1.5, minDistance: 0.8, voxelMode: "average" });
+    expect(validateMeshioOpSpec({ op: "filterPoints", statisticalK: 4, radius: -1, voxelSize: 0, minDistance: -2, voxelMode: "median" }))
+      .toEqual({ op: "filterPoints", statisticalK: 4 });
+    // subsamplePoints requires a positive count and only accepts its own method names.
+    expect(validateMeshioOpSpec({ op: "subsamplePoints" })).toBeNull();
+    expect(validateMeshioOpSpec({ op: "subsamplePoints", count: 0 })).toBeNull();
+    expect(validateMeshioOpSpec({ op: "subsamplePoints", count: 12.8, method: "grid", seed: 3.7, start: 2.4, bounds: [0, 10, 0, 10, 0, 10], maxCells: 64.9, recordIds: true }))
+      .toEqual({ op: "subsamplePoints", count: 12, method: "grid", seed: 3, start: 2, bounds: [0, 10, 0, 10, 0, 10], maxCells: 64, recordIds: true });
+    expect(validateMeshioOpSpec({ op: "subsamplePoints", count: 5, method: "taubin", bounds: [1, 2], seed: "x" }))
+      .toEqual({ op: "subsamplePoints", count: 5 });
+    // denoiseSurface accepts its two methods and drops unknown/negative parameters.
+    expect(validateMeshioOpSpec({ op: "denoiseSurface", method: "guided", normalIterations: 2.9, vertexIterations: 3.2, sigmaSpatial: 0, sigmaNormal: 1.5, fixBoundary: false, guardFoldover: true, region: "skin" }))
+      .toEqual({ op: "denoiseSurface", method: "guided", normalIterations: 2, vertexIterations: 3, sigmaSpatial: 0, sigmaNormal: 1.5, fixBoundary: false, guardFoldover: true, region: "skin" });
+    expect(validateMeshioOpSpec({ op: "denoiseSurface", method: "taubin" })).toEqual({ op: "denoiseSurface" });
+    // smooth still rejects subsample/denoise methods.
+    expect(validateMeshioOpSpec({ op: "smooth", method: "bilateral" })).toEqual({ op: "smooth" });
   });
 });

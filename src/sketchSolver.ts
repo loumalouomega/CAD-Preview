@@ -651,6 +651,21 @@ export async function solveSketch(input: {
         const curve = resolveCurve(c.curve, i) ?? undefined;
         return { a, curve };
       }
+      case "pointLineDistance": {
+        const a = pointKeyFor(c.point, i) ?? undefined;
+        const l = lineEntryFor(c.line, i);
+        return { a, line: l ? c.line.op : undefined, value: c.value };
+      }
+      case "symmetric": {
+        const a = pointKeyFor(c.a, i) ?? undefined;
+        const b = pointKeyFor(c.b, i) ?? undefined;
+        const l = lineEntryFor(c.line, i);
+        return { a, b, line: l ? c.line.op : undefined };
+      }
+      case "diameter": {
+        const curve = resolveCurve(c.entity, i) ?? undefined;
+        return { curve, value: c.value };
+      }
     }
   });
 
@@ -908,6 +923,17 @@ export async function solveSketch(input: {
       case "pointOnEllipse":
         if (r.a && r.curve?.kind === "ellipseArc") prim = { id, type: "point_on_ellipse", p_id: pid(r.a), e_id: `el${r.curve.op}` };
         else if (r.curve) skip(i, `pointOnEllipse needs an addEllipseArc, got op${r.curve.op}`);
+        break;
+      case "pointLineDistance":
+        if (r.a && r.line !== undefined) prim = { id, type: "p2l_distance", p_id: pid(r.a), l_id: `l${r.line}`, distance: r.value };
+        break;
+      case "symmetric":
+        if (r.a && r.b && r.line !== undefined) prim = { id, type: "p2p_symmetric_ppl", p1_id: pid(r.a), p2_id: pid(r.b), l_id: `l${r.line}` };
+        break;
+      case "diameter":
+        if (r.curve?.kind === "circle") prim = { id, type: "circle_diameter", c_id: `c${r.curve.op}`, diameter: r.value };
+        else if (r.curve?.kind === "arc") prim = { id, type: "arc_diameter", a_id: `a${r.curve.op}`, diameter: r.value };
+        else if (r.curve) skip(i, `diameter needs an arc or circle, got addLine op${r.curve.op}`);
         break;
     }
     if (prim) {

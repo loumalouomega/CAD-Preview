@@ -78,6 +78,63 @@ describe("normalizeStepForDeterminism", () => {
   });
 });
 
+describe("normalizeStepForDeterminism — XCAF style blocks", () => {
+  const styleBlock = (start: number, targetShape: string, context: string, colour: string): string => {
+    const id = (n: number) => `#${start + n}`;
+    return (
+      `${id(0)} = MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION('',(\n` +
+      `    ${id(1)}),${context});\n` +
+      `${id(1)} = STYLED_ITEM('color',(${id(2)}),${targetShape});\n` +
+      `${id(2)} = PRESENTATION_STYLE_ASSIGNMENT((${id(3)}));\n` +
+      `${id(3)} = SURFACE_STYLE_USAGE(.BOTH.,${id(4)});\n` +
+      `${id(4)} = SURFACE_SIDE_STYLE('',(${id(5)}));\n` +
+      `${id(5)} = SURFACE_STYLE_FILL_AREA(${id(6)});\n` +
+      `${id(6)} = FILL_AREA_STYLE('',(${id(7)}));\n` +
+      `${id(7)} = FILL_AREA_STYLE_COLOUR('',${id(8)});\n` +
+      `${id(8)} = DRAUGHTING_PRE_DEFINED_COLOUR('${colour}');\n`
+    );
+  };
+  const blueBox = (start: number) => styleBlock(start, "#3575", "#3905", "blue");
+  const redBody = (start: number) => styleBlock(start, "#30", "#3556", "red");
+
+  it("sorts swapped per-solid colour blocks and renumbers their contiguous id range identically", () => {
+    const a = header("2026-10-13T19:00:49") + "#3922 = PRODUCT_RELATED_PRODUCT_CATEGORY('part',$,(#3914));\n" + blueBox(3923) + redBody(3932) + "ENDSEC;\n";
+    const b = header("2026-10-13T19:00:51") + "#3922 = PRODUCT_RELATED_PRODUCT_CATEGORY('part',$,(#3914));\n" + redBody(3923) + blueBox(3932) + "ENDSEC;\n";
+    const na = normalizeStepForDeterminism(a);
+    const nb = normalizeStepForDeterminism(b);
+    expect(na).toBe(nb);
+    // Canonical order: the red/bull block (#30, context #3556) sorts before the blue/box block.
+    expect(na.indexOf("'red'")).toBeLessThan(na.indexOf("'blue'"));
+    expect(na).toContain("#3923 = MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION('',(#3924),#3556);");
+    expect(na).toContain("#3931 = DRAUGHTING_PRE_DEFINED_COLOUR('red');");
+    expect(na).toContain("#3932 = MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION('',(#3933),#3905);");
+    expect(na).toContain("#3940 = DRAUGHTING_PRE_DEFINED_COLOUR('blue');");
+    expect(normalizeStepForDeterminism(na)).toBe(na);
+  });
+
+  it("handles the PRESENTATION_STYLE_BY_CONTEXT chain emitted for occurrence-level colours", () => {
+    const block = (start: number, targetShape: string, context: string, colour: string): string => {
+      const id = (n: number) => `#${start + n}`;
+      return (
+        `${id(0)} = MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION('',(\n` +
+        `    ${id(1)}),${context});\n` +
+        `${id(1)} = STYLED_ITEM('color',(${id(2)}),${targetShape});\n` +
+        `${id(2)} = PRESENTATION_STYLE_BY_CONTEXT((${id(3)}),#3999);\n` +
+        `${id(3)} = SURFACE_STYLE_USAGE(.BOTH.,${id(4)});\n` +
+        `${id(4)} = SURFACE_SIDE_STYLE('',(${id(5)}));\n` +
+        `${id(5)} = SURFACE_STYLE_FILL_AREA(${id(6)});\n` +
+        `${id(6)} = FILL_AREA_STYLE('',(${id(7)}));\n` +
+        `${id(7)} = FILL_AREA_STYLE_COLOUR('',${id(8)});\n` +
+        `${id(8)} = DRAUGHTING_PRE_DEFINED_COLOUR('${colour}');\n`
+      );
+    };
+    const red = "#3500 = SHAPE_REPRESENTATION('',(#1),#3556);\n#3501 = SHAPE_REPRESENTATION('',(#2),#3905);\n";
+    const a = red + "#3923 = PRODUCT_RELATED_PRODUCT_CATEGORY('part',$,(#1));\n" + block(3924, "#30", "#3556", "red") + block(3933, "#3575", "#3905", "blue") + "ENDSEC;\n";
+    const b = red + "#3923 = PRODUCT_RELATED_PRODUCT_CATEGORY('part',$,(#1));\n" + block(3924, "#3575", "#3905", "blue") + block(3933, "#30", "#3556", "red") + "ENDSEC;\n";
+    expect(normalizeStepForDeterminism(a)).toBe(normalizeStepForDeterminism(b));
+  });
+});
+
 describe("stepHasNonFiniteNumber", () => {
   it("finds the observed -NAN knot", () => {
     expect(stepHasNonFiniteNumber("  .F.,(2,2),(          -NAN,1.),.PIECEWISE_BEZIER_KNOTS.);")).toBe(true);

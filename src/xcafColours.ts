@@ -2,6 +2,7 @@ import type { Vec3 } from "./editOps";
 import { bboxCenter, collectFaces } from "./occtOperations";
 import { surfacePropertiesAdaptive } from "./brepGProp";
 import { getOcct, readShape, wrapOcctFault } from "./occtService";
+import { walkXcafPlacement } from "./xcafPlacement";
 
 /**
  * STEP per-face colours (roadmap "Read PMI, layers, materials and colours from STEP", colours increment) — display-only.
@@ -131,10 +132,12 @@ const toHex = (r: number, g: number, b: number): number =>
  * be a ≤10-char MEMFS path the caller owns. Best effort: returns `null` when
  * the XCAF document cannot be opened (never throws for "no colours").
  *
- * Assembly note: only labels reachable without an ancestor placement
- * correlate (a component's own placement is baked into `GetShape_2`, an
- * ancestor's is not applied here), so a repositioned component's faces simply
- * stay unmatched and are counted in `unmatched`.
+ * Placement note: the walk is placement-aware (`walkXcafPlacement`), so
+ * components positioned by ancestor assembly placements correlate at their
+ * world positions; a component's occurrence colour overrides its referred
+ * template label's colour, and a template colour is applied at every placed
+ * occurrence. Template labels are reached through their component references,
+ * never as independent root shapes.
  */
 export function readStepFaceColours(oc: any, tmpName: string): FaceColourReport | null {
   const cleanup: Cleanup = [];
@@ -184,36 +187,28 @@ export function readStepFaceColours(oc: any, tmpName: string): FaceColourReport 
       return null;
     };
 
-    const walk = (label: any, depth: number): void => {
-      const rgb = colourOf(label);
-      if (rgb !== null) {
-        colouredLabels++;
-        try {
-          const shape = oc.XCAFDoc_ShapeTool.GetShape_2(label);
-          cleanup.push(shape);
-          if (!shape.IsNull()) {
-            if (shape.ShapeType().value === FACE) {
-              const face = oc.TopoDS.Face_1(shape);
-              cleanup.push(face);
-              faceLevel.push({ ...faceSig(oc, face, cleanup), rgb });
-            } else {
-              bodyLevel.push({ rgb, faces: facesOf(oc, shape, cleanup).map((f) => faceSig(oc, f, cleanup)) });
-            }
+    walkXcafPlacement(oc, cleanup, root, ({ label, referred, positioned }) => {
+      // An occurrence's own colour overrides its referred template label's.
+      let rgb = colourOf(label);
+      let templateRgb: number | null = null;
+      if (referred) templateRgb = colourOf(referred);
+      if (rgb !== null) colouredLabels++;
+      else if (templateRgb !== null) { rgb = templateRgb; colouredLabels++; }
+      if (rgb === null) return;
+      try {
+        if (!positioned.IsNull()) {
+          if (positioned.ShapeType().value === FACE) {
+            const face = oc.TopoDS.Face_1(positioned);
+            cleanup.push(face);
+            faceLevel.push({ ...faceSig(oc, face, cleanup), rgb });
+          } else {
+            bodyLevel.push({ rgb, faces: facesOf(oc, positioned, cleanup).map((f) => faceSig(oc, f, cleanup)) });
           }
-        } catch {
-          /* a label with no shape: its colour has nothing to apply to */
         }
+      } catch {
+        /* a label with no shape: its colour has nothing to apply to */
       }
-      if (depth >= 8) return;
-      const it = new oc.TDF_ChildIterator_2(label, false);
-      cleanup.push(it);
-      for (; it.More(); it.Next()) {
-        const child = it.Value();
-        cleanup.push(child);
-        walk(child, depth + 1);
-      }
-    };
-    walk(root, 0);
+    });
 
     const { colours, unmatched } = matchFaceColours(faces, faceLevel, bodyLevel, diagonal);
     return { colours, colouredLabels, unmatched };

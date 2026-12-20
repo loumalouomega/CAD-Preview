@@ -4633,12 +4633,12 @@ test("an OBJ's .mtl colours reach the displayed model under the real webview CSP
 /**
  * Roadmap 1.1 (registry `complete-the-openscad-csg-node-coverage`): the
  * extrude-bearing `.csg` path through the real editor — `linear_extrude` and
- * `rotate_extrude` of polygon/square/circle children become analytic solids,
- * while the two later-phase refusals (`twist=`, `paths=`) stay out with a
- * named warning each. `examples/OpenSCAD/extrude.csg` documents the analytic
- * total: 300 + 128 + 96π + 48π + 135 = 1015.3893 across 5 solids.
+ * `rotate_extrude` of polygon/square/circle children, plus the twisted
+ * `linear_extrude` and `polygon(paths=)` washer, become analytic solids.
+ * `examples/OpenSCAD/extrude.csg` documents the analytic total:
+ * 300 + 128 + 96π + 48π + 135 + 305.7944 + 320 = 1641.1837 across 7 solids.
  */
-test("an extrude-bearing .csg opens to its analytic solids and names its refusals", async () => {
+test("an extrude-bearing .csg opens to its analytic solids, holes and twist", async () => {
   const api = await saveTestApi();
   if (!api?.simulateWebviewMessage || !api?.onDidPostMessage) return;
   const staged = stage(path.join(ROOT, "examples", "OpenSCAD", "extrude.csg"));
@@ -4657,11 +4657,11 @@ test("an extrude-bearing .csg opens to its analytic solids and names its refusal
     );
     const last = [...seen].reverse().find((m) => m.type === "geometry")!;
     const solids = new Set((last.meshes ?? []).map((m) => m.groupId));
-    assert(solids.size === 5, `five solids — the two refusals stay out (got ${solids.size})`);
+    assert(solids.size === 7, `seven solids — including the twisted and holed extrusions (got ${solids.size})`);
     const ext = extentOfPosts(seen as Array<{ type: string; meshes?: Array<{ positions?: string }> }>);
     assert(
-      ext !== null && Math.abs(ext.min[0] + 34) < 0.6 && Math.abs(ext.max[0] - 43) < 0.6,
-      `x spans the full revolve to the faceted circle (got ${JSON.stringify(ext)})`
+      ext !== null && Math.abs(ext.min[0] + 34) < 0.6 && Math.abs(ext.max[0] - 90) < 0.6,
+      `x spans the full revolve to the translated paths washer (got ${JSON.stringify(ext)})`
     );
     assert(
       ext !== null && Math.abs(ext.max[2] - 8) < 0.6,
@@ -4669,12 +4669,12 @@ test("an extrude-bearing .csg opens to its analytic solids and names its refusal
     );
     const statuses = seen.filter((m) => m.type === "status").map((m) => m.text ?? "");
     assert(
-      statuses.some((t) => /twist=30/.test(t) && /later phase/.test(t)),
-      `the twist refusal is named (saw ${JSON.stringify(statuses.slice(-6))})`
+      statuses.some((t) => /faceted in OpenSCAD/.test(t) && /12 segments/.test(t)),
+      `the faceted-circle warning is named (saw ${JSON.stringify(statuses.slice(-6))})`
     );
     assert(
-      statuses.some((t) => /paths=/.test(t) && /later phase/.test(t)),
-      `the paths refusal is named (saw ${JSON.stringify(statuses.slice(-6))})`
+      !statuses.some((t) => /twist=30|later phase|paths=/.test(t)),
+      `twist and paths build without refusal warnings (saw ${JSON.stringify(statuses.slice(-6))})`
     );
     await api.simulateWebviewMessage!(vscode.Uri.file(staged), {
       type: "massPropertiesRequest", requestId: "mp-csg", entityId: null,
@@ -4685,8 +4685,8 @@ test("an extrude-bearing .csg opens to its analytic solids and names its refusal
     );
     const volume = seen.find((m) => m.type === "massPropertiesResult" && m.requestId === "mp-csg")?.properties?.volume;
     assert(
-      typeof volume === "number" && Math.abs(volume - 1015.3893) < 0.05,
-      `the volume is the analytic total (got ${volume})`
+      typeof volume === "number" && Math.abs(volume - 1641.1837) < 0.1,
+      `the volume is the analytic total including twist and holes (got ${volume})`
     );
   } finally {
     sub.dispose();

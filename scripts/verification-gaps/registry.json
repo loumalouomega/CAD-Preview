@@ -369,15 +369,15 @@
       "closedBy": [
         "opening a coloured .csg creates one Part per colour, once"
       ],
-      "note": "Seen green in CI run 39595473671 (master @ 0f46ebf) and locally. The extrude-bearing geometry half is now covered by 'an extrude-bearing .csg opens to its analytic solids and names its refusals'. Residual: the File Open dialog's extension filter list (no harness drives the open dialog for .csg)."
+      "note": "Seen green in CI run 39595473671 (master @ 0f46ebf) and locally. The extrude-bearing geometry half is now covered by 'an extrude-bearing .csg opens to its analytic solids, holes and twist'. Residual: the File Open dialog's extension filter list (no harness drives the open dialog for .csg)."
     },
     {
       "id": "complete-the-openscad-csg-node-coverage",
       "section": "Complete the OpenSCAD `.csg` node coverage (roadmap Tier 1 item 2, closed — *issue #35*)",
-      "gap": "an extrude-bearing .csg through the real editor: linear_extrude/rotate_extrude of polygon/square/circle children build 5 analytic solids (bbox and mass pinned to the fixture's analytic values), and the twist=/paths= refusals are named.",
+      "gap": "an extrude-bearing .csg through the real editor: linear_extrude/rotate_extrude of polygon/square/circle children, plus the twisted linear_extrude and polygon(paths=) washer, build 7 solids (bbox and mass pinned to the fixture's analytic values), with only the faceted-circle warning named.",
       "status": "closed",
       "closedBy": [
-        "an extrude-bearing .csg opens to its analytic solids and names its refusals"
+        "an extrude-bearing .csg opens to its analytic solids, holes and twist"
       ],
       "note": "Seen green locally and (pending) in CI. The two-colour .csg Parts path was already covered by 'opening a coloured .csg creates one Part per colour, once'."
     },

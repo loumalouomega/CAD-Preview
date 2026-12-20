@@ -21,10 +21,13 @@ describe("validateSketchConstraints", () => {
       { kind: "equalRadius", a: { op: 4 }, b: { op: 5 } },
       { kind: "tangent", a: { op: 0 }, b: { op: 4 } },
       { kind: "pointOnCircle", point: { op: 1, at: "position" }, curve: { op: 4 } },
+      { kind: "pointLineDistance", point: { op: 1, at: "position" }, line: { op: 0 }, value: 4 },
+      { kind: "symmetric", a: { op: 2, at: "position" }, b: { op: 6, at: "position" }, line: { op: 0 } },
+      { kind: "diameter", entity: { op: 7 }, value: 12, expr: "D1" },
       { kind: "fixed", at: { op: 0, at: "position" } },
     ];
     const out = validateSketchConstraints(raw)!;
-    expect(out).toHaveLength(18);
+    expect(out).toHaveLength(21);
     expect(out[0]).toEqual({ kind: "coincident", a: { op: 0, at: "end" }, b: { op: 1, at: "start" } });
     expect(out[7]).toEqual({ kind: "distance", a: { op: 0, at: "start" }, b: { op: 1, at: "start" }, value: 3.5 });
   });
@@ -70,6 +73,9 @@ describe("describeSketchConstraint", () => {
     expect(describeSketchConstraint({ kind: "equalRadius", a: { op: 4 }, b: { op: 5 } })).toBe("radius op4 = op5");
     expect(describeSketchConstraint({ kind: "tangent", a: { op: 0 }, b: { op: 4 } })).toBe("tangent op0–op4");
     expect(describeSketchConstraint({ kind: "pointOnCircle", point: { op: 1, at: "position" }, curve: { op: 4 } })).toBe("point op1.position on circle op4");
+    expect(describeSketchConstraint({ kind: "pointLineDistance", point: { op: 1, at: "position" }, line: { op: 0 }, value: 4 })).toBe("dist op1.position–op0 = 4");
+    expect(describeSketchConstraint({ kind: "symmetric", a: { op: 2, at: "position" }, b: { op: 6, at: "position" }, line: { op: 0 } })).toBe("symmetric op2.position = op6.position about op0");
+    expect(describeSketchConstraint({ kind: "diameter", entity: { op: 7 }, value: 12, expr: "D1" })).toBe("diameter op7 = D1 (12)");
   });
 
   it("validates pointOnEllipse, focus slots and dimension exprs; describes expression-bound dims", () => {
@@ -92,6 +98,9 @@ describe("describeSketchConstraint", () => {
       { kind: "angle", a: { op: 0 }, b: { op: 1 }, value: "45" },
       { kind: "pointOnLine", point: { op: 0, at: "middle" }, line: { op: 1 } },
       { kind: "radius", entity: { op: 0 }, value: -1 },
+      { kind: "pointLineDistance", point: { op: 0, at: "position" }, line: { op: 1 }, value: "4" },
+      { kind: "symmetric", a: { op: 0, at: "position" }, b: { op: 1, at: "position" }, line: { op: -1 } },
+      { kind: "diameter", entity: { op: 0 }, value: 0 },
       { kind: "parallel", a: { op: 0 }, b: { op: 1 } },
     ]);
     expect(out).toEqual([{ kind: "parallel", a: { op: 0 }, b: { op: 1 } }]);

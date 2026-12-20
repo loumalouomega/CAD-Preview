@@ -1,6 +1,7 @@
 import { bboxCenter, collectFaces, collectSolids } from "./occtOperations";
 import { surfacePropertiesAdaptive } from "./brepGProp";
 import { getOcct, readShape, wrapOcctFault } from "./occtService";
+import { walkXcafPlacement } from "./xcafPlacement";
 import {
   matchSigIndices,
   densityToGcm3,
@@ -37,8 +38,10 @@ import {
  *   `GetDensity()` / `GetDensName()`.
  * - Correlation to the plain read's `solid-N`/`face-N` is geometric (bbox
  *   centre + area/volume sigs), never sub-shape order — the assembly-tree /
- *   face-colours precedent, including its known limit: shapes repositioned by
- *   an ancestor placement stay unmatched and are counted.
+ *   face-colours precedent. The walk is placement-aware (`walkXcafPlacement`):
+ *   ancestor assembly placements are accumulated onto each component's
+ *   positioned shape, and layers/density stored on a shared template label
+ *   apply at every placed occurrence (occurrence density overrides template).
  */
 
 type Cleanup = Array<{ delete(): void }>;
@@ -221,59 +224,53 @@ export function readStepLayerFacts(oc: any, tmpName: string): XcafLayerFactsRepo
     const solids: XcafSolidFact[] = [];
     const faceLayers = new Map<string, Set<string>>();
     let unmatchedShapes = 0;
-    let walked = 0;
     const FACE = oc.TopAbs_ShapeEnum.TopAbs_FACE.value;
 
-    const walk = (label: any, depth: number): void => {
-      if (++walked > MAX_WALKED_LABELS) return;
-      const layers = layersOf(label);
-      const densityGcm3 = densityGcm3Of(label);
-      if (layers.length > 0 || densityGcm3 !== undefined) {
-        try {
-          const shape = oc.XCAFDoc_ShapeTool.GetShape_2(label);
-          cleanup.push(shape);
-          if (!shape.IsNull()) {
-            if (shape.ShapeType().value === FACE) {
-              const face = oc.TopoDS.Face_1(shape);
-              cleanup.push(face);
-              const sig = faceSig(oc, face, cleanup);
-              const [ri] = matchSigIndices(realSigs, [sig], diagonal);
-              if (ri >= 0 && layers.length > 0) {
-                const faceId = `face-${ri}`;
-                let set = faceLayers.get(faceId);
-                if (!set) { set = new Set(); faceLayers.set(faceId, set); }
-                for (const l of layers) set.add(l);
-              } else if (ri < 0) {
-                unmatchedShapes++;
-              }
-            } else {
-              const sigs = facesOf(oc, shape, cleanup);
-              const matched = matchSigIndices(realSigs, sigs, diagonal);
-              const covering = new Set<number>();
-              for (const ri of matched) if (ri >= 0 && faceSolid[ri] >= 0) covering.add(faceSolid[ri]);
-              if (covering.size === 0) {
-                unmatchedShapes++;
-              } else {
-                // One fact per covering solid per source label: the builder
-                // merges duplicates and detects density disagreement itself.
-                for (const sIdx of covering) {
-                  solids.push({
-                    solidId: realSolids[sIdx].id,
-                    layers: [...layers],
-                    ...(densityGcm3 !== undefined ? { densityGcm3 } : {}),
-                  });
-                }
-              }
-            }
-          }
-        } catch { /* a label with no usable shape contributes nothing */ }
-      }
-      if (depth >= 8) return;
-      for (const child of childrenOf(label)) walk(child, depth + 1);
-    };
     const shapesRoot = oc.XCAFDoc_DocumentTool.ShapesLabel(rmain);
     cleanup.push(shapesRoot);
-    walk(shapesRoot, 0);
+    walkXcafPlacement(oc, cleanup, shapesRoot, ({ label, referred, positioned }) => {
+      const layers = layersOf(label);
+      if (referred) {
+        for (const l of layersOf(referred)) if (!layers.includes(l)) layers.push(l);
+      }
+      const densityGcm3 = densityGcm3Of(label) ?? (referred ? densityGcm3Of(referred) : undefined);
+      if (layers.length === 0 && densityGcm3 === undefined) return;
+      try {
+        if (positioned.IsNull()) return;
+        if (positioned.ShapeType().value === FACE) {
+          const face = oc.TopoDS.Face_1(positioned);
+          cleanup.push(face);
+          const sig = faceSig(oc, face, cleanup);
+          const [ri] = matchSigIndices(realSigs, [sig], diagonal);
+          if (ri >= 0 && layers.length > 0) {
+            const faceId = `face-${ri}`;
+            let set = faceLayers.get(faceId);
+            if (!set) { set = new Set(); faceLayers.set(faceId, set); }
+            for (const l of layers) set.add(l);
+          } else if (ri < 0) {
+            unmatchedShapes++;
+          }
+        } else {
+          const sigs = facesOf(oc, positioned, cleanup);
+          const matched = matchSigIndices(realSigs, sigs, diagonal);
+          const covering = new Set<number>();
+          for (const ri of matched) if (ri >= 0 && faceSolid[ri] >= 0) covering.add(faceSolid[ri]);
+          if (covering.size === 0) {
+            unmatchedShapes++;
+          } else {
+            // One fact per covering solid per source label: the builder
+            // merges duplicates and detects density disagreement itself.
+            for (const sIdx of covering) {
+              solids.push({
+                solidId: realSolids[sIdx].id,
+                layers: [...layers],
+                ...(densityGcm3 !== undefined ? { densityGcm3 } : {}),
+              });
+            }
+          }
+        }
+      } catch { /* a label with no usable shape contributes nothing */ }
+    }, MAX_WALKED_LABELS);
 
     const faces: XcafFaceFact[] = [...faceLayers.entries()].map(([faceId, set]) => ({ faceId, layers: [...set] }));
     return {

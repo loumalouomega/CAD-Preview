@@ -18,6 +18,7 @@ export interface ScanOpOutcome {
 /** Ops this module runs; `meshioService.runMeshioOps` delegates these and keeps its own switch for the rest. */
 export const SCAN_OP_IDS: ReadonlySet<string> = new Set([
   "flipNormals", "removeIslands", "offsetSurface", "thicken", "hollow", "clip", "autoAlign", "silhouette", "thickness", "colorize", "exaggerate",
+  "filterPoints", "subsamplePoints", "denoiseSurface",
 ]);
 
 function pick(spec: MeshioOpSpec, keys: readonly (keyof MeshioOpSpec)[]): Record<string, unknown> {
@@ -110,6 +111,35 @@ export function applyScanOp(m: any, mesh: any, spec: MeshioOpSpec): ScanOpOutcom
       const o = pick(spec, ["field", "scale", "clamp"]);
       const r = m.exaggerate(mesh, o);
       return { mesh: r.mesh, detail: `moved ${r.numMoved} point(s) by ${spec.scale ?? 10} × the deviation (clamped at ${sig(r.clamp)}, smoothing radius ${sig(r.radius)})`, warnings: strings(r.warnings) };
+    }
+    case "filterPoints": {
+      const r = m.filterPoints(mesh, pick(spec, ["statisticalK", "stdRatio", "radius", "minNeighbors", "voxelSize", "minDistance", "voxelMode"]));
+      const rem = r.numRemoved ?? {};
+      const total = Number(rem.statistical ?? 0) + Number(rem.radius ?? 0) + Number(rem.voxel ?? 0) + Number(rem.poisson ?? 0);
+      const kept = r.mesh?.points ? r.mesh.points.length / (r.mesh.dim || 3) : 0;
+      return {
+        mesh: r.mesh,
+        detail: `point cloud: removed ${total} point(s) (statistical ${Number(rem.statistical ?? 0)}, radius ${Number(rem.radius ?? 0)}, voxel ${Number(rem.voxel ?? 0)}, poisson ${Number(rem.poisson ?? 0)}), kept ${kept}`,
+        warnings: strings(r.warnings),
+      };
+    }
+    case "subsamplePoints": {
+      if (spec.count === undefined) throw new Error("subsamplePoints needs a positive count");
+      const r = m.subsamplePoints(mesh, pick(spec, ["count", "method", "seed", "start", "bounds", "maxCells", "recordIds"]));
+      const kept = r.mesh?.points ? r.mesh.points.length / (r.mesh.dim || 3) : 0;
+      return {
+        mesh: r.mesh,
+        detail: `kept ${kept} point(s) (${spec.method ?? "farthest"})${spec.recordIds ? `, original ids in point data "budget:original_point_id"` : ""}`,
+        warnings: strings(r.warnings),
+      };
+    }
+    case "denoiseSurface": {
+      const r = m.denoiseSurface(mesh, pick(spec, ["method", "normalIterations", "vertexIterations", "sigmaSpatial", "sigmaNormal", "fixBoundary", "guardFoldover", "region"]));
+      return {
+        mesh: r.mesh,
+        detail: `${spec.method ?? "bilateral"}: moved ${r.numNodesMoved} node(s), max displacement ${sig(r.maxDisplacement)}, ${r.numSkippedFoldover} skipped by the fold-over guard, sigmaSpatial ${sig(r.sigmaSpatialUsed)}`,
+        warnings: strings(r.warnings),
+      };
     }
     default:
       return null;

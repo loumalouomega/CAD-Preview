@@ -419,6 +419,7 @@ interface MeshioOpSpec {              // src/meshioOps.ts — one panel Run = on
          | 'estimateNormals' | 'reconstructSurface' | 'geodesicDistance' | 'parameterize' | 'laplacianEigenmodes'
          | 'flipNormals' | 'removeIslands' | 'offsetSurface' | 'thicken' | 'hollow' | 'clip' | 'autoAlign' | 'silhouette'
          | 'thickness' | 'colorize' | 'exaggerate'
+         | 'filterPoints' | 'subsamplePoints' | 'denoiseSurface'
   ratio?: number; iterations?: number; levels?: number; method?: string; mode?: string; targetGroupSize?: number
   // meshio++ 18.1 (all optional; `validateMeshioOpSpec` drops malformed values and refuses a prepareMetric without `arrays`,
   // a morph without `array` and a geodesicDistance with neither `sources` nor `sourceRegion`)
@@ -433,6 +434,10 @@ interface MeshioOpSpec {              // src/meshioOps.ts — one panel Run = on
   clearance?: number; roundAngle?: number; extrude?: boolean; angleTolerance?: number
   probe?: 'ray' | 'sphere' | 'cone'; coneAngle?: number; twoSided?: boolean; direction?: 'auto' | 'inward' | 'outward'
   field?: string; cmap?: string; scale?: number; clamp?: number
+  // meshio++ 21 (validateMeshioOpSpec refuses a filterPoints with no enabled step and a subsamplePoints without `count`)
+  statisticalK?: number; stdRatio?: number; radius?: number; minNeighbors?: number; voxelSize?: number; voxelMode?: 'nearest' | 'average'
+  minDistance?: number; count?: number; seed?: number; start?: number; bounds?: number[]; maxCells?: number; recordIds?: boolean
+  normalIterations?: number; vertexIterations?: number; sigmaSpatial?: number; sigmaNormal?: number; guardFoldover?: boolean
 }
 ```
 

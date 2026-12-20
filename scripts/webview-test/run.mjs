@@ -1461,6 +1461,44 @@ test("mesh ops: the meshio++ 18.1 operations show their own rows and post valida
   await page.click("#meshing-ops-run");
   await sleep(150);
   assert((await requests()) === beforeAxis && /axis/i.test(await status()), "an all-zero axis is refused in the panel");
+
+  // meshio++ 21 scan cleanup: filterPoints refuses an empty step list, then posts its outlier k;
+  // subsamplePoints posts count/method/recordIds; denoiseSurface posts method and iterations.
+  await pick("filterPoints");
+  labels = await visibleLabels();
+  assert(labels.includes("Outlier k") && labels.includes("Voxel size") && !labels.includes("Points to keep"), `filterPoints shows its own rows (got ${JSON.stringify(labels)})`);
+  const beforeFilter = await requests();
+  await page.click("#meshing-ops-run");
+  await sleep(150);
+  assert((await requests()) === beforeFilter && /filtering does nothing/.test(await status()), "filterPoints with no step enabled is refused in the panel");
+  await setField("Outlier k", "4");
+  await page.click("#meshing-ops-run");
+  await page.waitForFunction((n) => (window.__sent ?? []).filter((m) => m.type === "meshioOpsRequest").length > n, beforeFilter);
+  spec = await lastOp();
+  assert(spec.op === "filterPoints" && spec.statisticalK === 4, `filterPoints posts its statistical k (got ${JSON.stringify(spec)})`);
+  await settle();
+
+  await pick("subsamplePoints");
+  labels = await visibleLabels();
+  assert(labels.includes("Points to keep") && labels.includes("Sampling") && !labels.includes("Outlier k"), `subsamplePoints shows its own rows (got ${JSON.stringify(labels)})`);
+  await setField("Points to keep", "12");
+  const beforeSubsample = await requests();
+  await page.click("#meshing-ops-run");
+  await page.waitForFunction((n) => (window.__sent ?? []).filter((m) => m.type === "meshioOpsRequest").length > n, beforeSubsample);
+  spec = await lastOp();
+  assert(spec.op === "subsamplePoints" && spec.count === 12 && spec.method === "farthest" && spec.recordIds === false, `subsamplePoints posts count, method and recordIds (got ${JSON.stringify(spec)})`);
+  await settle();
+
+  await pick("denoiseSurface");
+  labels = await visibleLabels();
+  assert(labels.includes("Denoise method") && labels.includes("Vertex iterations") && !labels.includes("Points to keep"), `denoiseSurface shows its own rows (got ${JSON.stringify(labels)})`);
+  await setField("Vertex iterations", "2");
+  const beforeDenoise = await requests();
+  await page.click("#meshing-ops-run");
+  await page.waitForFunction((n) => (window.__sent ?? []).filter((m) => m.type === "meshioOpsRequest").length > n, beforeDenoise);
+  spec = await lastOp();
+  assert(spec.op === "denoiseSurface" && spec.method === "bilateral" && spec.vertexIterations === 2 && spec.fixBoundary === true && spec.guardFoldover === true, `denoiseSurface posts method, iterations and guards (got ${JSON.stringify(spec)})`);
+  await settle();
 });
 
 /**

@@ -384,8 +384,8 @@ try {
   assert(capsText.length > 100, "resources/read cad-preview://capabilities returns JSON text");
 
   const tools = (await request("tools/list", {})).tools.map((t) => t.name);
-  assert(tools.length === 139, `tools/list exposes 139 tools (got ${tools.length}: ${tools.join(", ")})`);
-  for (const t of ["select_entities", "check_draft", "check_printability", "list_workspace_models", "check_interference_all", "check_pose_sweep", "recommended_mesh_size", "find_interfaces", "generate_bom", "frame_cut_list", "generate_hole_table", "find_small_features", "add_text", "render_ops_prefix", "check_tolerance", "inspect_meshio_fields", "pin_annotation", "import_svg", "save_mesh_preset", "list_frame_profiles", "list_mesh_presets", "apply_mesh_preset", "compare_mesh_refinement", "export_tessellated_stl", "estimate_mesh_budget", "analyze_passages", "measure_mesh_deviation", "save_sheet_template", "list_sheet_templates", "batch_export", "check_handoff_manifest", "generate_prep_report", "job_status", "job_cancel", "check_brep_health", "list_scad_parameters", "convert_scad", "list_layers", "set_layer", "assign_layer", "segment_mesh_surface", "fit_mesh_to_cad", "mesh_cad_surface", "check_mesh_conformity", "find_mesh_intersections", "measure_mesh_thickness", "select_mesh_region", "analyze_surface_geometry", "mesh_adjacency", "register_meshes", "measure_mesh", "analyze_deviation", "register_landmarks", "find_symmetry_plane", "auto_align_scan", "mesh_sections", "mesh_silhouette", "fit_mesh_curves", "clip_mesh", "offset_mesh_surface", "flip_mesh_normals", "remove_mesh_islands", "constrain_primitives", "write_step_elements", "profile_to_solid", "fit_cad_iterate", "project_to_cad", "grow_prism_layers", "iga_sample", "iga_refine", "iga_evaluate", "check_mesh_quality", "set_configuration", "naca_section", "wing_from_sections", "create_wake_region", "inspect_step_pmi", "extract_flow_volume", "check_curvature", "unfold_sheet_metal", "find_symmetry", "cut_to_symmetry_half", "solve_sketch", "sketch_dimension", "set_named_pose", "delete_named_pose", "set_joint", "delete_joint", "trim_extend_sketch", "rebuild_brep_from_surface", "show_preview"]) {
+  assert(tools.length === 140, `tools/list exposes 140 tools (got ${tools.length}: ${tools.join(", ")})`);
+  for (const t of ["select_entities", "check_draft", "check_printability", "list_workspace_models", "check_interference_all", "check_pose_sweep", "recommended_mesh_size", "find_interfaces", "generate_bom", "frame_cut_list", "generate_hole_table", "find_small_features", "add_text", "render_ops_prefix", "check_tolerance", "inspect_meshio_fields", "pin_annotation", "import_svg", "import_dxf", "save_mesh_preset", "list_frame_profiles", "list_mesh_presets", "apply_mesh_preset", "compare_mesh_refinement", "export_tessellated_stl", "estimate_mesh_budget", "analyze_passages", "measure_mesh_deviation", "save_sheet_template", "list_sheet_templates", "batch_export", "check_handoff_manifest", "generate_prep_report", "job_status", "job_cancel", "check_brep_health", "list_scad_parameters", "convert_scad", "list_layers", "set_layer", "assign_layer", "segment_mesh_surface", "fit_mesh_to_cad", "mesh_cad_surface", "check_mesh_conformity", "find_mesh_intersections", "measure_mesh_thickness", "select_mesh_region", "analyze_surface_geometry", "mesh_adjacency", "register_meshes", "measure_mesh", "analyze_deviation", "register_landmarks", "find_symmetry_plane", "auto_align_scan", "mesh_sections", "mesh_silhouette", "fit_mesh_curves", "clip_mesh", "offset_mesh_surface", "flip_mesh_normals", "remove_mesh_islands", "constrain_primitives", "write_step_elements", "profile_to_solid", "fit_cad_iterate", "project_to_cad", "grow_prism_layers", "iga_sample", "iga_refine", "iga_evaluate", "check_mesh_quality", "set_configuration", "naca_section", "wing_from_sections", "create_wake_region", "inspect_step_pmi", "extract_flow_volume", "check_curvature", "unfold_sheet_metal", "find_symmetry", "cut_to_symmetry_half", "solve_sketch", "sketch_dimension", "set_named_pose", "delete_named_pose", "set_joint", "delete_joint", "trim_extend_sketch", "rebuild_brep_from_surface", "show_preview"]) {
     assert(tools.includes(t), `tools/list exposes ${t}`);
   }
 
@@ -513,27 +513,33 @@ try {
       `mixed.csg surfaces the hull-skip and faceted-sphere warnings (got ${JSON.stringify(mixed.warnings)})`
     );
     // extrude.csg (the .csg node-coverage extension): linear_extrude of a polygon, a
-    // centered square and a faceted circle, plus rotate_extrude full and
-    // half — each placed disjointly — with twist=/paths= refusals. Volumes
-    // are analytic: 300 + 128 + 96*pi + 48*pi + 135 = ~1015.3893, asserted
-    // ±0.5 (absolute, the bracket precedent) rather than relatively: the
-    // translated revolve solids read ~4e-5 low (the gp_GTrsf copy all
-    // transforms go through converts analytic curved faces to BSplines —
-    // pre-existing importer machinery, measured live, not a defect).
+    // centered square and a faceted circle, rotate_extrude full and half, plus a
+    // twisted linear_extrude (twist=30, slices=10) and a polygon(paths=) washer —
+    // each placed disjointly. Volumes are analytic: 300 + 128 + 96*pi + 48*pi + 135
+    // + 305.7944 + 320 = ~1641.1837, asserted ±0.5 (absolute, the bracket
+    // precedent) rather than relatively: the translated revolve solids read ~4e-5
+    // low (the gp_GTrsf copy all transforms go through converts analytic curved
+    // faces to BSplines — pre-existing importer machinery, measured live, not a
+    // defect).
     const extrudeCsg = path.join(dir, "extrude.csg");
     fs.copyFileSync(path.join(ROOT, "examples", "OpenSCAD", "extrude.csg"), extrudeCsg);
     const extruded = await call("load_model", { path: extrudeCsg });
-    assert(extruded.solids.length === 5, `extrude.csg builds all 5 extrusion solids (got ${extruded.solids.length})`);
+    assert(extruded.solids.length === 7, `extrude.csg builds all 7 extrusion solids (got ${extruded.solids.length})`);
     assert(
-      extruded.warnings.some((w) => /twist=30.*later phase/.test(w)) &&
-        extruded.warnings.some((w) => /paths=.*later phase/.test(w)) &&
-        extruded.warnings.some((w) => /faceted in OpenSCAD/.test(w)),
-      `extrude.csg surfaces the twist/paths/faceted-circle warnings (got ${JSON.stringify(extruded.warnings)})`
+      extruded.warnings.some((w) => /faceted in OpenSCAD/.test(w)) &&
+        !extruded.warnings.some((w) => /twist|paths/i.test(w)),
+      `extrude.csg surfaces only the faceted-circle warning (got ${JSON.stringify(extruded.warnings)})`
     );
     const extrudeMass = await call("get_mass_properties", { path: extrudeCsg });
     assert(
-      extrudeMass.supported === true && Math.abs(extrudeMass.volume - 1015.3893) < 0.5,
-      `extrude.csg mass matches the analytic 300+128+96pi+48pi+135 total (got ${extrudeMass.volume})`
+      extrudeMass.supported === true && Math.abs(extrudeMass.volume - 1641.1837) < 0.5,
+      `extrude.csg mass matches the analytic 300+128+96pi+48pi+135+305.7944+320 total (got ${extrudeMass.volume})`
+    );
+    const twistMass = await call("get_mass_properties", { path: extrudeCsg, entityId: "solid-5" });
+    const washerMass = await call("get_mass_properties", { path: extrudeCsg, entityId: "solid-6" });
+    assert(
+      Math.abs(twistMass.volume - 305.7944) < 0.01 && Math.abs(washerMass.volume - 320) < 0.01,
+      `extrude.csg twisted and holed solids match OpenSCAD volumes (twist ${twistMass.volume}, washer ${washerMass.volume})`
     );
   }
 
@@ -5027,8 +5033,8 @@ try {
   );
   const xcafBrepOut = path.join(dir, "xcaf-write-test.brep");
   await call("export_brep", { path: xcafModel, targetFormat: "brep", outputPath: xcafBrepOut });
-  await call("set_part", { path: xcafBrepOut, name: "BullBody", volumes: ["solid-0"] });
-  await call("set_part", { path: xcafBrepOut, name: "TinyBox", volumes: ["solid-1"] });
+  await call("set_part", { path: xcafBrepOut, name: "BullBody", color: "#ff0000", volumes: ["solid-0"] });
+  await call("set_part", { path: xcafBrepOut, name: "TinyBox", color: "#0000ff", volumes: ["solid-1"] });
   const xcafStepOut = path.join(dir, "out-xcaf.step");
   const xcafExport = await call("export_brep", { path: xcafBrepOut, targetFormat: "step", outputPath: xcafStepOut });
   assert(xcafExport.warnings.length === 0 && fs.statSync(xcafStepOut).size > 0, "export_brep with named parts writes a non-empty STEP file, no warnings");
@@ -5036,6 +5042,15 @@ try {
   assert(
     xcafStepText.includes("BullBody") && xcafStepText.includes("TinyBox"),
     "the exported STEP file's own PRODUCT entities carry the part names, not generic placeholders"
+  );
+  // Per-Part colours ride the same XCAF path: red for BullBody, blue for TinyBox.
+  // OCCT emits pure colours as DRAUGHTING_PRE_DEFINED_COLOUR('red'/'blue') and
+  // arbitrary ones as COLOUR_RGB(...); accept either representation, one per Part.
+  const styledItems = (xcafStepText.match(/STYLED_ITEM/g) ?? []).length;
+  const colourEntries = [...xcafStepText.matchAll(/COLOUR_RGB\([^)]*\)|DRAUGHTING_PRE_DEFINED_COLOUR\([^)]*\)/g)].map((m) => m[0]);
+  assert(
+    styledItems >= 2 && colourEntries.some((c) => /red/i.test(c)) && colourEntries.some((c) => /blue/i.test(c)),
+    `the named-parts STEP carries both Part colours (styles x${styledItems}, colours ${JSON.stringify(colourEntries)})`
   );
   // The file must actually CONTAIN the geometry. An earlier version of this
   // writer drove OCCT's multi-file mode (`Transfer_1(..., "")`), which wrote a
@@ -5303,6 +5318,28 @@ try {
     const html = previewRead.contents?.[0]?.text ?? "";
     assert(previewRead.contents?.[0]?.mimeType === "text/html" && html.includes('id="preview-data"') && html.includes("drawElements"), `resources/read returns the self-contained HTML page (${html.length} chars, mime ${previewRead.contents?.[0]?.mimeType})`);
     assert(!/https?:\/\//.test(html), "the preview page makes no network requests");
+
+    // Mesh sources preview their own triangles too: a native STL and a meshio-only VTK
+    // (converted to its STL boundary) both produce the same self-contained page, with no
+    // B-rep tessellation block.
+    for (const [label, meshPath, expectedTriangles] of [
+      ["STL", path.join(ROOT, "examples", "STL", "cube.stl"), 12],
+      ["VTK (meshio boundary)", path.join(ROOT, "examples", "VTK", "cube.vtk"), null],
+    ]) {
+      const meshPreviewRaw = await request("tools/call", { name: "show_preview", arguments: { path: meshPath } });
+      assert(!meshPreviewRaw.isError, `show_preview succeeds on the ${label} source (got ${JSON.stringify(meshPreviewRaw.content?.[0]?.text ?? meshPreviewRaw).slice(0, 160)})`);
+      const meshPreview = JSON.parse(meshPreviewRaw.content?.[0]?.text ?? "{}");
+      assert(
+        meshPreview.supported === true && meshPreview.mode === "resource" && typeof meshPreview.resourceUri === "string" &&
+          meshPreview.tessellation === undefined && meshPreview._mcpMeta === undefined &&
+          (expectedTriangles === null ? meshPreview.triangleCount > 0 : meshPreview.triangleCount === expectedTriangles),
+        `show_preview renders the ${label} source's own triangles as a resource page (got ${JSON.stringify({ supported: meshPreview.supported, mode: meshPreview.mode, tris: meshPreview.triangleCount, tess: meshPreview.tessellation })})`
+      );
+      assert(meshPreviewRaw._meta?.["ui/resourceUri"] === meshPreview.resourceUri, `the ${label} preview links its resourceUri in _meta`);
+      const meshRead = await request("resources/read", { uri: meshPreview.resourceUri });
+      const meshHtml = meshRead.contents?.[0]?.text ?? "";
+      assert(meshRead.contents?.[0]?.mimeType === "text/html" && meshHtml.includes('id="preview-data"') && !/https?:\/\//.test(meshHtml), `the ${label} preview page is self-contained HTML with no network requests`);
+    }
   }
 
   // Tier 0 Phase 1 — the `bakedThrough` watermark end to end through the real
@@ -6809,6 +6846,35 @@ try {
       await call("export_drawing_sheet", { path: holeSheetModel, outputPath: holeDxfOut, format: "dxf", holeCallouts: true });
       const holeDxf = fs.readFileSync(holeDxfOut, "utf8");
       assert(holeDxf.includes("\nCENTER\n") && holeDxf.includes("4x %%c1 THRU"), "DXF puts the marks and callout on the CENTER layer");
+
+      // Counterbored + countersunk holes get compound callouts with the wider mouth,
+      // its depth and the stem bore — live recognition from concave cylinders/cone.
+      const cbModel = path.join(dir, "sheet-cbore.stp");
+      fs.copyFileSync(path.join(ROOT, "examples", "STP", "block.stp"), cbModel);
+      const cbOps = await call("apply_edit_ops", {
+        path: cbModel,
+        ops: [
+          { op: "addCounterboreHole", targets: ["solid-0"], position: [-0.7, -0.8, 2.5], axis: [0, 0, -1], radius: 0.35, depth: 6, cbRadius: 0.55, cbDepth: 1.5 },
+          { op: "addCountersinkHole", targets: ["solid-0"], position: [0.7, 0.8, 2.5], axis: [0, 0, -1], radius: 0.35, depth: 6, csRadius: 0.6, csAngleDeg: 90 },
+        ],
+      });
+      assert(cbOps.applied === 2, `counterbore/countersink fixture applies both ops (got ${cbOps.applied})`);
+      const cbSvgOut = path.join(dir, "sheet-cbore.svg");
+      const cbMarked = await call("export_drawing_sheet", { path: cbModel, outputPath: cbSvgOut, holeCallouts: true });
+      const cbByView = Object.fromEntries(cbMarked.views.map((v) => [v.name, v.holeMarkCount]));
+      const cbSvg = fs.readFileSync(cbSvgOut, "utf8");
+      assert(cbByView.front === 2 && cbByView.top === 0 && cbByView.right === 0, `compound holes mark only the axis view (got ${JSON.stringify(cbByView)})`);
+      assert(
+        cbSvg.includes("1× ⌴ Ø1.1 ↧1.5, Ø0.7 THRU") && cbSvg.includes("1× ⌵ Ø1.2 × 90° ↧0.25, Ø0.7 THRU"),
+        `compound hole callouts carry mouth diameter/depth and stem bore (got ${(cbSvg.match(/1× [^<]*/g) ?? []).join(" | ")})`
+      );
+      const cbDxfOut = path.join(dir, "sheet-cbore.dxf");
+      await call("export_drawing_sheet", { path: cbModel, outputPath: cbDxfOut, format: "dxf", holeCallouts: true });
+      const cbDxf = fs.readFileSync(cbDxfOut, "utf8");
+      assert(
+        cbDxf.includes("CBORE %%c1.1 DEEP 1.5, %%c0.7 THRU") && cbDxf.includes("CSK %%c1.2 x 90 DEG DEEP 0.25, %%c0.7 THRU"),
+        "DXF writes the counterbore/countersink callouts with ASCII-safe symbols on CENTER"
+      );
       // The four bores are fitted back to true circles (not 4 N-gons) in a plain
       // silhouette/technical DXF; arcTolerance-free default, radius 0.5 within 1 %.
       const arcDxfOut = path.join(dir, "sheet-holes-arcs.dxf");
@@ -8691,6 +8757,44 @@ try {
     ops: [{ op: "flipNormals" }, { op: "offsetSurface", distance: 0.5 }, { op: "clip", origin: [0, 0, 0.5], normal: [0, 0, 1] }, { op: "thicken", distance: 0.1 }],
   });
   assert(m200Ops.steps.length === 4 && m200Ops.steps.every((st) => st.applied === true), `transform_mesh runs flipNormals, offsetSurface, clip and thicken (got ${JSON.stringify(m200Ops.steps)})`);
+  // meshio++ 21 scan cleanup through the same transform_mesh executor: denoiseSurface moves the
+  // 8 cube vertices; filterPoints turns the surface into a point cloud (warned, cells dropped);
+  // subsamplePoints keeps the requested farthest-spread subset and records original ids.
+  const m21Denoise = await call("transform_mesh", {
+    path: m181Vtk, outputPath: path.join(dir, "m2100-denoise.vtu"),
+    ops: [{ op: "denoiseSurface", method: "bilateral", vertexIterations: 1 }],
+  });
+  assert(
+    m21Denoise.steps.length === 1 && m21Denoise.steps[0].applied === true && /bilateral: moved 8 node\(s\)/.test(m21Denoise.steps[0].detail),
+    `transform_mesh runs denoiseSurface on the cube (got ${JSON.stringify(m21Denoise.steps)})`
+  );
+  const m21Filter = await call("transform_mesh", {
+    path: m181Vtk, outputPath: path.join(dir, "m2100-filter.vtu"),
+    ops: [{ op: "filterPoints", voxelSize: 1 }],
+  });
+  assert(
+    m21Filter.steps.length === 1 && m21Filter.steps[0].applied === true && /point cloud: removed 0 point\(s\).*kept 8/.test(m21Filter.steps[0].detail) &&
+      m21Filter.warnings.some((w) => /filterPoints: 12 cell\(s\) dropped: the result is a point cloud/.test(w)),
+    `transform_mesh filterPoints keeps all 8 voxel-distinct cube points and warns that cells were dropped (got ${JSON.stringify({ steps: m21Filter.steps, warnings: m21Filter.warnings })})`
+  );
+  const m21Subsample = await call("transform_mesh", {
+    path: m181Vtk, outputPath: path.join(dir, "m2100-subsample.vtu"),
+    ops: [{ op: "subsamplePoints", count: 8, method: "farthest", recordIds: true }],
+  });
+  assert(
+    m21Subsample.steps.length === 1 && m21Subsample.steps[0].applied === true &&
+      /kept 8 point\(s\) \(farthest\), original ids in point data "budget:original_point_id"/.test(m21Subsample.steps[0].detail),
+    `transform_mesh subsamplePoints keeps 8 farthest points and records original ids (got ${JSON.stringify(m21Subsample.steps)})`
+  );
+  // A step that cannot run is reported and skipped, never silent.
+  const m21Bad = await call("transform_mesh", {
+    path: m181Vtk, outputPath: path.join(dir, "m2100-bad.vtu"),
+    ops: [{ op: "subsamplePoints", count: 99, method: "farthest" }],
+  });
+  assert(
+    m21Bad.steps[0].applied === false && /count is 99 but only 8 points are available/.test(m21Bad.steps[0].detail),
+    `transform_mesh reports an impossible subsample count instead of silently returning fewer points (got ${JSON.stringify(m21Bad.steps)})`
+  );
 
   const ocmHexMsh = path.join(dir, "octreemesh-block-hex.msh");
   await call("export_mesh", { path: octreeBlock, format: "msh", outputPath: ocmHexMsh, options: { ...ocmOpts, octreeMeshOutput: "hex" } });
@@ -9819,6 +9923,70 @@ try {
     assert(meshRefused.supported === false, `import_svg refuses a mesh-format source (got ${JSON.stringify(meshRefused)})`);
   }
 
+  // --- Headless DXF import: import_dxf mirrors File ▸ Import DXF… ----------
+  {
+    const dxfModel = path.join(dir, "dxf-import.brep");
+    const dxfPath = path.join(dir, "profile.dxf");
+    const resetDxf = () => {
+      fs.copyFileSync(path.join(ROOT, "examples", "BREP", "blank.brep"), dxfModel);
+      fs.rmSync(`${dxfModel}.edits.json`, { force: true });
+    };
+    fs.writeFileSync(
+      dxfPath,
+      [
+        "0", "SECTION", "2", "ENTITIES",
+        "0", "LINE", "10", "0", "20", "0", "11", "10", "21", "0",
+        "0", "CIRCLE", "10", "2", "20", "3", "40", "5",
+        "0", "ARC", "10", "0", "20", "0", "40", "5", "50", "0", "51", "90",
+        "0", "LWPOLYLINE", "70", "1", "10", "20", "20", "0", "10", "30", "20", "0", "10", "30", "20", "10", "10", "20", "20", "10",
+        "0", "ENDSEC", "0", "EOF",
+      ].join("\n"),
+      "utf8"
+    );
+    resetDxf();
+    const dryDxf = await callWithCleanRetry("import_dxf", { path: dxfModel, dxfPath, dryRun: true }, resetDxf);
+    assert(
+      dryDxf.supported === true && dryDxf.entities === 4 && dryDxf.dryRun === true &&
+        dryDxf.counts.lines === 1 && dryDxf.counts.polylines === 1 && dryDxf.counts.circles === 1 && dryDxf.counts.arcs === 1,
+      `import_dxf dryRun parses the 4-entity DXF and predicts per-kind counts (got ${JSON.stringify(dryDxf)})`
+    );
+    assert(!fs.existsSync(`${dxfModel}.edits.json`), "import_dxf dryRun persists no sidecar");
+    const importedDxf = await callWithCleanRetry("import_dxf", { path: dxfModel, dxfPath }, resetDxf);
+    assert(importedDxf.supported === true && importedDxf.entities === 4 && importedDxf.warnings.length === 0, `import_dxf imports all 4 entities with no warnings (got ${JSON.stringify(importedDxf)})`);
+    const dxfEdits = JSON.parse(fs.readFileSync(`${dxfModel}.edits.json`, "utf8"));
+    assert(
+      dxfEdits.ops.map((o) => o.op).join(",") === "addLine,addCircleProfile,addArc,addPolyline" &&
+        dxfEdits.ops[3].closed === true,
+      `import_dxf persists one op per entity in order, with the closed LWPOLYLINE flagged closed (got ${JSON.stringify(dxfEdits.ops.map((o) => o.op))})`
+    );
+    const dxfMesh = await call("import_dxf", { path: path.join(ROOT, "examples", "STL", "cube.stl"), dxfPath });
+    assert(dxfMesh.supported === false, "import_dxf refuses a mesh-format source with supported:false");
+    // BLOCKS + INSERT: a unit block line inserted at (5,5), scale 2, 90° -> (5,5)->(5,7).
+    const blockDxfPath = path.join(dir, "block.dxf");
+    fs.writeFileSync(
+      blockDxfPath,
+      [
+        "0", "SECTION", "2", "BLOCKS",
+        "0", "BLOCK", "2", "B", "10", "0", "20", "0", "70", "0",
+        "0", "LINE", "10", "0", "20", "0", "11", "1", "21", "0",
+        "0", "ENDBLK", "0", "ENDSEC",
+        "0", "SECTION", "2", "ENTITIES",
+        "0", "INSERT", "2", "B", "10", "5", "20", "5", "41", "2", "42", "2", "50", "90",
+        "0", "ENDSEC", "0", "EOF",
+      ].join("\n"),
+      "utf8"
+    );
+    resetDxf();
+    const importedBlockDxf = await callWithCleanRetry("import_dxf", { path: dxfModel, dxfPath: blockDxfPath }, resetDxf);
+    assert(importedBlockDxf.supported === true && importedBlockDxf.entities === 1 && importedBlockDxf.warnings.length === 0, `import_dxf expands a block INSERT cleanly (got ${JSON.stringify(importedBlockDxf)})`);
+    const blockOp = JSON.parse(fs.readFileSync(`${dxfModel}.edits.json`, "utf8")).ops[0];
+    assert(
+      blockOp.op === "addLine" && Math.abs(blockOp.start[0] - 5) < 1e-9 && Math.abs(blockOp.start[1] - 5) < 1e-9 &&
+        Math.abs(blockOp.end[0] - 5) < 1e-9 && Math.abs(blockOp.end[1] - 7) < 1e-9,
+      `import_dxf applies the INSERT base/scale/rotation to block geometry (got ${JSON.stringify(blockOp)})`
+    );
+  }
+
   // --- NACA four-digit sections and lofted wings (roadmap 2.4) ------------
   //
   // Fresh copies of blank.brep (the empty compound New Blank Model writes),
@@ -9965,6 +10133,30 @@ try {
     await callWithCleanRetry("apply_edit_ops", { path: layeredModel, ops: [{ op: "addBox", center: [100, 0, 0], size: [1, 1, 1] }] }, resetLayered);
     await call("load_model", { path: layeredModel });
     assert(((await call("get_state", { path: layeredModel })).parts ?? []).length === 0, "an edited document creates no layer Parts");
+
+    // examples/STP/placed-assembly.stp is authored by
+    // scripts/probe/examples/occt-placed-assembly.ts: a nested assembly where
+    // Steel/Structure box A is placed x=30 inside a subassembly shifted z=100,
+    // and Aluminium/Panels box B sits at the origin. The placed component's
+    // Parts correlate at its real position (placement-aware traversal).
+    const placedModel = path.join(dir, "placed.stp");
+    const resetPlaced = () => {
+      fs.copyFileSync(path.join(ROOT, "examples", "STP", "placed-assembly.stp"), placedModel);
+      for (const ext of [".edits.json", ".parts.json", ".mesh.json"]) fs.rmSync(`${placedModel}${ext}`, { force: true });
+    };
+    resetPlaced();
+    const loadedPlaced = await callWithCleanRetry("load_model", { path: placedModel }, resetPlaced);
+    assert((loadedPlaced.warnings ?? []).some((w) => /Created 2 Part\(s\) from STEP layers\/materials/.test(w)), `placed assembly load reports the created Parts (got ${JSON.stringify(loadedPlaced.warnings)})`);
+    const placedParts = (await call("get_state", { path: placedModel })).parts ?? [];
+    const placedStructure = placedParts.find((p) => p.name === "Structure");
+    const placedPanels = placedParts.find((p) => p.name === "Panels");
+    assert(
+      placedParts.length === 2 && placedStructure?.volumes?.join(",") === "solid-0" && Math.abs(placedStructure.density - 7.85) < 1e-9 &&
+        placedPanels?.volumes?.join(",") === "solid-1" && Math.abs(placedPanels.density - 2.7) < 1e-9,
+      `placed assembly creates Structure(solid-0, 7.85) and Panels(solid-1, 2.7) (got ${JSON.stringify(placedParts.map((p) => ({ n: p.name, v: p.volumes, d: p.density })))})`
+    );
+    const placedA = await call("get_mass_properties", { path: placedModel, entityId: "solid-0" });
+    assert(Math.abs(placedA.volume - 6000) < 1e-3, `placed Assembly solid-0 has volume 6000 (got ${placedA.volume})`);
   }
 
   // --- STEP PMI facts (roadmap "Read PMI, layers, materials and colours
@@ -12016,6 +12208,51 @@ try {
     const ep = ellipseOpsOut[1].position;
     assert(Math.abs(ep[0] - 4) < 1e-5 && Math.abs((ep[0] / 10) ** 2 + (ep[1] / 5) ** 2 - 1) < 1e-5, `pointOnEllipse lands the point on the ellipse at x=4 (got ${JSON.stringify(ep)})`);
     assert(Math.abs(ellipseOpsOut[0].radiusX - 10) < 1e-5 && Math.abs(ellipseOpsOut[0].radiusY - 5) < 1e-5, `ellipse arc keeps its solved radii (got ${JSON.stringify({ rx: ellipseOpsOut[0].radiusX, ry: ellipseOpsOut[0].radiusY })})`);
+
+    // Phase 2 further constraints: pointLineDistance, symmetric about a line,
+    // and diameter on both a circle profile and an arc; sketch_dimension adds
+    // the diameter and pointLineDistance kinds.
+    const sketchExtra = path.join(dir, "sketchExtra.stp");
+    fs.writeFileSync(sketchExtra, sketchOriginal);
+    const extraOps = [
+      { op: "addLine", start: [0, 0, 0], end: [10, 0, 0] },
+      { op: "addPoint", position: [5, 1, 0] },
+      { op: "addPoint", position: [3, 2, 0] },
+      { op: "addCircleProfile", center: [2, 3, 0], normal: [0, 0, 1], radius: 5 },
+      { op: "addArc", center: [1, 2, 0], normal: [0, 0, 1], radius: 3, startAngleDeg: 0, endAngleDeg: 120 },
+      { op: "addPoint", position: [1, 1, 0] },
+    ];
+    const extraCons = [
+      { kind: "fixed", at: { op: 0, at: "start" } },
+      { kind: "fixed", at: { op: 0, at: "end" } },
+      { kind: "fixed", at: { op: 2, at: "position" } },
+      { kind: "fixed", at: { op: 3, at: "center" } },
+      { kind: "fixed", at: { op: 4, at: "center" } },
+      { kind: "pointLineDistance", point: { op: 1, at: "position" }, line: { op: 0 }, value: 4 },
+      { kind: "symmetric", a: { op: 2, at: "position" }, b: { op: 5, at: "position" }, line: { op: 0 } },
+      { kind: "diameter", entity: { op: 3 }, value: 12 },
+      { kind: "diameter", entity: { op: 4 }, value: 10 },
+    ];
+    await callWithCleanRetry("apply_edit_ops", { path: sketchExtra, ops: extraOps, sketchConstraints: extraCons }, () => resetSketchFile(sketchExtra));
+    const extraSolved = await call("solve_sketch", { path: sketchExtra });
+    assert(extraSolved.supported === true && extraSolved.applied === true && extraSolved.report.conflicts.length === 0 && extraSolved.skipped.length === 0, `pointLineDistance/symmetric/diameter constraints solve cleanly (got ${JSON.stringify(extraSolved).slice(0, 260)})`);
+    const extraOut = JSON.parse(fs.readFileSync(`${sketchExtra}.edits.json`, "utf8")).ops;
+    assert(Math.abs(extraOut[1].position[1] - 4) < 1e-5, `pointLineDistance moves the point to y=4 (got ${JSON.stringify(extraOut[1].position)})`);
+    assert(Math.abs(extraOut[5].position[0] - 3) < 1e-5 && Math.abs(extraOut[5].position[1] + 2) < 1e-5, `symmetric mirrors [3,2] about y=0 to [3,-2] (got ${JSON.stringify(extraOut[5].position)})`);
+    assert(Math.abs(extraOut[3].radius - 6) < 1e-5 && Math.abs(extraOut[4].radius - 5) < 1e-5, `diameter 12/10 solves circle radius 6 and arc radius 5 (got ${JSON.stringify({ cr: extraOut[3].radius, ar: extraOut[4].radius })})`);
+    assert(Buffer.compare(fs.readFileSync(sketchExtra), sketchOriginal) === 0, "sketch extra constraints: CAD source byte-identical");
+
+    const sketchDia = path.join(dir, "sketchDia.stp");
+    fs.writeFileSync(sketchDia, sketchOriginal);
+    await callWithCleanRetry("apply_edit_ops", {
+      path: sketchDia,
+      ops: [{ op: "addCircleProfile", center: [0, 0, 0], normal: [0, 0, 1], radius: 5 }],
+      sketchConstraints: [{ kind: "fixed", at: { op: 0, at: "center" } }],
+    }, () => resetSketchFile(sketchDia));
+    const diaRes = await call("sketch_dimension", { path: sketchDia, kind: "diameter", entity: { op: 0 }, value: 14, variable: "DIA" });
+    assert(diaRes.supported === true && diaRes.applied === true && diaRes.variable?.name === "DIA" && diaRes.variable?.value === 14, `sketch_dimension diameter creates DIA=14 and solves (got ${JSON.stringify(diaRes).slice(0, 220)})`);
+    const diaSidecar = JSON.parse(fs.readFileSync(`${sketchDia}.edits.json`, "utf8"));
+    assert(diaSidecar.sketchConstraints?.at(-1)?.kind === "diameter" && diaSidecar.sketchConstraints?.at(-1)?.expr === "DIA" && Math.abs(diaSidecar.ops[0].radius - 7) < 1e-5, `sketch_dimension diameter persists expr DIA and circle radius 7 (got ${JSON.stringify({ c: diaSidecar.sketchConstraints?.at(-1), r: diaSidecar.ops[0].radius })})`);
   }
 
   // Narrow-region passage sizing (physics-calibrated size presets, remainder):
