@@ -384,8 +384,8 @@ try {
   assert(capsText.length > 100, "resources/read cad-preview://capabilities returns JSON text");
 
   const tools = (await request("tools/list", {})).tools.map((t) => t.name);
-  assert(tools.length === 140, `tools/list exposes 140 tools (got ${tools.length}: ${tools.join(", ")})`);
-  for (const t of ["select_entities", "check_draft", "check_printability", "list_workspace_models", "check_interference_all", "check_pose_sweep", "recommended_mesh_size", "find_interfaces", "generate_bom", "frame_cut_list", "generate_hole_table", "find_small_features", "add_text", "render_ops_prefix", "check_tolerance", "inspect_meshio_fields", "pin_annotation", "import_svg", "import_dxf", "save_mesh_preset", "list_frame_profiles", "list_mesh_presets", "apply_mesh_preset", "compare_mesh_refinement", "export_tessellated_stl", "estimate_mesh_budget", "analyze_passages", "measure_mesh_deviation", "save_sheet_template", "list_sheet_templates", "batch_export", "check_handoff_manifest", "generate_prep_report", "job_status", "job_cancel", "check_brep_health", "list_scad_parameters", "convert_scad", "list_layers", "set_layer", "assign_layer", "segment_mesh_surface", "fit_mesh_to_cad", "mesh_cad_surface", "check_mesh_conformity", "find_mesh_intersections", "measure_mesh_thickness", "select_mesh_region", "analyze_surface_geometry", "mesh_adjacency", "register_meshes", "measure_mesh", "analyze_deviation", "register_landmarks", "find_symmetry_plane", "auto_align_scan", "mesh_sections", "mesh_silhouette", "fit_mesh_curves", "clip_mesh", "offset_mesh_surface", "flip_mesh_normals", "remove_mesh_islands", "constrain_primitives", "write_step_elements", "profile_to_solid", "fit_cad_iterate", "project_to_cad", "grow_prism_layers", "iga_sample", "iga_refine", "iga_evaluate", "check_mesh_quality", "set_configuration", "naca_section", "wing_from_sections", "create_wake_region", "inspect_step_pmi", "extract_flow_volume", "check_curvature", "unfold_sheet_metal", "find_symmetry", "cut_to_symmetry_half", "solve_sketch", "sketch_dimension", "set_named_pose", "delete_named_pose", "set_joint", "delete_joint", "trim_extend_sketch", "rebuild_brep_from_surface", "show_preview"]) {
+  assert(tools.length === 141, `tools/list exposes 141 tools (got ${tools.length}: ${tools.join(", ")})`);
+  for (const t of ["select_entities", "check_draft", "check_printability", "list_workspace_models", "check_interference_all", "check_pose_sweep", "recommended_mesh_size", "find_interfaces", "generate_bom", "frame_cut_list", "generate_hole_table", "find_small_features", "add_text", "render_ops_prefix", "check_tolerance", "inspect_meshio_fields", "pin_annotation", "import_svg", "import_dxf", "save_mesh_preset", "list_frame_profiles", "list_mesh_presets", "apply_mesh_preset", "compare_mesh_refinement", "export_tessellated_stl", "estimate_mesh_budget", "analyze_passages", "measure_mesh_deviation", "save_sheet_template", "list_sheet_templates", "batch_export", "check_handoff_manifest", "generate_prep_report", "job_status", "job_cancel", "check_brep_health", "list_scad_parameters", "convert_scad", "list_layers", "set_layer", "assign_layer", "segment_mesh_surface", "fit_mesh_to_cad", "mesh_cad_surface", "check_mesh_conformity", "find_mesh_intersections", "measure_mesh_thickness", "select_mesh_region", "analyze_surface_geometry", "mesh_adjacency", "register_meshes", "measure_mesh", "analyze_deviation", "register_landmarks", "find_symmetry_plane", "auto_align_scan", "mesh_sections", "mesh_silhouette", "fit_mesh_curves", "clip_mesh", "offset_mesh_surface", "flip_mesh_normals", "remove_mesh_islands", "shrinkwrap_mesh", "constrain_primitives", "write_step_elements", "profile_to_solid", "fit_cad_iterate", "project_to_cad", "grow_prism_layers", "iga_sample", "iga_refine", "iga_evaluate", "check_mesh_quality", "set_configuration", "naca_section", "wing_from_sections", "create_wake_region", "inspect_step_pmi", "extract_flow_volume", "check_curvature", "unfold_sheet_metal", "find_symmetry", "cut_to_symmetry_half", "solve_sketch", "sketch_dimension", "set_named_pose", "delete_named_pose", "set_joint", "delete_joint", "trim_extend_sketch", "rebuild_brep_from_surface", "show_preview"]) {
     assert(tools.includes(t), `tools/list exposes ${t}`);
   }
 
@@ -3131,7 +3131,7 @@ try {
   const vtkInspect = await call("inspect", { path: vtkCube, entityId: "whole-model" });
   assert(vtkInspect.supported === false, "inspect stays unsupported for a meshio-only source");
   const vtkHealth = await call("check_mesh_health", { path: vtkCube });
-  assert(vtkHealth.supported === false, "check_mesh_health stays unsupported for a meshio-only source");
+  assert(vtkHealth.supported === true && /boundary surface \(surface-derived/.test(vtkHealth.warnings.join(" ")), `check_mesh_health reads the VTK boundary surface (got ${JSON.stringify(vtkHealth).slice(0, 240)})`);
 
   // An open surface must report area/bbox but withhold volume.
   const openVtk = path.join(dir, "open-surface.vtk");
@@ -3590,25 +3590,27 @@ try {
     );
   }
 
-  // meshio-only formats are now the only rejection path here.
-  const vtkHealthRejected = await call("check_mesh_health", { path: vtkForCompare });
+  // meshio-only formats resolve through their extracted boundary surface.
+  const vtkHealthBoundary = await call("check_mesh_health", { path: vtkCube });
   assert(
-    vtkHealthRejected.supported === false && /no host-side triangle-soup parser/i.test(vtkHealthRejected.warnings?.[0] ?? ""),
-    `check_mesh_health rejects a meshio-only source with a clear message, not a crash (got: ${JSON.stringify(vtkHealthRejected)})`
+    vtkHealthBoundary.supported === true && Array.isArray(vtkHealthBoundary.components) && /boundary surface \(surface-derived/.test(vtkHealthBoundary.warnings.join(" ")),
+    `check_mesh_health reads a meshio-only source through its boundary surface (got: ${JSON.stringify(vtkHealthBoundary).slice(0, 300)})`
   );
 
   // 3MF: display route in the viewer, but host-readable via meshio++ since
-  // 21.0 (probe 4.17) — meshing/compare/mass convert through the meshio
-  // boundary with declared-unit scaling; health/promote still refuse by name.
+  // 21.0 (probe 4.17) — meshing/compare/mass/measure, drawings, printability,
+  // draft, health/promote/repair and software snapshots read its boundary
+  // surface with declared-unit scaling; save_model still refuses it.
   {
     const threeMf = path.join(ROOT, "examples", "3MF", "cube.3mf");
     const health3mf = await call("check_mesh_health", { path: threeMf });
     assert(
-      health3mf.supported === false && /3mf has no host-side triangle-soup parser/i.test(health3mf.warnings?.[0] ?? ""),
-      `check_mesh_health refuses a 3MF by name (got: ${JSON.stringify(health3mf)})`
+      health3mf.supported === true && Array.isArray(health3mf.components) && /boundary surface \(surface-derived/.test(health3mf.warnings.join(" ")),
+      `check_mesh_health reads a 3MF through its boundary surface (got: ${JSON.stringify(health3mf).slice(0, 260)})`
     );
-    const promote3mf = await callTolerant("promote_mesh_to_brep", { path: threeMf, outputPath: path.join(dir, "from-3mf.step") });
-    assert(/3mf has no host-side triangle-soup parser/i.test(promote3mf.error ?? ""), `promote_mesh_to_brep refuses a 3MF by name (got: ${JSON.stringify(promote3mf)})`);
+    const promote3mfPath = path.join(dir, "from-3mf.step");
+    const promote3mf = await call("promote_mesh_to_brep", { path: threeMf, outputPath: promote3mfPath });
+    assert(promote3mf.written === promote3mfPath && fs.existsSync(promote3mfPath) && /boundary surface \(surface-derived/.test(promote3mf.warnings.join(" ")), `promote_mesh_to_brep promotes a 3MF via its boundary surface (got: ${JSON.stringify(promote3mf).slice(0, 260)})`);
     const compare3mf = await call("compare_models", { pathA: threeMf, pathB: path.join(ROOT, "examples", "STL", "cube.stl") });
     assert(compare3mf.supported === true && compare3mf.sides?.A?.kind === "meshio", `compare_models reads a 3MF via its meshio++ boundary (got: ${JSON.stringify(compare3mf).slice(0, 240)})`);
     const compare3mfSelf = await call("compare_models", { pathA: threeMf, pathB: threeMf });
@@ -3877,13 +3879,11 @@ try {
     /already a B-rep source/i.test(promoteBrepSourceRejected.error ?? ""),
     `promote_mesh_to_brep rejects a B-rep source with a clear error (got: ${JSON.stringify(promoteBrepSourceRejected)})`
   );
-  const promoteMeshioRejected = await callTolerant("promote_mesh_to_brep", {
-    path: vtkForCompare,
-    outputPath: path.join(dir, "y.step"),
-  });
+  const promoteMeshioPath = path.join(dir, "y.step");
+  const promoteMeshio = await call("promote_mesh_to_brep", { path: vtkCube, outputPath: promoteMeshioPath });
   assert(
-    /no host-side triangle-soup parser/i.test(promoteMeshioRejected.error ?? ""),
-    `promote_mesh_to_brep rejects a meshio-only source with a clear error (got: ${JSON.stringify(promoteMeshioRejected)})`
+    promoteMeshio.written === promoteMeshioPath && fs.existsSync(promoteMeshioPath) && /boundary surface \(surface-derived/.test(promoteMeshio.warnings.join(" ")),
+    `promote_mesh_to_brep promotes a meshio-only source through its boundary surface (got: ${JSON.stringify(promoteMeshio).slice(0, 260)})`
   );
 
   // glTF promotion, verified through a SEPARATE load_model + get_mass_properties
@@ -4075,11 +4075,12 @@ try {
     `export_svg_silhouette falls back to FRONT with a warning for an unknown view (got: ${JSON.stringify(svgBadView)})`
   );
 
-  // meshio-only sources have no host-side triangles to outline.
-  const svgMeshioRejected = await callTolerant("export_svg_silhouette", { path: vtkForCompare, outputPath: path.join(dir, "z.svg") });
+  // meshio-only sources are outlined from their extracted boundary surface.
+  const svgMeshioPath = path.join(dir, "vtk-outline.svg");
+  const svgMeshio = await call("export_svg_silhouette", { path: vtkCube, outputPath: svgMeshioPath });
   assert(
-    /no host-side geometry/i.test(svgMeshioRejected.error ?? ""),
-    `export_svg_silhouette rejects a meshio-only source with a clear error (got: ${JSON.stringify(svgMeshioRejected)})`
+    svgMeshio.written === svgMeshioPath && svgMeshio.triangleCount > 0 && /boundary surface \(surface-derived/.test(svgMeshio.warnings.join(" ")),
+    `export_svg_silhouette draws a meshio-only source from its boundary surface (got: ${JSON.stringify(svgMeshio).slice(0, 260)})`
   );
 
   // render_snapshot: Playwright/Chromium is a devDependency this environment
@@ -7029,9 +7030,10 @@ try {
     });
     assert(noViews.error && /at least one named view/i.test(noViews.error), "a sheet with no usable view errors clearly");
 
-    // A meshio-only source is rejected the same way the single-view tools reject it.
-    const sheetVtk = await callTolerant("export_drawing_sheet", { path: vtkModel, outputPath: path.join(dir, "sheet.svg") });
-    assert(sheetVtk.error && /no host-side geometry/i.test(sheetVtk.error), "export_drawing_sheet rejects a meshio-only source");
+    // A meshio-only source is drawn from its extracted boundary surface too.
+    const sheetVtkPath = path.join(dir, "sheet-vtk.svg");
+    const sheetVtk = await call("export_drawing_sheet", { path: vtkCube, outputPath: sheetVtkPath });
+    assert(sheetVtk.written === sheetVtkPath && sheetVtk.triangleCount > 0 && /boundary surface \(surface-derived/.test(sheetVtk.warnings.join(" ")), `export_drawing_sheet draws a meshio-only source from its boundary surface (got: ${JSON.stringify(sheetVtk).slice(0, 260)})`);
   }
 
   // hit_test (roadmap "close the pixel -> entity loop"): the sharp assertion the
@@ -8647,6 +8649,12 @@ try {
   assert(m181MovedBox.length > 0 && Math.max(...m181MovedBox) <= 5.05 && Math.min(...m181MovedBox) >= -5.05, `the written, registered copy sits inside the target cube's x range (got ${Math.min(...m181MovedBox)}..${Math.max(...m181MovedBox)})`);
   const m181RegSelf = await request("tools/call", { name: "register_meshes", arguments: { path: m181Shift, targetPath: sa18Cube, outputPath: sa18Cube } });
   assert(m181RegSelf.isError === true, "register_meshes refuses to write over its target");
+  const m181WrapOut = path.join(dir, "m1810-shrinkwrap.stl");
+  const m181Wrap = await call("shrinkwrap_mesh", { path: m181Shift, targetPath: sa18Cube, offset: 0.1, recordDistance: true, outputPath: m181WrapOut });
+  assert(
+    m181Wrap.supported === true && m181Wrap.facts.numProjected > 0 && m181Wrap.facts.maxDisplacement > 0 && m181Wrap.written === m181WrapOut && fs.existsSync(m181WrapOut),
+    `shrinkwrap_mesh projects the shifted cube onto the target and writes the result (got ${JSON.stringify(m181Wrap.facts)})`
+  );
 
   // ---- meshio++ 20.0 scan / metrology / surface editing (probe meshio-2000.ts / meshio-2000b.ts) ------------------------
   // register_meshes `initial: "auto"` tries the 24 principal-frame candidates and reports them.
@@ -8794,6 +8802,39 @@ try {
   assert(
     m21Bad.steps[0].applied === false && /count is 99 but only 8 points are available/.test(m21Bad.steps[0].detail),
     `transform_mesh reports an impossible subsample count instead of silently returning fewer points (got ${JSON.stringify(m21Bad.steps)})`
+  );
+  // meshio++ surface repair / field smoothing / skeleton / deformations.
+  const m21Repair = await call("transform_mesh", {
+    path: m181Vtk, outputPath: path.join(dir, "m2100-repair.vtu"),
+    ops: [{ op: "repair" }],
+  });
+  assert(
+    m21Repair.steps.length === 1 && m21Repair.steps[0].applied === true && /watertight yes/.test(m21Repair.steps[0].detail),
+    `transform_mesh runs repair and reports the post-repair watertight state (got ${JSON.stringify(m21Repair.steps)})`
+  );
+  const m21Smooth = await call("transform_mesh", {
+    path: m181GeoOut, outputPath: path.join(dir, "m2100-smooth.vtu"),
+    ops: [{ op: "smoothField", array: "geodesic:distance", output: "smoothed", maxIterations: 2 }],
+  });
+  assert(
+    m21Smooth.steps.length === 1 && m21Smooth.steps[0].applied === true && /smoothed "geodesic:distance" into "smoothed"/.test(m21Smooth.steps[0].detail),
+    `transform_mesh runs smoothField on a point-data field (got ${JSON.stringify(m21Smooth.steps)})`
+  );
+  const m21Skeleton = await call("transform_mesh", {
+    path: m181Vtk, outputPath: path.join(dir, "m2100-skeleton.vtu"),
+    ops: [{ op: "extractSkeleton", maxIterations: 2 }],
+  });
+  assert(
+    m21Skeleton.steps.length === 1 && m21Skeleton.steps[0].applied === true && /skeleton with \d+ node\(s\)/.test(m21Skeleton.steps[0].detail),
+    `transform_mesh runs extractSkeleton (got ${JSON.stringify(m21Skeleton.steps)})`
+  );
+  const m21Deform = await call("transform_mesh", {
+    path: m181Vtk, outputPath: path.join(dir, "m2100-deform.vtu"),
+    ops: [{ op: "deformRbf", controlPoints: [0, 0, 0, 1, 0, 0], displacements: [0, 0, 0.1, 0, 0, 0.1] }],
+  });
+  assert(
+    m21Deform.steps.length === 1 && m21Deform.steps[0].applied === true && /RBF over 2 control point\(s\)/.test(m21Deform.steps[0].detail),
+    `transform_mesh runs deformRbf (got ${JSON.stringify(m21Deform.steps)})`
   );
 
   const ocmHexMsh = path.join(dir, "octreemesh-block-hex.msh");
@@ -11529,7 +11570,7 @@ try {
     assert(Math.abs(up(brep, "+Z").plateContactArea - 12) < 0.05, "standing on its 3x4 face gives 12 mm2 of plate contact");
 
     const threeMf = await call("check_printability", { path: path.join(ROOT, "examples", "3MF", "cube.3mf") });
-    assert(threeMf.supported === false && /display-only/.test(threeMf.warnings.join(" ")), "a 3MF is refused by name (display-only)");
+    assert(threeMf.supported === true && threeMf.bodyCount === 1 && /boundary surface \(surface-derived/.test(threeMf.warnings.join(" ")), `check_printability reads a 3MF from its boundary surface (got: ${JSON.stringify(threeMf).slice(0, 240)})`);
     const bad = await callTolerant("check_printability", { path: path.join(PF, "slab-1mm.stl"), process: "laser" });
     assert(/Unknown process/.test(bad.error ?? ""), `an unknown bundled process names the choices (${JSON.stringify(bad).slice(0, 160)})`);
   }
@@ -11558,7 +11599,7 @@ try {
     const down = await call("check_draft", { path: fr, pull: "-Z" });
     assert(down.counts.negativeDraft === 4 && Math.abs(down.minWallDraftDeg + deg) < 1e-3, `pulled the other way the same walls are -5 degrees (${JSON.stringify(down.counts)})`);
     const threeMf = await call("check_draft", { path: path.join(ROOT, "examples", "3MF", "cube.3mf") });
-    assert(threeMf.supported === false && /display-only/.test(threeMf.warnings.join(" ")), "a 3MF is refused by name (display-only)");
+    assert(threeMf.supported === true && /boundary surface \(surface-derived/.test(threeMf.warnings.join(" ")), `check_draft reads a 3MF from its boundary surface (got: ${JSON.stringify(threeMf).slice(0, 240)})`);
   }
 
   // --- measure_mesh_deviation (roadmap "CAD-to-mesh deviation map") ---

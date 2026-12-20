@@ -306,6 +306,51 @@ export async function removeMeshIslandsTool(
   return editRun(ctx, "remove_mesh_islands", { path: p, outputPath }, { kind: "islands", ...rest }, { outputRequired: params.dryRun !== true });
 }
 
+export async function shrinkwrapMeshTool(
+  ctx: ToolContext,
+  params: {
+    path: string;
+    targetPath: string;
+    offset?: number;
+    maxDistance?: number;
+    weights?: string;
+    targetRegion?: string;
+    normalWeight?: "angle" | "area";
+    recordDistance?: boolean;
+    recordClosestCell?: boolean;
+    outputPath?: string;
+  }
+) {
+  if (params.offset !== undefined && !Number.isFinite(params.offset)) throw new Error("offset must be a finite number.");
+  requireNonNegative("maxDistance", params.maxDistance);
+  oneOf("normalWeight", params.normalWeight, ["angle", "area"]);
+  const out = outputOf([params.path, params.targetPath], params.outputPath);
+  const warnings: string[] = [];
+  const s = await source(ctx, "shrinkwrap_mesh", params.path, warnings);
+  if ("fail" in s) return s.fail;
+  const target = await source(ctx, "shrinkwrap_mesh", params.targetPath, warnings, "targetPath");
+  if ("fail" in target) return target.fail;
+  const spec: SurfaceEditSpec = {
+    kind: "shrinkwrap",
+    targetStl: target.stl,
+    ...(params.offset !== undefined ? { offset: params.offset } : {}),
+    ...(params.maxDistance !== undefined ? { maxDistance: params.maxDistance } : {}),
+    ...(params.weights !== undefined ? { weights: params.weights } : {}),
+    ...(params.targetRegion !== undefined ? { targetRegion: params.targetRegion } : {}),
+    ...(params.normalWeight !== undefined ? { normalWeight: params.normalWeight } : {}),
+    ...(params.recordDistance !== undefined ? { recordDistance: params.recordDistance } : {}),
+    ...(params.recordClosestCell !== undefined ? { recordClosestCell: params.recordClosestCell } : {}),
+  };
+  const { bytes, warnings: kw, ...facts } = await ctx.pipeline.surfaceEdit(s.stl, spec, out.ext);
+  const written = await save(bytes, out.resolved);
+  return {
+    supported: true as const,
+    ...facts,
+    ...(written ? { written } : {}),
+    warnings: [...warnings, ...warn(kw, "meshio warning")],
+  };
+}
+
 // -- scan -> CAD ------------------------------------------------------------
 
 const FIT_TYPES = ["plane", "sphere", "cylinder", "cone", "torus"] as const;

@@ -39,12 +39,17 @@ describe("prepareSketchDimension", () => {
     const pld = prepareSketchDimension({ kind: "pointLineDistance", a: { op: 1, at: "position" }, line, value: 4 }, vars);
     expect(pld.ok && pld.constraint).toEqual({ kind: "pointLineDistance", point: { op: 1, at: "position" }, line: { op: 0 }, value: 4, expr: "D1" });
     expect(pld.ok && validateSketchConstraints([pld.constraint])).toEqual([pld.ok ? pld.constraint : null]);
+    const arcLen = prepareSketchDimension({ kind: "arcLength", entity: { op: 2 }, value: "2*L*0.5" }, vars);
+    expect(arcLen.ok && arcLen.constraint).toEqual({ kind: "arcLength", entity: { op: 2 }, value: 10, expr: "D1" });
+    expect(arcLen.ok && describeSketchConstraint(arcLen.constraint)).toBe("arc length op2 = D1 (10)");
+    expect(arcLen.ok && validateSketchConstraints([arcLen.constraint])).toEqual([arcLen.ok ? arcLen.constraint : null]);
   });
 
   it("refuses invalid names, failing expressions and non-positive dimensions without changing variables", () => {
     expect(prepareSketchDimension({ kind: "distance", a: { op: 0, at: "start" }, b: { op: 0, at: "end" }, value: 0 }, [])).toMatchObject({ ok: false });
     expect(prepareSketchDimension({ kind: "radius", entity: line, value: -2 }, [])).toMatchObject({ ok: false });
     expect(prepareSketchDimension({ kind: "diameter", entity: line, value: 0 }, [])).toMatchObject({ ok: false });
+    expect(prepareSketchDimension({ kind: "arcLength", entity: line, value: 0 }, [])).toMatchObject({ ok: false });
     expect(prepareSketchDimension({ kind: "pointLineDistance", a: { op: 1, at: "position" }, value: 4 }, [])).toMatchObject({ ok: false });
     expect(prepareSketchDimension({ kind: "pointLineDistance", a: { op: 1, at: "position" }, line, value: -4 }, [])).toMatchObject({ ok: false });
     expect(prepareSketchDimension({ kind: "distance", a: { op: 0, at: "start" }, b: { op: 0, at: "end" }, value: "Nope*2" }, vars)).toMatchObject({ ok: false });

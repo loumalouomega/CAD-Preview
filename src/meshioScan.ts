@@ -6,7 +6,7 @@
 //   deviationScan    deviation, deviationRegions, exaggerate, colorize
 //   alignScan        registerLandmarks, findSymmetryPlane, autoAlign
 //   surfaceSections  sections, silhouette, fitCurves, clip
-//   surfaceEdit      offsetSurface, thicken, hollow, flipNormals, removeIslands
+//   surfaceEdit      offsetSurface, thicken, hollow, flipNormals, removeIslands, shrinkwrap
 //   scanToCad        segment + fitPrimitives + constrainPrimitives / writeStepElements,
 //                    profileSolid, fitCadIterate (+ faceSupport) — FULL artifact
 //
@@ -385,7 +385,19 @@ export type SurfaceEditSpec =
   | { kind: "thicken"; thickness: number; side?: "inward" | "outward" | "both"; smoothIterations?: number }
   | { kind: "hollow"; wall: number; smoothIterations?: number }
   | { kind: "flip"; region?: string }
-  | { kind: "islands"; connectivity?: "edge" | "point"; minDiagonal?: number; minArea?: number; minCells?: number; relative?: boolean; dryRun?: boolean };
+  | { kind: "islands"; connectivity?: "edge" | "point"; minDiagonal?: number; minArea?: number; minCells?: number; relative?: boolean; dryRun?: boolean }
+  | {
+      kind: "shrinkwrap";
+      /** Target triangle surface (STL bytes) to project the source onto. */
+      targetStl: Uint8Array;
+      offset?: number;
+      maxDistance?: number;
+      weights?: string;
+      targetRegion?: string;
+      normalWeight?: "angle" | "area";
+      recordDistance?: boolean;
+      recordClosestCell?: boolean;
+    };
 
 export interface SurfaceEditResult {
   kind: SurfaceEditSpec["kind"];
@@ -413,6 +425,21 @@ export async function surfaceEdit(stl: Uint8Array, spec: SurfaceEditSpec, outExt
       case "flip":
         r = m.flipNormals(mesh, spec.region);
         break;
+      case "shrinkwrap": {
+        const target = s.stl(spec.targetStl, "sw1");
+        r = m.shrinkwrap(
+          mesh,
+          target,
+          spec.offset,
+          spec.maxDistance,
+          spec.weights,
+          spec.targetRegion,
+          spec.normalWeight,
+          spec.recordDistance,
+          spec.recordClosestCell
+        );
+        break;
+      }
       default:
         r = m.removeIslands(mesh, defined(spec, ["connectivity", "minDiagonal", "minArea", "minCells", "relative", "dryRun"]));
     }
@@ -421,6 +448,17 @@ export async function surfaceEdit(stl: Uint8Array, spec: SurfaceEditSpec, outExt
       facts = plain(Object.fromEntries(["numNotVisible", "numClamped", "numFolded", "numRimQuads", "maxMove"].map((k) => [k, r[k]])));
     } else if (spec.kind === "flip") {
       facts = { numFlipped: Number(r.numFlipped) };
+    } else if (spec.kind === "shrinkwrap") {
+      warnings = words((r as { warnings?: unknown }).warnings);
+      facts = plain({
+        numProjected: r.numProjected,
+        numMissed: r.numMissed,
+        numSkipped: r.numSkipped,
+        maxDisplacement: r.maxDisplacement,
+        quality: r.quality,
+      });
+      if (spec.recordDistance) facts.recordDistance = true;
+      if (spec.recordClosestCell) facts.recordClosestCell = true;
     } else {
       facts = plain(Object.fromEntries(["numComponents", "numRemoved", "numCellsRemoved", "numPointsRemoved"].map((k) => [k, r[k]])));
       if ((spec as { dryRun?: boolean }).dryRun) facts.dryRun = true;

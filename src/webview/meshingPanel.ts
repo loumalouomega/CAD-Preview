@@ -31,8 +31,9 @@ const MESHIO_18_1_OPS: ReadonlySet<MeshioOpId> = new Set<MeshioOpId>([
   // meshio++ 20 scan / surface editing
   "flipNormals", "removeIslands", "offsetSurface", "thicken", "hollow", "clip", "autoAlign", "silhouette",
   "thickness", "colorize", "exaggerate",
-  // meshio++ 21 scan cleanup
-  "filterPoints", "subsamplePoints", "denoiseSurface",
+  // meshio++ 21 scan cleanup + repair + field/deformation/skeleton ops
+  "filterPoints", "subsamplePoints", "denoiseSurface", "repair",
+  "smoothField", "extractSkeleton", "deformFfd", "deformRbf",
 ]);
 
 /** Which `meshOpsExtra` rows each operation shows. */
@@ -59,6 +60,11 @@ const OPS_EXTRA_FIELDS: Partial<Record<MeshioOpId, string[]>> = {
   filterPoints: ["statisticalK", "stdRatio", "radius", "minNeighbors", "voxelSize", "minDistance", "voxelMode"],
   subsamplePoints: ["count", "subsampleMethod", "seed", "recordIds"],
   denoiseSurface: ["denoiseMethod", "normalIterations", "vertexIterations", "fixBoundary", "guardFoldover", "region"],
+  repair: ["fixOrientation", "orientOutward", "fillHoles", "splitNonManifold", "maxHoleEdges", "weldTolerance", "fillStyle", "recordProvenance"],
+  smoothField: ["arrays", "smoothOutput", "smoothLength", "smoothTolerance", "smoothIterations"],
+  extractSkeleton: ["skeletonIterations", "contractionWeight", "attractionWeight", "volumeTolerance", "mergeTolerance", "recenter"],
+  deformFfd: ["gridDims", "degrees", "displacements", "region"],
+  deformRbf: ["controlPoints", "displacements", "kernel", "polynomial", "rbfRadius", "regularization", "region"],
 };
 
 export interface ModelExtents {
@@ -1833,6 +1839,76 @@ export class MeshingPanel {
     extra.fixBoundary.title = "Denoise surface: keep boundary vertices fixed";
     extra.guardFoldover = this.select(opsForm, "Fold-over guard", [["true", "skip fold-over moves"], ["false", "allow fold-over"]]);
     extra.guardFoldover.title = "Denoise surface: skip a vertex update that would invert a triangle";
+    // meshio++ surface repair rows (each defaults to upstream's own default)
+    const triState: Array<[string, string]> = [["default", "upstream default"], ["true", "yes"], ["false", "no"]];
+    extra.fixOrientation = this.select(opsForm, "Fix winding", triState);
+    extra.fixOrientation.title = "Repair: orient cells by the topological half-edge rule per component";
+    extra.orientOutward = this.select(opsForm, "Orient closed outward", triState);
+    extra.orientOutward.title = "Repair: orient closed components outward";
+    extra.fillHoles = this.select(opsForm, "Fill holes", triState);
+    extra.fillHoles.title = "Repair: fan-fill boundary loops up to the edge limit";
+    extra.splitNonManifold = this.select(opsForm, "Split bowties", triState);
+    extra.splitNonManifold.title = "Repair: split vertices where two surface sheets touch at a point";
+    extra.maxHoleEdges = this.numberField(opsForm, "Hole edge limit", 0);
+    extra.maxHoleEdges.title = "Repair: only fill boundary loops with at most this many edges (0 = upstream default)";
+    extra.maxHoleEdges.min = "0";
+    extra.maxHoleEdges.step = "1";
+    extra.weldTolerance = this.numberField(opsForm, "Weld tolerance", 0);
+    extra.weldTolerance.title = "Repair: weld coincident vertices within this distance in source units (0 = upstream default)";
+    extra.weldTolerance.min = "0";
+    extra.fillStyle = this.select(opsForm, "Hole fill style", [["default", "upstream default"], ["fan", "fan"], ["flat", "flat"], ["curved", "curved"]]);
+    extra.fillStyle.title = "Repair: how filled hole triangles are shaped";
+    extra.recordProvenance = this.select(opsForm, "Record provenance", triState);
+    extra.recordProvenance.title = "Repair: tag repaired cells in cell data";
+    // meshio++ 21 field smoothing / skeleton / deformation rows
+    extra.smoothOutput = this.textField(opsForm, "Output array", "");
+    extra.smoothOutput.title = "Smooth field: output point-data array name (empty = upstream default)";
+    extra.smoothLength = this.numberField(opsForm, "Smooth length", 0);
+    extra.smoothLength.title = "Smooth field: smoothing length scale in source units (0 = upstream default)";
+    extra.smoothLength.min = "0";
+    extra.smoothTolerance = this.numberField(opsForm, "Smooth tolerance", 0);
+    extra.smoothTolerance.title = "Smooth field: convergence tolerance (0 = upstream default)";
+    extra.smoothTolerance.min = "0";
+    extra.smoothIterations = this.numberField(opsForm, "Smooth iterations", 0);
+    extra.smoothIterations.title = "Smooth field: maximum iterations (0 = upstream default)";
+    extra.smoothIterations.min = "1";
+    extra.smoothIterations.step = "1";
+    extra.skeletonIterations = this.numberField(opsForm, "Skeleton iterations", 0);
+    extra.skeletonIterations.title = "Skeleton: contraction iterations (0 = upstream default)";
+    extra.skeletonIterations.min = "1";
+    extra.skeletonIterations.step = "1";
+    extra.contractionWeight = this.numberField(opsForm, "Contraction weight", 0);
+    extra.contractionWeight.title = "Skeleton: contraction weight (0 = upstream default)";
+    extra.contractionWeight.min = "0";
+    extra.attractionWeight = this.numberField(opsForm, "Attraction weight", 0);
+    extra.attractionWeight.title = "Skeleton: attraction weight (0 = upstream default)";
+    extra.attractionWeight.min = "0";
+    extra.volumeTolerance = this.numberField(opsForm, "Volume tolerance", 0);
+    extra.volumeTolerance.title = "Skeleton: volume tolerance (0 = upstream default)";
+    extra.volumeTolerance.min = "0";
+    extra.mergeTolerance = this.numberField(opsForm, "Merge tolerance", 0);
+    extra.mergeTolerance.title = "Skeleton: merge tolerance (0 = upstream default)";
+    extra.mergeTolerance.min = "0";
+    extra.recenter = this.select(opsForm, "Recenter skeleton", triState);
+    extra.recenter.title = "Skeleton: recenter nodes onto the surface";
+    extra.gridDims = this.textField(opsForm, "FFD grid", "2,2,2");
+    extra.gridDims.title = "FFD: control grid dimensions nx,ny,nz, comma-separated integers";
+    extra.degrees = this.textField(opsForm, "FFD degrees", "");
+    extra.degrees.title = "FFD: optional polynomial degrees dx,dy,dz (empty = cubic/default)";
+    extra.displacements = this.textField(opsForm, "Displacements", "");
+    extra.displacements.title = "FFD/RBF: flat x,y,z displacement per control point, comma-separated numbers (3 per point)";
+    extra.controlPoints = this.textField(opsForm, "RBF control points", "");
+    extra.controlPoints.title = "RBF: flat x,y,z control-point positions, comma-separated numbers (3 per point)";
+    extra.kernel = this.textField(opsForm, "RBF kernel", "");
+    extra.kernel.title = "RBF: kernel name (empty = upstream default)";
+    extra.polynomial = this.select(opsForm, "Polynomial term", triState);
+    extra.polynomial.title = "RBF: include a linear polynomial term";
+    extra.rbfRadius = this.numberField(opsForm, "RBF radius", 0);
+    extra.rbfRadius.title = "RBF: local support radius in source units (0 = global/default)";
+    extra.rbfRadius.min = "0";
+    extra.regularization = this.numberField(opsForm, "Regularization", 0);
+    extra.regularization.title = "RBF: smoothing regularization (0 = upstream default)";
+    extra.regularization.min = "0";
     const opsRunRow = document.createElement("div");
     opsRunRow.className = "ui-field";
     this.meshOpsRun = document.createElement("button");
@@ -2630,6 +2706,86 @@ export class MeshingPanel {
         if (vertexIters !== undefined) spec.vertexIterations = Math.floor(vertexIters);
         spec.fixBoundary = text("fixBoundary") === "true";
         spec.guardFoldover = text("guardFoldover") === "true";
+        const region = text("region");
+        if (region) spec.region = region;
+        break;
+      }
+      case "repair": {
+        for (const key of ["fixOrientation", "orientOutward", "fillHoles", "splitNonManifold", "recordProvenance"] as const) {
+          const v = text(key);
+          if (v === "true") spec[key] = true;
+          else if (v === "false") spec[key] = false;
+        }
+        const maxHole = positive("maxHoleEdges");
+        if (maxHole !== undefined) spec.maxHoleEdges = Math.floor(maxHole);
+        const weld = positive("weldTolerance");
+        if (weld !== undefined) spec.weldTolerance = weld;
+        const style = text("fillStyle");
+        if (style === "fan" || style === "flat" || style === "curved") spec.fillStyle = style;
+        break;
+      }
+      case "smoothField": {
+        const name = list("arrays")[0];
+        if (!name) return "Enter the point-data array to smooth.";
+        spec.array = name;
+        const out = text("smoothOutput");
+        if (out) spec.output = out;
+        const len = positive("smoothLength");
+        if (len !== undefined) spec.length = len;
+        const tol = positive("smoothTolerance");
+        if (tol !== undefined) spec.tolerance = tol;
+        const iters = positive("smoothIterations");
+        if (iters !== undefined) spec.maxIterations = Math.floor(iters);
+        break;
+      }
+      case "extractSkeleton": {
+        const iters = positive("skeletonIterations");
+        if (iters !== undefined) spec.maxIterations = Math.floor(iters);
+        const cw = positive("contractionWeight");
+        if (cw !== undefined) spec.contractionWeight = cw;
+        const aw = positive("attractionWeight");
+        if (aw !== undefined) spec.attractionWeight = aw;
+        const vt = positive("volumeTolerance");
+        if (vt !== undefined) spec.volumeTolerance = vt;
+        const mt = positive("mergeTolerance");
+        if (mt !== undefined) spec.mergeTolerance = mt;
+        const rv = text("recenter");
+        if (rv === "true") spec.recenter = true;
+        else if (rv === "false") spec.recenter = false;
+        break;
+      }
+      case "deformFfd": {
+        const grid = list("gridDims").map(Number);
+        if (grid.length !== 3 || !grid.every((x) => Number.isInteger(x) && x >= 1)) return "FFD grid must be three positive integers (nx,ny,nz).";
+        spec.gridDims = grid;
+        if (text("degrees") !== "") {
+          const deg = list("degrees").map(Number);
+          if (deg.length !== 3 || !deg.every((x) => Number.isInteger(x) && x >= 0)) return "FFD degrees must be three non-negative integers (dx,dy,dz).";
+          spec.degrees = deg;
+        }
+        const disp = list("displacements").map(Number);
+        if (disp.length === 0 || disp.length % 3 !== 0 || !disp.every(Number.isFinite)) return "Displacements must be a non-empty flat x,y,z list (3 numbers per control point).";
+        spec.displacements = disp;
+        const region = text("region");
+        if (region) spec.region = region;
+        break;
+      }
+      case "deformRbf": {
+        const cp = list("controlPoints").map(Number);
+        if (cp.length === 0 || cp.length % 3 !== 0 || !cp.every(Number.isFinite)) return "RBF control points must be a non-empty flat x,y,z list (3 numbers per point).";
+        const disp = list("displacements").map(Number);
+        if (disp.length !== cp.length || !disp.every(Number.isFinite)) return "RBF displacements must match the control-point count (3 numbers per point).";
+        spec.controlPoints = cp;
+        spec.displacements = disp;
+        const kernel = text("kernel");
+        if (kernel) spec.kernel = kernel;
+        const poly = text("polynomial");
+        if (poly === "true") spec.polynomial = true;
+        else if (poly === "false") spec.polynomial = false;
+        const rad = positive("rbfRadius");
+        if (rad !== undefined) spec.radius = rad;
+        const reg = positive("regularization");
+        if (reg !== undefined) spec.regularization = reg;
         const region = text("region");
         if (region) spec.region = region;
         break;

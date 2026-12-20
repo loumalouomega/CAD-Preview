@@ -53,6 +53,13 @@ export const MESHIO_OP_IDS = [
   "filterPoints",
   "subsamplePoints",
   "denoiseSurface",
+  // meshio++ surface repair
+  "repair",
+  // meshio++ 21 field/deformation/skeleton ops
+  "smoothField",
+  "extractSkeleton",
+  "deformFfd",
+  "deformRbf",
 ] as const;
 
 export type MeshioOpId = (typeof MESHIO_OP_IDS)[number];
@@ -193,6 +200,34 @@ export interface MeshioOpSpec {
   sigmaSpatial?: number;
   sigmaNormal?: number;
   guardFoldover?: boolean;
+  /** `repair` (meshio++ surface repair): orientation, outward, hole-fill and bowtie-split switches, hole edge limit, weld tolerance, provenance and fill style. */
+  fixOrientation?: boolean;
+  orientOutward?: boolean;
+  fillHoles?: boolean;
+  splitNonManifold?: boolean;
+  maxHoleEdges?: number;
+  weldTolerance?: number;
+  recordProvenance?: boolean;
+  fillStyle?: "fan" | "flat" | "curved";
+  /** `smoothField`: scalar-field smoothing length, tolerance and iteration cap. */
+  length?: number;
+  tolerance?: number;
+  /** `extractSkeleton`: contraction/attraction weights, volume/merge tolerances and recentering. */
+  contractionWeight?: number;
+  attractionWeight?: number;
+  volumeTolerance?: number;
+  mergeTolerance?: number;
+  recenter?: boolean;
+  /** `deformFfd`: control-grid dimensions and optional polynomial degrees. */
+  gridDims?: number[];
+  degrees?: number[];
+  /** `deformFfd` / `deformRbf`: flat per-control-point xyz displacement list (see `controlPoints` for their positions). */
+  displacements?: number[];
+  /** `deformRbf`: flat control-point xyz positions, kernel name, polynomial term and regularization; `radius` is shared with `filterPoints`. */
+  controlPoints?: number[];
+  kernel?: string;
+  polynomial?: boolean;
+  regularization?: number;
 }
 
 /** Short human-readable label per operation, for the panel `<select>`. */
@@ -235,6 +270,11 @@ export const MESHIO_OP_LABELS: Record<MeshioOpId, string> = {
   filterPoints: "Filter points (statistical / radius / voxel / Poisson)",
   subsamplePoints: "Subsample points (farthest / grid / random)",
   denoiseSurface: "Denoise surface (bilateral / guided)",
+  repair: "Repair surface (orient, split bowties, fill holes)",
+  smoothField: "Smooth a point-data field",
+  extractSkeleton: "Extract a curve skeleton",
+  deformFfd: "Free-form deformation (FFD)",
+  deformRbf: "Radial-basis deformation (RBF)",
 };
 
 /** Ops whose result is a derived mesh or a data array rather than an edit of the source's cells. */
@@ -467,6 +507,50 @@ export function validateMeshioOpSpec(raw: unknown): MeshioOpSpec | null {
   const sigmaNormal = nonNegative(r.sigmaNormal);
   if (sigmaNormal !== undefined) spec.sigmaNormal = sigmaNormal;
   if (typeof r.guardFoldover === "boolean") spec.guardFoldover = r.guardFoldover;
+  // meshio++ surface repair
+  for (const k of ["fixOrientation", "orientOutward", "fillHoles", "splitNonManifold", "recordProvenance"] as const) {
+    if (typeof r[k] === "boolean") spec[k] = r[k] as boolean;
+  }
+  const maxHoleEdges = nonNegative(r.maxHoleEdges);
+  if (maxHoleEdges !== undefined) spec.maxHoleEdges = Math.floor(maxHoleEdges);
+  const weldTolerance = nonNegative(r.weldTolerance);
+  if (weldTolerance !== undefined) spec.weldTolerance = weldTolerance;
+  if (r.fillStyle === "fan" || r.fillStyle === "flat" || r.fillStyle === "curved") spec.fillStyle = r.fillStyle;
+  // meshio++ 21 field smoothing / skeleton / deformation
+  const length = positive(r.length);
+  if (length !== undefined) spec.length = length;
+  const tolerance = positive(r.tolerance);
+  if (tolerance !== undefined) spec.tolerance = tolerance;
+  const contractionWeight = nonNegative(r.contractionWeight);
+  if (contractionWeight !== undefined) spec.contractionWeight = contractionWeight;
+  const attractionWeight = nonNegative(r.attractionWeight);
+  if (attractionWeight !== undefined) spec.attractionWeight = attractionWeight;
+  const volumeTolerance = nonNegative(r.volumeTolerance);
+  if (volumeTolerance !== undefined) spec.volumeTolerance = volumeTolerance;
+  const mergeTolerance = nonNegative(r.mergeTolerance);
+  if (mergeTolerance !== undefined) spec.mergeTolerance = mergeTolerance;
+  if (typeof r.recenter === "boolean") spec.recenter = r.recenter;
+  const intVec3 = (v: unknown): number[] | undefined =>
+    Array.isArray(v) && v.length === 3 && v.every((x) => typeof x === "number" && Number.isFinite(x) && Number.isInteger(x) && x >= 0)
+      ? (v as number[])
+      : undefined;
+  const gridDims = intVec3(r.gridDims);
+  if (gridDims && gridDims.every((x) => x >= 1)) spec.gridDims = gridDims;
+  const degrees = intVec3(r.degrees);
+  if (degrees) spec.degrees = degrees;
+  const finiteVecList = (v: unknown, multipleOf: number): number[] | undefined =>
+    Array.isArray(v) && v.length > 0 && v.length % multipleOf === 0 && v.every((x) => typeof x === "number" && Number.isFinite(x))
+      ? (v as number[])
+      : undefined;
+  const displacements = finiteVecList(r.displacements, 3);
+  if (displacements) spec.displacements = displacements;
+  const controlPoints = finiteVecList(r.controlPoints, 3);
+  if (controlPoints) spec.controlPoints = controlPoints;
+  const kernel = name(r.kernel);
+  if (kernel) spec.kernel = kernel;
+  if (typeof r.polynomial === "boolean") spec.polynomial = r.polynomial;
+  const regularization = nonNegative(r.regularization);
+  if (regularization !== undefined) spec.regularization = regularization;
   // Ops that cannot run without one specific argument are refused up front, like discretizeLevelset.
   if ((op === "offsetSurface" || op === "thicken" || op === "hollow") && spec.distance === undefined) return null;
   if (op === "clip" && (spec.normal === undefined || spec.origin === undefined)) return null;
@@ -476,5 +560,8 @@ export function validateMeshioOpSpec(raw: unknown): MeshioOpSpec | null {
   if (op === "geodesicDistance" && spec.sources === undefined && spec.sourceRegion === undefined) return null;
   if (op === "filterPoints" && spec.statisticalK === undefined && spec.radius === undefined && spec.voxelSize === undefined && spec.minDistance === undefined) return null;
   if (op === "subsamplePoints" && spec.count === undefined) return null;
+  if (op === "smoothField" && spec.array === undefined) return null;
+  if (op === "deformFfd" && (spec.gridDims === undefined || spec.displacements === undefined)) return null;
+  if (op === "deformRbf" && (spec.controlPoints === undefined || spec.displacements === undefined)) return null;
   return spec;
 }

@@ -17,15 +17,19 @@
  * point, X/Y scale and rotation (nested blocks compose the transforms,
  * recursive depth capped at 16 and cycles refused); MINSERT arrays
  * (columns/rows > 1) are skipped with a warning. `LINE`, `LWPOLYLINE` (with
- * bulge arcs), `POLYLINE`/`VERTEX`/`SEQEND`, `CIRCLE`, `ARC`, and `SPLINE`
+ * bulge arcs), `POLYLINE`/`VERTEX`/`SEQEND`, `CIRCLE`, `ARC`, `ELLIPSE`
+ * (as `addEllipseArc`; non-XY extrusion normals are skipped), and `SPLINE`
  * (control points) are handled; everything else (TEXT/MTEXT, DIMENSION,
  * HATCH, ATTRIB/ATTDEF, 3D solids, paper space, ...) is skipped. Circular
- * geometry (CIRCLE/ARC/bulged polylines) needs a similarity transform — a
- * non-uniformly scaled INSERT skips it with a warning rather than turning it
- * into a wrong circle, while LINE/SPLINE/straight polylines accept any affine
- * transform. All geometry is placed flat in the XY plane at z=0, 1 DXF drawing
- * unit = 1mm, **Y-up native** (no Y-negation — DXF is already Y-up, unlike
- * SVG's Y-down), matching this codebase's cascade unit. A poorly-scaled source
+ * and elliptical geometry (CIRCLE/ARC/ELLIPSE/bulged polylines) needs a
+ * similarity transform — a non-uniformly scaled INSERT skips it with a
+ * warning rather than turning it into a wrong curve, while LINE/SPLINE/straight
+ * polylines accept any affine transform. The header's `$INSUNITS` conversion
+ * scales every coordinate to millimetres when declared (unitless/absent keeps
+ * the 1 DXF unit = 1 mm default), so all geometry arrives in the cascade unit;
+ * it is placed flat in the XY plane at z=0, **Y-up native** (no Y-negation —
+ * DXF is already Y-up, unlike SVG's Y-down), matching this codebase's cascade
+ * unit. A poorly-scaled source
  * is fixed afterward with the EXISTING `scale`/`translate`/`rotate` ops, same
  * as any other placement tweak.
  */
@@ -211,6 +215,57 @@ function findSectionRange(pairs: Array<[number, string]>, sectionName: string): 
     }
   }
   return null;
+}
+
+/** DXF $INSUNITS codes -> millimetres per drawing unit. 0 = unitless. */
+const INSUNITS_TO_MM: Record<number, { name: string; mm: number }> = {
+  1: { name: "inches", mm: 25.4 },
+  2: { name: "feet", mm: 304.8 },
+  3: { name: "miles", mm: 1609344 },
+  4: { name: "millimeters", mm: 1 },
+  5: { name: "centimeters", mm: 10 },
+  6: { name: "meters", mm: 1000 },
+  7: { name: "kilometers", mm: 1_000_000 },
+  8: { name: "microinches", mm: 0.0000254 },
+  9: { name: "mils", mm: 0.0254 },
+  10: { name: "yards", mm: 914.4 },
+  11: { name: "angstroms", mm: 1e-7 },
+  12: { name: "nanometers", mm: 1e-6 },
+  13: { name: "microns", mm: 0.001 },
+  14: { name: "decimeters", mm: 100 },
+  15: { name: "decameters", mm: 10_000 },
+  16: { name: "hectometers", mm: 100_000 },
+  17: { name: "gigameters", mm: 1e12 },
+  18: { name: "astronomical units", mm: 149_597_870_700_000 },
+  19: { name: "light years", mm: 9_460_730_472_580_800_000 },
+  20: { name: "parsecs", mm: 30_856_775_814_914_000_000 },
+  21: { name: "US survey feet", mm: 304.8006096012192 },
+  22: { name: "US survey inches", mm: 25.4000508001016 },
+  23: { name: "US survey yards", mm: 914.4018288036576 },
+  24: { name: "US survey miles", mm: 1_609_347.2186944 },
+};
+
+/** Reads HEADER $INSUNITS (code 9 followed by code 70) and returns the mm scale, warning on unknown nonzero codes. */
+function readInsUnitsScale(pairs: Array<[number, string]>, warnings: string[]): number {
+  let code: number | null = null;
+  for (let i = 0; i < pairs.length; i++) {
+    const [c, v] = pairs[i];
+    if (c === 9 && v.trim().toUpperCase() === "$INSUNITS") {
+      for (let j = i + 1; j < Math.min(pairs.length, i + 4); j++) {
+        if (pairs[j][0] === 70) { code = parseIntCode(pairs[j][1], 0); break; }
+        if (pairs[j][0] === 9 || (pairs[j][0] === 0 && pairs[j][1] === "ENDSEC")) break;
+      }
+      break;
+    }
+  }
+  if (code === null || code === 0) return 1;
+  const known = INSUNITS_TO_MM[code];
+  if (!known) {
+    warnings.push(`Unrecognized $INSUNITS code ${code} — importing at the default 1 DXF unit = 1 mm.`);
+    return 1;
+  }
+  if (known.mm !== 1) warnings.push(`DXF $INSUNITS=${code} (${known.name}) converted to millimetres (×${known.mm}).`);
+  return known.mm;
 }
 
 function parseBlocks(pairs: Array<[number, string]>, warnings: string[]): Map<string, DxfBlock> {
@@ -428,6 +483,62 @@ function handleArc(entity: RawEntity, ops: EditOp[], xform: DxfTransform = IDENT
     radius: r * sim.scale,
     startAngleDeg,
     endAngleDeg,
+  });
+}
+
+function handleEllipse(
+  entity: RawEntity,
+  ops: EditOp[],
+  xform: DxfTransform = IDENTITY_XFORM,
+  warnings: string[] = [],
+  where = ""
+): void {
+  const cx = parseDouble(firstValue(entity, 10), NaN);
+  const cy = parseDouble(firstValue(entity, 20), NaN);
+  const mx = parseDouble(firstValue(entity, 11), NaN);
+  const my = parseDouble(firstValue(entity, 21), NaN);
+  const ratio = parseDouble(firstValue(entity, 40), NaN);
+  if (!Number.isFinite(cx) || !Number.isFinite(cy) || !Number.isFinite(mx) || !Number.isFinite(my) || !Number.isFinite(ratio) || !(ratio > 0) || ratio > 1) {
+    return;
+  }
+  const majorLen = Math.hypot(mx, my);
+  if (!(majorLen > 1e-12)) return;
+  const nx = parseDouble(firstValue(entity, 210), 0);
+  const ny = parseDouble(firstValue(entity, 220), 0);
+  const nz = parseDouble(firstValue(entity, 230), 1);
+  if (!(Math.abs(nx) < 1e-9 && Math.abs(ny) < 1e-9 && nz > 0)) {
+    warnings.push(`Skipped ELLIPSE at (${cx}, ${cy})${where}: only a +Z extrusion normal is imported into the XY plane.`);
+    return;
+  }
+  const rawStart = firstValue(entity, 41);
+  const rawEnd = firstValue(entity, 42);
+  const a0 = rawStart === undefined ? 0 : parseDouble(rawStart, NaN);
+  const a1 = rawEnd === undefined ? 2 * Math.PI : parseDouble(rawEnd, NaN);
+  if (!Number.isFinite(a0) || !Number.isFinite(a1) || a0 === a1) return;
+  const sim = similarityOf(xform);
+  if (!sim) {
+    warnings.push(`Skipped ELLIPSE at (${cx}, ${cy})${where}: a non-uniformly scaled INSERT would turn it into a skewed ellipse.`);
+    return;
+  }
+  const [tx, ty] = applyXform(xform, cx, cy);
+  const txMajor = xform.a * mx + xform.b * my;
+  const tyMajor = xform.c * mx + xform.d * my;
+  const newMajorLen = Math.hypot(txMajor, tyMajor);
+  if (!(newMajorLen > 1e-12)) return;
+  const up: Vec3 = [txMajor / newMajorLen, tyMajor / newMajorLen, 0];
+  const toDeg = (rad: number): number => (rad * 180) / Math.PI;
+  const startDeg = sim.reflection ? -toDeg(a1) : toDeg(a0);
+  const endDeg = sim.reflection ? -toDeg(a0) : toDeg(a1);
+  if (startDeg === endDeg) return;
+  ops.push({
+    op: "addEllipseArc",
+    center: [tx, ty, 0],
+    normal: [0, 0, 1],
+    up,
+    radiusX: majorLen * sim.scale,
+    radiusY: majorLen * sim.scale * ratio,
+    startAngleDeg: startDeg,
+    endAngleDeg: endDeg,
   });
 }
 
@@ -670,6 +781,9 @@ function processEntityList(
         case "ARC":
           handleArc(e, ops, xform, warnings, where);
           break;
+        case "ELLIPSE":
+          handleEllipse(e, ops, xform, warnings, where);
+          break;
         case "SPLINE":
           handleSpline(e, ops, xform);
           break;
@@ -713,8 +827,9 @@ function processEntityList(
 
 /**
  * Parses DXF text (ASCII R12/2000) and returns EditOps for the supported
- * entities found in the ENTITIES section. Flat XY at z=0, 1 unit = 1mm,
- * Y-up native. Degenerate/unknown entities are silently skipped, same
+ * entities found in the ENTITIES section. Flat XY at z=0, scaled to mm from
+ * the header's $INSUNITS (1 unit = 1 mm when absent/unitless), Y-up native.
+ * Degenerate/unknown entities are silently skipped, same
  * graceful-degradation rule as every other import path in this codebase.
  */
 export function parseDxf(text: string): DxfParseResult {
@@ -727,7 +842,9 @@ export function parseDxf(text: string): DxfParseResult {
   }
   const rawEntities = splitRawEntities(pairs, range);
   const blocks = parseBlocks(pairs, warnings);
-  processEntityList(rawEntities, ops, blocks, IDENTITY_XFORM, warnings, "");
+  const unitScale = readInsUnitsScale(pairs, warnings);
+  const rootXform = unitScale === 1 ? IDENTITY_XFORM : scalingXform(unitScale, unitScale);
+  processEntityList(rawEntities, ops, blocks, rootXform, warnings, "");
   return { ops, warnings };
 }
 

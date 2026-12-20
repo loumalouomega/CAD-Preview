@@ -105,6 +105,11 @@ export function isMeshSourceRoute(route: FileRoute): boolean {
   return route.strategy === "meshio" || COMPARABLE_MESH_FORMATS.has(route.format) || route.format === "3mf";
 }
 
+/** True for meshio++-only sources and 3MF, whose host geometry is their extracted boundary surface. */
+export function isMeshioBoundaryRoute(route: FileRoute): boolean {
+  return route.strategy === "meshio" || route.format === "3mf";
+}
+
 /**
  * Resolves a mesh-format source to STL meshing input, scaled by `unit`
  * (default native mm). `sourcePath` is the source's filesystem path — its
