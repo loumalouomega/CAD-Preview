@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 
 ## [Unreleased]
 
+### Fixed
+
+- **Parts simulation pickers are hidden by default and the local-axes picker is 1D-only.** The **Role…** picker (boundary/domain role intent) and **Axes…** picker (named local coordinate system) no longer appear on every Part row at rest: both follow the Material/Rule hover-or-focus reveal and stay visible once assigned. **Axes…** is only rendered when the FE Mesh **Dimension** is **1D** (beam/truss Parts), so 2D/3D rows carry no local-axes control; the stored `axes` value is preserved if the dimension changes.
+
 ## [4.8.0] - 2026-12-20
 
 ### Added

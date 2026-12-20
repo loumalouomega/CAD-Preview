@@ -12609,6 +12609,9 @@ test("parts: compact rows — no size field, quiet actions, entity lists start c
           hasSizeField: !!row.querySelector(".part-meshsize"),
           badge: row.querySelector(".part-badge")?.textContent ?? null,
           eyeShown: shown(row.querySelector(".part-eye")),
+          roleShown: shown(row.querySelector(".part-role")),
+          axesPresent: !!row.querySelector(".part-axes"),
+          axesShown: shown(row.querySelector(".part-axes")),
           actionsShown: btns.filter((b) => !b.classList.contains("part-eye")).map(shown),
           actionCount: btns.filter((b) => !b.classList.contains("part-eye")).length,
           listCollapsed: list ? getComputedStyle(list).display === "none" : null,
@@ -12621,6 +12624,8 @@ test("parts: compact rows — no size field, quiet actions, entity lists start c
     assert(r.hasSizeField === false, "a row has no size field — that lives in FE Mesh › Part sizes");
     assert(/^\d+ · \d+ · \d+( · \d+)?$/.test(r.badge), `the count reads 'v · s · l' (got ${JSON.stringify(r.badge)})`);
     assert(r.eyeShown, "the eye is always visible");
+    assert(r.roleShown === false, "the unset Role picker stays hidden at rest");
+    assert(r.axesPresent === false, "the Axes picker is not rendered for a 3D case");
     assert(r.actionCount === 2 && r.actionsShown.every((v) => v === false), "assign and delete are not rendered at rest — but exist, so tests and keyboard can reach them");
     assert(r.listCollapsed !== false, "an entity list, when present, starts collapsed");
   }
@@ -12630,6 +12635,37 @@ test("parts: compact rows — no size field, quiet actions, entity lists start c
     [...document.querySelector("#parts-body .part-row").querySelectorAll("button.part-btn:not(.part-eye)")].map((b) => b.offsetParent !== null)
   );
   assert(hovered.length === 2 && hovered.every(Boolean), "hovering a row reveals its assign and delete actions");
+  assert(
+    await page.evaluate(() => document.querySelector("#parts-body .part-row .part-role")?.offsetParent !== null),
+    "hovering a row reveals Role"
+  );
+  assert(
+    await page.evaluate(() => document.querySelector("#parts-body .part-row .part-axes") === null),
+    "hovering does not bring an Axes picker into a 3D case"
+  );
+
+  // Switching the FE Mesh dimension to 1D renders the local-axes picker, still hover-revealed until assigned.
+  const options = fixture("meshingOptions").options;
+  await page.mouse.move(5, 5);
+  await post(page, { type: "meshingOptions", options: { ...options, dimension: 1 } });
+  await sleep(120);
+  const oneD = await page.evaluate(() => {
+    const row = document.querySelector("#parts-body .part-row");
+    const axes = row?.querySelector(".part-axes");
+    return {
+      hasRole: !!row?.querySelector(".part-role"),
+      axesPresent: !!axes,
+      axesShown: !!axes && axes.offsetParent !== null,
+    };
+  });
+  assert(oneD.hasRole, "a 1D case still carries the Role picker");
+  assert(oneD.axesPresent && oneD.axesShown === false, "a 1D case renders Axes hidden at rest");
+  await page.hover("#parts-body .part-row");
+  await sleep(60);
+  assert(
+    await page.evaluate(() => document.querySelector("#parts-body .part-row .part-axes")?.offsetParent !== null),
+    "hovering reveals Axes in a 1D case"
+  );
 });
 
 test("edits and FE Mesh headers: a count badge, a stat, and the actions moved into the body", async (page) => {
@@ -14714,6 +14750,7 @@ test("role glyphs: View > Role glyphs draws on Parts with roles, hides with Part
 
   await page.click("#parts-new");
   await sleep(150);
+  await page.hover(".part-row");
   await page.selectOption(".part-role", "fixed");
   await sleep(150);
 

@@ -2569,8 +2569,18 @@ const meshingModel = new MeshingModel(() => {
   // Options changed but nothing has been (re)generated yet — clear the stale
   // stats/error readout rather than showing a result for the old options.
   meshingPanel.render(meshingModel.get());
+  syncPartsAxesVisibility();
   syncRefinementRegionOverlay();
 });
+let partsShowAxes = false;
+/** Re-renders the Parts rows only when the 1D state changes, so slider drags never rebuild them. */
+function syncPartsAxesVisibility(): void {
+  const oneDimensional = meshingModel.get().dimension === 1;
+  if (oneDimensional === partsShowAxes) return;
+  partsShowAxes = oneDimensional;
+  partsPanel.setOneDimensional(oneDimensional);
+  partsPanel.render(partsModel.list());
+}
 let activeMeshingRequestId: string | null = null;
 let remeshRequestId: string | null = null;
 let sizeMapRequestId: string | null = null;
@@ -9203,6 +9213,7 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
       // Initial hydration from the host (or the reloaded sidecar) — does not echo back as a write.
       meshingPanel.setSizeMapProvenance(null);
       meshingModel.load(msg.options);
+      syncPartsAxesVisibility();
       syncMeshSizeSeed();
       meshingPanel.render(meshingModel.get());
       syncRefinementRegionOverlay();
