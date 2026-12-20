@@ -488,8 +488,18 @@ export class MeshingPanel {
     // Physics-calibrated ladder (roadmap "Physics-calibrated size presets"):
     // nine named model-relative levels, with flow variants halved. Built
     // dynamically like the rest of the panel so viewerDom stays unchanged.
+    // The three size helpers (ladder, handoff recommendation, acoustic rule) share one
+    // captioned block of identical label | control rows below the primary size control.
+    const helpers = document.createElement("div");
+    helpers.className = "meshing-size-helpers";
+    const helpersCaption = document.createElement("div");
+    helpersCaption.className = "meshing-helpers-caption";
+    helpersCaption.textContent = "Size helpers";
+    helpers.appendChild(helpersCaption);
+    sizeSection.appendChild(helpers);
+
     const physicsRow = document.createElement("div");
-    physicsRow.className = "meshing-physics-row";
+    physicsRow.className = "meshing-helper-row";
     const physicsLabel = document.createElement("span");
     physicsLabel.className = "meshing-label";
     physicsLabel.textContent = "Physics size";
@@ -498,7 +508,7 @@ export class MeshingPanel {
     physicsRow.appendChild(physicsLabel);
     const physicsSelect = document.createElement("select");
     physicsSelect.id = "meshing-physics-size";
-    physicsSelect.className = "meshing-physics-select";
+    physicsSelect.className = "meshing-select meshing-physics-select";
     physicsSelect.title = physicsLabel.title;
     const placeholder = document.createElement("option");
     placeholder.value = "";
@@ -526,7 +536,7 @@ export class MeshingPanel {
       physicsSelect.value = "";
     });
     physicsRow.appendChild(physicsSelect);
-    sizeSection.appendChild(physicsRow);
+    helpers.appendChild(physicsRow);
     this.physicsSizeSelect = physicsSelect;
 
     // Recommended-size channel for the sibling problemtype: VSCode-MDPA-Preview
@@ -534,7 +544,7 @@ export class MeshingPanel {
     // manifest; the host reads the picked file and answers with native mm.
     const recommendedRow = document.createElement("div");
     recommendedRow.id = "meshing-recommended-row";
-    recommendedRow.className = "meshing-size-map-row";
+    recommendedRow.className = "meshing-helper-row";
     const recommendedLabel = document.createElement("span");
     recommendedLabel.className = "meshing-label";
     recommendedLabel.textContent = "Recommended";
@@ -542,18 +552,18 @@ export class MeshingPanel {
       "Read recommendedElementSize / recommendedSizeRule from a VSCode-MDPA-Preview handoff manifest (via the host file dialog), convert it to native mm with the manifest's unit scaleFactor, and offer Apply to Size max.";
     recommendedRow.appendChild(recommendedLabel);
     const recommendedControls = document.createElement("div");
-    recommendedControls.className = "meshing-size-map-controls";
+    recommendedControls.className = "meshing-helper-controls";
     const recommendedPick = document.createElement("button");
     recommendedPick.id = "meshing-recommended-pick";
     recommendedPick.type = "button";
-    recommendedPick.className = "meshing-reset";
+    recommendedPick.className = "meshing-reset meshing-helper-btn";
     recommendedPick.textContent = "Manifest…";
     recommendedPick.title = recommendedLabel.title;
     recommendedPick.addEventListener("click", () => this.cb.onPickRecommendedSize?.());
     this.recommendedApply = document.createElement("button");
     this.recommendedApply.id = "meshing-recommended-apply";
     this.recommendedApply.type = "button";
-    this.recommendedApply.className = "meshing-reset";
+    this.recommendedApply.className = "meshing-reset meshing-helper-btn";
     this.recommendedApply.textContent = "Use size";
     this.recommendedApply.hidden = true;
     this.recommendedApply.title = "Set Size max to the recommended element size (never generates)";
@@ -569,15 +579,15 @@ export class MeshingPanel {
     this.recommendedNote = document.createElement("div");
     this.recommendedNote.id = "meshing-recommended-status";
     this.recommendedNote.className = "meshing-size-map-status";
-    this.recommendedNote.textContent = "Optional: read a VSCode-MDPA-Preview handoff's recommendedElementSize.";
+    this.recommendedNote.hidden = true;
     recommendedRow.appendChild(this.recommendedNote);
-    sizeSection.appendChild(recommendedRow);
+    helpers.appendChild(recommendedRow);
 
     // Acoustic wavelength preset: h <= c / (5 f_max); c in m/s UI, converted to
     // mm/s so the resulting Size max is in the model's native mm.
     const acousticRow = document.createElement("div");
     acousticRow.id = "meshing-acoustic-row";
-    acousticRow.className = "meshing-size-map-row";
+    acousticRow.className = "meshing-helper-row";
     const acousticLabel = document.createElement("span");
     acousticLabel.className = "meshing-label";
     acousticLabel.textContent = "Acoustic size";
@@ -585,27 +595,27 @@ export class MeshingPanel {
       "Wave-resolution rule h = c / (5·f_max) (at least 5 elements per wavelength). c is in m/s, f_max in Hz; the result is shown and applied in mm. Sets Size max only — never generates.";
     acousticRow.appendChild(acousticLabel);
     const acousticControls = document.createElement("div");
-    acousticControls.className = "meshing-size-map-controls";
+    acousticControls.className = "meshing-helper-controls";
     const acousticSpeed = document.createElement("input");
     acousticSpeed.id = "meshing-acoustic-speed";
     acousticSpeed.type = "text";
     acousticSpeed.inputMode = "decimal";
-    acousticSpeed.className = "meshing-num";
-    acousticSpeed.placeholder = "c m/s";
+    acousticSpeed.className = "meshing-num meshing-helper-num";
+    acousticSpeed.placeholder = "m/s";
     acousticSpeed.title = "Wave speed in m/s (e.g. 343 for air, 1500 for water)";
     acousticSpeed.value = "343";
     const acousticFreq = document.createElement("input");
     acousticFreq.id = "meshing-acoustic-freq";
     acousticFreq.type = "text";
     acousticFreq.inputMode = "decimal";
-    acousticFreq.className = "meshing-num";
-    acousticFreq.placeholder = "f max Hz";
+    acousticFreq.className = "meshing-num meshing-helper-num";
+    acousticFreq.placeholder = "Hz";
     acousticFreq.title = "Highest solved frequency in Hz";
     const acousticApply = document.createElement("button");
     acousticApply.id = "meshing-acoustic-apply";
     acousticApply.type = "button";
-    acousticApply.className = "meshing-reset";
-    acousticApply.textContent = "Apply size";
+    acousticApply.className = "meshing-reset meshing-helper-btn";
+    acousticApply.textContent = "Apply";
     acousticApply.title = "Compute h = c / (5·f_max) and set Size max (never generates)";
     acousticControls.append(acousticSpeed, acousticFreq, acousticApply);
     acousticRow.appendChild(acousticControls);
@@ -628,7 +638,7 @@ export class MeshingPanel {
       this.acousticNote.classList.remove("meshing-status-error");
       this.acousticNote.textContent = `Applied ${Number(size.toPrecision(4))} mm = c / (5·f_max) at c = ${speed} m/s, f_max = ${freq} Hz to Size max — not generated yet.`;
     });
-    sizeSection.appendChild(acousticRow);
+    helpers.appendChild(acousticRow);
 
     const sliderRow = document.createElement("div");
     sliderRow.className = "meshing-slider-row";
@@ -3400,6 +3410,7 @@ export class MeshingPanel {
   ): void {
     this.recommendedValue = info?.value ?? null;
     this.recommendedApply.hidden = true;
+    this.recommendedNote.hidden = false;
     this.recommendedNote.classList.remove("meshing-status-error");
     if (error) {
       this.recommendedNote.classList.add("meshing-status-error");
@@ -3408,8 +3419,9 @@ export class MeshingPanel {
       return;
     }
     if (!info) {
-      this.recommendedNote.textContent = "Optional: read a VSCode-MDPA-Preview handoff's recommendedElementSize.";
+      this.recommendedNote.textContent = "";
       this.recommendedNote.title = "";
+      this.recommendedNote.hidden = true;
       return;
     }
     const converted = Math.abs(info.rawValue - info.value) > 1e-12 ? ` (manifest ${Number(info.rawValue.toPrecision(4))} → mm via unit scale)` : "";
