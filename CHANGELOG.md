@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 
 ## [Unreleased]
 
+## [4.7.0] - 2026-12-20
+
 ### Added
 
 - **Sketch click-to-place creation, viewer drag and reference-image underlay (roadmap "Constrained 2D sketches", Phase 2/3).** New shared pure helpers `src/sketchGeometry.ts` (`sketchPlaneFrame`, `gpAx2Basis`, point-slot positions, curve preview tessellation with drag override, `sketchFrameFromOps`) and `src/sketchCreate.ts` (`validateSketchCreateRequest`, `createSketchEntities`, `previewSketchCreate`) back Point/Line/Circle/Rectangle click-to-place creation on World XY or a saved construction plane, with inferred `coincident`/`horizontal`/`vertical`/`pointOnLine`/`pointOnCircle` constraints and coincident/horizontal/vertical rectangle corners. The Sketch panel gains the B-rep-only draw row (tool picker, plane picker), the reference-image row (load/clear, width calibration, U/V offsets, opacity) and the `Sketch` title; `sketchState.canDraw` drives their visibility. `Viewer` gains capture-phase sketch pointer interaction (`setSketchInteraction`, `planePointFromClient`, `projectModelPoint`, local preview overlays `setSketchPreview`/`getSketchPreviewCounts`) and a scene-sibling, display-only reference underlay (`setReferenceUnderlay`/`clearReferenceUnderlay`/`hasReferenceUnderlay`/`getReferenceUnderlayInfo`); pointer moves only rebuild local preview geometry, while pointer release posts one `sketchSolveRequest` with `drag` and the host solves/persists/replays. The host handles `sketchCreateRequest` and `sketchUnderlayRequest` (PNG/JPEG/WebP/SVG picker, 10 MB cap, data URL reply; never persisted in any sidecar) and forwards `sketchSolveRequest.drag`. `SketchConstraint` gains `midpoint` (PlaneGCS `p2p_symmetric_ppp` over the line endpoints), `collinear` (`point_on_line_ppp`) and `concentric` (`p2p_coincident` on circle/arc/ellipse-arc centre slots), with tolerant validation, descriptions and live `mcp:smoke` solver checks. Unit tests (`sketchGeometry.test.ts`, `sketchCreate.test.ts`, `sketchConstraints.test.ts`), a live probe (`scripts/probe/examples/sketch-phase2d.ts`), `test:webview` (click requests, Escape cancellation, local drag-preview frame budget + single solver request, underlay pixel diff/scale/clear) and `test:integration` (host `sketchCreateRequest` sidecar persistence + `sketchUnderlayRequest` data payload) cover the feature, with `doc/protocol.md`/`doc/webview-api.md`/`doc/file-formats.md`/`doc/getting-started.md`/`doc/mcp-server.md`/`AGENTS.md` synced.
@@ -1444,7 +1446,8 @@ This release republishes v1.9.0's full changelog (below) unchanged; v1.9.0 itsel
 
 - Initial release: read-only 3D preview for CAD and mesh files (STEP, IGES, BREP, STL, OBJ, PLY, glTF) inside a VS Code custom editor, using OpenCascade.js (OCCT WASM) in the extension host for B-rep formats and Three.js in the webview for rendering.
 
-[Unreleased]: https://github.com/loumalouomega/CAD-Preview/compare/v4.6.0...HEAD
+[Unreleased]: https://github.com/loumalouomega/CAD-Preview/compare/v4.7.0...HEAD
+[4.7.0]: https://github.com/loumalouomega/CAD-Preview/compare/v4.6.0...v4.7.0
 [4.6.0]: https://github.com/loumalouomega/CAD-Preview/compare/v4.5.0...v4.6.0
 [4.5.0]: https://github.com/loumalouomega/CAD-Preview/compare/v4.4.0...v4.5.0
 [4.4.0]: https://github.com/loumalouomega/CAD-Preview/compare/v4.3.0...v4.4.0
