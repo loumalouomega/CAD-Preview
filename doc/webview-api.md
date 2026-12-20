@@ -1656,7 +1656,7 @@ function convertLengthBasedProperties<T extends LengthBasedProperties>(props: T,
 
 ## `src/webview/meshMassProperties.ts` + `src/triangleMassProperties.ts`
 
-Client-side volume/area/centroid for mesh-format sources (STL/OBJ/PLY/glTF) — no host round trip (no OCCT shape to query). The integration lives in the shared `src/triangleMassProperties.ts` (`triangleMassProperties(soup)`, also backing the headless `get_mass_properties`/`inspect`/`measure` mesh path via `src/meshInspection.ts`); `src/webview/meshMassProperties.ts` is only the world-transform adapter (`computeMeshMassProperties(meshes)` flattens world-space triangles, then calls the shared function).
+Client-side volume/area/centroid for mesh-format sources (STL/OBJ/PLY/glTF) — no host round trip (no OCCT shape to query). The integration lives in the shared `src/triangleMassProperties.ts` (`triangleMassProperties(soup)` and the indexed `indexedTriangleMassProperties`, also backing the headless `get_mass_properties`/`inspect`/`measure` mesh path via `src/meshInspection.ts`); `src/webview/meshMassProperties.ts` is only the world-transform adapter (`computeMeshMassProperties(meshes)` flattens world-space triangles, then calls the shared function). For meshes of 20,000 triangles or more the integration runs in the `cad-core` Rust/WASM kernel once the viewer has lazily prepared it; otherwise, and on any fault, the TypeScript twin runs.
 
 ```typescript
 interface MeshMassProperties {

@@ -2,6 +2,20 @@
 /* eslint-disable */
 
 /**
+ * `clipTrianglesToPlane` result (`src/drawingSection.ts`).
+ */
+export class WasmClippedMesh {
+    private constructor();
+    free(): void;
+    [Symbol.dispose](): void;
+    crossed(): boolean;
+    cutSegments(): Float64Array;
+    indices(): Uint32Array;
+    positions(): Float32Array;
+    triangleFace(): Uint32Array;
+}
+
+/**
  * `connectedComponents(indices)`, flattened.
  */
 export class WasmComponents {
@@ -13,6 +27,18 @@ export class WasmComponents {
 }
 
 /**
+ * `crossedTetFaces` result (`src/crinkleCut.ts`).
+ */
+export class WasmCrinkleSoup {
+    private constructor();
+    free(): void;
+    [Symbol.dispose](): void;
+    crossed(): number;
+    soup(): Float32Array;
+    values(): Float32Array;
+}
+
+/**
  * `segmentFacets` (`meshFacetMerge.ts`), groups flattened with offsets.
  */
 export class WasmGroups {
@@ -21,6 +47,20 @@ export class WasmGroups {
     [Symbol.dispose](): void;
     offsets(): Uint32Array;
     order(): Uint32Array;
+}
+
+/**
+ * `triangleMassProperties` result (`src/triangleMassProperties.ts`).
+ */
+export class WasmMassProps {
+    private constructor();
+    free(): void;
+    [Symbol.dispose](): void;
+    areaCentroid(): Float64Array;
+    area(): number;
+    volumeCentroid(): Float64Array;
+    volume(): number;
+    watertight(): boolean;
 }
 
 /**
@@ -75,6 +115,11 @@ export class WasmWelded {
  */
 export function canonFacets(pos: Float64Array | number[], corners: Uint32Array | number[], eps: number, cos_tol: number, region: Float64Array | number[]): Int32Array;
 
+/**
+ * `clipTrianglesToPlane`; undefined when the plane normal normalises to zero.
+ */
+export function clipTrianglesToPlane(positions: Float32Array | number[], indices: Uint32Array | number[], triangle_face: Uint32Array | number[], has_face: boolean, ox: number, oy: number, oz: number, nx: number, ny: number, nz: number, flip: boolean): WasmClippedMesh | undefined;
+
 export function connectedComponents(indices: Uint32Array | number[]): WasmComponents;
 
 /**
@@ -83,11 +128,27 @@ export function connectedComponents(indices: Uint32Array | number[]): WasmCompon
 export function coplanarFacets(indices: Uint32Array | number[], normals: Float64Array | number[], valid: Uint8Array | number[], cos_tol: number): Int32Array;
 
 /**
- * `[free, manifold, nonManifold]` edge counts of `analyzeMeshTopology`.
+ * `crossedTetFaces`; undefined when a tet references a vertex outside `positions`.
  */
-export function edgeCensus(indices: Uint32Array | number[], triangles: Uint32Array | number[]): Uint32Array;
+export function crossedTetFaces(positions: Float32Array | number[], tet_indices: Uint32Array | number[], tet_qualities: Float32Array | number[], has_qualities: boolean, px: number, py: number, pz: number, nx: number, ny: number, nz: number): WasmCrinkleSoup | undefined;
 
 export function growRegion(indices: Uint32Array | number[], normals: Float32Array | number[], seed: number, cos_tol: number, max_triangles: number): WasmRegion;
+
+/**
+ * `triangleMassProperties` over a `Float32Array` soup; undefined for non-finite coordinates.
+ */
+export function massPropertiesF32(soup: Float32Array | number[], inv: number): WasmMassProps | undefined;
+
+/**
+ * `triangleMassProperties` over a `Float64Array`/plain array soup; undefined for non-finite coordinates.
+ */
+export function massPropertiesF64(soup: Float64Array | number[], inv: number): WasmMassProps | undefined;
+
+/**
+ * `triangleMassProperties` over indexed triangles (`all` = every triangle, otherwise the list);
+ * undefined for a malformed index or non-finite coordinate.
+ */
+export function massPropertiesIndexed(positions: Float32Array | number[], indices: Uint32Array | number[], triangles: Uint32Array | number[], all: boolean, inv: number): WasmMassProps | undefined;
 
 /**
  * `parseObj`; undefined when the input needs the TypeScript parser.
@@ -111,32 +172,70 @@ export function segmentFacets(positions: Float32Array | number[], indices: Uint3
  */
 export function silhouetteEdges(positions: Float32Array | number[], indices: Uint32Array | number[], dx: number, dy: number, dz: number): Uint32Array;
 
+/**
+ * `[free, manifold, nonManifold, degenerate]` counts of `analyzeMeshTopology`.
+ */
+export function topologyCounts(positions: Float32Array | number[], indices: Uint32Array | number[], triangles: Uint32Array | number[]): Uint32Array;
+
+/**
+ * `areaOfTriangles`.
+ */
+export function triangleArea(positions: Float32Array | number[], indices: Uint32Array | number[], triangles: Uint32Array | number[]): number;
+
+/**
+ * `boundsOfTriangles`: `[minX, minY, minZ, maxX, maxY, maxZ]`, empty for no triangles.
+ */
+export function triangleBounds(positions: Float32Array | number[], indices: Uint32Array | number[], triangles: Uint32Array | number[]): Float64Array;
+
 export function weldSoup(soup: Float32Array | number[], inv: number): WasmWelded;
 
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
 
 export interface InitOutput {
     readonly memory: WebAssembly.Memory;
+    readonly __wbg_wasmclippedmesh_free: (a: number, b: number) => void;
     readonly __wbg_wasmcomponents_free: (a: number, b: number) => void;
+    readonly __wbg_wasmcrinklesoup_free: (a: number, b: number) => void;
     readonly __wbg_wasmgroups_free: (a: number, b: number) => void;
+    readonly __wbg_wasmmassprops_free: (a: number, b: number) => void;
     readonly __wbg_wasmparsedmesh_free: (a: number, b: number) => void;
     readonly __wbg_wasmregion_free: (a: number, b: number) => void;
     readonly __wbg_wasmtrianglegrid_free: (a: number, b: number) => void;
     readonly __wbg_wasmwelded_free: (a: number, b: number) => void;
     readonly canonFacets: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number];
+    readonly clipTrianglesToPlane: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number) => number;
     readonly connectedComponents: (a: number, b: number) => number;
     readonly coplanarFacets: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number];
-    readonly edgeCensus: (a: number, b: number, c: number, d: number) => [number, number];
+    readonly crossedTetFaces: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number) => number;
     readonly growRegion: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => number;
+    readonly massPropertiesF32: (a: number, b: number, c: number) => number;
+    readonly massPropertiesF64: (a: number, b: number, c: number) => number;
+    readonly massPropertiesIndexed: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => number;
     readonly parseObjBytes: (a: number, b: number) => number;
     readonly parsePlyBody: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => number;
     readonly parseStlAscii: (a: number, b: number) => [number, number];
     readonly segmentFacets: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => number;
     readonly silhouetteEdges: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number];
+    readonly topologyCounts: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
+    readonly triangleArea: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
+    readonly triangleBounds: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
+    readonly wasmclippedmesh_crossed: (a: number) => number;
+    readonly wasmclippedmesh_cutSegments: (a: number) => [number, number];
+    readonly wasmclippedmesh_indices: (a: number) => [number, number];
+    readonly wasmclippedmesh_positions: (a: number) => [number, number];
+    readonly wasmclippedmesh_triangleFace: (a: number) => [number, number];
     readonly wasmcomponents_offsets: (a: number) => [number, number];
     readonly wasmcomponents_order: (a: number) => [number, number];
+    readonly wasmcrinklesoup_crossed: (a: number) => number;
+    readonly wasmcrinklesoup_soup: (a: number) => [number, number];
+    readonly wasmcrinklesoup_values: (a: number) => [number, number];
     readonly wasmgroups_offsets: (a: number) => [number, number];
     readonly wasmgroups_order: (a: number) => [number, number];
+    readonly wasmmassprops_area: (a: number) => number;
+    readonly wasmmassprops_areaCentroid: (a: number) => [number, number];
+    readonly wasmmassprops_volume: (a: number) => number;
+    readonly wasmmassprops_volumeCentroid: (a: number) => [number, number];
+    readonly wasmmassprops_watertight: (a: number) => number;
     readonly wasmparsedmesh_indices: (a: number) => [number, number];
     readonly wasmparsedmesh_positions: (a: number) => [number, number];
     readonly wasmregion_capped: (a: number) => number;

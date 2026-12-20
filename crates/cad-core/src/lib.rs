@@ -4,12 +4,16 @@
 //! build and the TS callers dispatch when an export exists. Bulk data crosses
 //! as typed arrays only.
 
+pub mod clip;
+pub mod crinkle;
 pub mod edges;
 pub mod fxhash;
 pub mod jsmath;
 pub mod jsnum;
+pub mod mass;
 pub mod obj;
 pub mod ply;
+pub mod stats;
 pub mod stl_ascii;
 pub mod tri_grid;
 pub mod walks;
@@ -65,11 +69,161 @@ pub fn connected_components(indices: &[u32]) -> WasmComponents {
     WasmComponents { inner: edges::components(indices) }
 }
 
-/// `[free, manifold, nonManifold]` edge counts of `analyzeMeshTopology`.
-#[wasm_bindgen(js_name = edgeCensus)]
-pub fn edge_census(indices: &[u32], triangles: &[u32]) -> Vec<u32> {
-    edges::edge_census(indices, triangles).to_vec()
+/// `[free, manifold, nonManifold, degenerate]` counts of `analyzeMeshTopology`.
+#[wasm_bindgen(js_name = topologyCounts)]
+pub fn topology_counts(positions: &[f32], indices: &[u32], triangles: &[u32]) -> Vec<u32> {
+    edges::topology_counts(positions, indices, triangles).to_vec()
 }
+
+/// `triangleMassProperties` result (`src/triangleMassProperties.ts`).
+#[wasm_bindgen]
+pub struct WasmMassProps {
+    inner: mass::TriangleMassProps,
+}
+
+#[wasm_bindgen]
+impl WasmMassProps {
+    pub fn volume(&self) -> f64 {
+        self.inner.volume
+    }
+    pub fn area(&self) -> f64 {
+        self.inner.area
+    }
+    #[wasm_bindgen(js_name = volumeCentroid)]
+    pub fn volume_centroid(&self) -> Vec<f64> {
+        self.inner.volume_centroid.to_vec()
+    }
+    #[wasm_bindgen(js_name = areaCentroid)]
+    pub fn area_centroid(&self) -> Vec<f64> {
+        self.inner.area_centroid.to_vec()
+    }
+    pub fn watertight(&self) -> bool {
+        self.inner.watertight
+    }
+}
+
+/// `triangleMassProperties` over a `Float32Array` soup; undefined for non-finite coordinates.
+#[wasm_bindgen(js_name = massPropertiesF32)]
+pub fn mass_properties_f32(soup: &[f32], inv: f64) -> Option<WasmMassProps> {
+    mass::from_soup_f32(soup, inv).map(|inner| WasmMassProps { inner })
+}
+
+/// `triangleMassProperties` over a `Float64Array`/plain array soup; undefined for non-finite coordinates.
+#[wasm_bindgen(js_name = massPropertiesF64)]
+pub fn mass_properties_f64(soup: &[f64], inv: f64) -> Option<WasmMassProps> {
+    mass::from_soup_f64(soup, inv).map(|inner| WasmMassProps { inner })
+}
+
+/// `triangleMassProperties` over indexed triangles (`all` = every triangle, otherwise the list);
+/// undefined for a malformed index or non-finite coordinate.
+#[wasm_bindgen(js_name = massPropertiesIndexed)]
+pub fn mass_properties_indexed(
+    positions: &[f32],
+    indices: &[u32],
+    triangles: &[u32],
+    all: bool,
+    inv: f64,
+) -> Option<WasmMassProps> {
+    mass::from_indexed(positions, indices, triangles, all, inv).map(|inner| WasmMassProps { inner })
+}
+
+/// `crossedTetFaces` result (`src/crinkleCut.ts`).
+#[wasm_bindgen]
+pub struct WasmCrinkleSoup {
+    inner: crinkle::CrinkleSoup,
+}
+
+#[wasm_bindgen]
+impl WasmCrinkleSoup {
+    pub fn soup(&self) -> Vec<f32> {
+        self.inner.soup.clone()
+    }
+    pub fn values(&self) -> Vec<f32> {
+        self.inner.values.clone()
+    }
+    pub fn crossed(&self) -> u32 {
+        self.inner.crossed
+    }
+}
+
+/// `crossedTetFaces`; undefined when a tet references a vertex outside `positions`.
+#[wasm_bindgen(js_name = crossedTetFaces)]
+#[allow(clippy::too_many_arguments)]
+pub fn crossed_tet_faces(
+    positions: &[f32],
+    tet_indices: &[u32],
+    tet_qualities: &[f32],
+    has_qualities: bool,
+    px: f64,
+    py: f64,
+    pz: f64,
+    nx: f64,
+    ny: f64,
+    nz: f64,
+) -> Option<WasmCrinkleSoup> {
+    crinkle::crossed_tet_faces(positions, tet_indices, tet_qualities, has_qualities, [px, py, pz], [nx, ny, nz])
+        .map(|inner| WasmCrinkleSoup { inner })
+}
+
+/// `clipTrianglesToPlane` result (`src/drawingSection.ts`).
+#[wasm_bindgen]
+pub struct WasmClippedMesh {
+    inner: clip::ClippedMesh,
+}
+
+#[wasm_bindgen]
+impl WasmClippedMesh {
+    pub fn positions(&self) -> Vec<f32> {
+        self.inner.positions.clone()
+    }
+    pub fn indices(&self) -> Vec<u32> {
+        self.inner.indices.clone()
+    }
+    #[wasm_bindgen(js_name = triangleFace)]
+    pub fn triangle_face(&self) -> Vec<u32> {
+        self.inner.triangle_face.clone()
+    }
+    #[wasm_bindgen(js_name = cutSegments)]
+    pub fn cut_segments(&self) -> Vec<f64> {
+        self.inner.cut_segments.clone()
+    }
+    pub fn crossed(&self) -> bool {
+        self.inner.crossed
+    }
+}
+
+/// `clipTrianglesToPlane`; undefined when the plane normal normalises to zero.
+#[wasm_bindgen(js_name = clipTrianglesToPlane)]
+#[allow(clippy::too_many_arguments)]
+pub fn clip_triangles_to_plane(
+    positions: &[f32],
+    indices: &[u32],
+    triangle_face: &[u32],
+    has_face: bool,
+    ox: f64,
+    oy: f64,
+    oz: f64,
+    nx: f64,
+    ny: f64,
+    nz: f64,
+    flip: bool,
+) -> Option<WasmClippedMesh> {
+    clip::clip_triangles_to_plane(positions, indices, triangle_face, has_face, [ox, oy, oz], [nx, ny, nz], flip)
+        .map(|inner| WasmClippedMesh { inner })
+}
+
+/// `boundsOfTriangles`: `[minX, minY, minZ, maxX, maxY, maxZ]`, empty for no triangles.
+#[wasm_bindgen(js_name = triangleBounds)]
+pub fn triangle_bounds(positions: &[f32], indices: &[u32], triangles: &[u32]) -> Vec<f64> {
+    stats::bounds_of_triangles(positions, indices, triangles)
+}
+
+/// `areaOfTriangles`.
+#[wasm_bindgen(js_name = triangleArea)]
+pub fn triangle_area(positions: &[f32], indices: &[u32], triangles: &[u32]) -> f64 {
+    stats::area_of_triangles(positions, indices, triangles)
+}
+
 
 /// `buildTriangleGrid3D` held on the wasm side for batched `nearestOnGrid`.
 #[wasm_bindgen]

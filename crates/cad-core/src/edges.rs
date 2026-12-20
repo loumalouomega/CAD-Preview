@@ -147,3 +147,92 @@ pub fn edge_census(indices: &[u32], triangles: &[u32]) -> [u32; 3] {
     }
     out
 }
+
+/// `edge_census` over every triangle of `indices` (used by the mass properties
+/// watertight check, which does not materialize an all-triangle id list).
+pub fn edge_census_all(indices: &[u32]) -> [u32; 3] {
+    let n = indices.len() / 3;
+    let mut counts: FxHashMap<u64, u32> = FxHashMap::default();
+    counts.reserve(n * 3 / 2 + 16);
+    for t in 0..n {
+        let i0 = indices[t * 3];
+        let i1 = indices[t * 3 + 1];
+        let i2 = indices[t * 3 + 2];
+        for k in [key(i0, i1), key(i1, i2), key(i2, i0)] {
+            *counts.entry(k).or_insert(0) += 1;
+        }
+    }
+    let mut out = [0u32; 3];
+    for &c in counts.values() {
+        if c == 1 {
+            out[0] += 1;
+        } else if c == 2 {
+            out[1] += 1;
+        } else {
+            out[2] += 1;
+        }
+    }
+    out
+}
+
+/// `[free, manifold, nonManifold, degenerate]` for `analyzeMeshTopology`
+/// (`src/meshTopology.ts`): the edge census plus the per-triangle area check
+/// (`Math.hypot(...) / 2 <= 1e-9`). Reading past the end of `positions` yields
+/// NaN, matching JS's `undefined` arithmetic, so malformed vertex ids count
+/// as non-degenerate rather than trapping.
+pub fn topology_counts(positions: &[f32], indices: &[u32], triangles: &[u32]) -> [u32; 4] {
+    let mut counts: FxHashMap<u64, u32> = FxHashMap::default();
+    counts.reserve(triangles.len() * 3 / 2 + 16);
+    let mut degenerate = 0u32;
+    for &t in triangles {
+        let t = t as usize;
+        let i0 = indices[t * 3];
+        let i1 = indices[t * 3 + 1];
+        let i2 = indices[t * 3 + 2];
+        for k in [key(i0, i1), key(i1, i2), key(i2, i0)] {
+            *counts.entry(k).or_insert(0) += 1;
+        }
+        let pos = |id: u32, axis: u32| -> f64 {
+            let idx = id as u64 * 3 + axis as u64;
+            if idx < positions.len() as u64 {
+                positions[idx as usize] as f64
+            } else {
+                f64::NAN
+            }
+        };
+        let ax = pos(i0, 0);
+        let ay = pos(i0, 1);
+        let az = pos(i0, 2);
+        let bx = pos(i1, 0);
+        let by = pos(i1, 1);
+        let bz = pos(i1, 2);
+        let cx = pos(i2, 0);
+        let cy = pos(i2, 1);
+        let cz = pos(i2, 2);
+        let ux = bx - ax;
+        let uy = by - ay;
+        let uz = bz - az;
+        let vx = cx - ax;
+        let vy = cy - ay;
+        let vz = cz - az;
+        let cxp = uy * vz - uz * vy;
+        let cyp = uz * vx - ux * vz;
+        let czp = ux * vy - uy * vx;
+        let area = crate::jsmath::hypot3(cxp, cyp, czp) / 2.0;
+        if area <= 1e-9 {
+            degenerate += 1;
+        }
+    }
+    let mut out = [0u32; 4];
+    for &c in counts.values() {
+        if c == 1 {
+            out[0] += 1;
+        } else if c == 2 {
+            out[1] += 1;
+        } else {
+            out[2] += 1;
+        }
+    }
+    out[3] = degenerate;
+    out
+}

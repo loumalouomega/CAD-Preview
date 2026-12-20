@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 
 ## [Unreleased]
 
+### Added
+
+- **More Rust/WASM host kernels.** `crates/cad-core` gains Rust twins with bit-identical TypeScript oracles/fallbacks for the rest of `analyzeMeshTopology` (degenerate-face counting joins the edge census; 4.6–6.9× on 1M triangles), `triangleMassProperties` over Float32/Float64 triangle soups and the indexed sibling behind `meshInspection.mass` (2.1–2.4×), `boundsOfTriangles` (2.3×) and `areaOfTriangles` (2.0–2.2×), `crossedTetFaces` (`crinkleCut.ts`, 3.1–4.2× on 384k tets) and `clipTrianglesToPlane` (`drawingSection.ts`, 8.3–9.3× with real crossing/cut segments and triangle face ids). `src/cadCoreExpandedParity.test.ts` covers every kernel bit-for-bit on committed fixtures, seeded fuzz (degenerate/duplicate/out-of-range ids, partial coordinates, missing qualities, flipped/coplanar/missed cuts), plus public large-input dispatch; every new kernel was bug-injected and its test confirmed red before restoring. Probes are folded into `scripts/bench/wasm.bench.ts`, and candidates that stayed below the 2× rule (`volumeOfTriangles` 1.3–1.4×, printability signed volume 1.5×, `triangleFactColumns` 1.4×, non-kernel `sampleSurface`/`buildPreviewPage`/`triangleRay` baselines in `scripts/bench/expanded.bench.ts`) are recorded as not ported in `AGENTS.md`.
+
 ## [4.7.0] - 2026-12-20
 
 ### Added

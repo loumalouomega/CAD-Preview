@@ -6,10 +6,13 @@
 import { torusSoup, binaryStl, asciiStl, time, ratio } from "./fixtures";
 import { loadCadCore } from "../../src/cadCoreWasm";
 import { parseStlTs } from "../../src/stlParser";
-import { weldTriangleSoupTs, weldTriangleSoupWasm, connectedComponentsTs, connectedComponentsWasm } from "../../src/meshComponents";
+import { weldTriangleSoupTs, weldTriangleSoupWasm, connectedComponentsTs, connectedComponentsWasm, boundsOfTrianglesTs, boundsOfTrianglesWasm, areaOfTrianglesTs, areaOfTrianglesWasm } from "../../src/meshComponents";
 import { analyzeMeshTopologyTs, analyzeMeshTopologyWasm } from "../../src/meshTopology";
 import { measureDeviationTs, measureDeviationWasm } from "../../src/meshDeviation";
 import { analyzePrintability } from "../../src/printability";
+import { triangleMassPropertiesTs, triangleMassPropertiesWasm, indexedTriangleMassPropertiesTs, indexedTriangleMassPropertiesWasm } from "../../src/triangleMassProperties";
+import { crossedTetFacesTs, crossedTetFacesWasm } from "../../src/crinkleCut";
+import { clipTrianglesToPlaneTs, clipTrianglesToPlaneWasm } from "../../src/drawingSection";
 import { isDeepStrictEqual } from "node:util";
 
 const mod = loadCadCore();
@@ -77,4 +80,53 @@ import { silhouetteEdgesTs, silhouetteEdgesWasm } from "../../src/silhouetteEdge
   check("segmentFacets", f1.value, f2.value);
   ratio("segmentFacets", f1.ms, f2.ms);
   time("analyzeDraft (dispatching)", () => analyzeDraft(welded), 1);
+}
+
+// --- second expansion: mass properties, indexed stats, crinkle cut, section clip ---
+{
+  const all = Array.from({ length: welded.indices.length / 3 }, (_, i) => i);
+  const b1 = time("boundsOfTriangles TS", () => boundsOfTrianglesTs(welded.positions, welded.indices, all));
+  const b2 = time("boundsOfTriangles WASM", () => boundsOfTrianglesWasm(mod, welded.positions, welded.indices, all));
+  check("bounds", b1.value, b2.value);
+  ratio("boundsOfTriangles", b1.ms, b2.ms);
+  const ar1 = time("areaOfTriangles TS", () => areaOfTrianglesTs(welded.positions, welded.indices, all));
+  const ar2 = time("areaOfTriangles WASM", () => areaOfTrianglesWasm(mod, welded.positions, welded.indices, all));
+  check("area", ar1.value, ar2.value);
+  ratio("areaOfTriangles", ar1.ms, ar2.ms);
+
+  const m1 = time("triangleMassProperties TS", () => triangleMassPropertiesTs(soup), 1);
+  const m2 = time("triangleMassProperties WASM", () => triangleMassPropertiesWasm(mod, soup));
+  check("mass", m1.value, m2.value);
+  ratio("triangleMassProperties", m1.ms, m2.ms);
+  const im1 = time("indexedTriangleMassProperties TS", () => indexedTriangleMassPropertiesTs(welded.positions, welded.indices, undefined), 1);
+  const im2 = time("indexedTriangleMassProperties WASM", () => indexedTriangleMassPropertiesWasm(mod, welded.positions, welded.indices, undefined));
+  check("indexed mass", im1.value, im2.value);
+  ratio("indexedTriangleMassProperties", im1.ms, im2.ms);
+
+  const n = 40;
+  const positions = new Float32Array((n + 1) * (n + 1) * (n + 1) * 3);
+  let o = 0;
+  for (let k = 0; k <= n; k++) for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) {
+    positions[o++] = i * 0.1; positions[o++] = j * 0.1; positions[o++] = k * 0.1;
+  }
+  const id = (i: number, j: number, k: number) => i + (n + 1) * (j + (n + 1) * k);
+  const tets = new Uint32Array(n * n * n * 6 * 4);
+  let t = 0;
+  for (let k = 0; k < n; k++) for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const c = [id(i,j,k), id(i+1,j,k), id(i+1,j+1,k), id(i,j+1,k), id(i,j,k+1), id(i+1,j,k+1), id(i+1,j+1,k+1), id(i,j+1,k+1)];
+    for (const tet of [[0,1,2,6],[0,2,3,6],[0,3,7,6],[0,7,4,6],[0,4,5,6],[0,5,1,6]]) for (const v of tet) tets[t++] = c[v];
+  }
+  const q = new Float32Array(tets.length / 4).map((_, i) => (i % 97) / 97);
+  const cr1 = time("crossedTetFaces TS", () => crossedTetFacesTs(positions, tets, q, [2, 2, 0.2], [0.001, 0.001, 1]));
+  const cr2 = time("crossedTetFaces WASM", () => crossedTetFacesWasm(mod, positions, tets, q, [2, 2, 0.2], [0.001, 0.001, 1]));
+  check("crinkle", cr1.value, cr2.value);
+  ratio("crossedTetFaces", cr1.ms, cr2.ms);
+
+  const face = new Uint32Array(welded.indices.length / 3);
+  for (let i = 0; i < face.length; i++) face[i] = i;
+  const plane = { origin: [0, 0, 0] as [number, number, number], normal: [0.2, 0.3, 1] as [number, number, number] };
+  const cl1 = time("clipTrianglesToPlane TS", () => clipTrianglesToPlaneTs(welded.positions, welded.indices, face, plane), 1);
+  const cl2 = time("clipTrianglesToPlane WASM", () => clipTrianglesToPlaneWasm(mod, welded.positions, welded.indices, face, plane));
+  check("clip", cl1.value, cl2.value);
+  ratio("clipTrianglesToPlane", cl1.ms, cl2.ms);
 }

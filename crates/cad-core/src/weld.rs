@@ -8,7 +8,7 @@ use crate::fxhash::FxMixHashMap;
 use crate::jsmath::round;
 
 #[inline]
-fn key_bits(v: f64) -> u64 {
+pub(crate) fn key_bits(v: f64) -> u64 {
     if v.is_nan() {
         0x7ff8_0000_0000_0000
     } else if v == 0.0 {

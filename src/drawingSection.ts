@@ -19,6 +19,7 @@
  */
 
 import type { Vec3 } from "./svgSilhouette";
+import { cadCoreFor, freeQuietly, wasmOrFallback, type CadCoreModule, type WasmHandle } from "./cadCoreWasm";
 
 export type Pt2 = [number, number];
 export type Segment2 = [Pt2, Pt2];
@@ -102,6 +103,67 @@ function keyFor(p: Vec3, scale: number): string {
  * refuse that section by name rather than drawing an unexplained empty view.
  */
 export function clipTrianglesToPlane(
+  positions: Float32Array,
+  indices: Uint32Array,
+  triangleFace: Uint32Array | undefined,
+  plane: SectionPlane
+): ClippedSectionMesh {
+  const mod = cadCoreFor(Math.floor(indices.length / 3));
+  if (mod?.clipTrianglesToPlane) {
+    return wasmOrFallback(
+      () => clipTrianglesToPlaneWasm(mod, positions, indices, triangleFace, plane),
+      () => clipTrianglesToPlaneTs(positions, indices, triangleFace, plane)
+    );
+  }
+  return clipTrianglesToPlaneTs(positions, indices, triangleFace, plane);
+}
+
+type ClippedHandle = WasmHandle & {
+  positions(): Float32Array;
+  indices(): Uint32Array;
+  triangleFace(): Uint32Array;
+  cutSegments(): Float64Array;
+  crossed(): boolean;
+};
+
+/** `clipTrianglesToPlane` through `cad-core` (roadmap 6.5); identical clipped mesh and cut segments. */
+export function clipTrianglesToPlaneWasm(
+  mod: CadCoreModule,
+  positions: Float32Array,
+  indices: Uint32Array,
+  triangleFace: Uint32Array | undefined,
+  plane: SectionPlane
+): ClippedSectionMesh {
+  const handle = mod.clipTrianglesToPlane!(
+    positions,
+    indices,
+    triangleFace ?? new Uint32Array(0),
+    triangleFace !== undefined,
+    plane.origin[0], plane.origin[1], plane.origin[2],
+    plane.normal[0], plane.normal[1], plane.normal[2],
+    Boolean(plane.flip)
+  ) as ClippedHandle | undefined;
+  if (!handle) return clipTrianglesToPlaneTs(positions, indices, triangleFace, plane);
+  try {
+    const flat = handle.cutSegments();
+    const cutSegments: Array<[Vec3, Vec3]> = new Array(Math.floor(flat.length / 6));
+    for (let i = 0, j = 0; j < cutSegments.length; i += 6, j++) {
+      cutSegments[j] = [[flat[i], flat[i + 1], flat[i + 2]], [flat[i + 3], flat[i + 4], flat[i + 5]]];
+    }
+    return {
+      positions: handle.positions(),
+      indices: handle.indices(),
+      ...(triangleFace ? { triangleFace: handle.triangleFace() } : {}),
+      cutSegments,
+      crossed: handle.crossed(),
+    };
+  } finally {
+    freeQuietly(handle);
+  }
+}
+
+/** The TypeScript clipper: the oracle and the fallback for `clipTrianglesToPlaneWasm`. */
+export function clipTrianglesToPlaneTs(
   positions: Float32Array,
   indices: Uint32Array,
   triangleFace: Uint32Array | undefined,

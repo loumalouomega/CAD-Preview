@@ -29,7 +29,7 @@ export interface CadCoreModule {
   weldSoup?: (soup: Float32Array, inv: number) => WasmHandle & { positions(): Float32Array; indices(): Uint32Array };
   parseStlAscii?: (bytes: Uint8Array) => Float32Array;
   connectedComponents?: (indices: Uint32Array) => WasmHandle & { order(): Uint32Array; offsets(): Uint32Array };
-  edgeCensus?: (indices: Uint32Array, triangles: Uint32Array) => Uint32Array;
+  topologyCounts?: (positions: Float32Array, indices: Uint32Array, triangles: Uint32Array | number[]) => Uint32Array;
   parseObjBytes?: (bytes: Uint8Array) => (WasmHandle & { positions(): Float32Array; indices(): Uint32Array }) | undefined;
   parsePlyBody?: (bytes: Uint8Array, bodyStart: number, format: number, layout: Int32Array, counts: Float64Array) => (WasmHandle & { positions(): Float32Array; indices(): Uint32Array }) | undefined;
   coplanarFacets?: (indices: Uint32Array, normals: Float64Array, valid: Uint8Array, cosTol: number) => Int32Array;
@@ -37,6 +37,13 @@ export interface CadCoreModule {
   segmentFacets?: (positions: Float32Array, indices: Uint32Array, triangles: Uint32Array, cosTol: number) => WasmHandle & { order(): Uint32Array; offsets(): Uint32Array };
   silhouetteEdges?: (positions: Float32Array, indices: Uint32Array, dx: number, dy: number, dz: number) => Uint32Array;
   canonFacets?: (pos: Float64Array, corners: Uint32Array, eps: number, cosTol: number, region: Float64Array) => Int32Array;
+  massPropertiesF32?: (soup: Float32Array, inv: number) => (WasmHandle & { volume(): number; area(): number; volumeCentroid(): Float64Array; areaCentroid(): Float64Array; watertight(): boolean }) | undefined;
+  massPropertiesF64?: (soup: Float64Array, inv: number) => (WasmHandle & { volume(): number; area(): number; volumeCentroid(): Float64Array; areaCentroid(): Float64Array; watertight(): boolean }) | undefined;
+  massPropertiesIndexed?: (positions: Float32Array, indices: Uint32Array, triangles: Uint32Array | number[], all: boolean, inv: number) => (WasmHandle & { volume(): number; area(): number; volumeCentroid(): Float64Array; areaCentroid(): Float64Array; watertight(): boolean }) | undefined;
+  crossedTetFaces?: (positions: Float32Array, tetIndices: Uint32Array, tetQualities: Float32Array, hasQualities: boolean, px: number, py: number, pz: number, nx: number, ny: number, nz: number) => (WasmHandle & { soup(): Float32Array; values(): Float32Array; crossed(): number }) | undefined;
+  clipTrianglesToPlane?: (positions: Float32Array, indices: Uint32Array, triangleFace: Uint32Array, hasFace: boolean, ox: number, oy: number, oz: number, nx: number, ny: number, nz: number, flip: boolean) => (WasmHandle & { positions(): Float32Array; indices(): Uint32Array; triangleFace(): Uint32Array; cutSegments(): Float64Array; crossed(): boolean }) | undefined;
+  triangleBounds?: (positions: Float32Array, indices: Uint32Array, triangles: Uint32Array | number[]) => Float64Array;
+  triangleArea?: (positions: Float32Array, indices: Uint32Array, triangles: Uint32Array | number[]) => number;
   WasmTriangleGrid?: new (positions: Float64Array, indices: Uint32Array, maxCells: number) => WasmHandle & {
     triangleCount(): number;
     nearestDistances(points: Float64Array): Float64Array;
