@@ -37,7 +37,7 @@ import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
-import { installModalStubs, setInfoButtonAnswer, pick, save, cancel, input, open as openAnswer, waitForFile, waitFor, type ModalAnswer } from "./modalStubs";
+import { installModalStubs, setInfoButtonAnswer, pick, save, cancel, input, open as openAnswer, waitForFile, waitFor, labelOffered, messageIncludes, type ModalAnswer } from "./modalStubs";
 import { unzipSync, strFromU8 } from "fflate";
 import { spawn } from "child_process";
 import { writeParts } from "../../../src/partsStore";
@@ -833,7 +833,7 @@ test("The unrecognised source can be rolled back to the pre-save backup", async 
   });
   const offered = record.warnings[0]?.buttons ?? [];
   assert(
-    offered.includes("Restore the pre-save backup") && offered.includes("Keep the current file"),
+    labelOffered(offered, "Restore the pre-save backup") && labelOffered(offered, "Keep the current file"),
     `the prompt offers both repairs by name (offered ${JSON.stringify(offered)})`
   );
   assert(
@@ -1259,7 +1259,7 @@ test("Report Issue… drafts the failed op, redacted, and hands the prefilled UR
       // INSIDE the stub window, or the stubs are restored before the prompt ever appears.
       await waitFor(() => urls.length >= 1, 15000);
     });
-    assert(record.infos.some((m) => /Nothing is sent until you do/.test(m)), "the review prompt was shown first");
+    assert(record.infos.some((m) => messageIncludes(m, "Nothing is sent until you do")), "the review prompt was shown first");
     assert(urls.length === 1, `exactly one URL was handed to the browser (got ${urls.length})`);
     const decoded = decodeURIComponent(urls[0]);
     assert(/translate/.test(decoded), "the draft names the failed op");
@@ -1389,7 +1389,7 @@ test("Save in place bakes ops into the source with .bak + watermark", async () =
   assert(record.saveDialogs.length === 0, "save-in-place shows no save dialog");
   assert(record.quickPicks.length === 1, "save-in-place shows no unit quick-pick");
   assert(
-    record.warnings.length === 1 && /re-emitted/.test(record.warnings[0]?.message ?? ""),
+    record.warnings.length === 1 && /re-emitted|se regenera/i.test(record.warnings[0]?.message ?? ""),
     "the modal confirmation names the data-loss contract"
   );
   assert(!fs.readFileSync(staged).equals(before), "the source file itself is rewritten");
@@ -1502,7 +1502,7 @@ test("Ctrl+S bakes through the same join as Export save-in-place", async () => {
     `documentInfo is deduplicated — no back-to-back identical posts (${serialized.length} posts)`
   );
   assert(
-    record.warnings.length === 1 && /re-emitted/.test(record.warnings[0]?.message ?? ""),
+    record.warnings.length === 1 && /re-emitted|se regenera/i.test(record.warnings[0]?.message ?? ""),
     "the first Ctrl+S still confirms with the data-loss modal"
   );
   assert(!fs.readFileSync(staged).equals(before), "the source file itself is rewritten");
@@ -2188,7 +2188,7 @@ test("Batch Export… writes one row per file, never aborts on a bad file, and o
       batchResult = await vscode.commands.executeCommand("cad-preview.batchExport");
     }
   );
-  assert(record.quickPicks[0]?.labels.includes("Drawing sheet — SVG") === true, "the target pick offers drawing sheets too");
+  assert(labelOffered(record.quickPicks[0]?.labels ?? [], "Drawing sheet — SVG"), "the target pick offers drawing sheets too");
   const written = fs.existsSync(outDir) ? fs.readdirSync(outDir).sort() : [];
   // On failure, name every row and its error. `saw []` on its own is what made
   // this test undiagnosable when it began failing on CI: the per-row results
@@ -2541,8 +2541,12 @@ test("a parts conflict prompts, and 'Keep mine' overwrites the disk version", as
   });
   assert(record.warnings.length === 1, `exactly one conflict prompt was shown (saw ${record.warnings.length})`);
   const msg = record.warnings[0]?.message ?? "";
-  assert(/Parts for .*changed on disk/.test(msg), `the prompt names the kind and file (got "${msg}")`);
-  assert(msg.includes("disk now has 2 parts") && msg.includes("this editor has 1 part"), `the prompt summarizes both sides (got "${msg}")`);
+  assert(/Parts for .*changed on disk|(Piezas|Partes) de .*cambió en disco/.test(msg), `the prompt names the kind and file (got "${msg}")`);
+  assert(
+    (msg.includes("disk now has 2 parts") || msg.includes("el disco tiene ahora 2 piezas")) &&
+      (msg.includes("this editor has 1 part") || msg.includes("este editor tiene 1 pieza")),
+    `the prompt summarizes both sides (got "${msg}")`
+  );
   await closeAll();
 });
 
@@ -2565,7 +2569,10 @@ test("an edits conflict prompts, and 'Reload from disk' adopts the disk version 
       assert(adopted, "choosing 'Reload from disk' posts the disk's two ops to the webview");
     });
     assert(record.warnings.length === 1, `exactly one conflict prompt was shown (saw ${record.warnings.length})`);
-    assert((record.warnings[0]?.message ?? "").includes("disk now has 2 ops"), "the prompt counts the disk ops");
+    assert(
+      /disk now has 2 ops|el disco tiene ahora 2 operaciones/.test(record.warnings[0]?.message ?? ""),
+      "the prompt counts the disk ops"
+    );
     await sleep(1500); // past the autosave debounce: the local op must NOT land on disk
     const onDisk = readSidecarJson(editsFile).ops ?? [];
     assert(onDisk.length === 2, `the external version survives on disk (found ${onDisk.length} ops)`);
@@ -2649,9 +2656,11 @@ test("an external layers write reconciles, a dirty layers buffer refuses the wri
     await api.simulateWebviewMessage!(vscode.Uri.file(staged), { type: "exportSvgRequest" });
     await waitForFile(out, 120000); // a real OCCT tessellation + projection runs first
   });
-  const layersPick = record.quickPicks.find((q) => q.placeHolder === "Drawing layers…");
+  const layersPick = record.quickPicks.find((q) => labelOffered([q.placeHolder ?? ""], "Drawing layers…"));
   assert(
-    layersPick !== undefined && layersPick.labels.includes("One") && layersPick.labels[0] === "All layers",
+    layersPick !== undefined &&
+      layersPick.labels.includes("One") &&
+      labelOffered([layersPick.labels[0] ?? ""], "All layers"),
     `the layers pick offers All layers first plus the named layer (got ${JSON.stringify(layersPick?.labels)})`
   );
   const svg = fs.readFileSync(out, "utf8");
@@ -2675,7 +2684,10 @@ test("replacing the source while unsaved edits exist asks instead of silently re
     await sleep(3000); // watcher debounce + prompt
   });
   assert(record.warnings.length === 1, `the replacement prompted once (saw ${record.warnings.length})`);
-  assert(/replaced on disk while it has 1 unsaved edit/.test(record.warnings[0]?.message ?? ""), "the prompt counts the unsaved edits");
+  assert(
+    /replaced on disk while it has 1 unsaved edit|se reemplazó en disco mientras .* tiene 1 edición/.test(record.warnings[0]?.message ?? ""),
+    "the prompt counts the unsaved edits"
+  );
   await api.revertDocument?.(uri);
   await closeAll();
 });
@@ -3019,7 +3031,7 @@ test("Open Sample… copies the chosen sample into the chosen folder, opens the 
     await sleep(800);
   });
   assert(fs.readFileSync(copy, "utf8") === "EDITED", "an existing file is never overwritten");
-  assert(again.errors.some((m) => /already exists/.test(m)), `the refusal names the reason (got ${JSON.stringify(again.errors)})`);
+  assert(again.errors.some((m) => /already exists|ya existe/.test(m)), `the refusal names the reason (got ${JSON.stringify(again.errors)})`);
 });
 
 test("session-gated commands are silent no-ops with no editor focused", async () => {
@@ -3231,7 +3243,7 @@ test("Empty-tail Export save-in-place still confirms and stays consistent", asyn
     await sleep(2000);
   });
   assert(
-    record.warnings.length === 1 && /0 edit ops/.test(record.warnings[0]?.message ?? ""),
+    record.warnings.length === 1 && /0 edit ops|0 operaciones de edición/.test(record.warnings[0]?.message ?? ""),
     `the empty tail still confirms by name (saw ${JSON.stringify(record.warnings.map((w) => w.message))})`
   );
   assert(record.saveDialogs.length === 0, "save-in-place shows no save dialog");
@@ -3861,7 +3873,7 @@ test("saving a macro writes the library beside the model, records the op list, a
     await waitForFile(library, 15000);
   });
   assert(record.inputBoxes.length === 1, `the name prompt opened once (saw ${JSON.stringify(record.inputBoxes)})`);
-  assert(/name/i.test(record.inputBoxes[0]?.prompt ?? ""), `the prompt asks for a name (got ${JSON.stringify(record.inputBoxes[0])})`);
+  assert(/name|nombre/i.test(record.inputBoxes[0]?.prompt ?? ""), `the prompt asks for a name (got ${JSON.stringify(record.inputBoxes[0])})`);
   assert(fs.existsSync(library), "the macro library is written beside the model");  const saved = (readJsonIfExists(library) ?? {}) as {
     scripts?: Record<string, { name?: string; script?: { steps?: Array<{ op?: { op?: string } }> } }>;
   };
@@ -3929,7 +3941,7 @@ test("the primitives panel recognizes a box, exports it as STEP, and saves it as
       assert(await waitForFile(out, 60000), "Export writes the chosen STEP file");
     });
     assert(
-      exportRecord.quickPicks[0]?.placeHolder === "Export recognized primitives as…",
+      labelOffered([exportRecord.quickPicks[0]?.placeHolder ?? ""], "Export recognized primitives as…"),
       `Export offers the format picker (got ${JSON.stringify(exportRecord.quickPicks[0])})`
     );
     assert(fs.existsSync(out) && fs.statSync(out).size > 0, "the exported file is non-empty");
@@ -3941,7 +3953,7 @@ test("the primitives panel recognizes a box, exports it as STEP, and saves it as
       assert(await waitForFile(library, 30000), "Save macro writes the library");
     });
     assert(
-      macroRecord.inputBoxes[0]?.title === "Save primitives as macro",
+      labelOffered([macroRecord.inputBoxes[0]?.title ?? ""], "Save primitives as macro"),
       `Save macro asks for a name (got ${JSON.stringify(macroRecord.inputBoxes[0])})`
     );
     const saved = readJsonIfExists(library) as {
@@ -4493,7 +4505,7 @@ test("Batch Export offers one file per configuration only for a model that store
     }
   );
   assert(
-    record.quickPicks.some((q) => q.labels.includes("One file per configuration")),
+    record.quickPicks.some((q) => labelOffered(q.labels, "One file per configuration")),
     `the per-configuration pick is offered (saw ${JSON.stringify(record.quickPicks.map((q) => q.labels))})`
   );
   const short = path.join(outDir, "block-short.brep");
@@ -5023,7 +5035,10 @@ test("Batch Export reports per-file progress and honours cancellation", async ()
   );
   const cleanOpts = clean.options as { location?: unknown; title?: unknown; cancellable?: unknown } | undefined;
   assert(cleanOpts?.location === vscode.ProgressLocation.Notification, "the batch runs under a notification");
-  assert(String(cleanOpts?.title ?? "").includes("Batch export"), `the notification is titled for the batch (got ${JSON.stringify(cleanOpts?.title)})`);
+  assert(
+    messageIncludes(String(cleanOpts?.title ?? ""), "Batch export"),
+    `the notification is titled for the batch (got ${JSON.stringify(cleanOpts?.title)})`
+  );
   assert(cleanOpts?.cancellable === true, "the notification is cancellable");
   assert(clean.messages.length === 3, `one stage-boundary message per file (got ${JSON.stringify(clean.messages)})`);
   assert(
@@ -5055,7 +5070,7 @@ test("Batch Export reports per-file progress and honours cancellation", async ()
     "the completed file is written and the cancelled ones are never attempted"
   );
   assert(
-    (cancelled.record.infos.join("\n").match(/2 cancelled/) ?? []).length > 0,
+    (cancelled.record.infos.join("\n").match(/2 cancelled|2 cancelados/) ?? []).length > 0,
     `the tally names the cancelled files (got ${JSON.stringify(cancelled.record.infos)})`
   );
 });
@@ -5170,6 +5185,72 @@ test("an assembly STEP posts geometry first, then the upgraded nested tree", asy
     assert(!!flat, "a flat tree posted with the geometry first");
     assert(depthOf(seen[upIdx]?.root) >= 2, `the upgraded tree is nested (got depth ${depthOf(seen[upIdx]?.root)})`);
     assert(Buffer.compare(sourceBefore, fs.readFileSync(staged)) === 0, "the CAD source is untouched");
+  } finally {
+    sub.dispose();
+  }
+  await closeAll();
+});
+
+test("sketch host half: click-to-place creation persists inferred ops/constraints and the reference picker returns a data URL", async () => {
+  const api = await saveTestApi();
+  if (!api?.simulateWebviewMessage || !api.onDidPostMessage) return;
+  const staged = stage(STEP_FIXTURE);
+  const before = fs.readFileSync(staged);
+  const seen: Array<{ type: string; requestId?: string; name?: string; mime?: string; dataBase64?: string }> = [];
+  const sub = api.onDidPostMessage((m) => seen.push(m as never));
+  try {
+    assert(await openDocument(staged), "the STEP fixture opens for the sketch host flow");
+    const uri = vscode.Uri.file(staged);
+    await api.simulateWebviewMessage!(uri, {
+      type: "sketchCreateRequest",
+      request: {
+        tool: "rectangle",
+        points: [[0, 0, 0], [4, 2, 0]],
+        plane: { origin: [0, 0, 0], normal: [0, 0, 1] },
+        tolerance: 0.1,
+      },
+    });
+    const created = await waitFor(() => {
+      try {
+        return (readSidecarJson(`${staged}.edits.json`).ops ?? []).length === 4;
+      } catch {
+        return false;
+      }
+    }, 30000);
+    assert(created, "sketchCreateRequest appends the four rectangle ops to the edits sidecar");
+    const sidecar = readSidecarJson(`${staged}.edits.json`) as { ops?: Array<{ op?: string }>; sketchConstraints?: Array<{ kind?: string }> };
+    assert(
+      sidecar.ops?.length === 4 && sidecar.ops.every((o) => o.op === "addLine"),
+      `the created ops are four addLine lines (got ${JSON.stringify(sidecar.ops)})`
+    );
+    assert(
+      sidecar.sketchConstraints?.length === 8 &&
+        sidecar.sketchConstraints.filter((c) => c.kind === "coincident").length === 4 &&
+        sidecar.sketchConstraints.filter((c) => c.kind === "horizontal").length === 2 &&
+        sidecar.sketchConstraints.filter((c) => c.kind === "vertical").length === 2,
+      `rectangle creation persists its eight inferred constraints (got ${JSON.stringify(sidecar.sketchConstraints)})`
+    );
+    await sleep(500); // let the post-create replay settle before the picker round trip
+
+    const svgPath = path.join(path.dirname(staged), "ref-underlay.svg");
+    const svgText = '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="2"><rect width="4" height="2" fill="#ff0000"/></svg>';
+    fs.writeFileSync(svgPath, svgText);
+    const record = await withModals([openAnswer(svgPath)], async () => {
+      await api.simulateWebviewMessage!(uri, { type: "sketchUnderlayRequest", requestId: "underlay-it-1" });
+      await waitFor(() => seen.some((m) => m.type === "sketchUnderlayResult" && m.requestId === "underlay-it-1"), 15000);
+    });
+    const result = seen.find((m) => m.type === "sketchUnderlayResult" && m.requestId === "underlay-it-1");
+    assert(
+      result?.name === "ref-underlay.svg" && result?.mime === "image/svg+xml" &&
+        Buffer.from(result?.dataBase64 ?? "", "base64").toString("utf8") === svgText,
+      `sketchUnderlayRequest returns the picked image bytes as a data payload (got ${JSON.stringify({ name: result?.name, mime: result?.mime })})`
+    );
+    assert(
+      record.openDialogs[0]?.filters?.Images?.includes("svg") === true,
+      `the underlay picker offers the image formats (got ${JSON.stringify(record.openDialogs[0]?.filters)})`
+    );
+    assert(Buffer.compare(before, fs.readFileSync(staged)) === 0, "the CAD source is untouched by sketch creation/underlay");
+    await api.revertDocument?.(uri);
   } finally {
     sub.dispose();
   }

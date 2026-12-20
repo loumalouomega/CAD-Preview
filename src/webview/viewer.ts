@@ -34,6 +34,7 @@ import {
   paneCount,
 } from "./viewerPanes";
 import type { EntityType, PaneViewState } from "../protocol";
+import type { Vec3 } from "../editOps";
 import type { SelectedEntity } from "./selection";
 import type { UpAxis } from "../viewerDefaults";
 import { NAVIGATION_PRESETS, wheelBehaviourOf, wheelPanOffset, type MouseAction, type NavigationPreset } from "../navigationPresets";
@@ -97,6 +98,35 @@ export interface EntityColorMap {
   faces: Map<string, string>;  // faceId → colour (overrides the solid colour)
   edges: Map<string, string>;  // edgeId → colour
   points: Map<string, string>; // pointId → colour
+}
+
+/** Pointer event payload for the sketch interaction mode (model-space plane intersection). */
+export interface SketchPointerInfo {
+  clientX: number;
+  clientY: number;
+  /** Model-space point on the active sketch plane under the pointer, or null when the ray misses it. */
+  modelPoint: Vec3 | null;
+  event: PointerEvent;
+}
+
+export interface SketchInteractionHandler {
+  plane: { origin: Vec3; normal: Vec3 };
+  onDown(info: SketchPointerInfo): void;
+  onMove(info: SketchPointerInfo): void;
+  onUp(info: SketchPointerInfo): void;
+}
+
+export interface ReferenceUnderlayOptions {
+  image: HTMLImageElement;
+  origin: Vec3;
+  u: Vec3;
+  v: Vec3;
+  normal: Vec3;
+  width: number;
+  height: number;
+  offsetU: number;
+  offsetV: number;
+  opacity: number;
 }
 
 /**
@@ -346,6 +376,18 @@ export class Viewer {
   private markupCanvas: HTMLCanvasElement | null = null;
   private entityLabelsCanvas: HTMLCanvasElement | null = null;
   private refinementRegionGroup: THREE.Group | null = null;
+  /** Sketch click-to-place / drag pointer mode handler + capture state. */
+  private sketchPointerHandler: SketchInteractionHandler | null = null;
+  private sketchPointerActive = false;
+  /** Local drag/click-to-place preview overlay (scene sibling of model). */
+  private sketchPreviewGroup: THREE.Group | null = null;
+  private sketchPreviewSegments = 0;
+  private sketchPreviewPoints = 0;
+  /** Reference-image tracing underlay on a sketch plane (display-only). */
+  private referenceUnderlayGroup: THREE.Group | null = null;
+  private referenceUnderlayTexture: THREE.Texture | null = null;
+  /** Last built underlay parameters, for the lightweight test/inspection API. */
+  private referenceUnderlayInfo: { width: number; height: number; opacity: number; offsetU: number; offsetV: number } | null = null;
 
   constructor(private readonly container: HTMLElement) {
     const width = container.clientWidth;
@@ -449,6 +491,12 @@ export class Viewer {
     this.renderer.domElement.addEventListener("pointermove", this.onHandlePointerMove);
     this.renderer.domElement.addEventListener("pointerup", this.onHandlePointerUp);
     this.renderer.domElement.addEventListener("pointercancel", this.onHandlePointerUp);
+    // Sketch interaction (click-to-place / vertex drag): capture-phase so it
+    // owns the pointer before OrbitControls and entity picking while active.
+    this.renderer.domElement.addEventListener("pointerdown", this.onSketchPointerDown, true);
+    this.renderer.domElement.addEventListener("pointermove", this.onSketchPointerMove, true);
+    this.renderer.domElement.addEventListener("pointerup", this.onSketchPointerUp, true);
+    this.renderer.domElement.addEventListener("pointercancel", this.onSketchPointerUp, true);
     // Entity picking: select on a click (down+up without a drag) so orbit still works.
     this.renderer.domElement.addEventListener("pointerdown", this.onSelectPointerDown);
     this.renderer.domElement.addEventListener("pointerup", this.onSelectPointerUp);
@@ -779,6 +827,7 @@ export class Viewer {
     this.setColorFieldOverlay(null);
     this.setCrinkleOverlay(null);
     this.setOpPreview(null); // a preview computed from the OLD geometry must not linger over the new model
+    this.setSketchPreview([], []); // stale local sketch preview must not linger either
     this.clearMeasurementOverlay();
     this.clearCentreOfMassMarker(); // its point refers to the OLD geometry
     this.clearModel();
@@ -845,6 +894,8 @@ export class Viewer {
     if (this.refinementRegionGroup) {
       this.refinementRegionGroup.rotation.x = this.constructionPlanesGroup.rotation.x;
     }
+    if (this.sketchPreviewGroup) this.sketchPreviewGroup.rotation.x = this.constructionPlanesGroup.rotation.x;
+    if (this.referenceUnderlayGroup) this.referenceUnderlayGroup.rotation.x = this.constructionPlanesGroup.rotation.x;
     this.requestRender();
   }
 
@@ -2373,6 +2424,238 @@ export class Viewer {
     }
   }
 
+  // ── Sketch interaction (click-to-place, vertex drag, reference underlay) ──
+
+  /** Registers the sketch pointer handler (null returns the canvas to normal orbit/pick). */
+  setSketchInteraction(handler: SketchInteractionHandler | null): void {
+    this.sketchPointerHandler = handler;
+    if (!handler) this.sketchPointerActive = false;
+  }
+
+  private pointerRay(clientX: number, clientY: number): { ray: THREE.Ray; paneIndex: number } | null {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    const cssX = clientX - rect.left;
+    const cssY = clientY - rect.top;
+    const index = paneAtPoint(this.paneRects, cssX, cssY);
+    if (index < 0) return null;
+    const ndc = ndcInPane(this.paneRects[index], cssX, cssY);
+    this.raycaster.setFromCamera(new THREE.Vector2(ndc.x, ndc.y), this.panes[index].active);
+    return { ray: this.raycaster.ray.clone(), paneIndex: index };
+  }
+
+  /**
+   * Intersects the pointer ray with a model-space plane and returns the hit in
+   * the MODEL's own frame (undoing the z-up display rotation), or null.
+   */
+  planePointFromClient(clientX: number, clientY: number, plane: { origin: Vec3; normal: Vec3 }): Vec3 | null {
+    if (!this.model) return null;
+    const hit = this.pointerRay(clientX, clientY);
+    if (!hit) return null;
+    this.model.updateMatrixWorld(true);
+    const m = this.model.matrixWorld;
+    const originWorld = new THREE.Vector3(...plane.origin).applyMatrix4(m);
+    const normalWorld = new THREE.Vector3(...plane.normal).transformDirection(m).normalize();
+    if (normalWorld.lengthSq() < 1e-12) return null;
+    const planeWorld = new THREE.Plane().setFromNormalAndCoplanarPoint(normalWorld, originWorld);
+    const p = new THREE.Vector3();
+    if (!hit.ray.intersectPlane(planeWorld, p)) return null;
+    p.applyMatrix4(new THREE.Matrix4().copy(m).invert());
+    return [p.x, p.y, p.z];
+  }
+
+  /** Projects a model-space point to CLIENT (viewport) coordinates in the focused pane, or null. */
+  projectModelPoint(point: Vec3): { x: number; y: number } | null {
+    if (!this.model) return null;
+    this.model.updateMatrixWorld(true);
+    const world = new THREE.Vector3(...point).applyMatrix4(this.model.matrixWorld);
+    const camera = this.panes[this.focusedPane]?.active ?? this.activeCamera;
+    const ndc = world.project(camera);
+    if (!Number.isFinite(ndc.x) || !Number.isFinite(ndc.y) || ndc.z < -1.5 || ndc.z > 1.5) return null;
+    const rect = this.paneRects[this.focusedPane];
+    const cRect = this.renderer.domElement.getBoundingClientRect();
+    return {
+      x: cRect.left + rect.x + (ndc.x * 0.5 + 0.5) * rect.width,
+      y: cRect.top + rect.y + (-ndc.y * 0.5 + 0.5) * rect.height,
+    };
+  }
+
+  private sketchPointerInfo(event: PointerEvent): SketchPointerInfo {
+    const plane = this.sketchPointerHandler?.plane;
+    return {
+      clientX: event.clientX,
+      clientY: event.clientY,
+      modelPoint: plane ? this.planePointFromClient(event.clientX, event.clientY, plane) : null,
+      event,
+    };
+  }
+
+  private onSketchPointerDown = (event: PointerEvent): void => {
+    const handler = this.sketchPointerHandler;
+    if (!handler || event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.stopImmediatePropagation();
+    this.sketchPointerActive = true;
+    try { this.renderer.domElement.setPointerCapture(event.pointerId); } catch { /* synthetic events may refuse */ }
+    handler.onDown(this.sketchPointerInfo(event));
+    this.requestRender();
+  };
+
+  private onSketchPointerMove = (event: PointerEvent): void => {
+    const handler = this.sketchPointerHandler;
+    if (!handler) return;
+    if (this.sketchPointerActive) {
+      event.preventDefault();
+      event.stopPropagation();
+      event.stopImmediatePropagation();
+    }
+    handler.onMove(this.sketchPointerInfo(event));
+    if (this.sketchPointerActive) this.requestRender();
+  };
+
+  private onSketchPointerUp = (event: PointerEvent): void => {
+    const handler = this.sketchPointerHandler;
+    if (!handler || !this.sketchPointerActive) return;
+    this.sketchPointerActive = false;
+    event.preventDefault();
+    event.stopPropagation();
+    event.stopImmediatePropagation();
+    try { this.renderer.domElement.releasePointerCapture(event.pointerId); } catch { /* ignore */ }
+    handler.onUp(this.sketchPointerInfo(event));
+    this.requestRender();
+  };
+
+  /** Replaces the local sketch preview (drag / click-to-place rubber band) with segments + point markers. */
+  setSketchPreview(segments: ReadonlyArray<[Vec3, Vec3]>, points: ReadonlyArray<Vec3>): void {
+    if (this.sketchPreviewGroup) {
+      this.scene.remove(this.sketchPreviewGroup);
+      this.sketchPreviewGroup.traverse((obj) => {
+        const g = (obj as THREE.LineSegments | THREE.Points).geometry;
+        g?.dispose();
+        const mat = (obj as THREE.LineSegments | THREE.Points).material as THREE.Material | undefined;
+        mat?.dispose();
+      });
+      this.sketchPreviewGroup = null;
+    }
+    this.sketchPreviewSegments = segments.length;
+    this.sketchPreviewPoints = points.length;
+    if (segments.length === 0 && points.length === 0) {
+      this.requestRender();
+      return;
+    }
+    const group = new THREE.Group();
+    group.name = "sketchPreview";
+    group.rotation.x = this.upAxis === "z" ? -Math.PI / 2 : 0;
+    const color = paletteColor("accent");
+    if (segments.length > 0) {
+      const pos = new Float32Array(segments.length * 6);
+      let o = 0;
+      for (const [a, b] of segments) {
+        pos[o++] = a[0]; pos[o++] = a[1]; pos[o++] = a[2];
+        pos[o++] = b[0]; pos[o++] = b[1]; pos[o++] = b[2];
+      }
+      const geom = new THREE.BufferGeometry();
+      geom.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+      const line = new THREE.LineSegments(geom, new THREE.LineBasicMaterial({ color, depthTest: false, transparent: true, opacity: 0.95 }));
+      line.renderOrder = 1000;
+      group.add(line);
+    }
+    if (points.length > 0) {
+      const pos = new Float32Array(points.length * 3);
+      let o = 0;
+      for (const p of points) { pos[o++] = p[0]; pos[o++] = p[1]; pos[o++] = p[2]; }
+      const geom = new THREE.BufferGeometry();
+      geom.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+      const mat = new THREE.PointsMaterial({ color, size: Math.max(this.lastModelRadius * 0.025, 0.01), depthTest: false, sizeAttenuation: true, transparent: true, opacity: 0.95 });
+      const pts = new THREE.Points(geom, mat);
+      pts.renderOrder = 1001;
+      group.add(pts);
+    }
+    this.sketchPreviewGroup = group;
+    this.scene.add(group);
+    this.requestRender();
+  }
+
+  /** Preview counts (tests / diagnostics). */
+  getSketchPreviewCounts(): { segments: number; points: number } {
+    return { segments: this.sketchPreviewSegments, points: this.sketchPreviewPoints };
+  }
+
+  /**
+   * Places (or replaces) a reference-image tracing underlay quad on a sketch
+   * plane. Display-only scene sibling; never part of `model`, so picking
+   * ignores it. Pass null to clear.
+   */
+  setReferenceUnderlay(opts: ReferenceUnderlayOptions | null): void {
+    if (this.referenceUnderlayGroup) {
+      this.scene.remove(this.referenceUnderlayGroup);
+      this.referenceUnderlayGroup.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        mesh.geometry?.dispose();
+        (mesh.material as THREE.Material | undefined)?.dispose();
+      });
+      this.referenceUnderlayGroup = null;
+    }
+    if (this.referenceUnderlayTexture) {
+      this.referenceUnderlayTexture.dispose();
+      this.referenceUnderlayTexture = null;
+    }
+    if (!opts) {
+      this.referenceUnderlayInfo = null;
+      this.requestRender();
+      return;
+    }
+    const { image, origin, u, v, normal, width, height, offsetU, offsetV, opacity } = opts;
+    const group = new THREE.Group();
+    group.name = "referenceUnderlay";
+    group.rotation.x = this.upAxis === "z" ? -Math.PI / 2 : 0;
+    const texture = new THREE.Texture(image);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.minFilter = THREE.LinearFilter;
+    texture.magFilter = THREE.LinearFilter;
+    texture.needsUpdate = true;
+    this.referenceUnderlayTexture = texture;
+    const mesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(width, height),
+      new THREE.MeshBasicMaterial({
+        map: texture,
+        transparent: true,
+        opacity: Math.max(0, Math.min(1, opacity)),
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        toneMapped: false,
+      })
+    );
+    mesh.renderOrder = -1;
+    const center = new THREE.Vector3(...origin)
+      .addScaledVector(new THREE.Vector3(...u), offsetU)
+      .addScaledVector(new THREE.Vector3(...v), offsetV);
+    mesh.position.copy(center);
+    const basis = new THREE.Matrix4().makeBasis(
+      new THREE.Vector3(...u).normalize(),
+      new THREE.Vector3(...v).normalize(),
+      new THREE.Vector3(...normal).normalize()
+    );
+    mesh.quaternion.setFromRotationMatrix(basis);
+    group.add(mesh);
+    this.referenceUnderlayGroup = group;
+    this.referenceUnderlayInfo = { width, height, opacity, offsetU, offsetV };
+    this.scene.add(group);
+    this.requestRender();
+  }
+
+  clearReferenceUnderlay(): void {
+    this.setReferenceUnderlay(null);
+  }
+
+  hasReferenceUnderlay(): boolean {
+    return this.referenceUnderlayGroup !== null;
+  }
+
+  getReferenceUnderlayInfo(): { width: number; height: number; opacity: number; offsetU: number; offsetV: number } | null {
+    return this.referenceUnderlayInfo ? { ...this.referenceUnderlayInfo } : null;
+  }
+
   /** The renderer's canvas element (value-box positioning by callers). */
   getCanvasElement(): HTMLCanvasElement {
     return this.renderer.domElement;
@@ -3681,11 +3964,17 @@ export class Viewer {
     this.renderer.domElement.removeEventListener("pointermove", this.onHandlePointerMove);
     this.renderer.domElement.removeEventListener("pointerup", this.onHandlePointerUp);
     this.renderer.domElement.removeEventListener("pointercancel", this.onHandlePointerUp);
+    this.renderer.domElement.removeEventListener("pointerdown", this.onSketchPointerDown, true);
+    this.renderer.domElement.removeEventListener("pointermove", this.onSketchPointerMove, true);
+    this.renderer.domElement.removeEventListener("pointerup", this.onSketchPointerUp, true);
+    this.renderer.domElement.removeEventListener("pointercancel", this.onSketchPointerUp, true);
     this.renderer.domElement.removeEventListener("pointerdown", this.onSelectPointerDown);
     this.renderer.domElement.removeEventListener("pointerup", this.onSelectPointerUp);
     this.renderer.domElement.removeEventListener("pointermove", this.onHoverPointerMove);
     this.renderer.domElement.removeEventListener("pointerleave", this.onHoverPointerLeave);
     this.renderer.domElement.removeEventListener("contextmenu", this.onCanvasContextMenu);
+    this.clearReferenceUnderlay();
+    this.setSketchPreview([], []);
     this.renderScheduler.cancel();
     this.gizmo.dispose();
     this.clearModel();

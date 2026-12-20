@@ -157,5 +157,7 @@
   "1 variable": "1 variable",
   "{0} variables": "{0} variables",
   "Preparation report written ({0} section, {1} unavailable).": "Preparation report written ({0} section, {1} unavailable).",
-  "Preparation report written ({0} sections, {1} unavailable).": "Preparation report written ({0} sections, {1} unavailable)."
+  "Preparation report written ({0} sections, {1} unavailable).": "Preparation report written ({0} sections, {1} unavailable).",
+  "Choose image": "Choose image",
+  "Choose a reference image for the sketch underlay": "Choose a reference image for the sketch underlay"
 }

@@ -28,6 +28,7 @@
  * class that produced two bogus green assertions in the webview harness.
  */
 import * as fs from "fs";
+import * as path from "path";
 import * as vscode from "vscode";
 
 /** One scripted answer to a modal prompt. */
@@ -79,6 +80,64 @@ const labelOf = (item: unknown): string =>
   typeof item === "string" ? item : String((item as { label?: unknown })?.label ?? "");
 
 /**
+ * Scripted answers stay written in the English source labels; when the
+ * integration run is launched in another locale (`CAD_PREVIEW_TEST_LOCALE=es`
+ * passes `--locale=es`), the extension's real quick-pick/warning labels are
+ * translated through `vscode.l10n`. Translate the expected label through the
+ * same bundle so the stub still selects from the REAL offered list by label
+ * (never by constructing an item) without duplicating a catalogue in the test
+ * suite. Exact/substring English matches stay first, so an unlocalized label
+ * (product names, format ids) is unaffected.
+ */
+let labelAliasCache: { locale: string; pairs: Array<[string, string]> } | null = null;
+function translatedLabelAliases(want: string): string[] {
+  const locale = String(vscode.env.language ?? "en").toLowerCase().split("-")[0];
+  if (locale === "en") return [];
+  try {
+    if (!labelAliasCache || labelAliasCache.locale !== locale) {
+      const ext = vscode.extensions.getExtension("kratos-multiphysics.cad-preview");
+      const root = ext?.extensionPath ?? path.resolve(__dirname, "..", "..", "..");
+      const raw = JSON.parse(fs.readFileSync(path.join(root, "l10n", `bundle.l10n.${locale}.json`), "utf8")) as Record<string, unknown>;
+      const pairs: Array<[string, string]> = [];
+      for (const [en, tr] of Object.entries(raw)) if (typeof tr === "string" && tr.length > 0) pairs.push([en, tr]);
+      labelAliasCache = { locale, pairs };
+    }
+    const aliases = new Set<string>();
+    for (const [en, tr] of labelAliasCache.pairs) {
+      if (en === want || en.includes(want) || en.toLowerCase().includes(want.toLowerCase())) aliases.add(tr);
+    }
+    return [...aliases];
+  } catch {
+    return [];
+  }
+}
+
+/** True when a recorded label list contains the English source label or its active-locale translation. */
+export function labelOffered(labels: readonly string[], want: string): boolean {
+  if (labels.some((l) => l === want || l.includes(want))) return true;
+  const aliases = translatedLabelAliases(want);
+  return labels.some((l) => aliases.some((alias) => l === alias || l.includes(alias)));
+}
+
+/** True when a recorded message contains the English source fragment or its translation in the active locale. */
+export function messageIncludes(text: string, want: string): boolean {
+  if (text.includes(want)) return true;
+  const aliases = translatedLabelAliases(want);
+  return aliases.some((alias) => !alias.includes("{") && text.includes(alias));
+}
+
+function findLabelled<T>(items: readonly T[], want: string): T | undefined {
+  const direct = items.find((i) => labelOf(i) === want) ?? items.find((i) => labelOf(i).includes(want));
+  if (direct !== undefined) return direct;
+  const aliases = translatedLabelAliases(want);
+  for (const alias of aliases) {
+    const hit = items.find((i) => labelOf(i) === alias) ?? items.find((i) => labelOf(i).includes(alias));
+    if (hit !== undefined) return hit;
+  }
+  return undefined;
+}
+
+/**
  * Installs stubs for the duration of one test case. ALWAYS call `restore()` in a
  * `finally` — these are process-global mutations on a shared singleton, so a
  * leaked stub would corrupt every later case.
@@ -120,7 +179,7 @@ export function installModalStubs(answers: ModalAnswer[]): ModalSession {
     record.quickPicks.push({ placeHolder: options?.placeHolder, labels });
     const answer = next("pick", options?.placeHolder ?? "no placeholder");
     if (answer.kind === "cancel") return undefined;
-    const hit = resolved.find((i) => labelOf(i) === answer.label) ?? resolved.find((i) => labelOf(i).includes(answer.label));
+    const hit = findLabelled(resolved, answer.label);
     if (!hit) {
       throw new Error(
         `Modal stub: nothing labelled "${answer.label}" was offered by the quick-pick ` +
@@ -190,7 +249,7 @@ export function installModalStubs(answers: ModalAnswer[]): ModalSession {
     record.infos.push(String(message));
     // A button is only pressed when the test asked for it (`infoButtonAnswer`); otherwise it is dismissed.
     const want = infoButtonAnswer;
-    return want === undefined ? undefined : items.find((i) => labelOf(i) === want);
+    return want === undefined ? undefined : findLabelled(items, want);
   };
 
   // Queued like a quick-pick: the in-place-save confirmation is a modal
@@ -201,7 +260,7 @@ export function installModalStubs(answers: ModalAnswer[]): ModalSession {
     record.warnings.push({ message, buttons });
     const answer = next("pick", "warning message");
     if (answer.kind === "cancel") return undefined;
-    const hit = items.find((i) => labelOf(i) === answer.label) ?? items.find((i) => labelOf(i).includes(answer.label));
+    const hit = findLabelled(items, answer.label);
     if (!hit) {
       throw new Error(
         `Modal stub: no warning button labelled "${answer.label}" was offered. Offered: ${JSON.stringify(buttons)}`

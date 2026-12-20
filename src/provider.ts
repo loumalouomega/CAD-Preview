@@ -72,6 +72,7 @@ import { readScadOverrides, writeScadOverrides, scadOverridesSidecarUri } from "
 import { readEdits, writeEdits, editsSidecarUri } from "./editsStore";
 import { describeSketchConstraint, MAX_SKETCH_CONSTRAINTS, type SketchConstraint } from "./sketchConstraints";
 import { prepareSketchDimension } from "./sketchDimension";
+import { createSketchEntities, validateSketchCreateRequest } from "./sketchCreate";
 import { mergeFrameProfileLibraries } from "./frameMembers";
 import { midSurfacePartsFromFact, midSurfacePartsNote, type MidSurfaceOpFact } from "./midSurface";
 import { extendSketchOp, trimSketchOp } from "./sketchTrimExtend";
@@ -1044,6 +1045,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
         report: lastSketchReport,
         skipped: lastSketchSkipped,
         curves,
+        canDraw: route?.strategy === "occt",
         ...(message !== undefined ? { message } : {}),
       });
     };
@@ -4397,7 +4399,12 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
       if (msg.type === "sketchSolveRequest") {
         try {
           const { values: sketchValues } = evaluateVariables(effectiveVariables(currentVariables, configState()).variables);
-          const result = await docPipeline.solveSketch({ ops: currentEdits, constraints: currentSketchConstraints, values: sketchValues });
+          const result = await docPipeline.solveSketch({
+            ops: currentEdits,
+            constraints: currentSketchConstraints,
+            values: sketchValues,
+            ...(msg.drag ? { drag: msg.drag } : {}),
+          });
           lastSketchReport = result.report;
           lastSketchSkipped = result.skipped;
           const clean = result.supported && (result.report.status === 0 || result.report.status === 1) && result.report.conflicts.length === 0;
@@ -4415,6 +4422,96 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
           }
         } catch (err) {
           postSketchState(`Solve failed: ${(err as Error).message}`);
+        }
+        return;
+      }
+
+      if (msg.type === "sketchCreateRequest") {
+        try {
+          if (!route || route.strategy !== "occt") {
+            postSketchState("Click-to-place sketch creation is B-rep only.");
+            return;
+          }
+          const request = validateSketchCreateRequest(msg.request);
+          if (!request) {
+            postSketchState("Sketch creation request was malformed.");
+            return;
+          }
+          const created = createSketchEntities(currentEdits, currentSketchConstraints, request);
+          if (!created.ok) {
+            postSketchState(`Sketch creation refused — ${created.reason}`);
+            post({ type: "status", text: `Sketch creation refused — ${created.reason}` });
+            return;
+          }
+          const { values: sketchValues } = evaluateVariables(effectiveVariables(currentVariables, configState()).variables);
+          let nextOps = created.ops;
+          let solvedClean = false;
+          let solveReason = "";
+          try {
+            const solved = await docPipeline.solveSketch({ ops: created.ops, constraints: created.constraints, values: sketchValues });
+            lastSketchReport = solved.report;
+            lastSketchSkipped = solved.skipped;
+            solvedClean = solved.supported && (solved.report.status === 0 || solved.report.status === 1) && solved.report.conflicts.length === 0;
+            if (solvedClean) nextOps = solved.ops;
+            else solveReason = solved.reason ?? (solved.report.conflicts.length > 0 ? "conflicting constraint(s)" : "solver did not converge");
+          } catch (err) {
+            solveReason = (err as Error).message;
+          }
+          currentEdits = nextOps;
+          currentSketchConstraints = created.constraints;
+          await writeEdits(document.uri, currentEdits, currentVariables, currentBakedThrough, configState(), currentSketchConstraints);
+          postEdits();
+          if (route.strategy === "occt") loadModel();
+          const inferredText = created.inferred.length > 0 ? `; inferred ${created.inferred.join(", ")}` : "";
+          post({
+            type: "status",
+            text: `Added ${created.addedOps} sketch op(s)${inferredText}${solvedClean ? " — solved" : ` — constraints saved (${solveReason || "not solved"})`}.`,
+          });
+        } catch (err) {
+          postSketchState(`Sketch creation failed: ${(err as Error).message}`);
+          post({ type: "status", text: `Sketch creation failed: ${(err as Error).message}` });
+        }
+        return;
+      }
+
+      if (msg.type === "sketchUnderlayRequest") {
+        try {
+          const picked = await vscode.window.showOpenDialog({
+            canSelectMany: false,
+            openLabel: vscode.l10n.t("Choose image"),
+            title: vscode.l10n.t("Choose a reference image for the sketch underlay"),
+            filters: { Images: ["png", "jpg", "jpeg", "webp", "svg"] },
+          });
+          if (!picked || picked.length === 0) {
+            post({ type: "sketchUnderlayError", requestId: msg.requestId, message: "No reference image chosen." });
+            return;
+          }
+          const uri = picked[0];
+          const ext = uri.path.slice(uri.path.lastIndexOf(".") + 1).toLowerCase();
+          const mime =
+            ext === "png" ? "image/png"
+            : ext === "jpg" || ext === "jpeg" ? "image/jpeg"
+            : ext === "webp" ? "image/webp"
+            : ext === "svg" ? "image/svg+xml"
+            : "";
+          if (!mime) {
+            post({ type: "sketchUnderlayError", requestId: msg.requestId, message: `Unsupported reference image type .${ext || "?"} — use PNG, JPEG, WebP or SVG.` });
+            return;
+          }
+          const bytes = await vscode.workspace.fs.readFile(uri);
+          if (bytes.byteLength > 10 * 1024 * 1024) {
+            post({ type: "sketchUnderlayError", requestId: msg.requestId, message: `Reference image is ${(bytes.byteLength / (1024 * 1024)).toFixed(1)} MB; the cap is 10 MB.` });
+            return;
+          }
+          post({
+            type: "sketchUnderlayResult",
+            requestId: msg.requestId,
+            name: uri.path.slice(uri.path.lastIndexOf("/") + 1),
+            mime,
+            dataBase64: Buffer.from(bytes).toString("base64"),
+          });
+        } catch (err) {
+          post({ type: "sketchUnderlayError", requestId: msg.requestId, message: (err as Error).message });
         }
         return;
       }

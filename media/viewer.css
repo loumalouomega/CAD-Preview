@@ -2015,6 +2015,41 @@ body:not(:has(#side.visible)) #status {
   outline: none;
   border-color: var(--vscode-focusBorder, #007fd4);
 }
+#sketch-draw-row,
+#sketch-underlay-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px 0;
+}
+#sketch-dim-row[hidden],
+#sketch-draw-row[hidden],
+#sketch-underlay-row[hidden],
+#sketch-underlay-status[hidden] {
+  display: none;
+}
+#sketch-draw-row select,
+#sketch-underlay-row input[type="text"] {
+  font: inherit;
+  font-size: var(--ui-fs-sm);
+  min-width: 0;
+  color: var(--vscode-input-foreground, #ccc);
+  background: var(--vscode-input-background, #1e1e1e);
+  border: 1px solid var(--vscode-input-border, #3c3c3c);
+  border-radius: var(--ui-r-xs);
+  padding: 1px 3px;
+}
+#sketch-underlay-opacity {
+  flex: 1 1 60px;
+  min-width: 48px;
+  accent-color: var(--vscode-focusBorder, #007fd4);
+}
+#sketch-underlay-status {
+  padding: 2px 8px 0;
+  font-size: var(--ui-fs-sm);
+  color: var(--vscode-descriptionForeground, #999);
+}
 #sketch-dim-row {
   display: flex;
   flex-wrap: wrap;

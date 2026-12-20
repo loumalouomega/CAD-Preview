@@ -453,7 +453,7 @@ export function viewerBodyHtml(): string {
         <div id="sketch-header" class="panel-header">
           <button class="panel-chevron" type="button" aria-expanded="true" title="Collapse section">${glyph("chevronDown")}</button>
           <span class="panel-icon" aria-hidden="true">${glyph("link")}</span>
-          <span id="sketch-title" class="panel-title">Sketch constraints</span>
+          <span id="sketch-title" class="panel-title">Sketch</span>
           <div id="sketch-actions">
             <select id="sketch-end" title="Which end of the selected target curve to trim or extend" aria-label="Trim or extend the start or end of the target curve">
               <option value="start">Start</option>
@@ -464,6 +464,46 @@ export function viewerBodyHtml(): string {
             <button id="sketch-solve" title="Solve the sketch constraints (PlaneGCS). A clean solve writes the numbers back into the ops; conflicts are named and nothing is written.">Solve</button>
           </div>
         </div>
+        <div id="sketch-draw-row">
+          <label class="ui-field" title="Click-to-place sketch entities on the chosen plane: Point, Line, Circle or Rectangle (inferred constraints snap to existing points and near-horizontal/vertical axes); Drag point moves an existing sketch vertex in the viewport with a local preview and one solver commit on release">
+            <span>Tool</span>
+            <select id="sketch-draw-tool" aria-label="Sketch drawing tool">
+              <option value="none">Off</option>
+              <option value="drag">Drag point</option>
+              <option value="point">Point</option>
+              <option value="line">Line</option>
+              <option value="circle">Circle</option>
+              <option value="rectangle">Rectangle</option>
+            </select>
+          </label>
+          <label class="ui-field" title="Plane the click-to-place tool and reference underlay use: world XY or a saved construction plane">
+            <span>Plane</span>
+            <select id="sketch-plane" aria-label="Sketch plane">
+              <option value="xy">World XY</option>
+            </select>
+          </label>
+        </div>
+        <div id="sketch-underlay-row">
+          <button id="sketch-underlay-load" title="Choose a reference image (PNG/JPEG/WebP/SVG) to trace on the sketch plane — display-only, session-only">Reference image…</button>
+          <button id="sketch-underlay-clear" title="Remove the reference image from the view" disabled>Clear image</button>
+          <label class="ui-field" title="Reference image width on the sketch plane in model mm (calibration); height follows the image aspect ratio">
+            <span>Width mm</span>
+            <input id="sketch-underlay-width" type="text" inputmode="decimal" size="5" value="100" />
+          </label>
+          <label class="ui-field" title="Reference image centre offset along the sketch plane U axis in model mm">
+            <span>U</span>
+            <input id="sketch-underlay-u" type="text" inputmode="decimal" size="4" value="0" />
+          </label>
+          <label class="ui-field" title="Reference image centre offset along the sketch plane V axis in model mm">
+            <span>V</span>
+            <input id="sketch-underlay-v" type="text" inputmode="decimal" size="4" value="0" />
+          </label>
+          <label class="ui-field" title="Reference image opacity (0.05–1)">
+            <span>Opacity</span>
+            <input id="sketch-underlay-opacity" type="range" min="0.05" max="1" step="0.05" value="0.5" />
+          </label>
+        </div>
+        <div id="sketch-underlay-status"></div>
         <div id="sketch-dim-row">
           <input id="sketch-dim-value" type="text" placeholder="value / expr" size="9" title="Dimension value (model mm, or degrees for angle) or an expression over document variables" aria-label="Dimension value or expression" />
           <input id="sketch-dim-variable" type="text" placeholder="variable (auto)" size="8" title="Document variable to create/update for this dimension; empty = next free D1, D2, …" aria-label="Dimension variable name" />

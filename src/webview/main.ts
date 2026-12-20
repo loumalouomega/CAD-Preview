@@ -80,7 +80,7 @@ import { SmallFeaturesPanel } from "./smallFeaturesPanel";
 import { PrintabilityPanel } from "./printabilityPanel";
 import { DraftPanel } from "./draftPanel";
 import { CurvaturePanel, type CurvatureFaceFact, type CurvatureField } from "./curvaturePanel";
-import { SketchPanel } from "./sketchPanel";
+import { SketchPanel, type SketchDrawTool } from "./sketchPanel";
 import { SheetMetalPanel } from "./sheetMetalPanel";
 import { SymmetryPanel } from "./symmetryPanel";
 import { emitPrimitiveOps } from "../primitiveEmit";
@@ -97,7 +97,11 @@ import { SIZE_MAX_SENTINEL } from "../meshOptions";
 import type { MeshSizePreset } from "../viewerDefaults";
 import { DEFAULT_TESSELLATION_QUALITY, normalizeTessellationQuality, type TessellationQuality } from "../tessellationQuality";
 import { formatDisplayNumber, setDisplayLocale } from "../localeFormat";
+import { initWebviewLocalization, localizeWebviewDom, setWebviewLocale } from "../webviewI18n";
 import type { SketchOpEntities } from "../protocol";
+import type { SketchPointRef } from "../sketchConstraints";
+import { previewSketchCreate, type SketchCreateRequest, type SketchCreateTool } from "../sketchCreate";
+import { collectSketchPoints, sketchCurveSegments, sketchFrameFromOps, sketchPlaneFrame, type SketchPlaneFrame } from "../sketchGeometry";
 import { applyEditsMesh } from "./meshEdits";
 import { initManifoldBrowser } from "./manifoldBrowser";
 import { SelectionSet, type SelectedEntity } from "./selection";
@@ -519,6 +523,7 @@ let planesClipHandle: { applyDerivedPlane(n: THREE.Vector3, p: THREE.Vector3, la
 
 function renderPlanesList(): void {
   refreshMidplanePickers(); // the midplane creator's pickers must never offer a stale plane
+  try { sketchPanel?.setPlanes(planesModel.list().map((p) => ({ id: p.id, name: p.name }))); } catch {}
   try { (editsPanel as unknown as { setPlanes: (p: unknown[]) => void })?.setPlanes?.(planesModel.list()); } catch {}
   try {
     partsPanel.setAvailableAxes(planesModel.list().map((p) => p.name));
@@ -3724,6 +3729,205 @@ function requestSketchDimension(value: string, variable: string): void {
   post({ type: "sketchDimensionRequest", request });
 }
 
+// ── Sketch click-to-place, viewer drag and reference underlay ──────────────
+// The Sketch panel's interactive half: clicks are projected onto the chosen
+// sketch plane inside Viewer; previews are built locally (pure sketchGeometry)
+// and only the completed entity / drag release reaches the host kernel.
+let sketchDrawTool: SketchDrawTool = "none";
+let sketchDrawPoints: Vec3[] = [];
+let sketchDragState: { ref: SketchPointRef; target: Vec3; ops: EditOp[] } | null = null;
+let sketchUnderlayRequestId: string | null = null;
+let sketchUnderlayImage: HTMLImageElement | null = null;
+let sketchUnderlayDecodeToken = 0;
+
+function currentSketchPlane(): { id: string; origin: Vec3; normal: Vec3 } {
+  const id = sketchPanel.planeId();
+  if (id !== "xy") {
+    const plane = planesModel.find(id);
+    if (plane) return { id, origin: [...plane.point] as Vec3, normal: [...plane.normal] as Vec3 };
+  }
+  return { id: "xy", origin: [0, 0, 0], normal: [0, 0, 1] };
+}
+
+function currentSketchFrame(): SketchPlaneFrame {
+  const plane = currentSketchPlane();
+  return sketchPlaneFrame(plane.origin, plane.normal);
+}
+
+function sketchToolHint(tool: SketchDrawTool): string {
+  switch (tool) {
+    case "drag": return "Sketch drag: click a sketch point and drag it — the preview follows locally and one solver commit runs on release.";
+    case "point": return "Sketch point: click on the sketch plane to place a point (snaps to existing points and curves).";
+    case "line": return "Sketch line: click the start point, then the end point (inferred coincident/horizontal/vertical constraints).";
+    case "circle": return "Sketch circle: click the center, then a point on the rim.";
+    case "rectangle": return "Sketch rectangle: click two opposite corners (inferred coincident/horizontal/vertical constraints).";
+    default: return "";
+  }
+}
+
+function clearSketchPreview(): void {
+  sketchDrawPoints = [];
+  sketchDragState = null;
+  viewer.setSketchPreview([], []);
+}
+
+function updateSketchPreview(cursor: Vec3 | null): void {
+  if (sketchDragState) {
+    if (!cursor) return;
+    sketchDragState.target = [...cursor] as Vec3;
+    const preview = sketchCurveSegments(sketchDragState.ops, {
+      override: { ref: sketchDragState.ref, position: cursor },
+      onlyOp: sketchDragState.ref.op,
+    });
+    viewer.setSketchPreview(preview.segments, preview.points);
+    return;
+  }
+  if (sketchDrawTool === "none" || sketchDrawTool === "drag") return;
+  const plane = currentSketchPlane();
+  const preview = previewSketchCreate(
+    sketchDrawTool as SketchCreateTool,
+    sketchDrawPoints,
+    { origin: plane.origin, normal: plane.normal },
+    cursor
+  );
+  viewer.setSketchPreview(preview.segments, preview.points);
+}
+
+function installSketchInteraction(): void {
+  if (sketchDrawTool === "none") {
+    viewer.setSketchInteraction(null);
+    return;
+  }
+  const plane = currentSketchPlane();
+  const frame = sketchDrawTool === "drag"
+    ? sketchFrameFromOps(currentResolvedOps().ops, { origin: plane.origin, normal: plane.normal })
+    : sketchPlaneFrame(plane.origin, plane.normal);
+  viewer.setSketchInteraction({
+    plane: { origin: frame.origin, normal: frame.normal },
+    onDown: handleSketchPointerDown,
+    onMove: handleSketchPointerMove,
+    onUp: handleSketchPointerUp,
+  });
+}
+
+function handleSketchPointerDown(info: import("./viewer").SketchPointerInfo): void {
+  if (sourceKind !== "brep") return;
+  const active = document.activeElement as HTMLElement | null;
+  if (active && active !== document.body && isTextEntryTarget(active)) active.blur();
+  if (sketchDrawTool === "drag") {
+    if (!info.modelPoint) return;
+    const ops = currentResolvedOps().ops;
+    let best: { d: number; ref: SketchPointRef; position: Vec3 } | null = null;
+    for (const hit of collectSketchPoints(ops)) {
+      const scr = viewer.projectModelPoint(hit.position);
+      if (!scr) continue;
+      const d = Math.hypot(scr.x - info.clientX, scr.y - info.clientY);
+      if (d <= 14 && (!best || d < best.d)) best = { d, ref: hit.ref, position: hit.position };
+    }
+    if (!best) {
+      setStatus("Click within 14 px of an existing sketch point to drag it.", true);
+      return;
+    }
+    sketchDragState = { ref: best.ref, target: [...best.position] as Vec3, ops };
+    updateSketchPreview(best.position);
+    setStatus(`Dragging op${best.ref.op}.${best.ref.at} — release to solve.`);
+    return;
+  }
+  if (!info.modelPoint) return;
+  sketchDrawPoints.push([...info.modelPoint] as Vec3);
+  const needed = sketchDrawTool === "point" ? 1 : 2;
+  if (sketchDrawPoints.length >= needed) {
+    const plane = currentSketchPlane();
+    const diagonal = viewer.getModelExtents()?.diagonal ?? 100;
+    const request: SketchCreateRequest = {
+      tool: sketchDrawTool as SketchCreateTool,
+      points: sketchDrawPoints.map((p) => [...p] as Vec3),
+      plane: { origin: plane.origin, normal: plane.normal },
+      tolerance: Math.max(1e-6, diagonal * 0.01),
+    };
+    sketchDrawPoints = [];
+    viewer.setSketchPreview([], []);
+    post({ type: "sketchCreateRequest", request });
+    setStatus(`Adding sketch ${request.tool}…`);
+  } else {
+    updateSketchPreview(info.modelPoint);
+  }
+}
+
+function handleSketchPointerMove(info: import("./viewer").SketchPointerInfo): void {
+  if (sourceKind !== "brep") return;
+  if (sketchDragState) {
+    if (info.modelPoint) updateSketchPreview(info.modelPoint);
+    return;
+  }
+  if (sketchDrawTool !== "none" && sketchDrawTool !== "drag") updateSketchPreview(info.modelPoint);
+}
+
+function handleSketchPointerUp(info: import("./viewer").SketchPointerInfo): void {
+  if (!sketchDragState) return;
+  const drag = sketchDragState;
+  sketchDragState = null;
+  if (info.modelPoint) drag.target = [...info.modelPoint] as Vec3;
+  viewer.setSketchPreview([], []);
+  post({ type: "sketchSolveRequest", drag: { at: drag.ref, target: drag.target } });
+  setStatus(`Solving sketch drag of op${drag.ref.op}.${drag.ref.at}…`);
+}
+
+function startSketchTool(tool: SketchDrawTool): void {
+  if (tool !== "none" && sourceKind !== "brep") {
+    sketchPanel.setDrawTool("none");
+    sketchDrawTool = "none";
+    viewer.setSketchInteraction(null);
+    viewer.setSketchPreview([], []);
+    setStatus("Interactive sketch tools need a B-rep source.", true);
+    return;
+  }
+  sketchDrawTool = tool;
+  clearSketchPreview();
+  installSketchInteraction();
+  if (tool === "none") setStatus("");
+  else setStatus(sketchToolHint(tool));
+}
+
+function applySketchUnderlay(): void {
+  if (!sketchUnderlayImage) {
+    viewer.clearReferenceUnderlay();
+    return;
+  }
+  const frame = currentSketchFrame();
+  const settings = sketchPanel.readUnderlaySettings();
+  const img = sketchUnderlayImage;
+  const aspect = img.naturalWidth > 0 && img.naturalHeight > 0 ? img.naturalHeight / img.naturalWidth : 1;
+  viewer.setReferenceUnderlay({
+    image: img,
+    origin: frame.origin,
+    u: frame.u,
+    v: frame.v,
+    normal: frame.normal,
+    width: settings.width,
+    height: settings.width * aspect,
+    offsetU: settings.offsetU,
+    offsetV: settings.offsetV,
+    opacity: settings.opacity,
+  });
+}
+
+function requestSketchUnderlay(): void {
+  const requestId = `${Date.now()}-${Math.random()}`;
+  sketchUnderlayRequestId = requestId;
+  sketchUnderlayDecodeToken++;
+  sketchPanel.setUnderlayState({ loaded: sketchUnderlayImage !== null, loading: true });
+  post({ type: "sketchUnderlayRequest", requestId });
+}
+
+function clearSketchUnderlay(): void {
+  sketchUnderlayRequestId = null;
+  sketchUnderlayDecodeToken++;
+  sketchUnderlayImage = null;
+  viewer.clearReferenceUnderlay();
+  sketchPanel.setUnderlayState({ loaded: false });
+}
+
 const sketchPanel = new SketchPanel(document.getElementById("sketch-panel")!, {
   onSolve: () => {
     sketchPanel.setBusy(true);
@@ -3732,6 +3936,27 @@ const sketchPanel = new SketchPanel(document.getElementById("sketch-panel")!, {
   onTrim: (end) => requestSketchTrimExtend("trim", end),
   onExtend: (end) => requestSketchTrimExtend("extend", end),
   onDimension: (value, variable) => requestSketchDimension(value, variable),
+  onDrawChange: (tool, _planeId) => {
+    startSketchTool(tool);
+    if (sketchUnderlayImage) applySketchUnderlay();
+  },
+  onUnderlayLoad: () => requestSketchUnderlay(),
+  onUnderlayClear: () => clearSketchUnderlay(),
+  onUnderlayChange: () => {
+    if (sketchUnderlayImage) applySketchUnderlay();
+  },
+});
+sketchPanel.setPlanes(planesModel.list().map((p) => ({ id: p.id, name: p.name })));
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || isTextEntryTarget(e.target as HTMLElement | null)) return;
+  if (sketchDrawTool === "none") return;
+  if (sketchDragState || sketchDrawPoints.length > 0) {
+    clearSketchPreview();
+    setStatus("Sketch gesture cancelled.");
+  } else {
+    sketchPanel.setDrawTool("none");
+    startSketchTool("none");
+  }
 });
 
 function setCurvatureEligible(eligible: boolean): void {
@@ -8588,6 +8813,11 @@ try {
   post({ type: "log", message });
 }
 
+// Webview string localisation (roadmap "Multilingual user interface",
+// Phase 1): English renders verbatim; viewerDefaults.uiLocale switches the
+// catalogue-backed DOM localiser to Spanish and back without reloading.
+initWebviewLocalization();
+
 window.addEventListener("unload", () => {
   viewer.dispose();
 });
@@ -9069,6 +9299,8 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
       // Display locale first, then re-render any dock text already written in
       // the default en-US before this message arrived (messages have no fixed order).
       setDisplayLocale(msg.uiLocale);
+      setWebviewLocale(msg.uiLocale);
+      localizeWebviewDom(document.documentElement);
       renderDockEntityCounts(lastDockEntityCounts);
       renderDockMeshStats(lastDockMeshStats);
       renderDockCursor();
@@ -9683,7 +9915,39 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
       curvaturePanel.renderMessage(msg.message, true);
       break;
     case "sketchState":
-      sketchPanel.setState(msg.constraints, msg.report, msg.skipped, msg.message, msg.curves ?? []);
+      sketchPanel.setState(msg.constraints, msg.report, msg.skipped, msg.message, msg.curves ?? [], msg.canDraw ?? false);
+      break;
+    case "sketchUnderlayResult": {
+      if (msg.requestId !== sketchUnderlayRequestId) break;
+      sketchUnderlayRequestId = null;
+      const token = ++sketchUnderlayDecodeToken;
+      const img = new Image();
+      img.onload = () => {
+        if (token !== sketchUnderlayDecodeToken) return; // cleared/superseded while decoding
+        sketchUnderlayImage = img;
+        const diag = viewer.getModelExtents()?.diagonal ?? 100;
+        const width = Math.max(1, diag * 0.5);
+        sketchPanel.setUnderlayState({ loaded: true, name: msg.name, width });
+        applySketchUnderlay();
+        setStatus(`Loaded reference image ${msg.name} on the sketch plane (display-only, session-only).`);
+      };
+      img.onerror = () => {
+        if (token !== sketchUnderlayDecodeToken) return;
+        sketchPanel.setUnderlayState({
+          loaded: sketchUnderlayImage !== null,
+          message: `Could not decode reference image ${msg.name}.`,
+          error: true,
+        });
+        setStatus(`Could not decode reference image ${msg.name}.`, true);
+      };
+      img.src = `data:${msg.mime};base64,${msg.dataBase64}`;
+      break;
+    }
+    case "sketchUnderlayError":
+      if (msg.requestId !== sketchUnderlayRequestId) break;
+      sketchUnderlayRequestId = null;
+      sketchPanel.setUnderlayState({ loaded: sketchUnderlayImage !== null, message: msg.message, error: true });
+      setStatus(msg.message, true);
       break;
     case "sheetResult": {
       if (msg.requestId !== sheetRequestId) break; // stale — a newer check/load superseded it
