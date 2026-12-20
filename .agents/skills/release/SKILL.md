@@ -82,12 +82,28 @@ git push origin vX.Y.Z
 - **Mistake in a published changelog:** correct it in a follow-up commit (or under `[Unreleased]`); the tag stays where it is.
 - **`npm version` created a tag by mistake** (missing `--no-git-tag-version`): `git tag -d vX.Y.Z` before pushing anything, then redo step 3.
 
+## 7. Merge master into `kkss.dev`
+
+After the release commit and tag are pushed, sync the `kkss.dev` branch so KKSS tracks the release:
+
+```bash
+git checkout kkss.dev
+git pull --ff-only origin kkss.dev
+git merge --no-edit master
+git push origin kkss.dev
+git checkout master
+```
+
+- Do this **after** the tag push, so `kkss.dev` contains the tagged release commit.
+- Leave `master` checked out, clean, and up to date with `origin/master`.
+
 ## Verify
 
 ```bash
 git describe --tags --exact-match    # vX.Y.Z on the release commit
 git status --short                   # clean
 gh run list --workflow=ci.yml --limit 3
+git log --oneline -1 origin/kkss.dev # contains the release commit
 ```
 
 The release job publishes only if the remote tag still points at the commit the run was triggered for.
