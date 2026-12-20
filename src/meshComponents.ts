@@ -17,7 +17,7 @@
  * component, full stop.
  */
 
-import { cadCoreFor, freeQuietly, wasmOrFallback, type CadCoreModule } from "./cadCoreWasm";
+import { allBelow, cadCoreFor, freeQuietly, wasmOrFallback, type CadCoreModule } from "./cadCoreWasm";
 
 export interface Vec3Bounds {
   min: [number, number, number];
@@ -312,6 +312,22 @@ export function areaOfTrianglesTs(positions: Float32Array, indices: Uint32Array,
  * begin with).
  */
 export function weldedMeshToStlBytes(mesh: WeldedMesh): Uint8Array {
+  const triangleCount = Math.floor(mesh.indices.length / 3);
+  const mod = cadCoreFor(triangleCount);
+  if (mod?.weldedMeshToStlBytes && allBelow(mesh.indices, Math.floor(mesh.positions.length / 3), triangleCount * 3)) {
+    return wasmOrFallback(() => weldedMeshToStlBytesWasm(mod, mesh), () => weldedMeshToStlBytesTs(mesh));
+  }
+  return weldedMeshToStlBytesTs(mesh);
+}
+
+/** `weldedMeshToStlBytes` through `cad-core` (roadmap 6.5); byte-identical ASCII STL. */
+export function weldedMeshToStlBytesWasm(mod: CadCoreModule, mesh: WeldedMesh): Uint8Array {
+  const bytes = mod.weldedMeshToStlBytes!(mesh.positions, mesh.indices);
+  return bytes ?? weldedMeshToStlBytesTs(mesh);
+}
+
+/** The TypeScript ASCII STL writer: the oracle and the fallback for `weldedMeshToStlBytesWasm`. */
+export function weldedMeshToStlBytesTs(mesh: WeldedMesh): Uint8Array {
   const { positions, indices } = mesh;
   const triangleCount = Math.floor(indices.length / 3);
   const lines: string[] = ["solid mesh"];

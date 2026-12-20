@@ -156,6 +156,117 @@ export class WasmCrinkleSoup {
 if (Symbol.dispose) WasmCrinkleSoup.prototype[Symbol.dispose] = WasmCrinkleSoup.prototype.free;
 
 /**
+ * `planFacetMerge` result (`src/meshFacetMerge.ts`), flattened with offsets.
+ */
+export class WasmFacetMergePlan {
+    static __wrap(ptr) {
+        const obj = Object.create(WasmFacetMergePlan.prototype);
+        obj.__wbg_ptr = ptr;
+        WasmFacetMergePlanFinalization.register(obj, obj.__wbg_ptr, obj);
+        return obj;
+    }
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        WasmFacetMergePlanFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_wasmfacetmergeplan_free(ptr, 0);
+    }
+    /**
+     * @returns {Uint32Array}
+     */
+    mergedHoleCounts() {
+        const ret = wasm.wasmfacetmergeplan_mergedHoleCounts(this.__wbg_ptr);
+        var v1 = getArrayU32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
+     * @returns {Uint32Array}
+     */
+    mergedHoleLoopOffsets() {
+        const ret = wasm.wasmfacetmergeplan_mergedHoleLoopOffsets(this.__wbg_ptr);
+        var v1 = getArrayU32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
+     * @returns {Uint32Array}
+     */
+    mergedHoles() {
+        const ret = wasm.wasmfacetmergeplan_mergedHoles(this.__wbg_ptr);
+        var v1 = getArrayU32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
+     * @returns {Float64Array}
+     */
+    mergedNormals() {
+        const ret = wasm.wasmfacetmergeplan_mergedNormals(this.__wbg_ptr);
+        var v1 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+        return v1;
+    }
+    /**
+     * @returns {Uint32Array}
+     */
+    mergedOuterOffsets() {
+        const ret = wasm.wasmfacetmergeplan_mergedOuterOffsets(this.__wbg_ptr);
+        var v1 = getArrayU32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
+     * @returns {Uint32Array}
+     */
+    mergedOuter() {
+        const ret = wasm.wasmfacetmergeplan_mergedOuter(this.__wbg_ptr);
+        var v1 = getArrayU32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
+     * @returns {Uint32Array}
+     */
+    mergedTriangleOffsets() {
+        const ret = wasm.wasmfacetmergeplan_mergedTriangleOffsets(this.__wbg_ptr);
+        var v1 = getArrayU32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
+     * @returns {Uint32Array}
+     */
+    mergedTriangles() {
+        const ret = wasm.wasmfacetmergeplan_mergedTriangles(this.__wbg_ptr);
+        var v1 = getArrayU32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
+     * @returns {number}
+     */
+    rejected() {
+        const ret = wasm.wasmfacetmergeplan_rejected(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
+     * @returns {Uint32Array}
+     */
+    singles() {
+        const ret = wasm.wasmfacetmergeplan_singles(this.__wbg_ptr);
+        var v1 = getArrayU32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+}
+if (Symbol.dispose) WasmFacetMergePlan.prototype[Symbol.dispose] = WasmFacetMergePlan.prototype.free;
+
+/**
  * `segmentFacets` (`meshFacetMerge.ts`), groups flattened with offsets.
  */
 export class WasmGroups {
@@ -300,6 +411,85 @@ export class WasmParsedMesh {
 if (Symbol.dispose) WasmParsedMesh.prototype[Symbol.dispose] = WasmParsedMesh.prototype.free;
 
 /**
+ * `buildTriangleGrid` held on the wasm side for `castRay` (`src/triangleRay.ts`).
+ */
+export class WasmRayGrid {
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        WasmRayGridFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_wasmraygrid_free(ptr, 0);
+    }
+    /**
+     * Distance along the ray to the nearest triangle, or NaN for a miss.
+     * @param {number} ox
+     * @param {number} oy
+     * @param {number} oz
+     * @param {number} dx
+     * @param {number} dy
+     * @param {number} dz
+     * @returns {number}
+     */
+    castRay(ox, oy, oz, dx, dy, dz) {
+        const ret = wasm.wasmraygrid_castRay(this.__wbg_ptr, ox, oy, oz, dx, dy, dz);
+        return ret;
+    }
+    /**
+     * @returns {Float64Array}
+     */
+    cell() {
+        const ret = wasm.wasmraygrid_cell(this.__wbg_ptr);
+        var v1 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+        return v1;
+    }
+    /**
+     * @returns {Int32Array}
+     */
+    dims() {
+        const ret = wasm.wasmraygrid_dims(this.__wbg_ptr);
+        var v1 = getArrayI32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
+     * @returns {Float64Array}
+     */
+    min() {
+        const ret = wasm.wasmraygrid_min(this.__wbg_ptr);
+        var v1 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+        return v1;
+    }
+    /**
+     * @param {Float32Array | number[]} positions
+     * @param {Uint32Array | number[]} indices
+     */
+    constructor(positions, indices) {
+        let ptr0, len0, ptr1, len1;
+        try {
+            ptr0 = passArrayF32ToWasm0(positions, wasm.__wbindgen_malloc);
+            len0 = WASM_VECTOR_LEN;
+            ptr1 = passArray32ToWasm0(indices, wasm.__wbindgen_malloc);
+            len1 = WASM_VECTOR_LEN;
+        } catch (e) {
+            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 4, 4); }
+            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 4, 4); }
+            throw e;
+        }
+        const ret = wasm.wasmraygrid_new(ptr0, len0, ptr1, len1);
+        this.__wbg_ptr = ret;
+        WasmRayGridFinalization.register(this, this.__wbg_ptr, this);
+        return this;
+    }
+}
+if (Symbol.dispose) WasmRayGrid.prototype[Symbol.dispose] = WasmRayGrid.prototype.free;
+
+/**
  * `growRegion` (`meshRegionGrow.ts`).
  */
 export class WasmRegion {
@@ -337,6 +527,47 @@ export class WasmRegion {
     }
 }
 if (Symbol.dispose) WasmRegion.prototype[Symbol.dispose] = WasmRegion.prototype.free;
+
+/**
+ * `sampleSurface` result (`src/meshDeviation.ts`): flat xyz points and triangle ids.
+ */
+export class WasmSamples {
+    static __wrap(ptr) {
+        const obj = Object.create(WasmSamples.prototype);
+        obj.__wbg_ptr = ptr;
+        WasmSamplesFinalization.register(obj, obj.__wbg_ptr, obj);
+        return obj;
+    }
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        WasmSamplesFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_wasmsamples_free(ptr, 0);
+    }
+    /**
+     * @returns {Float64Array}
+     */
+    points() {
+        const ret = wasm.wasmsamples_points(this.__wbg_ptr);
+        var v1 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+        return v1;
+    }
+    /**
+     * @returns {Uint32Array}
+     */
+    triangles() {
+        const ret = wasm.wasmsamples_triangles(this.__wbg_ptr);
+        var v1 = getArrayU32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+}
+if (Symbol.dispose) WasmSamples.prototype[Symbol.dispose] = WasmSamples.prototype.free;
 
 /**
  * `buildTriangleGrid3D` held on the wasm side for batched `nearestOnGrid`.
@@ -737,6 +968,108 @@ export function parseStlAscii(bytes) {
 }
 
 /**
+ * `planFacetMerge` (`src/meshFacetMerge.ts`); undefined for malformed ids.
+ * @param {Float32Array | number[]} positions
+ * @param {Uint32Array | number[]} indices
+ * @param {Uint32Array | number[]} triangles
+ * @param {number} cos_tol
+ * @param {number} planarity_tolerance
+ * @returns {WasmFacetMergePlan | undefined}
+ */
+export function planFacetMerge(positions, indices, triangles, cos_tol, planarity_tolerance) {
+    const val4 = +cos_tol;
+    const val5 = +planarity_tolerance;
+    let ptr0, len0, ptr1, len1, ptr2, len2;
+    try {
+        ptr0 = passArrayF32ToWasm0(positions, wasm.__wbindgen_malloc);
+        len0 = WASM_VECTOR_LEN;
+        ptr1 = passArray32ToWasm0(indices, wasm.__wbindgen_malloc);
+        len1 = WASM_VECTOR_LEN;
+        ptr2 = passArray32ToWasm0(triangles, wasm.__wbindgen_malloc);
+        len2 = WASM_VECTOR_LEN;
+    } catch (e) {
+        if (ptr2) { wasm.__wbindgen_free(ptr2, len2 * 4, 4); }
+        if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 4, 4); }
+        if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 4, 4); }
+        throw e;
+    }
+    const ret = wasm.planFacetMerge(ptr0, len0, ptr1, len1, ptr2, len2, val4, val5);
+    return ret === 0 ? undefined : WasmFacetMergePlan.__wrap(ret);
+}
+
+/**
+ * `sampleSurface` over Float32 positions; undefined when an index is out of range.
+ * @param {Float32Array | number[]} positions
+ * @param {Uint32Array | number[]} indices
+ * @param {number} count
+ * @param {number} a1
+ * @param {number} a2
+ * @returns {WasmSamples | undefined}
+ */
+export function sampleSurfaceF32(positions, indices, count, a1, a2) {
+    const val3 = +count;
+    const val4 = +a1;
+    const val5 = +a2;
+    let ptr0, len0, ptr1, len1;
+    try {
+        ptr0 = passArrayF32ToWasm0(positions, wasm.__wbindgen_malloc);
+        len0 = WASM_VECTOR_LEN;
+        ptr1 = passArray32ToWasm0(indices, wasm.__wbindgen_malloc);
+        len1 = WASM_VECTOR_LEN;
+    } catch (e) {
+        if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 4, 4); }
+        if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 4, 4); }
+        throw e;
+    }
+    const ret = wasm.sampleSurfaceF32(ptr0, len0, ptr1, len1, val3, val4, val5);
+    return ret === 0 ? undefined : WasmSamples.__wrap(ret);
+}
+
+/**
+ * `sampleSurface` over Float64 positions; undefined when an index is out of range.
+ * @param {Float64Array | number[]} positions
+ * @param {Uint32Array | number[]} indices
+ * @param {number} count
+ * @param {number} a1
+ * @param {number} a2
+ * @returns {WasmSamples | undefined}
+ */
+export function sampleSurfaceF64(positions, indices, count, a1, a2) {
+    const val3 = +count;
+    const val4 = +a1;
+    const val5 = +a2;
+    let ptr0, len0, ptr1, len1;
+    try {
+        ptr0 = passArrayF64ToWasm0(positions, wasm.__wbindgen_malloc);
+        len0 = WASM_VECTOR_LEN;
+        ptr1 = passArray32ToWasm0(indices, wasm.__wbindgen_malloc);
+        len1 = WASM_VECTOR_LEN;
+    } catch (e) {
+        if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 4, 4); }
+        if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 8, 8); }
+        throw e;
+    }
+    const ret = wasm.sampleSurfaceF64(ptr0, len0, ptr1, len1, val3, val4, val5);
+    return ret === 0 ? undefined : WasmSamples.__wrap(ret);
+}
+
+/**
+ * `scaleStlBytes` over parseStl's flat triangle soup (`src/stlParser.ts`).
+ * @param {Float32Array | number[]} soup
+ * @param {number} factor
+ * @returns {Uint8Array}
+ */
+export function scaleStlBytes(soup, factor) {
+    const val2 = +factor;
+    const ptr0 = passArrayF32ToWasm0(soup, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.scaleStlBytes(ptr0, len0, val2);
+    var v3 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+    return v3;
+}
+
+/**
  * @param {Float32Array | number[]} positions
  * @param {Uint32Array | number[]} indices
  * @param {Uint32Array | number[]} triangles
@@ -887,6 +1220,33 @@ export function weldSoup(soup, inv) {
     const ret = wasm.weldSoup(ptr0, len0, val2);
     return WasmWelded.__wrap(ret);
 }
+
+/**
+ * `weldedMeshToStlBytes` (`src/meshComponents.ts`); undefined for an out-of-range vertex id.
+ * @param {Float32Array | number[]} positions
+ * @param {Uint32Array | number[]} indices
+ * @returns {Uint8Array | undefined}
+ */
+export function weldedMeshToStlBytes(positions, indices) {
+    let ptr0, len0, ptr1, len1;
+    try {
+        ptr0 = passArrayF32ToWasm0(positions, wasm.__wbindgen_malloc);
+        len0 = WASM_VECTOR_LEN;
+        ptr1 = passArray32ToWasm0(indices, wasm.__wbindgen_malloc);
+        len1 = WASM_VECTOR_LEN;
+    } catch (e) {
+        if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 4, 4); }
+        if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 4, 4); }
+        throw e;
+    }
+    const ret = wasm.weldedMeshToStlBytes(ptr0, len0, ptr1, len1);
+    let v3;
+    if (ret[0] !== 0) {
+        v3 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+    }
+    return v3;
+}
 function __wbg_get_imports() {
     const import0 = {
         __proto__: null,
@@ -917,6 +1277,9 @@ const WasmComponentsFinalization = (typeof FinalizationRegistry === 'undefined')
 const WasmCrinkleSoupFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_wasmcrinklesoup_free(ptr, 1));
+const WasmFacetMergePlanFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_wasmfacetmergeplan_free(ptr, 1));
 const WasmGroupsFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_wasmgroups_free(ptr, 1));
@@ -926,9 +1289,15 @@ const WasmMassPropsFinalization = (typeof FinalizationRegistry === 'undefined')
 const WasmParsedMeshFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_wasmparsedmesh_free(ptr, 1));
+const WasmRayGridFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_wasmraygrid_free(ptr, 1));
 const WasmRegionFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_wasmregion_free(ptr, 1));
+const WasmSamplesFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_wasmsamples_free(ptr, 1));
 const WasmTriangleGridFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_wasmtrianglegrid_free(ptr, 1));
@@ -954,6 +1323,11 @@ function getArrayI32FromWasm0(ptr, len) {
 function getArrayU32FromWasm0(ptr, len) {
     ptr = ptr >>> 0;
     return getUint32ArrayMemory0().subarray(ptr / 4, ptr / 4 + len);
+}
+
+function getArrayU8FromWasm0(ptr, len) {
+    ptr = ptr >>> 0;
+    return getUint8ArrayMemory0().subarray(ptr / 1, ptr / 1 + len);
 }
 
 let cachedFloat32ArrayMemory0 = null;

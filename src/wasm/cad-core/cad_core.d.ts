@@ -39,6 +39,25 @@ export class WasmCrinkleSoup {
 }
 
 /**
+ * `planFacetMerge` result (`src/meshFacetMerge.ts`), flattened with offsets.
+ */
+export class WasmFacetMergePlan {
+    private constructor();
+    free(): void;
+    [Symbol.dispose](): void;
+    mergedHoleCounts(): Uint32Array;
+    mergedHoleLoopOffsets(): Uint32Array;
+    mergedHoles(): Uint32Array;
+    mergedNormals(): Float64Array;
+    mergedOuterOffsets(): Uint32Array;
+    mergedOuter(): Uint32Array;
+    mergedTriangleOffsets(): Uint32Array;
+    mergedTriangles(): Uint32Array;
+    rejected(): number;
+    singles(): Uint32Array;
+}
+
+/**
  * `segmentFacets` (`meshFacetMerge.ts`), groups flattened with offsets.
  */
 export class WasmGroups {
@@ -75,6 +94,22 @@ export class WasmParsedMesh {
 }
 
 /**
+ * `buildTriangleGrid` held on the wasm side for `castRay` (`src/triangleRay.ts`).
+ */
+export class WasmRayGrid {
+    free(): void;
+    [Symbol.dispose](): void;
+    /**
+     * Distance along the ray to the nearest triangle, or NaN for a miss.
+     */
+    castRay(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number): number;
+    cell(): Float64Array;
+    dims(): Int32Array;
+    min(): Float64Array;
+    constructor(positions: Float32Array | number[], indices: Uint32Array | number[]);
+}
+
+/**
  * `growRegion` (`meshRegionGrow.ts`).
  */
 export class WasmRegion {
@@ -82,6 +117,17 @@ export class WasmRegion {
     free(): void;
     [Symbol.dispose](): void;
     capped(): boolean;
+    triangles(): Uint32Array;
+}
+
+/**
+ * `sampleSurface` result (`src/meshDeviation.ts`): flat xyz points and triangle ids.
+ */
+export class WasmSamples {
+    private constructor();
+    free(): void;
+    [Symbol.dispose](): void;
+    points(): Float64Array;
     triangles(): Uint32Array;
 }
 
@@ -165,6 +211,26 @@ export function parsePlyBody(bytes: Uint8Array | number[], body_start: number, f
  */
 export function parseStlAscii(bytes: Uint8Array | number[]): Float32Array;
 
+/**
+ * `planFacetMerge` (`src/meshFacetMerge.ts`); undefined for malformed ids.
+ */
+export function planFacetMerge(positions: Float32Array | number[], indices: Uint32Array | number[], triangles: Uint32Array | number[], cos_tol: number, planarity_tolerance: number): WasmFacetMergePlan | undefined;
+
+/**
+ * `sampleSurface` over Float32 positions; undefined when an index is out of range.
+ */
+export function sampleSurfaceF32(positions: Float32Array | number[], indices: Uint32Array | number[], count: number, a1: number, a2: number): WasmSamples | undefined;
+
+/**
+ * `sampleSurface` over Float64 positions; undefined when an index is out of range.
+ */
+export function sampleSurfaceF64(positions: Float64Array | number[], indices: Uint32Array | number[], count: number, a1: number, a2: number): WasmSamples | undefined;
+
+/**
+ * `scaleStlBytes` over parseStl's flat triangle soup (`src/stlParser.ts`).
+ */
+export function scaleStlBytes(soup: Float32Array | number[], factor: number): Uint8Array;
+
 export function segmentFacets(positions: Float32Array | number[], indices: Uint32Array | number[], triangles: Uint32Array | number[], cos_tol: number): WasmGroups;
 
 /**
@@ -188,3 +254,8 @@ export function triangleArea(positions: Float32Array | number[], indices: Uint32
 export function triangleBounds(positions: Float32Array | number[], indices: Uint32Array | number[], triangles: Uint32Array | number[]): Float64Array;
 
 export function weldSoup(soup: Float32Array | number[], inv: number): WasmWelded;
+
+/**
+ * `weldedMeshToStlBytes` (`src/meshComponents.ts`); undefined for an out-of-range vertex id.
+ */
+export function weldedMeshToStlBytes(positions: Float32Array | number[], indices: Uint32Array | number[]): Uint8Array | undefined;

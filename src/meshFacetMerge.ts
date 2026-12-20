@@ -25,7 +25,7 @@
  */
 
 import type { WeldedMesh } from "./meshComponents";
-import { allBelow, cadCoreFor, freeQuietly, wasmOrFallback, type CadCoreModule } from "./cadCoreWasm";
+import { allBelow, cadCoreFor, freeQuietly, wasmOrFallback, type CadCoreModule, type WasmHandle } from "./cadCoreWasm";
 
 /** The default angle (degrees) between a triangle and its facet's seed normal. */
 export const DEFAULT_MERGE_ANGLE_DEG = 1;
@@ -223,6 +223,79 @@ const isSimple = (loop: number[]): boolean => new Set(loop).size === loop.length
  * @param planarityTolerance the largest distance any facet vertex may sit from its best-fit plane
  */
 export function planFacetMerge(mesh: WeldedMesh, triangles: number[], angleToleranceDeg: number, planarityTolerance: number): FacetMergePlan {
+  const nTri = Math.floor(mesh.indices.length / 3);
+  const mod = cadCoreFor(triangles.length);
+  if (mod?.planFacetMerge && allBelow(triangles, nTri) && allBelow(mesh.indices, Math.floor(mesh.positions.length / 3), nTri * 3)) {
+    return wasmOrFallback(
+      () => planFacetMergeWasm(mod, mesh, triangles, angleToleranceDeg, planarityTolerance),
+      () => planFacetMergeTs(mesh, triangles, angleToleranceDeg, planarityTolerance)
+    );
+  }
+  return planFacetMergeTs(mesh, triangles, angleToleranceDeg, planarityTolerance);
+}
+
+type FacetMergeHandle = WasmHandle & {
+  mergedTriangles(): Uint32Array;
+  mergedTriangleOffsets(): Uint32Array;
+  mergedNormals(): Float64Array;
+  mergedOuter(): Uint32Array;
+  mergedOuterOffsets(): Uint32Array;
+  mergedHoles(): Uint32Array;
+  mergedHoleLoopOffsets(): Uint32Array;
+  mergedHoleCounts(): Uint32Array;
+  singles(): Uint32Array;
+  rejected(): number;
+};
+
+/** `planFacetMerge` through `cad-core` (roadmap 6.5); identical flattened plan. */
+export function planFacetMergeWasm(
+  mod: CadCoreModule,
+  mesh: WeldedMesh,
+  triangles: number[],
+  angleToleranceDeg: number,
+  planarityTolerance: number
+): FacetMergePlan {
+  const handle = mod.planFacetMerge!(
+    mesh.positions,
+    mesh.indices,
+    triangles,
+    Math.cos((angleToleranceDeg * Math.PI) / 180),
+    planarityTolerance
+  ) as FacetMergeHandle | undefined;
+  if (!handle) return planFacetMergeTs(mesh, triangles, angleToleranceDeg, planarityTolerance);
+  try {
+    const tri = handle.mergedTriangles();
+    const triOff = handle.mergedTriangleOffsets();
+    const normals = handle.mergedNormals();
+    const outer = handle.mergedOuter();
+    const outerOff = handle.mergedOuterOffsets();
+    const holes = handle.mergedHoles();
+    const holeLoopOff = handle.mergedHoleLoopOffsets();
+    const holeCounts = handle.mergedHoleCounts();
+    const merged: MergedFacet[] = new Array(holeCounts.length);
+    let holeLoop = 0;
+    for (let m = 0; m < holeCounts.length; m++) {
+      const facetHoles: number[][] = [];
+      for (let k = 0; k < holeCounts[m]; k++) {
+        const hs = holeLoopOff[holeLoop], he = holeLoopOff[holeLoop + 1];
+        holeLoop++;
+        facetHoles.push(Array.from(holes.subarray(hs, he)));
+      }
+      merged[m] = {
+        triangles: Array.from(tri.subarray(triOff[m], triOff[m + 1])),
+        normal: [normals[m * 3], normals[m * 3 + 1], normals[m * 3 + 2]],
+        outer: Array.from(outer.subarray(outerOff[m], outerOff[m + 1])),
+        holes: facetHoles,
+      };
+    }
+    return { merged, singles: Array.from(handle.singles()), rejectedFacets: handle.rejected() };
+  } finally {
+    freeQuietly(handle);
+  }
+}
+
+/** The TypeScript facet planner: the oracle and the fallback for `planFacetMergeWasm`. */
+export function planFacetMergeTs(mesh: WeldedMesh, triangles: number[], angleToleranceDeg: number, planarityTolerance: number): FacetMergePlan {
   const normals = triangleNormals(mesh, triangles);
   const merged: MergedFacet[] = [];
   const singles: number[] = [];

@@ -44,6 +44,17 @@ export interface CadCoreModule {
   clipTrianglesToPlane?: (positions: Float32Array, indices: Uint32Array, triangleFace: Uint32Array, hasFace: boolean, ox: number, oy: number, oz: number, nx: number, ny: number, nz: number, flip: boolean) => (WasmHandle & { positions(): Float32Array; indices(): Uint32Array; triangleFace(): Uint32Array; cutSegments(): Float64Array; crossed(): boolean }) | undefined;
   triangleBounds?: (positions: Float32Array, indices: Uint32Array, triangles: Uint32Array | number[]) => Float64Array;
   triangleArea?: (positions: Float32Array, indices: Uint32Array, triangles: Uint32Array | number[]) => number;
+  weldedMeshToStlBytes?: (positions: Float32Array, indices: Uint32Array) => Uint8Array | undefined;
+  scaleStlBytes?: (soup: Float32Array, factor: number) => Uint8Array;
+  sampleSurfaceF32?: (positions: Float32Array, indices: Uint32Array, count: number, a1: number, a2: number) => (WasmHandle & { points(): Float64Array; triangles(): Uint32Array }) | undefined;
+  sampleSurfaceF64?: (positions: Float64Array, indices: Uint32Array, count: number, a1: number, a2: number) => (WasmHandle & { points(): Float64Array; triangles(): Uint32Array }) | undefined;
+  planFacetMerge?: (positions: Float32Array, indices: Uint32Array, triangles: Uint32Array | number[], cosTol: number, planarityTolerance: number) => (WasmHandle & { mergedTriangles(): Uint32Array; mergedTriangleOffsets(): Uint32Array; mergedNormals(): Float64Array; mergedOuter(): Uint32Array; mergedOuterOffsets(): Uint32Array; mergedHoles(): Uint32Array; mergedHoleLoopOffsets(): Uint32Array; mergedHoleCounts(): Uint32Array; singles(): Uint32Array; rejected(): number }) | undefined;
+  WasmRayGrid?: new (positions: Float32Array, indices: Uint32Array) => WasmHandle & {
+    min(): Float64Array;
+    cell(): Float64Array;
+    dims(): Int32Array;
+    castRay(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number): number;
+  };
   WasmTriangleGrid?: new (positions: Float64Array, indices: Uint32Array, maxCells: number) => WasmHandle & {
     triangleCount(): number;
     nearestDistances(points: Float64Array): Float64Array;

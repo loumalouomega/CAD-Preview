@@ -23,7 +23,7 @@
 import { connectedComponents, edgeKey, type EdgeKey } from "./meshComponents";
 import { cadCoreFor, wasmOrFallback, type CadCoreModule } from "./cadCoreWasm";
 import { bodyFlips, triangleFacts, UP_VECTORS, type Axis } from "./printability";
-import { buildTriangleGrid, castRay } from "./triangleRay";
+import { buildTriangleGrid, castRay, disposeTriangleGrid } from "./triangleRay";
 
 export interface DraftMesh {
   positions: Float32Array;
@@ -212,44 +212,48 @@ export function analyzeDraft(mesh: DraftMesh, options: DraftOptions = {}): Draft
   const used = requested > 0 && wall.length > 0 ? requested : 0;
   if (used > 0) {
     const grid = buildTriangleGrid(mesh.positions, mesh.indices);
-    let diag = 0;
-    {
-      const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
-      for (let i = 0; i < mesh.positions.length; i += 3)
-        for (let a = 0; a < 3; a++) {
-          min[a] = Math.min(min[a], mesh.positions[i + a]);
-          max[a] = Math.max(max[a], mesh.positions[i + a]);
+    try {
+      let diag = 0;
+      {
+        const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+        for (let i = 0; i < mesh.positions.length; i += 3)
+          for (let a = 0; a < 3; a++) {
+            min[a] = Math.min(min[a], mesh.positions[i + a]);
+            max[a] = Math.max(max[a], mesh.positions[i + a]);
+          }
+        diag = Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]);
+      }
+      const eps = Math.max(1e-6, 1e-5 * diag);
+      for (let s = 0; s < used; s++) {
+        const target = ((s + 0.5) / used) * total;
+        let lo = 0, hi = cum.length - 1;
+        while (lo < hi) {
+          const mid = (lo + hi) >> 1;
+          if (cum[mid] < target) lo = mid + 1;
+          else hi = mid;
         }
-      diag = Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]);
-    }
-    const eps = Math.max(1e-6, 1e-5 * diag);
-    for (let s = 0; s < used; s++) {
-      const target = ((s + 0.5) / used) * total;
-      let lo = 0, hi = cum.length - 1;
-      while (lo < hi) {
-        const mid = (lo + hi) >> 1;
-        if (cum[mid] < target) lo = mid + 1;
-        else hi = mid;
+        const t = wall[lo];
+        const f = tris[t]!;
+        let r1 = halton(s, 2), r2 = halton(s, 3);
+        if (r1 + r2 > 1) {
+          r1 = 1 - r1;
+          r2 = 1 - r2;
+        }
+        const a = mesh.indices[t * 3] * 3, b = mesh.indices[t * 3 + 1] * 3, c = mesh.indices[t * 3 + 2] * 3;
+        const w0 = 1 - r1 - r2;
+        const p = [0, 1, 2].map((k) => w0 * mesh.positions[a + k] + r1 * mesh.positions[b + k] + r2 * mesh.positions[c + k]);
+        const sign = twoSided && f.n[0] * pull[0] + f.n[1] * pull[1] + f.n[2] * pull[2] < 0 ? -1 : 1;
+        const dir = [pull[0] * sign, pull[1] * sign, pull[2] * sign];
+        // Start just off the surface (outward), so a vertical wall's own plane is not the first hit.
+        const origin = [p[0] + f.n[0] * eps, p[1] + f.n[1] * eps, p[2] + f.n[2] * eps];
+        const d = castRay(grid, origin, dir);
+        const rec = shadowed.get(ids[t]) ?? { hit: 0, n: 0 };
+        rec.n++;
+        if (d !== null) rec.hit++;
+        shadowed.set(ids[t], rec);
       }
-      const t = wall[lo];
-      const f = tris[t]!;
-      let r1 = halton(s, 2), r2 = halton(s, 3);
-      if (r1 + r2 > 1) {
-        r1 = 1 - r1;
-        r2 = 1 - r2;
-      }
-      const a = mesh.indices[t * 3] * 3, b = mesh.indices[t * 3 + 1] * 3, c = mesh.indices[t * 3 + 2] * 3;
-      const w0 = 1 - r1 - r2;
-      const p = [0, 1, 2].map((k) => w0 * mesh.positions[a + k] + r1 * mesh.positions[b + k] + r2 * mesh.positions[c + k]);
-      const sign = twoSided && f.n[0] * pull[0] + f.n[1] * pull[1] + f.n[2] * pull[2] < 0 ? -1 : 1;
-      const dir = [pull[0] * sign, pull[1] * sign, pull[2] * sign];
-      // Start just off the surface (outward), so a vertical wall's own plane is not the first hit.
-      const origin = [p[0] + f.n[0] * eps, p[1] + f.n[1] * eps, p[2] + f.n[2] * eps];
-      const d = castRay(grid, origin, dir);
-      const rec = shadowed.get(ids[t]) ?? { hit: 0, n: 0 };
-      rec.n++;
-      if (d !== null) rec.hit++;
-      shadowed.set(ids[t], rec);
+    } finally {
+      disposeTriangleGrid(grid);
     }
   }
 

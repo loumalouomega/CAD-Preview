@@ -39,6 +39,25 @@ export class WasmCrinkleSoup {
 }
 
 /**
+ * `planFacetMerge` result (`src/meshFacetMerge.ts`), flattened with offsets.
+ */
+export class WasmFacetMergePlan {
+    private constructor();
+    free(): void;
+    [Symbol.dispose](): void;
+    mergedHoleCounts(): Uint32Array;
+    mergedHoleLoopOffsets(): Uint32Array;
+    mergedHoles(): Uint32Array;
+    mergedNormals(): Float64Array;
+    mergedOuterOffsets(): Uint32Array;
+    mergedOuter(): Uint32Array;
+    mergedTriangleOffsets(): Uint32Array;
+    mergedTriangles(): Uint32Array;
+    rejected(): number;
+    singles(): Uint32Array;
+}
+
+/**
  * `segmentFacets` (`meshFacetMerge.ts`), groups flattened with offsets.
  */
 export class WasmGroups {
@@ -75,6 +94,22 @@ export class WasmParsedMesh {
 }
 
 /**
+ * `buildTriangleGrid` held on the wasm side for `castRay` (`src/triangleRay.ts`).
+ */
+export class WasmRayGrid {
+    free(): void;
+    [Symbol.dispose](): void;
+    /**
+     * Distance along the ray to the nearest triangle, or NaN for a miss.
+     */
+    castRay(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number): number;
+    cell(): Float64Array;
+    dims(): Int32Array;
+    min(): Float64Array;
+    constructor(positions: Float32Array | number[], indices: Uint32Array | number[]);
+}
+
+/**
  * `growRegion` (`meshRegionGrow.ts`).
  */
 export class WasmRegion {
@@ -82,6 +117,17 @@ export class WasmRegion {
     free(): void;
     [Symbol.dispose](): void;
     capped(): boolean;
+    triangles(): Uint32Array;
+}
+
+/**
+ * `sampleSurface` result (`src/meshDeviation.ts`): flat xyz points and triangle ids.
+ */
+export class WasmSamples {
+    private constructor();
+    free(): void;
+    [Symbol.dispose](): void;
+    points(): Float64Array;
     triangles(): Uint32Array;
 }
 
@@ -165,6 +211,26 @@ export function parsePlyBody(bytes: Uint8Array | number[], body_start: number, f
  */
 export function parseStlAscii(bytes: Uint8Array | number[]): Float32Array;
 
+/**
+ * `planFacetMerge` (`src/meshFacetMerge.ts`); undefined for malformed ids.
+ */
+export function planFacetMerge(positions: Float32Array | number[], indices: Uint32Array | number[], triangles: Uint32Array | number[], cos_tol: number, planarity_tolerance: number): WasmFacetMergePlan | undefined;
+
+/**
+ * `sampleSurface` over Float32 positions; undefined when an index is out of range.
+ */
+export function sampleSurfaceF32(positions: Float32Array | number[], indices: Uint32Array | number[], count: number, a1: number, a2: number): WasmSamples | undefined;
+
+/**
+ * `sampleSurface` over Float64 positions; undefined when an index is out of range.
+ */
+export function sampleSurfaceF64(positions: Float64Array | number[], indices: Uint32Array | number[], count: number, a1: number, a2: number): WasmSamples | undefined;
+
+/**
+ * `scaleStlBytes` over parseStl's flat triangle soup (`src/stlParser.ts`).
+ */
+export function scaleStlBytes(soup: Float32Array | number[], factor: number): Uint8Array;
+
 export function segmentFacets(positions: Float32Array | number[], indices: Uint32Array | number[], triangles: Uint32Array | number[], cos_tol: number): WasmGroups;
 
 /**
@@ -189,6 +255,11 @@ export function triangleBounds(positions: Float32Array | number[], indices: Uint
 
 export function weldSoup(soup: Float32Array | number[], inv: number): WasmWelded;
 
+/**
+ * `weldedMeshToStlBytes` (`src/meshComponents.ts`); undefined for an out-of-range vertex id.
+ */
+export function weldedMeshToStlBytes(positions: Float32Array | number[], indices: Uint32Array | number[]): Uint8Array | undefined;
+
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
 
 export interface InitOutput {
@@ -196,10 +267,13 @@ export interface InitOutput {
     readonly __wbg_wasmclippedmesh_free: (a: number, b: number) => void;
     readonly __wbg_wasmcomponents_free: (a: number, b: number) => void;
     readonly __wbg_wasmcrinklesoup_free: (a: number, b: number) => void;
+    readonly __wbg_wasmfacetmergeplan_free: (a: number, b: number) => void;
     readonly __wbg_wasmgroups_free: (a: number, b: number) => void;
     readonly __wbg_wasmmassprops_free: (a: number, b: number) => void;
     readonly __wbg_wasmparsedmesh_free: (a: number, b: number) => void;
+    readonly __wbg_wasmraygrid_free: (a: number, b: number) => void;
     readonly __wbg_wasmregion_free: (a: number, b: number) => void;
+    readonly __wbg_wasmsamples_free: (a: number, b: number) => void;
     readonly __wbg_wasmtrianglegrid_free: (a: number, b: number) => void;
     readonly __wbg_wasmwelded_free: (a: number, b: number) => void;
     readonly canonFacets: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number];
@@ -214,6 +288,10 @@ export interface InitOutput {
     readonly parseObjBytes: (a: number, b: number) => number;
     readonly parsePlyBody: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => number;
     readonly parseStlAscii: (a: number, b: number) => [number, number];
+    readonly planFacetMerge: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => number;
+    readonly sampleSurfaceF32: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => number;
+    readonly sampleSurfaceF64: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => number;
+    readonly scaleStlBytes: (a: number, b: number, c: number) => [number, number];
     readonly segmentFacets: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => number;
     readonly silhouetteEdges: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number];
     readonly topologyCounts: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
@@ -229,6 +307,16 @@ export interface InitOutput {
     readonly wasmcrinklesoup_crossed: (a: number) => number;
     readonly wasmcrinklesoup_soup: (a: number) => [number, number];
     readonly wasmcrinklesoup_values: (a: number) => [number, number];
+    readonly wasmfacetmergeplan_mergedHoleCounts: (a: number) => [number, number];
+    readonly wasmfacetmergeplan_mergedHoleLoopOffsets: (a: number) => [number, number];
+    readonly wasmfacetmergeplan_mergedHoles: (a: number) => [number, number];
+    readonly wasmfacetmergeplan_mergedNormals: (a: number) => [number, number];
+    readonly wasmfacetmergeplan_mergedOuter: (a: number) => [number, number];
+    readonly wasmfacetmergeplan_mergedOuterOffsets: (a: number) => [number, number];
+    readonly wasmfacetmergeplan_mergedTriangleOffsets: (a: number) => [number, number];
+    readonly wasmfacetmergeplan_mergedTriangles: (a: number) => [number, number];
+    readonly wasmfacetmergeplan_rejected: (a: number) => number;
+    readonly wasmfacetmergeplan_singles: (a: number) => [number, number];
     readonly wasmgroups_offsets: (a: number) => [number, number];
     readonly wasmgroups_order: (a: number) => [number, number];
     readonly wasmmassprops_area: (a: number) => number;
@@ -238,14 +326,22 @@ export interface InitOutput {
     readonly wasmmassprops_watertight: (a: number) => number;
     readonly wasmparsedmesh_indices: (a: number) => [number, number];
     readonly wasmparsedmesh_positions: (a: number) => [number, number];
+    readonly wasmraygrid_castRay: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => number;
+    readonly wasmraygrid_cell: (a: number) => [number, number];
+    readonly wasmraygrid_dims: (a: number) => [number, number];
+    readonly wasmraygrid_min: (a: number) => [number, number];
+    readonly wasmraygrid_new: (a: number, b: number, c: number, d: number) => number;
     readonly wasmregion_capped: (a: number) => number;
     readonly wasmregion_triangles: (a: number) => [number, number];
+    readonly wasmsamples_points: (a: number) => [number, number];
+    readonly wasmsamples_triangles: (a: number) => [number, number];
     readonly wasmtrianglegrid_nearestDistances: (a: number, b: number, c: number) => [number, number];
     readonly wasmtrianglegrid_new: (a: number, b: number, c: number, d: number, e: number) => number;
     readonly wasmtrianglegrid_triangleCount: (a: number) => number;
     readonly wasmwelded_indices: (a: number) => [number, number];
     readonly wasmwelded_positions: (a: number) => [number, number];
     readonly weldSoup: (a: number, b: number, c: number) => number;
+    readonly weldedMeshToStlBytes: (a: number, b: number, c: number, d: number) => [number, number];
     readonly __wbindgen_externrefs: WebAssembly.Table;
     readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_free: (a: number, b: number, c: number) => void;

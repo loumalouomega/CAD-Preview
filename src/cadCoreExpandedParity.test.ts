@@ -12,7 +12,7 @@ import { describe, it, expect } from "vitest";
 import * as fs from "fs";
 import * as path from "path";
 import { loadCadCore, cadCoreFor, CAD_CORE_MIN_WORK } from "./cadCoreWasm";
-import { parseStlTs } from "./stlParser";
+import { parseStlTs, scaleStlBytes, scaleStlBytesTs, scaleStlBytesWasm } from "./stlParser";
 import { parseObj } from "./objParser";
 import { parsePly } from "./plyParser";
 import {
@@ -326,5 +326,320 @@ describe.skipIf(!mod)("cad-core dispatch: expanded kernels on large inputs", { t
     expect(tets.length / 4).toBeGreaterThanOrEqual(CAD_CORE_MIN_WORK);
     const crinkle: CrinkleSoup = crossedTetFaces(positions, tets, q, [2, 2, 0.2], [0.001, 0.001, 1]);
     expect(crinkle).toEqual(crossedTetFacesTs(positions, tets, q, [2, 2, 0.2], [0.001, 0.001, 1]));
+  });
+});
+
+import { weldedMeshToStlBytes, weldedMeshToStlBytesTs, weldedMeshToStlBytesWasm } from "./meshComponents";
+import { sampleSurface, sampleSurfaceTs, sampleSurfaceWasm, type DeviationSurface } from "./meshDeviation";
+import {
+  planFacetMerge,
+  planFacetMergeTs,
+  planFacetMergeWasm,
+  type FacetMergePlan,
+} from "./meshFacetMerge";
+import {
+  buildTriangleGrid,
+  buildTriangleGridTs,
+  castRay,
+  castRayTs,
+  disposeTriangleGrid,
+  type TriangleGrid,
+} from "./triangleRay";
+import { allBelow } from "./cadCoreWasm";
+
+describe.skipIf(!mod)("cad-core parity: weldedMeshToStlBytes", { timeout: 180_000 }, () => {
+  it("matches byte for byte on every committed STL fixture, number[]/typed extremes and empty meshes", () => {
+    for (const f of fixtures("examples", ".stl").filter((x) => !x.endsWith("large-sphere-100k.stl"))) {
+      const welded = weldTriangleSoupTs(parseStlTs(fs.readFileSync(f)));
+      const ts = weldedMeshToStlBytesTs(welded);
+      const wasm = weldedMeshToStlBytesWasm(mod!, welded);
+      expect(Buffer.compare(Buffer.from(wasm), Buffer.from(ts)), path.basename(f)).toBe(0);
+      expect(Buffer.compare(Buffer.from(weldedMeshToStlBytes(welded)), Buffer.from(ts)), path.basename(f)).toBe(0);
+    }
+    const values = [
+      0, -0, 1, -0.5, 1e20, 1e-7, 1.2345678901234567, 3.4028235e38, 1.4012985e-45,
+      Infinity, -Infinity, NaN, 123456789, 0.09990337423592231, 12.212539672851562,
+    ];
+    const positions = new Float32Array(values.length * 3);
+    for (let i = 0; i < positions.length; i++) positions[i] = values[i % values.length] * (i % 5 === 0 ? -1 : 1);
+    const indices = new Uint32Array(Array.from({ length: Math.max(12, Math.floor(values.length / 3)) }, (_, i) => i % Math.floor(values.length / 3)));
+    const mesh = { positions, indices };
+    expect(Buffer.compare(Buffer.from(weldedMeshToStlBytesWasm(mod!, mesh)), Buffer.from(weldedMeshToStlBytesTs(mesh)))).toBe(0);
+    const empty = { positions: new Float32Array(), indices: new Uint32Array() };
+    expect(Buffer.from(weldedMeshToStlBytesWasm(mod!, empty)).toString("utf8")).toBe("solid mesh\nendsolid mesh");
+  });
+
+  it("matches on fuzzed soups including NaN/Infinity values, and falls back for out-of-range ids", () => {
+    const r = rng(41);
+    for (let n = 0; n < 40; n++) {
+      const vertices = 3 + Math.floor(r() * 20);
+      const tris = 1 + Math.floor(r() * 30);
+      const positions = new Float32Array(vertices * 3).map(() => {
+        const x = r();
+        if (x < 0.02) return NaN;
+        if (x < 0.04) return Infinity;
+        if (x < 0.06) return -Infinity;
+        return (r() - 0.5) * Math.pow(10, Math.floor(r() * 12) - 6);
+      });
+      const indices = new Uint32Array(tris * 3).map(() => Math.floor(r() * vertices));
+      const mesh = { positions, indices };
+      expect(Buffer.compare(Buffer.from(weldedMeshToStlBytesWasm(mod!, mesh)), Buffer.from(weldedMeshToStlBytesTs(mesh))), `case ${n}`).toBe(0);
+    }
+    const bad = { positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]), indices: new Uint32Array([0, 1, 99]) };
+    expect(mod!.weldedMeshToStlBytes!(bad.positions, bad.indices)).toBeUndefined();
+    expect(weldedMeshToStlBytesWasm(mod!, bad)).toEqual(weldedMeshToStlBytesTs(bad));
+  });
+});
+
+describe.skipIf(!mod)("cad-core parity: scaleStlBytes", { timeout: 180_000 }, () => {
+  it("matches byte for byte on committed STLs, factors, extreme f32 bit patterns and empty soups", () => {
+    for (const f of fixtures("examples", ".stl").filter((x) => !x.endsWith("large-sphere-100k.stl"))) {
+      const bytes = fs.readFileSync(f);
+      const soup = parseStlTs(bytes);
+      for (const factor of [1, 0.5, 25.4, -2]) {
+        const ts = scaleStlBytesTs(bytes, factor);
+        expect(Buffer.compare(Buffer.from(scaleStlBytesWasm(mod!, soup, factor)), Buffer.from(ts)), `${path.basename(f)} x${factor}`).toBe(0);
+        expect(Buffer.compare(Buffer.from(scaleStlBytes(bytes, factor)), Buffer.from(ts)), `${path.basename(f)} x${factor}`).toBe(0);
+      }
+    }
+    const soup = new Float32Array(15 * 9);
+    const bits = new Uint32Array(soup.buffer);
+    const f32Bits = (v: number): number => new Uint32Array(new Float32Array([v]).buffer)[0];
+    const r = rng(46);
+    for (let i = 0; i < bits.length; i++) {
+      // Mix arbitrary bit patterns (subnormals, ties, NaNs, infinities) with ordinary values.
+      bits[i] = i % 5 === 0 ? Math.floor(r() * 0xffffffff) >>> 0 : f32Bits((r() - 0.5) * Math.pow(10, Math.floor(r() * 10) - 5));
+    }
+    // Arbitrary soup values are compared against the TS writer through a binary STL round-trip.
+    for (const factor of [1, 0.1, 3.141592653589793, -2]) {
+      const n = 15;
+      const b = new Uint8Array(84 + n * 50);
+      const view = new DataView(b.buffer);
+      view.setUint32(80, n, true);
+      let off = 84;
+      for (let t = 0; t < n; t++) {
+        off += 12;
+        for (let k = 0; k < 9; k++) { view.setFloat32(off, soup[t * 9 + k], true); off += 4; }
+        off += 2;
+      }
+      expect(Buffer.compare(Buffer.from(scaleStlBytesWasm(mod!, parseStlTs(b), factor)), Buffer.from(scaleStlBytesTs(b, factor))), `bits x${factor}`).toBe(0);
+    }
+    const empty = new Float32Array();
+    expect(Buffer.from(scaleStlBytesWasm(mod!, empty, 2)).toString("utf8")).toBe("solid scaled\nendsolid scaled");
+  });
+
+  it("matches on fuzzed soups (including NaN/Infinity) and public large-input dispatch", () => {
+    const r = rng(47);
+    for (let n = 0; n < 40; n++) {
+      const tris = 1 + Math.floor(r() * 50);
+      const soup = new Float32Array(tris * 9).map(() => {
+        const x = r();
+        if (x < 0.02) return NaN;
+        if (x < 0.04) return Infinity;
+        if (x < 0.06) return -Infinity;
+        return (r() - 0.5) * Math.pow(10, Math.floor(r() * 10) - 5);
+      });
+      const factor = [1, 0.25, 25.4, -3.5][n % 4];
+      const bytes = new Uint8Array(84 + tris * 50);
+      const view = new DataView(bytes.buffer);
+      view.setUint32(80, tris, true);
+      let off = 84;
+      for (let t = 0; t < tris; t++) {
+        off += 12;
+        for (let k = 0; k < 9; k++) { view.setFloat32(off, soup[t * 9 + k], true); off += 4; }
+        off += 2;
+      }
+      expect(Buffer.compare(Buffer.from(scaleStlBytesWasm(mod!, soup, factor)), Buffer.from(scaleStlBytesTs(bytes, factor))), `case ${n}`).toBe(0);
+    }
+  });
+});
+
+describe.skipIf(!mod)("cad-core parity: sampleSurface", { timeout: 120_000 }, () => {
+  const typed = (m: WeldedMesh, f64 = false): { positions: Float32Array | Float64Array; indices: Uint32Array } =>
+    f64 ? { positions: Float64Array.from(m.positions), indices: m.indices } : { positions: m.positions, indices: m.indices };
+
+  it("matches on Float32/Float64 typed surfaces, degenerate areas and zero-count requests", () => {
+    for (const m of smallMeshes().slice(0, 5)) {
+      for (const f64 of [false, true]) {
+        for (const count of [0, 1, 7, 100, 1000]) {
+          const s = typed(m, f64) as DeviationSurface;
+          expect(sampleSurfaceWasm(mod!, s, count), `${m.name} f64=${f64} @${count}`).toEqual(sampleSurfaceTs(s, count));
+        }
+      }
+    }
+    const degenerate: DeviationSurface = { positions: new Float32Array([0, 0, 0, 1, 0, 0, 2, 0, 0]), indices: new Uint32Array([0, 1, 2]) };
+    expect(sampleSurfaceWasm(mod!, degenerate, 100)).toEqual(sampleSurfaceTs(degenerate, 100));
+  });
+
+  it("matches on fuzzed typed surfaces and falls back for an out-of-range index", () => {
+    const r = rng(42);
+    for (let n = 0; n < 40; n++) {
+      const mesh = fuzzMesh(r);
+      const s = r() < 0.5
+        ? { positions: mesh.positions, indices: mesh.indices }
+        : { positions: Float64Array.from(mesh.positions), indices: mesh.indices };
+      const count = 1 + Math.floor(r() * 500);
+      expect(sampleSurfaceWasm(mod!, s, count), `case ${n}`).toEqual(sampleSurfaceTs(s, count));
+    }
+    const bad = { positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]), indices: new Uint32Array([0, 1, 99]) };
+    expect(mod!.sampleSurfaceF32!(bad.positions, bad.indices, 10, 1, 1)).toBeUndefined();
+    expect(sampleSurfaceWasm(mod!, bad, 10)).toEqual(sampleSurfaceTs(bad, 10));
+  });
+});
+
+describe.skipIf(!mod)("cad-core parity: planFacetMerge", { timeout: 180_000 }, () => {
+  function weld(tris: Array<Array<[number, number, number]>>): WeldedMesh {
+    const soup = new Float32Array(tris.length * 9);
+    tris.forEach((t, i) => t.forEach((p, k) => p.forEach((c, a) => (soup[i * 9 + k * 3 + a] = c))));
+    return weldTriangleSoupTs(soup);
+  }
+  function gridCube(n: number): Array<Array<[number, number, number]>> {
+    const L = 10, tris: Array<Array<[number, number, number]>> = [];
+    const face = (origin: [number, number, number], du: [number, number, number], dv: [number, number, number]): void => {
+      for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+        const p = (a: number, b: number): [number, number, number] => [0, 1, 2].map((k) => origin[k] + (du[k] * a) / n + (dv[k] * b) / n) as [number, number, number];
+        tris.push([p(i, j), p(i + 1, j), p(i + 1, j + 1)], [p(i, j), p(i + 1, j + 1), p(i, j + 1)]);
+      }
+    };
+    face([0, 0, 0], [0, L, 0], [L, 0, 0]);
+    face([0, 0, L], [L, 0, 0], [0, L, 0]);
+    face([0, 0, 0], [L, 0, 0], [0, 0, L]);
+    face([0, L, 0], [0, 0, L], [L, 0, 0]);
+    face([0, 0, 0], [0, 0, L], [0, L, 0]);
+    face([L, 0, 0], [0, L, 0], [0, 0, L]);
+    return tris;
+  }
+  function prism(n: number, r: number, h: number): Array<Array<[number, number, number]>> {
+    const ring = (z: number): Array<[number, number, number]> => Array.from({ length: n }, (_, i) => [r * Math.cos((2 * Math.PI * i) / n), r * Math.sin((2 * Math.PI * i) / n), z] as [number, number, number]);
+    const lo = ring(0), hi = ring(h);
+    const tris: Array<Array<[number, number, number]>> = [];
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      tris.push([[0, 0, 0], lo[j], lo[i]], [[0, 0, h], hi[i], hi[j]], [lo[i], lo[j], hi[j]], [lo[i], hi[j], hi[i]]);
+    }
+    return tris;
+  }
+  const all = (m: WeldedMesh): number[] => Array.from({ length: m.indices.length / 3 }, (_, i) => i);
+
+  it("matches on cube, prism, fold and curved-chain fixtures (accepted, rejected and singles)", () => {
+    const fixtures: Array<[string, WeldedMesh, number[], number]> = [
+      ["cube", weld(gridCube(2)), [1, 0.05], 0],
+      ["prism", weld(prism(32, 5, 10)), [1, 0.05], 0],
+      ["wide-prism", weld(prism(32, 5, 10)), [15, 0.05], 0],
+      ["fold", weld([[[0, 0, 0], [1, 0, 0], [0, 1, 0]], [[1, 0, 0], [0, 1, 0], [0.5, 0.5 + Math.cos(0.5), Math.sin(0.5)]]]), [1, 0.05], 0],
+    ];
+    for (const [name, mesh, angles, tol] of fixtures) {
+      const tris = all(mesh);
+      for (const angle of angles) {
+        const ts = planFacetMergeTs(mesh, tris, angle, tol);
+        expect(planFacetMergeWasm(mod!, mesh, tris, angle, tol), `${name} @${angle}`).toEqual(ts);
+      }
+    }
+    const curved = weld(prism(32, 5, 10));
+    const planar = planFacetMergeTs(curved, all(curved), 15, 0.05);
+    expect(planar.rejectedFacets).toBeGreaterThan(0);
+    expect(planar.singles.length).toBeGreaterThan(0);
+  });
+
+  it("matches on fuzzed meshes and subsets", () => {
+    const r = rng(43);
+    for (let n = 0; n < 50; n++) {
+      const mesh = fuzzMesh(r);
+      const tris = all(mesh);
+      const subset = n % 3 === 0 ? tris.filter(() => r() < 0.7) : tris;
+      const angle = [0.5, 1, 5, 10][Math.floor(r() * 4)];
+      const tol = 1e-4 + r() * 0.2;
+      expect(planFacetMergeWasm(mod!, mesh, subset, angle, tol), `case ${n}`).toEqual(planFacetMergeTs(mesh, subset, angle, tol));
+    }
+  });
+});
+
+describe.skipIf(!mod)("cad-core parity: triangleRay grid and castRay", { timeout: 180_000 }, () => {
+  it("matches the TS grid fields and ray results on fixtures and fuzzed meshes", () => {
+    const r = rng(44);
+    for (const m of smallMeshes().slice(0, 8)) {
+      const ts = buildTriangleGridTs(m.positions, m.indices);
+      const handle = new mod!.WasmRayGrid!(m.positions, m.indices);
+      try {
+        expect([...handle.min()], m.name).toEqual(ts.min);
+        expect([...handle.cell()], m.name).toEqual(ts.cell);
+        expect([...handle.dims()], m.name).toEqual(ts.dims);
+        for (let k = 0; k < 100; k++) {
+          const o = [r() * 40 - 20, r() * 40 - 20, r() * 40 - 20];
+          const d = [r() - 0.5, r() - 0.5, r() - 0.5];
+          const got = handle.castRay(o[0], o[1], o[2], d[0], d[1], d[2]);
+          expect(Number.isNaN(got) ? null : got, `${m.name} ray ${k}`).toEqual(castRayTs(ts, o, d));
+        }
+      } finally {
+        handle.free();
+      }
+    }
+  });
+
+  it("matches on fuzzed meshes/rays, including axis-aligned and miss cases, and public TS grids", () => {
+    const r = rng(45);
+    for (let n = 0; n < 40; n++) {
+      const mesh = fuzzMesh(r, 4 + Math.floor(r() * 15), 1 + Math.floor(r() * 20));
+      const ts = buildTriangleGridTs(mesh.positions, mesh.indices);
+      const handle = new mod!.WasmRayGrid!(mesh.positions, mesh.indices);
+      try {
+        for (let k = 0; k < 40; k++) {
+          const axis = k % 5;
+          const o = axis === 0
+            ? [r() * 6 - 1, r() * 6 - 1, -1]
+            : axis === 1
+              ? [r() * 6 - 1, r() * 6 - 1, 3]
+              : [r() * 10 - 2, r() * 10 - 2, r() * 10 - 2];
+          const d = axis === 0 ? [0, 0, 1] : axis === 1 ? [0, 0, -1] : axis === 2 ? [1, 0, 0] : [r() - 0.5, r() - 0.5, r() - 0.5];
+          const got = handle.castRay(o[0], o[1], o[2], d[0], d[1], d[2]);
+          expect(Number.isNaN(got) ? null : got, `case ${n} ray ${k}`).toEqual(castRayTs(ts, o, d));
+        }
+      } finally {
+        handle.free();
+      }
+    }
+    const mesh = fuzzMesh(r, 12, 20);
+    const grid = buildTriangleGrid(mesh.positions, mesh.indices);
+    expect(grid.dims).toEqual(buildTriangleGridTs(mesh.positions, mesh.indices).dims);
+    disposeTriangleGrid(grid);
+    disposeTriangleGrid(grid); // idempotent
+  });
+});
+
+describe.skipIf(!mod)("cad-core dispatch: text, sampler, facet merge and ray grids", { timeout: 180_000 }, () => {
+  it("public entry points dispatch to WASM above the threshold with identical results", () => {
+    const bytes = fs.readFileSync(path.join(root, "examples/STL/large-sphere-100k.stl"));
+    const soup = parseStlTs(bytes);
+    const mesh: WeldedMesh = weldTriangleSoupTs(soup);
+    const all = allTriangles(mesh.indices);
+    expect(all.length).toBeGreaterThanOrEqual(CAD_CORE_MIN_WORK);
+
+    const stlTs = weldedMeshToStlBytesTs(mesh);
+    const stlWasm = weldedMeshToStlBytes(mesh);
+    expect(Buffer.compare(Buffer.from(stlWasm), Buffer.from(stlTs))).toBe(0);
+    const scaledTs = scaleStlBytesTs(bytes, 0.5);
+    expect(Buffer.compare(Buffer.from(scaleStlBytes(bytes, 0.5)), Buffer.from(scaledTs))).toBe(0);
+
+    const surface: DeviationSurface = { positions: mesh.positions, indices: mesh.indices };
+    expect(sampleSurface(surface, 2000)).toEqual(sampleSurfaceTs(surface, 2000));
+
+    const subMesh: WeldedMesh = { positions: mesh.positions, indices: mesh.indices.subarray(0, CAD_CORE_MIN_WORK * 3) };
+    const subAll = allTriangles(subMesh.indices);
+    expect(planFacetMerge(subMesh, subAll, 1, 0.01)).toEqual(planFacetMergeTs(subMesh, subAll, 1, 0.01));
+
+    const tsGrid = buildTriangleGridTs(mesh.positions, mesh.indices);
+    const grid = buildTriangleGrid(mesh.positions, mesh.indices);
+    try {
+      expect(grid.min).toEqual(tsGrid.min);
+      expect(grid.cell).toEqual(tsGrid.cell);
+      expect(grid.dims).toEqual(tsGrid.dims);
+      for (let i = 0; i < 200; i++) {
+        const o = [(i % 7) - 3, ((i * 3) % 5) - 2, -15];
+        const d = [0.1 * ((i % 3) - 1), 0.2 * ((i % 5) - 2), 1];
+        expect(castRay(grid, o, d), `ray ${i}`).toEqual(castRayTs(tsGrid, o, d));
+      }
+    } finally {
+      disposeTriangleGrid(grid);
+    }
   });
 });
