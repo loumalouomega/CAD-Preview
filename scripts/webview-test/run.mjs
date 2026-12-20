@@ -11953,7 +11953,7 @@ test("FE Mesh: recommended handoff size, acoustic wavelength preset and narrow-r
   await post(page, { type: "recommendedSizeResult", requestId: "stale-id", ok: true, path: "/tmp/stale.handoff.json", value: 1, rawValue: 1, rule: "ladder" });
   await sleep(100);
   const afterStale = await recStatus();
-  assert(afterStale.hidden === true && afterStale.rendered === false && afterStale.text.startsWith("Optional:"), `a stale recommendedSizeResult is ignored (got ${JSON.stringify(afterStale)})`);
+  assert(afterStale.hidden === true && afterStale.rendered === false && afterStale.text === "", `a stale recommendedSizeResult is ignored (got ${JSON.stringify(afterStale)})`);
 
   // Error surfaces inline with no Apply.
   await post(page, { type: "recommendedSizeResult", requestId: req1.requestId, ok: false, message: "No positive recommendedElementSize found" });
@@ -11968,7 +11968,7 @@ test("FE Mesh: recommended handoff size, acoustic wavelength preset and narrow-r
   await post(page, { type: "recommendedSizeResult", requestId: req2.requestId, ok: false, cancelled: true, message: "No handoff manifest chosen." });
   await sleep(100);
   const cancelled = await recStatus();
-  assert(!cancelled.isError && cancelled.hidden === true && cancelled.text.startsWith("Optional:"), `a cancelled dialog returns to the hint (got ${JSON.stringify(cancelled)})`);
+  assert(!cancelled.isError && cancelled.hidden === true && cancelled.text === "", `a cancelled dialog returns to the empty state (got ${JSON.stringify(cancelled)})`);
 
   // A real recommendation: native-mm conversion (0.005 m -> 5 mm), provenance in the tooltip, visible Apply.
   await page.click("#meshing-recommended-pick");
