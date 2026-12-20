@@ -12283,6 +12283,34 @@ try {
     assert(Math.abs(extraOut[3].radius - 6) < 1e-5 && Math.abs(extraOut[4].radius - 5) < 1e-5, `diameter 12/10 solves circle radius 6 and arc radius 5 (got ${JSON.stringify({ cr: extraOut[3].radius, ar: extraOut[4].radius })})`);
     assert(Buffer.compare(fs.readFileSync(sketchExtra), sketchOriginal) === 0, "sketch extra constraints: CAD source byte-identical");
 
+    // Phase 2 remaining constraint kinds through the live solver: midpoint,
+    // collinear (point_on_line_ppp) and concentric.
+    const sketchNewKinds = path.join(dir, "sketchNewKinds.stp");
+    fs.writeFileSync(sketchNewKinds, sketchOriginal);
+    const newKindOps = [
+      { op: "addLine", start: [0, 0, 0], end: [10, 0, 0] },
+      { op: "addPoint", position: [5, 2, 0] },
+      { op: "addPoint", position: [7, 3, 0] },
+      { op: "addCircleProfile", center: [0, 0, 0], normal: [0, 0, 1], radius: 4 },
+      { op: "addCircleProfile", center: [3, 1, 0], normal: [0, 0, 1], radius: 2 },
+    ];
+    const newKindCons = [
+      { kind: "fixed", at: { op: 0, at: "start" } },
+      { kind: "fixed", at: { op: 0, at: "end" } },
+      { kind: "fixed", at: { op: 3, at: "center" } },
+      { kind: "midpoint", point: { op: 1, at: "position" }, line: { op: 0 } },
+      { kind: "collinear", point: { op: 2, at: "position" }, a: { op: 0, at: "start" }, b: { op: 0, at: "end" } },
+      { kind: "concentric", a: { op: 3 }, b: { op: 4 } },
+    ];
+    await callWithCleanRetry("apply_edit_ops", { path: sketchNewKinds, ops: newKindOps, sketchConstraints: newKindCons }, () => resetSketchFile(sketchNewKinds));
+    const newKindsSolved = await call("solve_sketch", { path: sketchNewKinds });
+    assert(newKindsSolved.supported === true && newKindsSolved.applied === true && newKindsSolved.report.conflicts.length === 0 && newKindsSolved.skipped.length === 0, `midpoint/collinear/concentric constraints solve cleanly (got ${JSON.stringify(newKindsSolved).slice(0, 260)})`);
+    const newKindsOut = JSON.parse(fs.readFileSync(`${sketchNewKinds}.edits.json`, "utf8")).ops;
+    assert(Math.abs(newKindsOut[1].position[0] - 5) < 1e-5 && Math.abs(newKindsOut[1].position[1]) < 1e-5, `midpoint places op1 at [5,0] (got ${JSON.stringify(newKindsOut[1].position)})`);
+    assert(Math.abs(newKindsOut[2].position[1]) < 1e-5, `collinear places op2 on the line y=0 (got ${JSON.stringify(newKindsOut[2].position)})`);
+    assert(Math.abs(newKindsOut[4].center[0]) < 1e-5 && Math.abs(newKindsOut[4].center[1]) < 1e-5, `concentric moves op4 centre onto op3 (got ${JSON.stringify(newKindsOut[4].center)})`);
+    assert(Buffer.compare(fs.readFileSync(sketchNewKinds), sketchOriginal) === 0, "sketch new kinds: CAD source byte-identical");
+
     const sketchDia = path.join(dir, "sketchDia.stp");
     fs.writeFileSync(sketchDia, sketchOriginal);
     await callWithCleanRetry("apply_edit_ops", {

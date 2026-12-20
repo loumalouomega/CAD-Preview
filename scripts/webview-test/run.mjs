@@ -2624,8 +2624,8 @@ test("dock status: counts follow the geometry, the mesh stat follows the overlay
   await post(page, defaultsWithLocale("es"));
   await sleep(150);
   assert(
-    (await text("vc-count-mesh")) === "mesh 10.000 el",
-    `viewerDefaults.uiLocale switches display number formatting to Spanish and re-renders existing dock text (got ${JSON.stringify(await text("vc-count-mesh"))})`
+    (await text("vc-count-mesh")) === "malla 10.000 el",
+    `viewerDefaults.uiLocale switches display number formatting and webview catalogue text to Spanish and re-renders existing dock text (got ${JSON.stringify(await text("vc-count-mesh"))})`
   );
   await post(page, defaultsWithLocale("en-US"));
   await sleep(150);
@@ -2646,6 +2646,69 @@ test("dock status: counts follow the geometry, the mesh stat follows the overlay
   await post(page, geo);
   await sleep(400);
   assert((await text("vc-count-mesh")) === null, "loading a model drops the stat of the overlay it disposed");
+});
+
+test("l10n: viewerDefaults.uiLocale translates the webview catalogues in Spanish and restores English on switch", async (page) => {
+  await populate(page);
+  await openAdvanced(page);
+  await post(page, { type: "sketchState", constraints: [], report: null, skipped: [], curves: [], canDraw: true });
+  await sleep(150);
+  const defaults = (uiLocale) => ({
+    type: "viewerDefaults",
+    background: "#1e1e1e",
+    meshSizePreset: "medium",
+    showGridAndAxes: true,
+    upAxis: "y",
+    singleKeyCommands: false,
+    ribbon: false,
+    tessellationQuality: "standard",
+    keymap: {},
+    uiLocale,
+  });
+  const titleOf = (sel) => page.evaluate((s) => document.querySelector(s)?.getAttribute("title") ?? null, sel);
+  const textOf = (id) => page.evaluate((i) => document.getElementById(i)?.textContent ?? "", id);
+  const before = {
+    underlay: await textOf("sketch-underlay-load"),
+    underlayTitle: await titleOf("#sketch-underlay-load"),
+    collapse: await titleOf("#sketch-header .panel-chevron"),
+  };
+  assert(before.underlay === "Reference image…" && before.collapse === "Collapse section", `precondition: English static UI (got ${JSON.stringify(before)})`);
+
+  await post(page, defaults("es"));
+  await sleep(200);
+  const spanish = {
+    underlay: await textOf("sketch-underlay-load"),
+    underlayTitle: await titleOf("#sketch-underlay-load"),
+    collapse: await titleOf("#sketch-header .panel-chevron"),
+  };
+  assert(spanish.underlay === "Imagen de referencia…", `static button text translates in Spanish (got ${JSON.stringify(spanish)})`);
+  assert(spanish.collapse === "Contraer sección", `static title attribute translates in Spanish (got ${JSON.stringify(spanish)})`);
+  assert(/^Elige una imagen de referencia/.test(spanish.underlayTitle ?? ""), `static long title attribute translates in Spanish (got ${JSON.stringify(spanish.underlayTitle)})`);
+
+  await page.selectOption("#sketch-draw-tool", "point");
+  await sleep(150);
+  const pointHint = await textOf("status");
+  assert(/^Punto de croquis:/.test(pointHint), `dynamic status text translates in Spanish (got ${JSON.stringify(pointHint)})`);
+  // A second dynamic update proves the observer retranslates changed text rather than restoring the stale source.
+  await page.selectOption("#sketch-draw-tool", "line");
+  await sleep(150);
+  const lineHint = await textOf("status");
+  assert(/^Línea de croquis:/.test(lineHint), `a changed dynamic status line retranslates (got ${JSON.stringify(lineHint)})`);
+
+  await post(page, defaults("en-US"));
+  await sleep(200);
+  const restored = {
+    underlay: await textOf("sketch-underlay-load"),
+    underlayTitle: await titleOf("#sketch-underlay-load"),
+    collapse: await titleOf("#sketch-header .panel-chevron"),
+  };
+  assert(eq(restored, before), `switching back to en-US restores English static UI byte-for-byte (got ${JSON.stringify(restored)})`);
+  const restoredStatus = await textOf("status");
+  assert(
+    restoredStatus === "Sketch line: click the start point, then the end point (inferred coincident/horizontal/vertical constraints).",
+    `switching back to en-US restores the dynamic status line (got ${JSON.stringify(restoredStatus)})`
+  );
+  await page.selectOption("#sketch-draw-tool", "none");
 });
 
 test("dock status: the cursor readout works with selection OFF, follows the Units dropdown, and clears when the pointer leaves", async (page) => {
@@ -12734,6 +12797,7 @@ test("named poses: the Parts picker previews a stored pose display-only and rest
 
 test("sketch panel: sketch curves show trim/extend controls even without constraints, and constraints enable Solve", async (page) => {
   await populate(page);
+  await openAdvanced(page);
   const state = () =>
     page.evaluate(() => {
       const panel = document.getElementById("sketch-panel");
@@ -12747,6 +12811,9 @@ test("sketch panel: sketch curves show trim/extend controls even without constra
         solveDisabled: button("sketch-solve")?.disabled ?? null,
         dimDisabled: button("sketch-dimension")?.disabled ?? null,
         dimValue: button("sketch-dim-value") !== null && button("sketch-dim-variable") !== null,
+        dimRendered: button("sketch-dim-row")?.offsetParent !== null,
+        drawRendered: button("sketch-draw-row")?.offsetParent !== null,
+        underlayRendered: button("sketch-underlay-row")?.offsetParent !== null,
         endOptions: [...(button("sketch-end")?.options ?? [])].map((o) => o.value),
       };
     });
@@ -12762,6 +12829,8 @@ test("sketch panel: sketch curves show trim/extend controls even without constra
   assert(curves.trimDisabled === false && curves.extendDisabled === false && curves.endDisabled === false, "trim/extend controls are enabled when curves exist");
   assert(curves.solveDisabled === true, "Solve stays disabled with no constraints");
   assert(curves.dimDisabled === false && curves.dimValue === true, "the Dimension controls exist and enable with sketch curves");
+  assert(curves.dimRendered === true, "the Dimension row renders when sketch curves exist");
+  assert(curves.drawRendered === false && curves.underlayRendered === false, "draw/underlay rows stay genuinely hidden without canDraw");
 
   await post(page, {
     type: "sketchState",
@@ -12823,6 +12892,185 @@ test("sketch panel: Dimension posts a variable-bound request over the selected s
   assert(req?.request?.a?.op === 0 && req.request.a.at === "start" && req.request.b?.op === 0 && req.request.b.at === "end",
     `the selected sketch line becomes the start/end distance operand (got ${JSON.stringify(req?.request)})`);
   assert(await page.evaluate(() => document.getElementById("sketch-dimension").disabled) === true, "posting a dimension disables the button while waiting for the host");
+});
+
+test("sketch draw: click-to-place posts plane-projected requests with inferred-snap tolerance and saved-plane selection", async (page) => {
+  await populate(page);
+  await openAdvanced(page);
+  await post(page, {
+    type: "sketchState",
+    constraints: [],
+    report: null,
+    skipped: [],
+    curves: [],
+    canDraw: true,
+  });
+  await post(page, {
+    type: "planes",
+    planes: [{ id: "plane-0", name: "Top plane", point: [0, 0, 10], normal: [0, 0, 1], derivedFrom: "entered" }],
+  });
+  await sleep(200);
+  const panel = await page.evaluate(() => {
+    const draw = document.getElementById("sketch-draw-row");
+    const underlay = document.getElementById("sketch-underlay-row");
+    const plane = document.getElementById("sketch-plane");
+    return {
+      panelHidden: document.getElementById("sketch-panel")?.hidden ?? null,
+      drawHidden: draw?.hidden ?? null,
+      drawRendered: !!draw && draw.offsetParent !== null,
+      underlayRendered: !!underlay && underlay.offsetParent !== null,
+      dimRendered: document.getElementById("sketch-dim-row")?.offsetParent !== null,
+      tools: [...(document.getElementById("sketch-draw-tool")?.options ?? [])].map((o) => o.value),
+      planes: [...(plane?.options ?? [])].map((o) => ({ value: o.value, text: o.textContent })),
+    };
+  });
+  assert(panel.panelHidden === false && panel.drawHidden === false && panel.drawRendered && panel.underlayRendered, `canDraw shows the Sketch panel draw and reference-image rows (got ${JSON.stringify(panel)})`);
+  assert(panel.dimRendered === false, `the Dimension row stays genuinely hidden when there are no sketch curves (got ${JSON.stringify(panel)})`);
+  assert(eq(panel.tools, ["none", "drag", "point", "line", "circle", "rectangle"]), `the sketch tool picker lists every click-to-place/drag tool (got ${JSON.stringify(panel.tools)})`);
+  assert(eq(panel.planes.map((x) => x.value), ["xy", "plane-0"]) && panel.planes[1].text === "Top plane", `saved construction planes populate the sketch plane picker (got ${JSON.stringify(panel.planes)})`);
+
+  const box = await viewportBox(page);
+  const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
+  const requests = () => page.evaluate(() => (window.__sent ?? []).filter((m) => m.type === "sketchCreateRequest"));
+  const status = () => page.evaluate(() => document.getElementById("status")?.textContent ?? "");
+
+  await page.selectOption("#sketch-draw-tool", "point");
+  await sleep(100);
+  assert(/Sketch point: click on the sketch plane/.test(await status()), `selecting Point shows its click-to-place hint (got ${JSON.stringify(await status())})`);
+  await page.mouse.click(cx, cy);
+  await page.waitForFunction(() => (window.__sent ?? []).some((m) => m.type === "sketchCreateRequest"));
+  let reqs = await requests();
+  let req = reqs.at(-1)?.request;
+  assert(req?.tool === "point" && req.points?.length === 1 && req.plane?.normal?.[2] === 1 && req.tolerance > 0, `Point posts one world-space point on the selected plane with a snap tolerance (got ${JSON.stringify(req)})`);
+
+  // Saved plane selection drives both tool and underlay plane.
+  await page.selectOption("#sketch-plane", "plane-0");
+  await sleep(100);
+  await page.selectOption("#sketch-draw-tool", "line");
+  await page.mouse.click(cx - 40, cy);
+  await page.mouse.click(cx + 40, cy + 20);
+  await page.waitForFunction((n) => (window.__sent ?? []).filter((m) => m.type === "sketchCreateRequest").length >= n, reqs.length + 1);
+  reqs = await requests();
+  req = reqs.at(-1)?.request;
+  assert(req?.tool === "line" && req.points?.length === 2 && eq(req.plane, { origin: [0, 0, 10], normal: [0, 0, 1] }), `Line posts two points on the saved Top plane (got ${JSON.stringify(req)})`);
+
+  // Escape cancels an incomplete click-to-place gesture without posting.
+  await page.selectOption("#sketch-draw-tool", "rectangle");
+  const beforeEsc = reqs.length;
+  await page.mouse.click(cx, cy);
+  await sleep(100);
+  await page.keyboard.press("Escape");
+  await sleep(100);
+  assert(/Sketch gesture cancelled/.test(await status()), `Escape cancels the pending rectangle gesture (got ${JSON.stringify(await status())})`);
+  assert((await requests()).length === beforeEsc, "the cancelled gesture posts no create request");
+  await page.selectOption("#sketch-draw-tool", "none");
+  await sleep(100);
+});
+
+test("sketch drag: viewer drag previews locally inside the 16 ms frame budget and posts one solver request on release", async (page) => {
+  await populate(page);
+  const geom = fixture("geometry");
+  let min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+  for (const mesh of geom.meshes) {
+    const buf = Buffer.from(mesh.positions, "base64");
+    const f = new Float32Array(buf.buffer, buf.byteOffset, buf.byteLength / 4);
+    for (let i = 0; i < f.length; i += 3) {
+      for (let k = 0; k < 3; k++) { min[k] = Math.min(min[k], f[i + k]); max[k] = Math.max(max[k], f[i + k]); }
+    }
+  }
+  const center = min.map((v, i) => (v + max[i]) / 2);
+  const ops = [{ op: "addLine", start: center, end: [center[0] + 2, center[1], center[2]] }];
+  await post(page, { type: "edits", ops, variables: [], bakedThrough: 0 });
+  await post(page, { type: "sketchState", constraints: [], report: null, skipped: [], curves: [{ op: 0, kind: "addLine" }], canDraw: true });
+  await openAdvanced(page);
+  await page.selectOption("#sketch-draw-tool", "drag");
+  await sleep(150);
+  const box = await viewportBox(page);
+  const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
+  await page.mouse.move(cx, cy);
+  await page.mouse.down();
+  await sleep(150);
+  const dragging = await page.evaluate(() => document.getElementById("status")?.textContent ?? "");
+  assert(/Dragging op0\.start/.test(dragging), `clicking the projected sketch start vertex starts a drag (got ${JSON.stringify(dragging)})`);
+
+  const timings = await page.evaluate(([x, y]) => {
+    const canvas = document.querySelector("#app canvas:last-of-type");
+    const out = [];
+    for (let i = 1; i <= 25; i++) {
+      const ev = new PointerEvent("pointermove", { clientX: x + i * 3, clientY: y + i * 1.5, button: 0, buttons: 1, pointerId: 1, bubbles: true, cancelable: true });
+      const t0 = performance.now();
+      canvas.dispatchEvent(ev);
+      out.push(performance.now() - t0);
+    }
+    return out;
+  }, [cx, cy]);
+  const sorted = [...timings].sort((a, b) => a - b);
+  const median = sorted[Math.floor(sorted.length / 2)];
+  const maxMs = Math.max(...timings);
+  assert(median < 16, `local drag preview stays inside the 16 ms handles budget (median ${median.toFixed(2)} ms, max ${maxMs.toFixed(2)} ms over ${timings.length} moves)`);
+  await page.mouse.move(cx + 48, cy + 24);
+  await sleep(80);
+  await page.mouse.up();
+  await page.waitForFunction(() => (window.__sent ?? []).some((m) => m.type === "sketchSolveRequest"));
+  const solveReqs = await page.evaluate(() => (window.__sent ?? []).filter((m) => m.type === "sketchSolveRequest"));
+  assert(solveReqs.length === 1, `one drag release posts exactly one solver request (got ${solveReqs.length})`);
+  const drag = solveReqs[0].drag;
+  assert(drag?.at?.op === 0 && drag.at.at === "start" && Array.isArray(drag.target) && drag.target.length === 3, `the solver request carries at: {op,at} and a 3-D target (got ${JSON.stringify(drag)})`);
+  const moved = Math.hypot(drag.target[0] - center[0], drag.target[1] - center[1], drag.target[2] - center[2]);
+  assert(moved > 0.2, `the drag target actually followed the pointer (moved ${moved.toFixed(3)} model units)`);
+  await page.selectOption("#sketch-draw-tool", "none");
+});
+
+test("sketch underlay: reference image loads session-only, scales and clears from the sketch panel", async (page) => {
+  await populate(page);
+  await openAdvanced(page);
+  await post(page, { type: "sketchState", constraints: [], report: null, skipped: [], curves: [], canDraw: true });
+  await sleep(150);
+  const shot = async () => (await shotWithoutToast(page, () => page.locator("#app").screenshot())).toString("base64");
+  const difference = async (a, b) =>
+    page.evaluate(async ([a64, b64]) => {
+      const load = async (x) => {
+        const bmp = await createImageBitmap(await (await fetch(`data:image/png;base64,${x}`)).blob());
+        const c = document.createElement("canvas");
+        c.width = bmp.width; c.height = bmp.height;
+        c.getContext("2d").drawImage(bmp, 0, 0);
+        return c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
+      };
+      const [da, db] = await Promise.all([load(a64), load(b64)]);
+      let changed = 0;
+      for (let i = 0; i < da.length; i += 4) {
+        if (Math.abs(da[i] - db[i]) + Math.abs(da[i + 1] - db[i + 1]) + Math.abs(da[i + 2] - db[i + 2]) > 12) changed++;
+      }
+      return changed;
+    }, [a, b]);
+  const before = await shot();
+  await page.click("#sketch-underlay-load");
+  await page.waitForFunction(() => (window.__sent ?? []).some((m) => m.type === "sketchUnderlayRequest"));
+  const request = await page.evaluate(() => (window.__sent ?? []).findLast((m) => m.type === "sketchUnderlayRequest"));
+  assert(typeof request?.requestId === "string", "Reference image… posts a sketchUnderlayRequest with a request id");
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"><rect width="20" height="10" fill="#ff0000"/></svg>`;
+  await post(page, { type: "sketchUnderlayResult", requestId: request.requestId, name: "ref.svg", mime: "image/svg+xml", dataBase64: Buffer.from(svg, "utf8").toString("base64") });
+  await sleep(500);
+  const loadedText = await page.evaluate(() => document.getElementById("sketch-underlay-status")?.textContent ?? "");
+  assert(loadedText.includes("Reference: ref.svg"), `the loaded image is named in the panel (got ${JSON.stringify(loadedText)})`);
+  assert(await page.evaluate(() => document.getElementById("sketch-underlay-clear")?.disabled) === false, "Clear image enables once an underlay is loaded");
+  const during = await shot();
+  const painted = await difference(before, during);
+  assert(painted > 500, `the reference underlay paints on the sketch plane (${painted} changed pixels)`);
+  await page.evaluate(() => {
+    const w = document.getElementById("sketch-underlay-width");
+    w.value = "40";
+    w.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await sleep(250);
+  const resized = await shot();
+  assert((await difference(during, resized)) > 100, "changing Width mm rescales the underlay on the plane");
+  await page.click("#sketch-underlay-clear");
+  await sleep(300);
+  assert(await page.evaluate(() => document.getElementById("sketch-underlay-clear")?.disabled) === true, "Clear disables itself after clearing");
+  assert((await page.evaluate(() => document.getElementById("sketch-underlay-status")?.textContent ?? "")) === "", "clearing empties the underlay status line");
+  const cleared = await shot();
+  assert((await difference(before, cleared)) < 200, "clearing the underlay restores the view");
 });
 
 test("joints: the Parts picker scrubs a stored joint across its limits display-only and restores Assembled", async (page) => {

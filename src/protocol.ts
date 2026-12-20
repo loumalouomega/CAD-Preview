@@ -33,7 +33,8 @@ import type { HoleTableRow } from "./holeTable";
 import type { AnnotatedTolerance } from "./toleranceBand";
 import type { SelectorQuery } from "./selectorQuery";
 import type { ScadParameter, ScadValue } from "./scadParams";
-import type { SketchSolveReport } from "./sketchSolver";
+import type { SketchSolveReport, SketchDragRequest } from "./sketchSolver";
+import type { SketchCreateRequest } from "./sketchCreate";
 import type { NamedPose } from "./poseTransforms";
 import type { Joint } from "./joints";
 
@@ -1034,8 +1035,13 @@ export type HostToWebview =
       skipped: Array<{ index: number; reason: string }>;
       /** Sketch curve ops (addLine/addArc/addCircleProfile) eligible for trim/extend; empty hides their controls alongside constraints. */
       curves?: Array<{ op: number; kind: string }>;
+      /** True for B-rep documents: shows click-to-place / drag and reference-image controls. */
+      canDraw?: boolean;
       message?: string;
     }
+  /** Reference-image underlay chooser result (session-only, display-only). */
+  | { type: "sketchUnderlayResult"; requestId: string; name: string; mime: string; dataBase64: string }
+  | { type: "sketchUnderlayError"; requestId: string; message: string }
   /** Sheet-metal flat pattern (roadmap "Sheet-metal flat pattern of an imported part"):
    * bend/flat facts plus the developed outline polygon and bend tangent lines
    * (sheet millimetres), or a named refusal reason. */
@@ -1439,8 +1445,15 @@ export type WebviewToHost =
   /** Curvature panel check: overlay arrays + iso-lines computed host-side for the current document (B-rep only). */
   | { type: "curvatureRequest"; requestId: string }
   /** Sketch panel Solve: solve the sidecar constraints host-side (PlaneGCS in
-   * the kernel worker); a clean solve writes numbers back and replays. */
-  | { type: "sketchSolveRequest" }
+   * the kernel worker); a clean solve writes numbers back and replays. Optional
+   * drag fixes one point at a target for that solve only (viewer-level drag). */
+  | { type: "sketchSolveRequest"; drag?: SketchDragRequest }
+  /** Sketch panel click-to-place: append ops + inferred constraints host-side
+   * (pure sketchCreate), solve and persist/replay on creation. */
+  | { type: "sketchCreateRequest"; request: SketchCreateRequest }
+  /** Sketch panel reference image: host opens an image picker and returns a
+   * data URL payload (display-only, never persisted). */
+  | { type: "sketchUnderlayRequest"; requestId: string }
   /** Sketch panel Trim/Extend: edit one addLine/addArc op to its intersection
    * with the selected cutter curves (host-side pure intersection maths; writes
    * only the target op's numeric fields in the edits sidecar, then replays). */

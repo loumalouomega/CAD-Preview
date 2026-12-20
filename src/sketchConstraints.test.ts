@@ -27,16 +27,22 @@ describe("validateSketchConstraints", () => {
       { kind: "pointSymmetric", a: { op: 2, at: "position" }, b: { op: 6, at: "position" }, about: { op: 1, at: "position" } },
       { kind: "pointOnPerpBisector", point: { op: 1, at: "position" }, line: { op: 0 } },
       { kind: "arcLength", entity: { op: 8 }, value: 10, expr: "L" },
+      { kind: "midpoint", point: { op: 1, at: "position" }, line: { op: 0 } },
+      { kind: "collinear", point: { op: 2, at: "position" }, a: { op: 0, at: "start" }, b: { op: 0, at: "end" } },
+      { kind: "concentric", a: { op: 4 }, b: { op: 5 } },
       { kind: "fixed", at: { op: 0, at: "position" } },
     ];
     const out = validateSketchConstraints(raw)!;
-    expect(out).toHaveLength(24);
+    expect(out).toHaveLength(27);
     expect(out[0]).toEqual({ kind: "coincident", a: { op: 0, at: "end" }, b: { op: 1, at: "start" } });
     expect(out[7]).toEqual({ kind: "distance", a: { op: 0, at: "start" }, b: { op: 1, at: "start" }, value: 3.5 });
   });
 
   it("drops malformed entries individually, never the whole list", () => {
     const raw = [
+      { kind: "midpoint", point: { op: 0, at: "middle" }, line: { op: 0 } },
+      { kind: "collinear", point: { op: 0, at: "start" }, a: { op: 1, at: "start" }, b: { op: 2, at: "nope" } },
+      { kind: "concentric", a: { op: 0 }, b: { op: -1 } },
       { kind: "distanceX", a: { op: 0, at: "start" }, b: { op: 0, at: "end" }, value: "10" },
       { kind: "coincident", a: { op: -1, at: "end" }, b: { op: 1, at: "start" } },
       { kind: "coincident", a: { op: 0, at: "middle" }, b: { op: 1, at: "start" } },
@@ -82,6 +88,9 @@ describe("describeSketchConstraint", () => {
     expect(describeSketchConstraint({ kind: "pointSymmetric", a: { op: 2, at: "position" }, b: { op: 6, at: "position" }, about: { op: 1, at: "position" } })).toBe("symmetric op2.position = op6.position about point op1.position");
     expect(describeSketchConstraint({ kind: "pointOnPerpBisector", point: { op: 1, at: "position" }, line: { op: 0 } })).toBe("point op1.position on perpendicular bisector of op0");
     expect(describeSketchConstraint({ kind: "arcLength", entity: { op: 8 }, value: 10, expr: "L" })).toBe("arc length op8 = L (10)");
+    expect(describeSketchConstraint({ kind: "midpoint", point: { op: 1, at: "position" }, line: { op: 0 } })).toBe("midpoint op1.position of op0");
+    expect(describeSketchConstraint({ kind: "collinear", point: { op: 2, at: "position" }, a: { op: 0, at: "start" }, b: { op: 0, at: "end" } })).toBe("collinear op2.position on op0.start–op0.end");
+    expect(describeSketchConstraint({ kind: "concentric", a: { op: 4 }, b: { op: 5 } })).toBe("concentric op4 = op5");
   });
 
   it("validates pointOnEllipse, focus slots and dimension exprs; describes expression-bound dims", () => {

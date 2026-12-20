@@ -63,6 +63,12 @@ export type SketchConstraint =
   | { kind: "pointOnPerpBisector"; point: SketchPointRef; line: SketchLineRef }
   /** Driving arc length for an addArc (PlaneGCS arc_length); value is in sketch length units. */
   | { kind: "arcLength"; entity: SketchCurveRef; value: number; expr?: string }
+  /** A point is the midpoint of a line segment (PlaneGCS p2p_symmetric_ppp on the line's endpoints about the point). */
+  | { kind: "midpoint"; point: SketchPointRef; line: SketchLineRef }
+  /** Three points are collinear: `point` lies on the line through `a` and `b` (PlaneGCS point_on_line_ppp). */
+  | { kind: "collinear"; point: SketchPointRef; a: SketchPointRef; b: SketchPointRef }
+  /** Two circles/arcs/ellipses share a centre (PlaneGCS p2p_coincident on their centre points). */
+  | { kind: "concentric"; a: SketchCurveRef; b: SketchCurveRef }
   | { kind: "fixed"; at: SketchPointRef };
 
 /** Hard cap per document (each becomes a solver primitive set). */
@@ -218,6 +224,25 @@ export function validateSketchConstraints(raw: unknown): SketchConstraint[] | un
         if (entity && isFiniteNum(e.value) && e.value > 0) out.push({ kind: "arcLength", entity, value: e.value, ...(expr ? { expr } : {}) });
         break;
       }
+      case "midpoint": {
+        const at = pointRef(e.point);
+        const l = lineRef(e.line);
+        if (at && l) out.push({ kind: "midpoint", point: at, line: l });
+        break;
+      }
+      case "collinear": {
+        const at = pointRef(e.point);
+        const pa = pointRef(e.a);
+        const pb = pointRef(e.b);
+        if (at && pa && pb) out.push({ kind: "collinear", point: at, a: pa, b: pb });
+        break;
+      }
+      case "concentric": {
+        const ca = curveRef(e.a);
+        const cb = curveRef(e.b);
+        if (ca && cb) out.push({ kind: "concentric", a: ca, b: cb });
+        break;
+      }
       case "fixed": {
         const at = pointRef(e.at);
         if (at) out.push({ kind: "fixed", at });
@@ -259,6 +284,9 @@ export function describeSketchConstraint(c: SketchConstraint): string {
     case "pointSymmetric": return `symmetric ${P(c.a)} = ${P(c.b)} about point ${P(c.about)}`;
     case "pointOnPerpBisector": return `point ${P(c.point)} on perpendicular bisector of ${L(c.line)}`;
     case "arcLength": return `arc length ${L(c.entity)} = ${c.expr ? `${c.expr} (${c.value})` : c.value}`;
+    case "midpoint": return `midpoint ${P(c.point)} of ${L(c.line)}`;
+    case "collinear": return `collinear ${P(c.point)} on ${P(c.a)}–${P(c.b)}`;
+    case "concentric": return `concentric ${L(c.a)} = ${L(c.b)}`;
     case "fixed": return `fixed ${P(c.at)}`;
   }
 }

@@ -19,12 +19,20 @@ export interface SketchSolveReportView {
   solveMs: number;
 }
 
+export type SketchDrawTool = "none" | "drag" | "point" | "line" | "circle" | "rectangle";
+
 export interface SketchPanelCallbacks {
   onSolve: () => void;
   onTrim: (end: "start" | "end") => void;
   onExtend: (end: "start" | "end") => void;
   /** Dimension tool: value/expression plus optional variable name from the panel fields. */
   onDimension: (value: string, variable: string) => void;
+  /** Click-to-place/drag tool or plane selection changed. */
+  onDrawChange?: (tool: SketchDrawTool, planeId: string) => void;
+  /** Reference-image underlay actions. */
+  onUnderlayLoad?: () => void;
+  onUnderlayClear?: () => void;
+  onUnderlayChange?: () => void;
 }
 
 const STATUS_TEXT: Record<number, string> = {
@@ -43,9 +51,23 @@ export class SketchPanel {
   private readonly dimensionValue: HTMLInputElement | null;
   private readonly dimensionVariable: HTMLInputElement | null;
   private readonly endSelect: HTMLSelectElement | null;
+  private readonly drawToolSelect: HTMLSelectElement | null;
+  private readonly planeSelect: HTMLSelectElement | null;
+  private readonly drawRow: HTMLElement | null;
+  private readonly underlayRow: HTMLElement | null;
+  private readonly underlayLoad: HTMLButtonElement | null;
+  private readonly underlayClear: HTMLButtonElement | null;
+  private readonly underlayWidth: HTMLInputElement | null;
+  private readonly underlayU: HTMLInputElement | null;
+  private readonly underlayV: HTMLInputElement | null;
+  private readonly underlayOpacity: HTMLInputElement | null;
+  private readonly underlayStatus: HTMLElement | null;
+  private readonly dimRow: HTMLElement | null;
   private busy = false;
   private hasConstraints = false;
   private hasCurves = false;
+  private canDraw = false;
+  private underlayLoaded = false;
 
   constructor(private readonly panel: HTMLElement, private readonly cb: SketchPanelCallbacks) {
     this.body = panel.querySelector("#sketch-body")!;
@@ -56,7 +78,28 @@ export class SketchPanel {
     this.dimensionValue = panel.querySelector("#sketch-dim-value");
     this.dimensionVariable = panel.querySelector("#sketch-dim-variable");
     this.endSelect = panel.querySelector("#sketch-end");
+    this.drawToolSelect = panel.querySelector("#sketch-draw-tool");
+    this.planeSelect = panel.querySelector("#sketch-plane");
+    this.drawRow = panel.querySelector("#sketch-draw-row");
+    this.underlayRow = panel.querySelector("#sketch-underlay-row");
+    this.underlayLoad = panel.querySelector("#sketch-underlay-load");
+    this.underlayClear = panel.querySelector("#sketch-underlay-clear");
+    this.underlayWidth = panel.querySelector("#sketch-underlay-width");
+    this.underlayU = panel.querySelector("#sketch-underlay-u");
+    this.underlayV = panel.querySelector("#sketch-underlay-v");
+    this.underlayOpacity = panel.querySelector("#sketch-underlay-opacity");
+    this.underlayStatus = panel.querySelector("#sketch-underlay-status");
+    this.dimRow = panel.querySelector("#sketch-dim-row");
     this.solveButton?.addEventListener("click", () => cb.onSolve());
+    this.drawToolSelect?.addEventListener("change", () => cb.onDrawChange?.(this.drawTool(), this.planeId()));
+    this.planeSelect?.addEventListener("change", () => cb.onDrawChange?.(this.drawTool(), this.planeId()));
+    this.underlayLoad?.addEventListener("click", () => cb.onUnderlayLoad?.());
+    this.underlayClear?.addEventListener("click", () => cb.onUnderlayClear?.());
+    for (const input of [this.underlayWidth, this.underlayU, this.underlayV, this.underlayOpacity]) {
+      input?.addEventListener("change", () => cb.onUnderlayChange?.());
+      input?.addEventListener("input", () => cb.onUnderlayChange?.());
+      input?.addEventListener("keydown", (e) => e.stopPropagation());
+    }
     const chosenEnd = (): "start" | "end" => (this.endSelect?.value === "end" ? "end" : "start");
     this.trimButton?.addEventListener("click", () => cb.onTrim(chosenEnd()));
     this.extendButton?.addEventListener("click", () => cb.onExtend(chosenEnd()));
@@ -78,6 +121,73 @@ export class SketchPanel {
     if (this.extendButton) this.extendButton.disabled = this.busy || !this.hasCurves;
     if (this.dimensionButton) this.dimensionButton.disabled = this.busy || !this.hasCurves;
     if (this.endSelect) this.endSelect.disabled = this.busy || !this.hasCurves;
+    if (this.underlayClear) this.underlayClear.disabled = this.busy || !this.underlayLoaded;
+  }
+
+  drawTool(): SketchDrawTool {
+    const v = this.drawToolSelect?.value;
+    return v === "drag" || v === "point" || v === "line" || v === "circle" || v === "rectangle" ? v : "none";
+  }
+
+  planeId(): string {
+    return this.planeSelect?.value || "xy";
+  }
+
+  setPlanes(planes: ReadonlyArray<{ id: string; name: string }>): void {
+    const sel = this.planeSelect;
+    if (!sel) return;
+    const current = sel.value || "xy";
+    sel.innerHTML = "";
+    const world = document.createElement("option");
+    world.value = "xy";
+    world.textContent = "World XY";
+    sel.appendChild(world);
+    for (const p of planes) {
+      const o = document.createElement("option");
+      o.value = p.id;
+      o.textContent = p.name;
+      sel.appendChild(o);
+    }
+    sel.value = [...sel.options].some((o) => o.value === current) ? current : "xy";
+  }
+
+  /** Called by main when it cancels a click-to-place/drag gesture (Escape or tool switch). */
+  setDrawTool(tool: SketchDrawTool): void {
+    if (this.drawToolSelect) this.drawToolSelect.value = tool;
+  }
+
+  readUnderlaySettings(): { width: number; offsetU: number; offsetV: number; opacity: number } {
+    const num = (el: HTMLInputElement | null, fallback: number): number => {
+      if (!el) return fallback;
+      const raw = el.value.trim().replace(",", ".");
+      const n = Number(raw);
+      return Number.isFinite(n) ? n : fallback;
+    };
+    const width = num(this.underlayWidth, 100);
+    const offsetU = num(this.underlayU, 0);
+    const offsetV = num(this.underlayV, 0);
+    const opacityRaw = num(this.underlayOpacity, 0.5);
+    return { width: width > 0 ? width : 100, offsetU, offsetV, opacity: Math.max(0.05, Math.min(1, opacityRaw)) };
+  }
+
+  setUnderlayState(state: { loaded: boolean; name?: string; width?: number; loading?: boolean; message?: string; error?: boolean }): void {
+    this.underlayLoaded = state.loaded;
+    if (state.width !== undefined && this.underlayWidth) this.underlayWidth.value = String(state.width);
+    this.syncButtons();
+    if (!this.underlayStatus) return;
+    if (state.message) {
+      this.underlayStatus.textContent = state.message;
+      this.underlayStatus.style.color = state.error ? "var(--vscode-errorForeground)" : "";
+    } else if (state.loading) {
+      this.underlayStatus.textContent = "Choose a reference image…";
+      this.underlayStatus.style.color = "";
+    } else if (state.loaded) {
+      this.underlayStatus.textContent = `Reference: ${state.name ?? "image"} (display-only, session-only)`;
+      this.underlayStatus.style.color = "";
+    } else {
+      this.underlayStatus.textContent = "";
+      this.underlayStatus.style.color = "";
+    }
   }
 
   setBusy(busy: boolean): void {
@@ -113,11 +223,17 @@ export class SketchPanel {
     report: SketchSolveReportView | null,
     skipped: Array<{ index: number; reason: string }>,
     message?: string,
-    curves: Array<{ op: number; kind: string }> = []
+    curves: Array<{ op: number; kind: string }> = [],
+    canDraw = false
   ): void {
     this.hasConstraints = constraints.length > 0;
     this.hasCurves = curves.length > 0;
-    this.panel.hidden = !this.hasConstraints && !this.hasCurves;
+    this.canDraw = canDraw;
+    this.panel.hidden = !canDraw && !this.hasConstraints && !this.hasCurves;
+    if (this.drawRow) this.drawRow.hidden = !canDraw;
+    if (this.underlayRow) this.underlayRow.hidden = !canDraw;
+    if (this.underlayStatus) this.underlayStatus.hidden = !canDraw;
+    if (this.dimRow) this.dimRow.hidden = !this.hasCurves;
     this.setBusy(false);
     this.body.innerHTML = "";
     if (this.panel.hidden) return;

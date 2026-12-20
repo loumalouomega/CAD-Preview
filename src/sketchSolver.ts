@@ -594,6 +594,7 @@ export async function solveSketch(input: {
   // BEFORE pushing primitives: constraint building must not discover new points.
   interface Resolved {
     a?: string; b?: string; about?: string; line?: number; lineB?: number; value?: number;
+    lp1?: string; lp2?: string;
     curve?: ResolvedCurve; curveA?: ResolvedCurve; curveB?: ResolvedCurve;
   }
   const resolved: Resolved[] = prepared.map((c, i): Resolved => {
@@ -680,6 +681,22 @@ export async function solveSketch(input: {
       case "arcLength": {
         const curve = resolveCurve(c.entity, i) ?? undefined;
         return { curve, value: c.value };
+      }
+      case "midpoint": {
+        const p = pointKeyFor(c.point, i) ?? undefined;
+        const l = lineEntryFor(c.line, i);
+        return p && l ? { a: l.a, b: l.b, about: p } : {};
+      }
+      case "collinear": {
+        const p = pointKeyFor(c.point, i) ?? undefined;
+        const pa = pointKeyFor(c.a, i) ?? undefined;
+        const pb = pointKeyFor(c.b, i) ?? undefined;
+        return { a: p, lp1: pa, lp2: pb };
+      }
+      case "concentric": {
+        const curveA = resolveCurve(c.a, i) ?? undefined;
+        const curveB = resolveCurve(c.b, i) ?? undefined;
+        return { curveA, curveB };
       }
     }
   });
@@ -871,7 +888,10 @@ export async function solveSketch(input: {
   prepared.forEach((c, i) => {
     if (c.kind === "fixed") return;
     const r = resolved[i];
-    const id = `c${i}`;
+    // Constraint primitive ids must not reuse a geometry primitive's namespace
+    // (`c${op}` is a circle, `l${op}` a line, `a${op}` an arc, `el${op}` an
+    // ellipse); a `c${i}` id collided with the circle at op index i.
+    const id = `k${i}`;
     let prim: AnyObj = null;
     switch (c.kind) {
       case "coincident":
@@ -960,6 +980,24 @@ export async function solveSketch(input: {
         else if (r.curve?.kind === "arc") prim = { id, type: "arc_diameter", a_id: `a${r.curve.op}`, diameter: r.value };
         else if (r.curve) skip(i, `diameter needs an arc or circle, got addLine op${r.curve.op}`);
         break;
+      case "midpoint":
+        if (r.a && r.b && r.about) prim = { id, type: "p2p_symmetric_ppp", p1_id: pid(r.a), p2_id: pid(r.b), p_id: pid(r.about) };
+        break;
+      case "collinear":
+        if (r.a && r.lp1 && r.lp2) prim = { id, type: "point_on_line_ppp", p_id: pid(r.a), lp1_id: pid(r.lp1), lp2_id: pid(r.lp2) };
+        break;
+      case "concentric": {
+        if (r.curveA && r.curveB) {
+          const center = (curve: ResolvedCurve): string | null => {
+            if (curve.kind === "circle" || curve.kind === "arc" || curve.kind === "ellipseArc") return `${curve.op}:center`;
+            return null;
+          };
+          const ca = center(r.curveA), cb = center(r.curveB);
+          if (ca && cb) prim = { id, type: "p2p_coincident", p1_id: pid(ca), p2_id: pid(cb) };
+          else skip(i, "concentric needs two arcs, circles or ellipse arcs");
+        }
+        break;
+      }
     }
     if (prim) {
       prims.push(prim);
