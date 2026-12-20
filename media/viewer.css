@@ -6816,3 +6816,29 @@ body.ribbon-compact #ribbon .ribbon-more-item .ribbon-label {
 .meshing-helper-row > .meshing-size-map-status[hidden] {
   display: none;
 }
+
+/* Variables tools: quiet secondary buttons and a native-looking filter, matching the rest of the chrome. */
+#variables-tools button,
+#variables-defer-actions button {
+  font: inherit;
+  font-size: var(--ui-fs-label);
+  line-height: 1;
+  padding: 4px 8px;
+  white-space: nowrap;
+  color: var(--vscode-foreground, #ccc);
+  background: transparent;
+  border: 1px solid var(--vscode-panel-border, rgba(255, 255, 255, 0.2));
+  border-radius: var(--ui-r-xs);
+  cursor: pointer;
+  opacity: 0.85;
+}
+#variables-tools button:hover,
+#variables-defer-actions button:hover {
+  opacity: 1;
+  background: var(--vscode-toolbar-hoverBackground, rgba(255, 255, 255, 0.1));
+}
+#variables-tools { flex-wrap: wrap; row-gap: 4px; }
+#variables-tools #variables-filter { flex: 1 1 60px; padding: 3px 6px; font-size: var(--ui-fs-label); }
+#variables-defer { align-items: flex-start; }
+#variables-defer label { display: flex; gap: 6px; align-items: flex-start; cursor: pointer; }
+#variables-defer input[type="checkbox"] { margin: 1px 0 0; accent-color: var(--vscode-focusBorder, #007fd4); }
