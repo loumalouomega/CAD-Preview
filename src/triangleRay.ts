@@ -9,6 +9,8 @@
  * triangle once (Möller–Trumbore, double-sided). The nearest hit wins.
  */
 
+import { cadCoreFor, freeQuietly, isCadCoreFault, retireCadCore, type CadCoreModule, type WasmHandle } from "./cadCoreWasm";
+
 export interface TriangleGrid {
   positions: Float32Array;
   indices: Uint32Array;
@@ -23,7 +25,54 @@ export interface TriangleGrid {
 /** Hard cap on cells per axis so a huge mesh cannot allocate an enormous grid. */
 const MAX_DIM = 64;
 
+type RayGridHandle = WasmHandle & {
+  min(): Float64Array;
+  cell(): Float64Array;
+  dims(): Int32Array;
+  castRay(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number): number;
+};
+
+// The wasm-bindgen handle carries its own FinalizationRegistry, so dropping a grid
+// without calling dispose still frees the Rust-side grid once the JS object is collected.
+const wasmGrids = new WeakMap<TriangleGrid, RayGridHandle>();
+
+/** Releases a large grid's `cad-core` handle immediately (a small no-op for a TypeScript grid); callers of `buildTriangleGrid` on big meshes should call this when done. */
+export function disposeTriangleGrid(grid: TriangleGrid): void {
+  const handle = wasmGrids.get(grid);
+  if (!handle) return;
+  wasmGrids.delete(grid);
+  freeQuietly(handle);
+}
+
 export function buildTriangleGrid(positions: Float32Array, indices: Uint32Array): TriangleGrid {
+  const nTri = Math.floor(indices.length / 3);
+  const mod = cadCoreFor(nTri);
+  if (mod?.WasmRayGrid) {
+    try {
+      const handle = new mod.WasmRayGrid!(positions, indices);
+      const min = handle.min();
+      const cell = handle.cell();
+      const dims = handle.dims();
+      const grid: TriangleGrid = {
+        positions,
+        indices,
+        min: [min[0], min[1], min[2]],
+        cell: [cell[0], cell[1], cell[2]],
+        dims: [dims[0], dims[1], dims[2]],
+        cells: [],
+      };
+      wasmGrids.set(grid, handle);
+      return grid;
+    } catch (err) {
+      if (!isCadCoreFault(err)) throw err;
+      retireCadCore(err);
+    }
+  }
+  return buildTriangleGridTs(positions, indices);
+}
+
+/** The TypeScript grid builder: the oracle and the fallback for the `cad-core` grid kernel. */
+export function buildTriangleGridTs(positions: Float32Array, indices: Uint32Array): TriangleGrid {
   const nTri = Math.floor(indices.length / 3);
   const min: [number, number, number] = [Infinity, Infinity, Infinity];
   const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
@@ -100,6 +149,29 @@ function intersectTriangle(
  * triangle, or `null` when the ray leaves the mesh without a hit.
  */
 export function castRay(grid: TriangleGrid, origin: readonly number[], dir: readonly number[]): number | null {
+  const handle = wasmGrids.get(grid);
+  if (handle) {
+    try {
+      const t = handle.castRay(origin[0], origin[1], origin[2], dir[0], dir[1], dir[2]);
+      return Number.isNaN(t) ? null : t;
+    } catch (err) {
+      if (!isCadCoreFault(err)) throw err;
+      retireCadCore(err);
+      wasmGrids.delete(grid);
+      freeQuietly(handle);
+      const ts = buildTriangleGridTs(grid.positions, grid.indices);
+      grid.min = ts.min;
+      grid.cell = ts.cell;
+      grid.dims = ts.dims;
+      grid.cells = ts.cells;
+      return castRayTs(grid, origin, dir);
+    }
+  }
+  return castRayTs(grid, origin, dir);
+}
+
+/** The TypeScript ray walk: the oracle and the fallback for the `cad-core` grid handle. */
+export function castRayTs(grid: TriangleGrid, origin: readonly number[], dir: readonly number[]): number | null {
   const { min, cell, dims, cells, positions, indices } = grid;
   // Clip the ray to the grid box (slab test) to find where it enters.
   let tEnter = 0;

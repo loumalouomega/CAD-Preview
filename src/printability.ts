@@ -23,7 +23,7 @@
  */
 import { boundsOfTriangles, connectedComponents, type Vec3Bounds } from "./meshComponents";
 import { analyzeMeshTopology } from "./meshTopology";
-import { buildTriangleGrid, castRay } from "./triangleRay";
+import { buildTriangleGrid, castRay, disposeTriangleGrid } from "./triangleRay";
 
 export interface PrintMesh {
   positions: Float32Array;
@@ -396,22 +396,28 @@ export function analyzePrintability(mesh: PrintMesh, options: PrintabilityOption
     warnings.push(`${bodyTris.length} bodies need more than ${requested} wall-thickness samples at the 16-per-body floor — the cap was exceeded to keep every body measured.`);
   }
 
-  const bodies: BodyFacts[] = bodyTris.map((triangles, index) => {
-    const topo = analyzeMeshTopology(mesh.positions, mesh.indices, triangles);
-    const closed = topo.freeEdgeCount === 0 && topo.nonManifoldEdgeCount === 0;
-    const wall = wallForBody(mesh, grid, triangles, tris, budgets[index], diag, options.process?.minWallMm);
-    used += wall.samples;
-    return {
-      index,
-      triangles: triangles.length,
-      closed,
-      freeEdges: topo.freeEdgeCount,
-      nonManifoldEdges: topo.nonManifoldEdgeCount,
-      volume: Math.abs(signedVolume(mesh, triangles)),
-      bounds: boundsOfTriangles(mesh.positions, mesh.indices, triangles) ?? null,
-      wall,
-    };
-  });
+  const bodies: BodyFacts[] = (() => {
+    try {
+      return bodyTris.map((triangles, index) => {
+        const topo = analyzeMeshTopology(mesh.positions, mesh.indices, triangles);
+        const closed = topo.freeEdgeCount === 0 && topo.nonManifoldEdgeCount === 0;
+        const wall = wallForBody(mesh, grid, triangles, tris, budgets[index], diag, options.process?.minWallMm);
+        used += wall.samples;
+        return {
+          index,
+          triangles: triangles.length,
+          closed,
+          freeEdges: topo.freeEdgeCount,
+          nonManifoldEdges: topo.nonManifoldEdgeCount,
+          volume: Math.abs(signedVolume(mesh, triangles)),
+          bounds: boundsOfTriangles(mesh.positions, mesh.indices, triangles) ?? null,
+          wall,
+        };
+      });
+    } finally {
+      disposeTriangleGrid(grid);
+    }
+  })();
   if (bodies.some((b) => !b.closed))
     warnings.push("At least one body is not a closed manifold: its volume and wall-thickness figures assume the winding as written and may be wrong.");
 

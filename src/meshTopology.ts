@@ -25,7 +25,7 @@
  * and WASM-free.
  */
 
-import { edgeKey, type EdgeKey } from "./meshComponents";
+import { edgeKey, trianglesInRange, type EdgeKey } from "./meshComponents";
 import { cadCoreFor, wasmOrFallback, type CadCoreModule } from "./cadCoreWasm";
 
 /** Same near-zero-area epsilon convention as elsewhere in this codebase's
@@ -54,32 +54,15 @@ export interface MeshTopologyStats {
  */
 export function analyzeMeshTopology(positions: Float32Array, indices: Uint32Array, triangles: number[]): MeshTopologyStats {
   const mod = cadCoreFor(triangles.length);
-  if (mod?.edgeCensus && trianglesInRange(indices, triangles))
+  if (mod?.topologyCounts && trianglesInRange(indices, triangles))
     return wasmOrFallback(() => analyzeMeshTopologyWasm(mod, positions, indices, triangles), () => analyzeMeshTopologyTs(positions, indices, triangles));
   return analyzeMeshTopologyTs(positions, indices, triangles);
 }
 
-/** The wasm edge census reads `indices` directly, so every id must name a whole triangle (the TS tolerates holes). */
-function trianglesInRange(indices: Uint32Array, triangles: number[]): boolean {
-  const n = Math.floor(indices.length / 3);
-  for (const t of triangles) if (!(Number.isInteger(t) && t >= 0 && t < n)) return false;
-  return true;
-}
-
-/** `analyzeMeshTopology` with the edge census in `cad-core` (roadmap 6.5); the degenerate count stays here. */
+/** `analyzeMeshTopology` through `cad-core` (roadmap 6.5): the edge census and degenerate-face count both run in Rust. */
 export function analyzeMeshTopologyWasm(mod: CadCoreModule, positions: Float32Array, indices: Uint32Array, triangles: number[]): MeshTopologyStats {
-  const [freeEdgeCount, manifoldEdgeCount, nonManifoldEdgeCount] = mod.edgeCensus!(indices, Uint32Array.from(triangles));
-  let degenerateFaceCount = 0;
-  for (const t of triangles) if (triangleArea(positions, indices, t) <= DEGENERATE_AREA_EPSILON) degenerateFaceCount++;
+  const [freeEdgeCount, manifoldEdgeCount, nonManifoldEdgeCount, degenerateFaceCount] = mod.topologyCounts!(positions, indices, triangles);
   return { freeEdgeCount, manifoldEdgeCount, nonManifoldEdgeCount, degenerateFaceCount };
-}
-
-function triangleArea(positions: Float32Array, indices: Uint32Array, t: number): number {
-  const p0 = indices[t * 3] * 3, p1 = indices[t * 3 + 1] * 3, p2 = indices[t * 3 + 2] * 3;
-  const ax = positions[p0], ay = positions[p0 + 1], az = positions[p0 + 2];
-  const ux = positions[p1] - ax, uy = positions[p1 + 1] - ay, uz = positions[p1 + 2] - az;
-  const vx = positions[p2] - ax, vy = positions[p2 + 1] - ay, vz = positions[p2 + 2] - az;
-  return Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) / 2;
 }
 
 /** The TypeScript census: the oracle and the fallback for `analyzeMeshTopologyWasm`. */

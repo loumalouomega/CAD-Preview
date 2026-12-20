@@ -1,5 +1,5 @@
 import { connectedComponents, boundsOfTriangles, boundsCenter, boundsDiagonal, type WeldedMesh } from "./meshComponents";
-import { triangleMassProperties } from "./triangleMassProperties";
+import { indexedTriangleMassProperties } from "./triangleMassProperties";
 import type { Vec3 } from "./editOps";
 import type { EntityFacts, MeasureResult } from "./entityFacts";
 
@@ -21,12 +21,7 @@ export function meshInspection(mesh: WeldedMesh) {
   }
   function mass(id = "whole-model") {
     const selected = resolve(id);
-    const soup: number[] = [];
-    for (const t of selected.triangles) for (let c = 0; c < 3; c++) {
-      const i = mesh.indices[t*3+c]*3;
-      soup.push(mesh.positions[i], mesh.positions[i+1], mesh.positions[i+2]);
-    }
-    const p = triangleMassProperties(soup);
+    const p = indexedTriangleMassProperties(mesh.positions, mesh.indices, id === "whole-model" ? undefined : selected.triangles);
     return { volume: selected.kind === "solid" && selected.triangles.length > 0 ? p.volume : null,
       area: selected.kind === "point" ? null : p.area, length: null,
       centerOfMass: selected.point ?? (selected.kind === "solid" && p.watertight ? p.volumeCentroid : p.areaCentroid),

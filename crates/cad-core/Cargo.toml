@@ -11,6 +11,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 wasm-bindgen = "=0.2.130"
+ryu = "=1.0.23"
 
 [profile.release]
 opt-level = 3

@@ -2,6 +2,20 @@
 /* eslint-disable */
 
 /**
+ * `clipTrianglesToPlane` result (`src/drawingSection.ts`).
+ */
+export class WasmClippedMesh {
+    private constructor();
+    free(): void;
+    [Symbol.dispose](): void;
+    crossed(): boolean;
+    cutSegments(): Float64Array;
+    indices(): Uint32Array;
+    positions(): Float32Array;
+    triangleFace(): Uint32Array;
+}
+
+/**
  * `connectedComponents(indices)`, flattened.
  */
 export class WasmComponents {
@@ -10,6 +24,37 @@ export class WasmComponents {
     [Symbol.dispose](): void;
     offsets(): Uint32Array;
     order(): Uint32Array;
+}
+
+/**
+ * `crossedTetFaces` result (`src/crinkleCut.ts`).
+ */
+export class WasmCrinkleSoup {
+    private constructor();
+    free(): void;
+    [Symbol.dispose](): void;
+    crossed(): number;
+    soup(): Float32Array;
+    values(): Float32Array;
+}
+
+/**
+ * `planFacetMerge` result (`src/meshFacetMerge.ts`), flattened with offsets.
+ */
+export class WasmFacetMergePlan {
+    private constructor();
+    free(): void;
+    [Symbol.dispose](): void;
+    mergedHoleCounts(): Uint32Array;
+    mergedHoleLoopOffsets(): Uint32Array;
+    mergedHoles(): Uint32Array;
+    mergedNormals(): Float64Array;
+    mergedOuterOffsets(): Uint32Array;
+    mergedOuter(): Uint32Array;
+    mergedTriangleOffsets(): Uint32Array;
+    mergedTriangles(): Uint32Array;
+    rejected(): number;
+    singles(): Uint32Array;
 }
 
 /**
@@ -24,6 +69,20 @@ export class WasmGroups {
 }
 
 /**
+ * `triangleMassProperties` result (`src/triangleMassProperties.ts`).
+ */
+export class WasmMassProps {
+    private constructor();
+    free(): void;
+    [Symbol.dispose](): void;
+    areaCentroid(): Float64Array;
+    area(): number;
+    volumeCentroid(): Float64Array;
+    volume(): number;
+    watertight(): boolean;
+}
+
+/**
  * A parsed mesh (`parseObj` / `parsePly`): float32 positions and uint32 triangle indices.
  */
 export class WasmParsedMesh {
@@ -35,6 +94,22 @@ export class WasmParsedMesh {
 }
 
 /**
+ * `buildTriangleGrid` held on the wasm side for `castRay` (`src/triangleRay.ts`).
+ */
+export class WasmRayGrid {
+    free(): void;
+    [Symbol.dispose](): void;
+    /**
+     * Distance along the ray to the nearest triangle, or NaN for a miss.
+     */
+    castRay(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number): number;
+    cell(): Float64Array;
+    dims(): Int32Array;
+    min(): Float64Array;
+    constructor(positions: Float32Array | number[], indices: Uint32Array | number[]);
+}
+
+/**
  * `growRegion` (`meshRegionGrow.ts`).
  */
 export class WasmRegion {
@@ -42,6 +117,17 @@ export class WasmRegion {
     free(): void;
     [Symbol.dispose](): void;
     capped(): boolean;
+    triangles(): Uint32Array;
+}
+
+/**
+ * `sampleSurface` result (`src/meshDeviation.ts`): flat xyz points and triangle ids.
+ */
+export class WasmSamples {
+    private constructor();
+    free(): void;
+    [Symbol.dispose](): void;
+    points(): Float64Array;
     triangles(): Uint32Array;
 }
 
@@ -75,6 +161,11 @@ export class WasmWelded {
  */
 export function canonFacets(pos: Float64Array | number[], corners: Uint32Array | number[], eps: number, cos_tol: number, region: Float64Array | number[]): Int32Array;
 
+/**
+ * `clipTrianglesToPlane`; undefined when the plane normal normalises to zero.
+ */
+export function clipTrianglesToPlane(positions: Float32Array | number[], indices: Uint32Array | number[], triangle_face: Uint32Array | number[], has_face: boolean, ox: number, oy: number, oz: number, nx: number, ny: number, nz: number, flip: boolean): WasmClippedMesh | undefined;
+
 export function connectedComponents(indices: Uint32Array | number[]): WasmComponents;
 
 /**
@@ -83,11 +174,27 @@ export function connectedComponents(indices: Uint32Array | number[]): WasmCompon
 export function coplanarFacets(indices: Uint32Array | number[], normals: Float64Array | number[], valid: Uint8Array | number[], cos_tol: number): Int32Array;
 
 /**
- * `[free, manifold, nonManifold]` edge counts of `analyzeMeshTopology`.
+ * `crossedTetFaces`; undefined when a tet references a vertex outside `positions`.
  */
-export function edgeCensus(indices: Uint32Array | number[], triangles: Uint32Array | number[]): Uint32Array;
+export function crossedTetFaces(positions: Float32Array | number[], tet_indices: Uint32Array | number[], tet_qualities: Float32Array | number[], has_qualities: boolean, px: number, py: number, pz: number, nx: number, ny: number, nz: number): WasmCrinkleSoup | undefined;
 
 export function growRegion(indices: Uint32Array | number[], normals: Float32Array | number[], seed: number, cos_tol: number, max_triangles: number): WasmRegion;
+
+/**
+ * `triangleMassProperties` over a `Float32Array` soup; undefined for non-finite coordinates.
+ */
+export function massPropertiesF32(soup: Float32Array | number[], inv: number): WasmMassProps | undefined;
+
+/**
+ * `triangleMassProperties` over a `Float64Array`/plain array soup; undefined for non-finite coordinates.
+ */
+export function massPropertiesF64(soup: Float64Array | number[], inv: number): WasmMassProps | undefined;
+
+/**
+ * `triangleMassProperties` over indexed triangles (`all` = every triangle, otherwise the list);
+ * undefined for a malformed index or non-finite coordinate.
+ */
+export function massPropertiesIndexed(positions: Float32Array | number[], indices: Uint32Array | number[], triangles: Uint32Array | number[], all: boolean, inv: number): WasmMassProps | undefined;
 
 /**
  * `parseObj`; undefined when the input needs the TypeScript parser.
@@ -104,6 +211,26 @@ export function parsePlyBody(bytes: Uint8Array | number[], body_start: number, f
  */
 export function parseStlAscii(bytes: Uint8Array | number[]): Float32Array;
 
+/**
+ * `planFacetMerge` (`src/meshFacetMerge.ts`); undefined for malformed ids.
+ */
+export function planFacetMerge(positions: Float32Array | number[], indices: Uint32Array | number[], triangles: Uint32Array | number[], cos_tol: number, planarity_tolerance: number): WasmFacetMergePlan | undefined;
+
+/**
+ * `sampleSurface` over Float32 positions; undefined when an index is out of range.
+ */
+export function sampleSurfaceF32(positions: Float32Array | number[], indices: Uint32Array | number[], count: number, a1: number, a2: number): WasmSamples | undefined;
+
+/**
+ * `sampleSurface` over Float64 positions; undefined when an index is out of range.
+ */
+export function sampleSurfaceF64(positions: Float64Array | number[], indices: Uint32Array | number[], count: number, a1: number, a2: number): WasmSamples | undefined;
+
+/**
+ * `scaleStlBytes` over parseStl's flat triangle soup (`src/stlParser.ts`).
+ */
+export function scaleStlBytes(soup: Float32Array | number[], factor: number): Uint8Array;
+
 export function segmentFacets(positions: Float32Array | number[], indices: Uint32Array | number[], triangles: Uint32Array | number[], cos_tol: number): WasmGroups;
 
 /**
@@ -111,4 +238,24 @@ export function segmentFacets(positions: Float32Array | number[], indices: Uint3
  */
 export function silhouetteEdges(positions: Float32Array | number[], indices: Uint32Array | number[], dx: number, dy: number, dz: number): Uint32Array;
 
+/**
+ * `[free, manifold, nonManifold, degenerate]` counts of `analyzeMeshTopology`.
+ */
+export function topologyCounts(positions: Float32Array | number[], indices: Uint32Array | number[], triangles: Uint32Array | number[]): Uint32Array;
+
+/**
+ * `areaOfTriangles`.
+ */
+export function triangleArea(positions: Float32Array | number[], indices: Uint32Array | number[], triangles: Uint32Array | number[]): number;
+
+/**
+ * `boundsOfTriangles`: `[minX, minY, minZ, maxX, maxY, maxZ]`, empty for no triangles.
+ */
+export function triangleBounds(positions: Float32Array | number[], indices: Uint32Array | number[], triangles: Uint32Array | number[]): Float64Array;
+
 export function weldSoup(soup: Float32Array | number[], inv: number): WasmWelded;
+
+/**
+ * `weldedMeshToStlBytes` (`src/meshComponents.ts`); undefined for an out-of-range vertex id.
+ */
+export function weldedMeshToStlBytes(positions: Float32Array | number[], indices: Uint32Array | number[]): Uint8Array | undefined;

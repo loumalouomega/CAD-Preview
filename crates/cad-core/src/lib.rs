@@ -4,12 +4,20 @@
 //! build and the TS callers dispatch when an export exists. Bulk data crosses
 //! as typed arrays only.
 
+pub mod clip;
+pub mod crinkle;
 pub mod edges;
+pub mod facet_merge;
 pub mod fxhash;
 pub mod jsmath;
 pub mod jsnum;
+pub mod mass;
 pub mod obj;
 pub mod ply;
+pub mod ray_grid;
+pub mod sample;
+pub mod stats;
+pub mod stl_write;
 pub mod stl_ascii;
 pub mod tri_grid;
 pub mod walks;
@@ -65,10 +73,283 @@ pub fn connected_components(indices: &[u32]) -> WasmComponents {
     WasmComponents { inner: edges::components(indices) }
 }
 
-/// `[free, manifold, nonManifold]` edge counts of `analyzeMeshTopology`.
-#[wasm_bindgen(js_name = edgeCensus)]
-pub fn edge_census(indices: &[u32], triangles: &[u32]) -> Vec<u32> {
-    edges::edge_census(indices, triangles).to_vec()
+/// `[free, manifold, nonManifold, degenerate]` counts of `analyzeMeshTopology`.
+#[wasm_bindgen(js_name = topologyCounts)]
+pub fn topology_counts(positions: &[f32], indices: &[u32], triangles: &[u32]) -> Vec<u32> {
+    edges::topology_counts(positions, indices, triangles).to_vec()
+}
+
+/// `triangleMassProperties` result (`src/triangleMassProperties.ts`).
+#[wasm_bindgen]
+pub struct WasmMassProps {
+    inner: mass::TriangleMassProps,
+}
+
+#[wasm_bindgen]
+impl WasmMassProps {
+    pub fn volume(&self) -> f64 {
+        self.inner.volume
+    }
+    pub fn area(&self) -> f64 {
+        self.inner.area
+    }
+    #[wasm_bindgen(js_name = volumeCentroid)]
+    pub fn volume_centroid(&self) -> Vec<f64> {
+        self.inner.volume_centroid.to_vec()
+    }
+    #[wasm_bindgen(js_name = areaCentroid)]
+    pub fn area_centroid(&self) -> Vec<f64> {
+        self.inner.area_centroid.to_vec()
+    }
+    pub fn watertight(&self) -> bool {
+        self.inner.watertight
+    }
+}
+
+/// `triangleMassProperties` over a `Float32Array` soup; undefined for non-finite coordinates.
+#[wasm_bindgen(js_name = massPropertiesF32)]
+pub fn mass_properties_f32(soup: &[f32], inv: f64) -> Option<WasmMassProps> {
+    mass::from_soup_f32(soup, inv).map(|inner| WasmMassProps { inner })
+}
+
+/// `triangleMassProperties` over a `Float64Array`/plain array soup; undefined for non-finite coordinates.
+#[wasm_bindgen(js_name = massPropertiesF64)]
+pub fn mass_properties_f64(soup: &[f64], inv: f64) -> Option<WasmMassProps> {
+    mass::from_soup_f64(soup, inv).map(|inner| WasmMassProps { inner })
+}
+
+/// `triangleMassProperties` over indexed triangles (`all` = every triangle, otherwise the list);
+/// undefined for a malformed index or non-finite coordinate.
+#[wasm_bindgen(js_name = massPropertiesIndexed)]
+pub fn mass_properties_indexed(
+    positions: &[f32],
+    indices: &[u32],
+    triangles: &[u32],
+    all: bool,
+    inv: f64,
+) -> Option<WasmMassProps> {
+    mass::from_indexed(positions, indices, triangles, all, inv).map(|inner| WasmMassProps { inner })
+}
+
+/// `crossedTetFaces` result (`src/crinkleCut.ts`).
+#[wasm_bindgen]
+pub struct WasmCrinkleSoup {
+    inner: crinkle::CrinkleSoup,
+}
+
+#[wasm_bindgen]
+impl WasmCrinkleSoup {
+    pub fn soup(&self) -> Vec<f32> {
+        self.inner.soup.clone()
+    }
+    pub fn values(&self) -> Vec<f32> {
+        self.inner.values.clone()
+    }
+    pub fn crossed(&self) -> u32 {
+        self.inner.crossed
+    }
+}
+
+/// `crossedTetFaces`; undefined when a tet references a vertex outside `positions`.
+#[wasm_bindgen(js_name = crossedTetFaces)]
+#[allow(clippy::too_many_arguments)]
+pub fn crossed_tet_faces(
+    positions: &[f32],
+    tet_indices: &[u32],
+    tet_qualities: &[f32],
+    has_qualities: bool,
+    px: f64,
+    py: f64,
+    pz: f64,
+    nx: f64,
+    ny: f64,
+    nz: f64,
+) -> Option<WasmCrinkleSoup> {
+    crinkle::crossed_tet_faces(positions, tet_indices, tet_qualities, has_qualities, [px, py, pz], [nx, ny, nz])
+        .map(|inner| WasmCrinkleSoup { inner })
+}
+
+/// `clipTrianglesToPlane` result (`src/drawingSection.ts`).
+#[wasm_bindgen]
+pub struct WasmClippedMesh {
+    inner: clip::ClippedMesh,
+}
+
+#[wasm_bindgen]
+impl WasmClippedMesh {
+    pub fn positions(&self) -> Vec<f32> {
+        self.inner.positions.clone()
+    }
+    pub fn indices(&self) -> Vec<u32> {
+        self.inner.indices.clone()
+    }
+    #[wasm_bindgen(js_name = triangleFace)]
+    pub fn triangle_face(&self) -> Vec<u32> {
+        self.inner.triangle_face.clone()
+    }
+    #[wasm_bindgen(js_name = cutSegments)]
+    pub fn cut_segments(&self) -> Vec<f64> {
+        self.inner.cut_segments.clone()
+    }
+    pub fn crossed(&self) -> bool {
+        self.inner.crossed
+    }
+}
+
+/// `clipTrianglesToPlane`; undefined when the plane normal normalises to zero.
+#[wasm_bindgen(js_name = clipTrianglesToPlane)]
+#[allow(clippy::too_many_arguments)]
+pub fn clip_triangles_to_plane(
+    positions: &[f32],
+    indices: &[u32],
+    triangle_face: &[u32],
+    has_face: bool,
+    ox: f64,
+    oy: f64,
+    oz: f64,
+    nx: f64,
+    ny: f64,
+    nz: f64,
+    flip: bool,
+) -> Option<WasmClippedMesh> {
+    clip::clip_triangles_to_plane(positions, indices, triangle_face, has_face, [ox, oy, oz], [nx, ny, nz], flip)
+        .map(|inner| WasmClippedMesh { inner })
+}
+
+/// `boundsOfTriangles`: `[minX, minY, minZ, maxX, maxY, maxZ]`, empty for no triangles.
+#[wasm_bindgen(js_name = triangleBounds)]
+pub fn triangle_bounds(positions: &[f32], indices: &[u32], triangles: &[u32]) -> Vec<f64> {
+    stats::bounds_of_triangles(positions, indices, triangles)
+}
+
+/// `areaOfTriangles`.
+#[wasm_bindgen(js_name = triangleArea)]
+pub fn triangle_area(positions: &[f32], indices: &[u32], triangles: &[u32]) -> f64 {
+    stats::area_of_triangles(positions, indices, triangles)
+}
+
+
+/// `weldedMeshToStlBytes` (`src/meshComponents.ts`); undefined for an out-of-range vertex id.
+#[wasm_bindgen(js_name = weldedMeshToStlBytes)]
+pub fn welded_mesh_to_stl_bytes(positions: &[f32], indices: &[u32]) -> Option<Vec<u8>> {
+    stl_write::welded_mesh_to_stl_bytes(positions, indices)
+}
+
+/// `planFacetMerge` result (`src/meshFacetMerge.ts`), flattened with offsets.
+#[wasm_bindgen]
+pub struct WasmFacetMergePlan {
+    inner: facet_merge::FacetMergePlan,
+}
+
+#[wasm_bindgen]
+impl WasmFacetMergePlan {
+    #[wasm_bindgen(js_name = mergedTriangles)]
+    pub fn merged_triangles(&self) -> Vec<u32> {
+        self.inner.merged_triangles.clone()
+    }
+    #[wasm_bindgen(js_name = mergedTriangleOffsets)]
+    pub fn merged_triangle_offsets(&self) -> Vec<u32> {
+        self.inner.merged_triangle_offsets.clone()
+    }
+    #[wasm_bindgen(js_name = mergedNormals)]
+    pub fn merged_normals(&self) -> Vec<f64> {
+        self.inner.merged_normals.clone()
+    }
+    #[wasm_bindgen(js_name = mergedOuter)]
+    pub fn merged_outer(&self) -> Vec<u32> {
+        self.inner.merged_outer.clone()
+    }
+    #[wasm_bindgen(js_name = mergedOuterOffsets)]
+    pub fn merged_outer_offsets(&self) -> Vec<u32> {
+        self.inner.merged_outer_offsets.clone()
+    }
+    #[wasm_bindgen(js_name = mergedHoles)]
+    pub fn merged_holes(&self) -> Vec<u32> {
+        self.inner.merged_holes.clone()
+    }
+    #[wasm_bindgen(js_name = mergedHoleLoopOffsets)]
+    pub fn merged_hole_loop_offsets(&self) -> Vec<u32> {
+        self.inner.merged_hole_loop_offsets.clone()
+    }
+    #[wasm_bindgen(js_name = mergedHoleCounts)]
+    pub fn merged_hole_counts(&self) -> Vec<u32> {
+        self.inner.merged_hole_counts.clone()
+    }
+    pub fn singles(&self) -> Vec<u32> {
+        self.inner.singles.clone()
+    }
+    pub fn rejected(&self) -> u32 {
+        self.inner.rejected
+    }
+}
+
+/// `planFacetMerge` (`src/meshFacetMerge.ts`); undefined for malformed ids.
+#[wasm_bindgen(js_name = planFacetMerge)]
+pub fn plan_facet_merge(positions: &[f32], indices: &[u32], triangles: &[u32], cos_tol: f64, planarity_tolerance: f64) -> Option<WasmFacetMergePlan> {
+    facet_merge::plan_facet_merge(positions, indices, triangles, cos_tol, planarity_tolerance)
+        .map(|inner| WasmFacetMergePlan { inner })
+}
+
+/// `buildTriangleGrid` held on the wasm side for `castRay` (`src/triangleRay.ts`).
+#[wasm_bindgen]
+pub struct WasmRayGrid {
+    inner: ray_grid::RayGrid,
+}
+
+#[wasm_bindgen]
+impl WasmRayGrid {
+    #[wasm_bindgen(constructor)]
+    pub fn new(positions: &[f32], indices: &[u32]) -> WasmRayGrid {
+        WasmRayGrid { inner: ray_grid::RayGrid::build(positions, indices) }
+    }
+    pub fn min(&self) -> Vec<f64> {
+        self.inner.min()
+    }
+    pub fn cell(&self) -> Vec<f64> {
+        self.inner.cell()
+    }
+    pub fn dims(&self) -> Vec<i32> {
+        self.inner.dims()
+    }
+    /// Distance along the ray to the nearest triangle, or NaN for a miss.
+    #[wasm_bindgen(js_name = castRay)]
+    pub fn cast_ray(&self, ox: f64, oy: f64, oz: f64, dx: f64, dy: f64, dz: f64) -> f64 {
+        self.inner.cast_ray(ox, oy, oz, dx, dy, dz)
+    }
+}
+
+/// `sampleSurface` result (`src/meshDeviation.ts`): flat xyz points and triangle ids.
+#[wasm_bindgen]
+pub struct WasmSamples {
+    inner: sample::Samples,
+}
+
+#[wasm_bindgen]
+impl WasmSamples {
+    pub fn points(&self) -> Vec<f64> {
+        self.inner.points.clone()
+    }
+    pub fn triangles(&self) -> Vec<u32> {
+        self.inner.triangles.clone()
+    }
+}
+
+/// `sampleSurface` over Float32 positions; undefined when an index is out of range.
+#[wasm_bindgen(js_name = sampleSurfaceF32)]
+pub fn sample_surface_f32(positions: &[f32], indices: &[u32], count: u32, a1: f64, a2: f64) -> Option<WasmSamples> {
+    sample::sample_surface_f32(positions, indices, count, a1, a2).map(|inner| WasmSamples { inner })
+}
+
+/// `sampleSurface` over Float64 positions; undefined when an index is out of range.
+#[wasm_bindgen(js_name = sampleSurfaceF64)]
+pub fn sample_surface_f64(positions: &[f64], indices: &[u32], count: u32, a1: f64, a2: f64) -> Option<WasmSamples> {
+    sample::sample_surface_f64(positions, indices, count, a1, a2).map(|inner| WasmSamples { inner })
+}
+
+/// `scaleStlBytes` over parseStl's flat triangle soup (`src/stlParser.ts`).
+#[wasm_bindgen(js_name = scaleStlBytes)]
+pub fn scale_stl_bytes(soup: &[f32], factor: f64) -> Vec<u8> {
+    stl_write::scale_stl_bytes(soup, factor)
 }
 
 /// `buildTriangleGrid3D` held on the wasm side for batched `nearestOnGrid`.

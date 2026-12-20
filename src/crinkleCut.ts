@@ -1,4 +1,5 @@
 import type { Vec3 } from "./editOps";
+import { cadCoreFor, freeQuietly, wasmOrFallback, type CadCoreModule, type WasmHandle } from "./cadCoreWasm";
 
 /**
  * Crinkle-cut selection (roadmap "Looking inside a volume mesh"): the whole
@@ -27,6 +28,52 @@ const FACES: ReadonlyArray<readonly [number, number, number]> = [
 ];
 
 export function crossedTetFaces(
+  positions: Float32Array,
+  tetIndices: Uint32Array,
+  tetQualities: Float32Array | undefined,
+  planePoint: Vec3,
+  planeNormal: Vec3
+): CrinkleSoup {
+  const mod = cadCoreFor(Math.floor(tetIndices.length / 4));
+  if (mod?.crossedTetFaces) {
+    return wasmOrFallback(
+      () => crossedTetFacesWasm(mod, positions, tetIndices, tetQualities, planePoint, planeNormal),
+      () => crossedTetFacesTs(positions, tetIndices, tetQualities, planePoint, planeNormal)
+    );
+  }
+  return crossedTetFacesTs(positions, tetIndices, tetQualities, planePoint, planeNormal);
+}
+
+type CrinkleHandle = WasmHandle & { soup(): Float32Array; values(): Float32Array; crossed(): number };
+
+/** `crossedTetFaces` through `cad-core` (roadmap 6.5); identical soup, values and count. */
+export function crossedTetFacesWasm(
+  mod: CadCoreModule,
+  positions: Float32Array,
+  tetIndices: Uint32Array,
+  tetQualities: Float32Array | undefined,
+  planePoint: Vec3,
+  planeNormal: Vec3
+): CrinkleSoup {
+  const hasQualities = tetQualities != null;
+  const handle = mod.crossedTetFaces!(
+    positions,
+    tetIndices,
+    tetQualities ?? new Float32Array(0),
+    hasQualities,
+    planePoint[0], planePoint[1], planePoint[2],
+    planeNormal[0], planeNormal[1], planeNormal[2]
+  ) as CrinkleHandle | undefined;
+  if (!handle) return crossedTetFacesTs(positions, tetIndices, tetQualities, planePoint, planeNormal);
+  try {
+    return { soup: handle.soup(), values: handle.values(), crossed: handle.crossed() };
+  } finally {
+    freeQuietly(handle);
+  }
+}
+
+/** The TypeScript crinkle soup builder: the oracle and the fallback for `crossedTetFacesWasm`. */
+export function crossedTetFacesTs(
   positions: Float32Array,
   tetIndices: Uint32Array,
   tetQualities: Float32Array | undefined,

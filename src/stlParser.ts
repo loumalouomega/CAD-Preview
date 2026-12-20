@@ -102,7 +102,26 @@ export function parseStlTs(bytes: Uint8Array): Float32Array {
  */
 export function scaleStlBytes(bytes: Uint8Array, factor: number): Uint8Array {
   const positions = parseStl(bytes);
-  const triangleCount = positions.length / 9;
+  const triangleCount = Math.floor(positions.length / 9);
+  const mod = cadCoreFor(triangleCount);
+  if (mod?.scaleStlBytes) {
+    return wasmOrFallback(() => mod.scaleStlBytes!(positions, factor), () => scaleStlSoupTs(positions, factor));
+  }
+  return scaleStlSoupTs(positions, factor);
+}
+
+/** `scaleStlBytes` through `cad-core` (roadmap 6.5): byte-identical ASCII STL for a parsed soup. */
+export function scaleStlBytesWasm(mod: { scaleStlBytes?: (soup: Float32Array, factor: number) => Uint8Array }, positions: Float32Array, factor: number): Uint8Array {
+  return mod.scaleStlBytes!(positions, factor);
+}
+
+/** The TypeScript scaler: the oracle and fallback for the `cad-core` STL writer. */
+export function scaleStlBytesTs(bytes: Uint8Array, factor: number): Uint8Array {
+  return scaleStlSoupTs(parseStlTs(bytes), factor);
+}
+
+function scaleStlSoupTs(positions: Float32Array, factor: number): Uint8Array {
+  const triangleCount = Math.floor(positions.length / 9);
   const lines: string[] = ["solid scaled"];
   for (let t = 0; t < triangleCount; t++) {
     const o = t * 9;

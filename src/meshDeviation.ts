@@ -32,7 +32,7 @@
  * Adding the surface's own vertices to the sample set would close it.
  */
 import { buildTriangleGrid3D, nearestOnGrid, type TriangleGrid, type Vec3 } from "./triangleDistance";
-import { cadCoreFor, freeQuietly, isCadCoreFault, retireCadCore, type CadCoreModule, type WasmHandle } from "./cadCoreWasm";
+import { cadCoreFor, freeQuietly, isCadCoreFault, retireCadCore, wasmOrFallback, type CadCoreModule, type WasmHandle } from "./cadCoreWasm";
 
 export interface DeviationSurface {
   positions: ArrayLike<number>;
@@ -88,6 +88,39 @@ function triArea(p: ArrayLike<number>, i: number, j: number, k: number): number 
 
 /** Deterministic, area-weighted sample points: returns [points, triangle index per point]. */
 export function sampleSurface(s: DeviationSurface, count: number): { points: Vec3[]; triangles: number[] } {
+  const n = Math.floor(s.indices.length / 3);
+  const mod = cadCoreFor(n);
+  if (mod?.sampleSurfaceF32 && mod.sampleSurfaceF64 && s.positions instanceof Float32Array && s.indices instanceof Uint32Array) {
+    return wasmOrFallback(() => sampleSurfaceWasm(mod, s as DeviationSurface & { positions: Float32Array; indices: Uint32Array }, count), () => sampleSurfaceTs(s, count));
+  }
+  if (mod?.sampleSurfaceF32 && mod.sampleSurfaceF64 && s.positions instanceof Float64Array && s.indices instanceof Uint32Array) {
+    return wasmOrFallback(() => sampleSurfaceWasm(mod, s as DeviationSurface & { positions: Float64Array; indices: Uint32Array }, count), () => sampleSurfaceTs(s, count));
+  }
+  return sampleSurfaceTs(s, count);
+}
+
+type SamplesHandle = WasmHandle & { points(): Float64Array; triangles(): Uint32Array };
+
+/** `sampleSurface` through `cad-core` (roadmap 6.5); identical points and triangle ids. */
+export function sampleSurfaceWasm(mod: CadCoreModule, s: DeviationSurface, count: number): { points: Vec3[]; triangles: number[] } {
+  const hasF32 = s.positions instanceof Float32Array;
+  const handle = hasF32
+    ? mod.sampleSurfaceF32!(s.positions as Float32Array, s.indices as Uint32Array, count, A1, A2) as SamplesHandle | undefined
+    : mod.sampleSurfaceF64!(s.positions as Float64Array, s.indices as Uint32Array, count, A1, A2) as SamplesHandle | undefined;
+  if (!handle) return sampleSurfaceTs(s, count);
+  try {
+    const flat = handle.points();
+    const tris = handle.triangles();
+    const points: Vec3[] = new Array(Math.floor(flat.length / 3));
+    for (let i = 0, j = 0; i < points.length; i++, j += 3) points[i] = [flat[j], flat[j + 1], flat[j + 2]];
+    return { points, triangles: Array.from(tris) };
+  } finally {
+    freeQuietly(handle);
+  }
+}
+
+/** The TypeScript sampler: the oracle and the fallback for `sampleSurfaceWasm`. */
+export function sampleSurfaceTs(s: DeviationSurface, count: number): { points: Vec3[]; triangles: number[] } {
   const n = Math.floor(s.indices.length / 3);
   if (n === 0 || count <= 0) return { points: [], triangles: [] };
   const cum = new Float64Array(n);
