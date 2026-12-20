@@ -110,9 +110,15 @@ export class PartsPanel {
   /** Session-only presentation of the picked material name, by part index. */
   private readonly shownMaterial = new Map<number, { name: string; density: number }>();
   private availableAxes: string[] = [];
+  /** Whether the document is a 1D case (FE Mesh Dimension = 1D); only then do Parts expose a local-axes picker. */
+  private oneDimensional = false;
 
   setAvailableAxes(axesNames: string[]): void {
     this.availableAxes = [...axesNames];
+  }
+
+  setOneDimensional(on: boolean): void {
+    this.oneDimensional = on;
   }
 
   private buildPart(part: Part, index: number): HTMLElement {
@@ -247,29 +253,33 @@ export class PartsPanel {
     role.addEventListener("click", (e) => e.stopPropagation());
     row.appendChild(role);
 
-    const axes = document.createElement("select");
-    axes.className = "part-axes";
-    axes.title = "Local coordinate system for this part";
-    axes.setAttribute("aria-label", "Axes");
-    axes.classList.toggle("has-axes", Boolean(part.axes));
-    const noAxes = document.createElement("option");
-    noAxes.value = "";
-    noAxes.textContent = "Axes…";
-    axes.appendChild(noAxes);
-    const axisNames = new Set(this.availableAxes);
-    if (part.axes) axisNames.add(part.axes);
-    for (const nameOpt of axisNames) {
-      const o = document.createElement("option");
-      o.value = nameOpt;
-      o.textContent = nameOpt;
-      axes.appendChild(o);
+    // Local coordinate systems orient 1D beam/truss Parts; 2D/3D cases have no use for this picker, so it is only
+    // rendered when the FE Mesh dimension is 1D (and, like Role/Material/Rule, stays hidden until hovered unless set).
+    if (this.oneDimensional) {
+      const axes = document.createElement("select");
+      axes.className = "part-axes";
+      axes.title = "Local coordinate system for this part";
+      axes.setAttribute("aria-label", "Axes");
+      axes.classList.toggle("has-axes", Boolean(part.axes));
+      const noAxes = document.createElement("option");
+      noAxes.value = "";
+      noAxes.textContent = "Axes…";
+      axes.appendChild(noAxes);
+      const axisNames = new Set(this.availableAxes);
+      if (part.axes) axisNames.add(part.axes);
+      for (const nameOpt of axisNames) {
+        const o = document.createElement("option");
+        o.value = nameOpt;
+        o.textContent = nameOpt;
+        axes.appendChild(o);
+      }
+      axes.value = part.axes ?? "";
+      axes.addEventListener("change", () => {
+        this.cb.onSetAxes(index, axes.value || undefined);
+      });
+      axes.addEventListener("click", (e) => e.stopPropagation());
+      row.appendChild(axes);
     }
-    axes.value = part.axes ?? "";
-    axes.addEventListener("change", () => {
-      this.cb.onSetAxes(index, axes.value || undefined);
-    });
-    axes.addEventListener("click", (e) => e.stopPropagation());
-    row.appendChild(axes);
 
     const rule = document.createElement("select");
     rule.className = "part-rule";
