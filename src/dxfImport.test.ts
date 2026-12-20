@@ -44,6 +44,87 @@ describe("dxfImport", () => {
     expect(parseDxf(text).ops).toEqual([]);
   });
 
+  it("parses a full ELLIPSE into addEllipseArc and honours rotation/trim params", () => {
+    const full = entitiesSection("0","ELLIPSE","10","1","20","2","30","0","11","4","21","0","31","0","40","0.5");
+    const parsed = parseDxf(full);
+    expect(parsed.warnings).toEqual([]);
+    expect(parsed.ops[0]).toEqual({
+      op: "addEllipseArc",
+      center: [1, 2, 0],
+      normal: [0, 0, 1],
+      up: [1, 0, 0],
+      radiusX: 4,
+      radiusY: 2,
+      startAngleDeg: 0,
+      endAngleDeg: 360,
+    });
+    const rotated = entitiesSection("0","ELLIPSE","10","0","20","0","11","0","21","6","40","0.5","41","0","42",String(Math.PI / 2));
+    const arc = parseDxf(rotated).ops[0] as { op: string; up: number[]; radiusX: number; radiusY: number; startAngleDeg: number; endAngleDeg: number };
+    expect(arc.op).toBe("addEllipseArc");
+    expect(arc.up[0]).toBeCloseTo(0, 12);
+    expect(arc.up[1]).toBeCloseTo(1, 12);
+    expect(arc.radiusX).toBe(6);
+    expect(arc.radiusY).toBe(3);
+    expect(arc.startAngleDeg).toBeCloseTo(0, 9);
+    expect(arc.endAngleDeg).toBeCloseTo(90, 9);
+  });
+
+  it("skips ELLIPSE outside the XY plane and under a non-uniform INSERT scale", () => {
+    const offPlane = entitiesSection("0","ELLIPSE","10","0","20","0","11","4","21","0","40","0.5","210","1","220","0","230","0");
+    const r1 = parseDxf(offPlane);
+    expect(r1.ops).toEqual([]);
+    expect(r1.warnings.some((w) => /Skipped ELLIPSE.*only a \+Z extrusion normal/.test(w))).toBe(true);
+    const skewed = dxf(
+      "0","SECTION","2","BLOCKS",
+      "0","BLOCK","2","E","10","0","20","0","0","ELLIPSE","10","0","20","0","11","4","21","0","40","0.5","0","ENDBLK",
+      "0","ENDSEC",
+      "0","SECTION","2","ENTITIES",
+      "0","INSERT","2","E","10","0","20","0","41","2","42","1",
+      "0","ENDSEC","0","EOF"
+    );
+    const r2 = parseDxf(skewed);
+    expect(r2.ops).toEqual([]);
+    expect(r2.warnings.some((w) => /Skipped ELLIPSE.*non-uniformly scaled INSERT/.test(w))).toBe(true);
+  });
+
+  it("scales geometry from HEADER $INSUNITS to millimetres", () => {
+    const inches = dxf(
+      "0","SECTION","2","HEADER",
+      "9","$INSUNITS","70","1",
+      "0","ENDSEC",
+      "0","SECTION","2","ENTITIES",
+      "0","LINE","10","0","20","0","11","10","21","0",
+      "0","CIRCLE","10","2","20","3","40","2",
+      "0","ELLIPSE","10","0","20","0","11","4","21","0","40","0.5",
+      "0","ENDSEC","0","EOF"
+    );
+    const parsed = parseDxf(inches);
+    expect(parsed.ops[0]).toEqual({ op: "addLine", start: [0, 0, 0], end: [254, 0, 0] });
+    const circle = parsed.ops[1] as { center: number[]; radius: number };
+    expect(circle.center[0]).toBeCloseTo(50.8, 12);
+    expect(circle.center[1]).toBeCloseTo(76.2, 12);
+    expect(circle.center[2]).toBe(0);
+    expect(circle.radius).toBeCloseTo(50.8, 12);
+    const ellipse = parsed.ops[2] as { radiusX: number; radiusY: number };
+    expect(ellipse.radiusX).toBeCloseTo(101.6, 12);
+    expect(ellipse.radiusY).toBeCloseTo(50.8, 12);
+    expect(parsed.warnings.some((w) => /\$INSUNITS=1 \(inches\) converted/.test(w))).toBe(true);
+
+    const unitless = dxf(
+      "0","SECTION","2","HEADER","9","$INSUNITS","70","0","0","ENDSEC",
+      "0","SECTION","2","ENTITIES","0","LINE","10","0","20","0","11","10","21","0","0","ENDSEC","0","EOF"
+    );
+    expect(parseDxf(unitless).ops).toEqual([{ op: "addLine", start: [0, 0, 0], end: [10, 0, 0] }]);
+    expect(parseDxf(unitless).warnings).toEqual([]);
+
+    const unknown = dxf(
+      "0","SECTION","2","HEADER","9","$INSUNITS","70","999","0","ENDSEC",
+      "0","SECTION","2","ENTITIES","0","LINE","10","0","20","0","11","10","21","0","0","ENDSEC","0","EOF"
+    );
+    expect(parseDxf(unknown).ops).toEqual([{ op: "addLine", start: [0, 0, 0], end: [10, 0, 0] }]);
+    expect(parseDxf(unknown).warnings.some((w) => /Unrecognized \$INSUNITS code 999/.test(w))).toBe(true);
+  });
+
   it("parses LWPOLYLINE straight closed into one addPolyline", () => {
     const text = entitiesSection("0","LWPOLYLINE","70","1","10","0","20","0","10","10","20","0","10","10","20","10","10","0","20","10");
     const { ops } = parseDxf(text);

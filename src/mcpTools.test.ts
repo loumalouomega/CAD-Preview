@@ -132,6 +132,7 @@ import type { EditOp } from "./editOps";
 import type { MeshParseFormat } from "./fileRouter";
 import type { SketchConstraint } from "./sketchConstraints";
 import { MESH_EXPORT_FORMATS } from "./meshExportFormats";
+import { shrinkwrapMeshTool } from "./mcpScanTools";
 import { BREP_ONLY_OPS, TOPOLOGY_CHANGING_OPS } from "./editOps";
 import { DEFAULT_MESH_OPTIONS } from "./meshOptions";
 import { parseStl } from "./stlParser";
@@ -698,6 +699,13 @@ function fakePipeline(overrides: Partial<Pipeline> = {}): Pipeline {
       );
     }),
     renderSnapshot: vi.fn(async () => FAKE_RENDER_RESULT),
+    exportSvgSilhouette: vi.fn(async (_ext: string, _source: unknown, opts: { format?: string }) => ({
+      svg: "<svg/>\n",
+      ...(opts.format === "dxf" ? { dxf: "0\nEOF\n" } : {}),
+      segmentCount: 4,
+      triangleCount: 12,
+      warnings: [],
+    })),
     exportDrawingSheet: vi.fn(async (_ext: string, _source: unknown, opts: { views: Array<{ name: string }>; paper?: string; projection?: string; format?: string }) => ({
       content: opts.format === "dxf" ? "0\nEOF\n" : "<svg/>\n",
       format: opts.format === "dxf" ? "dxf" : "svg",
@@ -1898,6 +1906,17 @@ describe("render_snapshot (mesh source)", () => {
     expect(r.engine).toBe("meshio-software");
     expect(r.warnings.join(" ")).toMatch(/not baked/i);
   });
+  it("routes meshio-only and 3MF sources through the software renderer from their boundary surface", async () => {
+    const c = ctx();
+    const r = await renderSnapshotTool(c, { path: vtkModel });
+    expect(r.supported).toBe(true);
+    expect(c.pipeline.convertToStlBoundary).toHaveBeenCalledWith(expect.any(Uint8Array), "vtk", "model.vtk", []);
+    expect(vi.mocked(c.pipeline.renderMeshSoftware).mock.lastCall![1]).toBe("stl");
+    expect(r.warnings.join(" ")).toMatch(/boundary surface \(surface-derived/);
+    const r3 = await renderSnapshotTool(c, { path: threeMfModel });
+    expect(r3.supported).toBe(true);
+    expect(c.pipeline.convertToStlBoundary).toHaveBeenCalledWith(expect.any(Uint8Array), "3mf", "model.3mf", []);
+  });
 });
 
 describe("render_snapshot", () => {
@@ -1967,13 +1986,13 @@ describe("render_snapshot", () => {
     expect(result).toEqual({ supported: false, images: [], warnings: ["no chromium"] });
   });
 
-  it("returns supported: false with a warning for meshio-only sources, without checking availability", async () => {
+  it("returns supported: false with a warning when a meshio-only source cannot be converted, without checking availability", async () => {
     const c = ctx();
     const result = await renderSnapshotTool(c, { path: path.join(path.dirname(stlModel), "model.vtu") });
     expect(c.pipeline.isRenderAvailable).not.toHaveBeenCalled();
     expect(c.pipeline.renderSnapshot).not.toHaveBeenCalled();
     expect(result.supported).toBe(false);
-    expect(result.warnings[0]).toMatch(/mesh-format/i);
+    expect(result.warnings[0]).toMatch(/Could not read vtu's boundary surface/i);
   });
 
   // ── tessellationQuality (roadmap "Tessellation quality for render_snapshot") ──
@@ -2327,13 +2346,20 @@ describe("compare_models", () => {
     expect(result.tessellation).toBeUndefined();
   });
 
-  it("includeSnapshots:true warns (never fails) for a mesh-format side, with no render call for it", async () => {
-    const c = ctx();
+  it("includeSnapshots:true renders a mesh-format side with the software rasterizer too", async () => {
+    const c = ctx(fakePipeline({
+      renderMeshSoftware: vi.fn(async () => ({
+        triangleCount: 12,
+        images: [{ label: "ISO", mimeType: "image/png" as const, dataBase64: "AAAA" }],
+        warnings: [],
+      })),
+    }));
     const result = await compareModelsTool(c, { pathA: stpModel, pathB: stlModel, includeSnapshots: true });
-    expect(c.pipeline.renderSnapshot).toHaveBeenCalledTimes(1); // only the B-rep side
+    expect(c.pipeline.renderSnapshot).toHaveBeenCalledTimes(1); // the B-rep side only
+    expect(c.pipeline.renderMeshSoftware).toHaveBeenCalledTimes(1);
     expect(result.supported).toBe(true);
-    expect(result.images?.map((i) => i.label)).toEqual(["A-ISO-A", "A-ISO-B", "A-TOP", "A-FRONT"]);
-    expect(result.warnings.some((w) => /model B has no visual snapshot/i.test(w))).toBe(true);
+    expect(result.images?.map((i) => i.label)).toEqual(["A-ISO-A", "A-ISO-B", "A-TOP", "A-FRONT", "B-ISO"]);
+    expect(result.warnings.some((w) => /model B rendered by meshio\+\+'s software rasterizer/i.test(w))).toBe(true);
   });
 
   it("includeSnapshots:true degrades gracefully (no throw) when the renderer is unavailable, probed only once", async () => {
@@ -2349,14 +2375,21 @@ describe("compare_models", () => {
   });
 
   it("does not probe isRenderAvailable at all when includeSnapshots:true but both sides are mesh formats", async () => {
-    const c = ctx();
+    const c = ctx(fakePipeline({
+      renderMeshSoftware: vi.fn(async () => ({
+        triangleCount: 12,
+        images: [{ label: "ISO", mimeType: "image/png" as const, dataBase64: "AAAA" }],
+        warnings: [],
+      })),
+    }));
     const stlModel2 = path.join(dir, "model3.stl");
     await fs.writeFile(stlModel2, "solid z\nendsolid z\n", "utf8");
     const result = await compareModelsTool(c, { pathA: stlModel, pathB: stlModel2, includeSnapshots: true });
     expect(c.pipeline.isRenderAvailable).not.toHaveBeenCalled();
     expect(c.pipeline.renderSnapshot).not.toHaveBeenCalled();
-    expect(result.images).toEqual([]);
-    expect(result.warnings.filter((w) => /has no visual snapshot/i.test(w))).toHaveLength(2);
+    expect(c.pipeline.renderMeshSoftware).toHaveBeenCalledTimes(2);
+    expect(result.images?.map((i) => i.label)).toEqual(["A-ISO", "B-ISO"]);
+    expect(result.warnings.filter((w) => /software rasterizer/i.test(w))).toHaveLength(2);
   });
 });
 
@@ -2415,12 +2448,13 @@ describe("check_mesh_health", () => {
     expect(plain.pipeline.decodeGltfGeometry).not.toHaveBeenCalled();
   });
 
-  it("returns supported: false with a warning for a meshio-only format (.vtk)", async () => {
+  it("reads a meshio-only format (.vtk) from its meshio++ boundary surface", async () => {
     const c = ctx();
     const result = await checkMeshHealthTool(c, { path: vtkModel });
-    expect(c.pipeline.checkMeshHealth).not.toHaveBeenCalled();
-    expect(result.supported).toBe(false);
-    expect(result.warnings[0]).toMatch(/no host-side triangle-soup parser/i);
+    expect(c.pipeline.convertToStlBoundary).toHaveBeenCalledWith(expect.any(Uint8Array), "vtk", "model.vtk", []);
+    expect(c.pipeline.checkMeshHealth).toHaveBeenCalledWith(dir, expect.any(Uint8Array), "stl", undefined);
+    expect(result.supported).toBe(true);
+    expect(result.warnings.join(" ")).toMatch(/boundary surface \(surface-derived/);
   });
 
   it("never mutates or persists anything — no sidecar files are written", async () => {
@@ -2544,12 +2578,14 @@ describe("promote_mesh_to_brep", () => {
     expect(c.pipeline.promoteMeshToBrep).toHaveBeenLastCalledWith(dir, expect.any(Uint8Array), "gltf", "step", "mm", {});
   });
 
-  it("throws for a meshio-only format (.vtk, no host-side triangle-soup parser)", async () => {
+  it("promotes a meshio-only format (.vtk) from its meshio++ boundary surface", async () => {
     const c = ctx();
-    await expect(
-      promoteMeshToBrepTool(c, { path: vtkModel, outputPath: path.join(dir, "x.step") })
-    ).rejects.toThrow(/no host-side triangle-soup parser/i);
-    expect(c.pipeline.promoteMeshToBrep).not.toHaveBeenCalled();
+    const out = path.join(dir, "x.step");
+    const r = await promoteMeshToBrepTool(c, { path: vtkModel, outputPath: out });
+    expect(r.written).toBe(out);
+    expect(c.pipeline.convertToStlBoundary).toHaveBeenCalledWith(expect.any(Uint8Array), "vtk", "model.vtk", []);
+    expect(c.pipeline.promoteMeshToBrep).toHaveBeenLastCalledWith(dir, expect.any(Uint8Array), "stl", "step", "mm", undefined);
+    expect(r.warnings.join(" ")).toMatch(/boundary surface \(surface-derived/);
   });
 
   it("warns (but still promotes the raw file) when the mesh source has pending edits that can't be baked in", async () => {
@@ -2807,12 +2843,14 @@ describe("repair_mesh", () => {
     expect(c.pipeline.repairMesh).not.toHaveBeenCalled();
   });
 
-  it("throws for a meshio-only format (.vtk, no host-side triangle-soup parser)", async () => {
+  it("repairs a meshio-only format (.vtk) from its meshio++ boundary surface", async () => {
     const c = ctx();
-    await expect(
-      repairMeshTool(c, { path: vtkModel, outputPath: path.join(dir, "x.stl") })
-    ).rejects.toThrow(/no host-side triangle-soup parser/i);
-    expect(c.pipeline.repairMesh).not.toHaveBeenCalled();
+    const out = path.join(dir, "x.stl");
+    const r = await repairMeshTool(c, { path: vtkModel, outputPath: out });
+    expect(r.written).toBe(out);
+    expect(c.pipeline.convertToStlBoundary).toHaveBeenCalledWith(expect.any(Uint8Array), "vtk", "model.vtk", []);
+    expect(c.pipeline.repairMesh).toHaveBeenLastCalledWith(dir, expect.any(Uint8Array), "stl", undefined, DEFAULT_MESH_OPTIONS);
+    expect(r.warnings.join(" ")).toMatch(/boundary surface \(surface-derived/);
   });
 
   it("warns (but still repairs the raw file) when the mesh source has pending edits that can't be baked in", async () => {
@@ -3489,18 +3527,19 @@ describe("import_dxf", () => {
         "0", "LINE", "10", "0", "20", "0", "11", "10", "21", "0",
         "0", "CIRCLE", "10", "2", "20", "3", "40", "5",
         "0", "ARC", "10", "0", "20", "0", "40", "5", "50", "0", "51", "90",
+        "0", "ELLIPSE", "10", "0", "20", "0", "11", "4", "21", "0", "40", "0.5",
         "0", "LWPOLYLINE", "70", "1", "10", "0", "20", "0", "10", "10", "20", "0", "10", "10", "20", "10", "10", "0", "20", "10"
       )
     );
     const c = ctx();
     const result = await importDxfTool(c, { path: stpModel, dxfPath });
     expect(result.supported).toBe(true);
-    expect(result.entities).toBe(4);
-    expect(result.counts).toEqual({ lines: 1, polylines: 1, circles: 1, arcs: 1, splines: 0 });
+    expect(result.entities).toBe(5);
+    expect(result.counts).toEqual({ lines: 1, polylines: 1, circles: 1, arcs: 1, splines: 0, ellipses: 1 });
     expect(result.warnings).toEqual([]);
     const edits = await readEdits(stpModel);
-    expect(edits.ops.map((o) => o.op)).toEqual(["addLine", "addCircleProfile", "addArc", "addPolyline"]);
-    expect(edits.ops[3]).toMatchObject({ op: "addPolyline", closed: true });
+    expect(edits.ops.map((o) => o.op)).toEqual(["addLine", "addCircleProfile", "addArc", "addEllipseArc", "addPolyline"]);
+    expect(edits.ops[4]).toMatchObject({ op: "addPolyline", closed: true });
   });
   it("dryRun previews counts without writing; empty DXF warns and writes nothing", async () => {
     const dxfPath = path.join(dir, "one.dxf");
@@ -5301,10 +5340,15 @@ describe("solve_sketch", () => {
       path: stpModel, kind: "diameter", entity: { op: 2 }, value: 9, variable: "DIA", solve: false,
     });
     expect(dia).toMatchObject({ supported: true, applied: true });
+    const arcLen = await sketchDimensionTool(ctx(fakePipeline()), {
+      path: stpModel, kind: "arcLength", entity: { op: 0 }, value: 15, variable: "ARC", solve: false,
+    });
+    expect(arcLen).toMatchObject({ supported: true, applied: true });
     const side3 = JSON.parse(await fs.readFile(editsSidecarPath(stpModel), "utf8")) as { sketchConstraints: unknown[] };
     expect(side3.sketchConstraints).toEqual([
       { kind: "pointLineDistance", point: { op: 1, at: "position" }, line: { op: 0 }, value: 5, expr: "H" },
       { kind: "diameter", entity: { op: 2 }, value: 9, expr: "DIA" },
+      { kind: "arcLength", entity: { op: 0 }, value: 15, expr: "ARC" },
     ]);
   });
 
@@ -6305,15 +6349,18 @@ describe("check_printability", () => {
     await expect(checkPrintabilityTool(c, { path: stpModel, plate: { x: 0, y: 1, z: 1 } })).rejects.toThrow(/positive/);
   });
 
-  it("refuses remaining display-only (3MF) and meshio-only formats with supported:false, never touching the kernel", async () => {
+  it("reads 3MF and meshio-only sources from their meshio++ boundary surface", async () => {
     const c = ctx();
     const threeMf = await checkPrintabilityTool(c, { path: threeMfModel });
-    expect(threeMf.supported).toBe(false);
-    expect(threeMf.warnings.join(" ")).toMatch(/display-only/);
+    expect(threeMf.supported).toBe(true);
+    expect(threeMf.warnings.join(" ")).toMatch(/boundary surface \(surface-derived/);
     const vtk = await checkPrintabilityTool(c, { path: vtkModel });
-    expect(vtk.supported).toBe(false);
-    expect(vtk.warnings.join(" ")).toMatch(/meshio-only/);
-    expect(c.pipeline.checkPrintability).not.toHaveBeenCalled();
+    expect(vtk.supported).toBe(true);
+    expect(vtk.warnings.join(" ")).toMatch(/boundary surface \(surface-derived/);
+    expect(c.pipeline.convertToStlBoundary).toHaveBeenCalledWith(expect.any(Uint8Array), "3mf", "model.3mf", []);
+    expect(c.pipeline.convertToStlBoundary).toHaveBeenCalledWith(expect.any(Uint8Array), "vtk", "model.vtk", []);
+    expect(c.pipeline.checkPrintability).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(c.pipeline.checkPrintability).mock.calls[0][1]).toMatchObject({ kind: "stl" });
   });
 });
 
@@ -6330,15 +6377,16 @@ describe("check_draft", () => {
     expect(vi.mocked(c.pipeline.checkDraft).mock.lastCall![1]).toMatchObject({ kind: "stl" });
   });
 
-  it("refuses remaining display-only (3MF) and meshio-only formats with supported:false, never touching the kernel", async () => {
+  it("reads 3MF and meshio-only sources from their meshio++ boundary surface", async () => {
     const c = ctx();
     const threeMf = await checkDraftTool(c, { path: threeMfModel });
-    expect(threeMf.supported).toBe(false);
-    expect(threeMf.warnings.join(" ")).toMatch(/display-only/);
+    expect(threeMf.supported).toBe(true);
+    expect(threeMf.warnings.join(" ")).toMatch(/boundary surface \(surface-derived/);
     const vtk = await checkDraftTool(c, { path: vtkModel });
-    expect(vtk.supported).toBe(false);
-    expect(vtk.warnings.join(" ")).toMatch(/meshio-only/);
-    expect(c.pipeline.checkDraft).not.toHaveBeenCalled();
+    expect(vtk.supported).toBe(true);
+    expect(vtk.warnings.join(" ")).toMatch(/boundary surface \(surface-derived/);
+    expect(c.pipeline.checkDraft).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(c.pipeline.checkDraft).mock.calls[0][1]).toMatchObject({ kind: "stl" });
   });
 });
 
@@ -7898,11 +7946,13 @@ describe("export_drawing_sheet", () => {
     await expect(exportDrawingSheetTool(ctx(), { path: stpModel, outputPath: stpModel })).rejects.toThrow();
   });
 
-  it("rejects a meshio-only source before touching the pipeline", async () => {
+  it("draws a meshio-only source from its meshio++ boundary surface", async () => {
     const c = ctx();
     await fs.writeFile(vtkModel, "# vtk DataFile Version 2.0\n", "utf8");
-    await expect(exportDrawingSheetTool(c, { path: vtkModel, outputPath: path.join(dir, "v.svg") })).rejects.toThrow(/no host-side geometry/);
-    expect(c.pipeline.exportDrawingSheet).not.toHaveBeenCalled();
+    const r = await exportDrawingSheetTool(c, { path: vtkModel, outputPath: path.join(dir, "v.svg") });
+    expect(c.pipeline.convertToStlBoundary).toHaveBeenCalledWith(expect.any(Uint8Array), "vtk", "model.vtk", []);
+    expect(c.pipeline.exportDrawingSheet).toHaveBeenCalled();
+    expect(r.warnings.join(" ")).toMatch(/boundary surface \(surface-derived/);
   });
 
   it("forwards a layers filter to the pipeline and echoes the drawn layers", async () => {
@@ -8147,24 +8197,28 @@ describe("host three.js-loader mesh formats are host-readable (Collada/AMF/USD/V
   });
 });
 
-describe("3MF on the host (roadmap: triangles for display-only formats, 3MF scope): meshio++ boundary for meshing/compare/mass, display-only refusals elsewhere", () => {
-  // meshio++ 21.0 reads 3MF, so meshing/compare/mass convert it through the
-  // meshio STL boundary (surfaceDerived); health/promote/repair/drawings/
-  // printability/save still refuse it BY NAME before any parser sees it.
-  it("check_mesh_health returns supported:false", async () => {
+describe("3MF on the host (roadmap: triangles for display-only formats, 3MF scope): meshio++ boundary across host tools, save_model still refuses", () => {
+  // meshio++ 21.0 reads 3MF, so headless meshing/compare/mass/measure,
+  // drawings, printability/draft, mesh health/promote/repair and software
+  // snapshots convert it through the meshio STL boundary (surfaceDerived);
+  // save_model still refuses it by name.
+  it("check_mesh_health reads the boundary surface", async () => {
     const c = ctx();
     const r = await checkMeshHealthTool(c, { path: threeMfModel });
-    expect(r.supported).toBe(false);
-    expect(r.warnings.join(" ")).toMatch(/3mf has no host-side triangle-soup parser/i);
-    expect(c.pipeline.checkMeshHealth).not.toHaveBeenCalled();
+    expect(r.supported).toBe(true);
+    expect(c.pipeline.convertToStlBoundary).toHaveBeenCalledWith(expect.any(Uint8Array), "3mf", "model.3mf", []);
+    expect(c.pipeline.checkMeshHealth).toHaveBeenCalledWith(dir, expect.any(Uint8Array), "stl", undefined);
+    expect(r.warnings.join(" ")).toMatch(/boundary surface \(surface-derived/);
   });
 
-  it("promote_mesh_to_brep and repair_mesh throw", async () => {
+  it("promote_mesh_to_brep and repair_mesh read the boundary surface", async () => {
     const c = ctx();
-    await expect(promoteMeshToBrepTool(c, { path: threeMfModel, outputPath: path.join(dir, "x.step") })).rejects.toThrow(/3mf has no host-side triangle-soup parser/i);
-    await expect(repairMeshTool(c, { path: threeMfModel, outputPath: path.join(dir, "x.stl") })).rejects.toThrow(/3mf has no host-side triangle-soup parser/i);
-    expect(c.pipeline.promoteMeshToBrep).not.toHaveBeenCalled();
-    expect(c.pipeline.repairMesh).not.toHaveBeenCalled();
+    const promoted = await promoteMeshToBrepTool(c, { path: threeMfModel, outputPath: path.join(dir, "x.step") });
+    expect(promoted.written).toBe(path.join(dir, "x.step"));
+    expect(c.pipeline.promoteMeshToBrep).toHaveBeenLastCalledWith(dir, expect.any(Uint8Array), "stl", "step", "mm", undefined);
+    const repaired = await repairMeshTool(c, { path: threeMfModel, outputPath: path.join(dir, "x.stl") });
+    expect(repaired.written).toBe(path.join(dir, "x.stl"));
+    expect(c.pipeline.repairMesh).toHaveBeenLastCalledWith(dir, expect.any(Uint8Array), "stl", undefined, DEFAULT_MESH_OPTIONS);
   });
 
   it("compare_models reads it via the meshio boundary side", async () => {
@@ -8197,12 +8251,62 @@ describe("3MF on the host (roadmap: triangles for display-only formats, 3MF scop
     expect(r.warnings.join(" ")).not.toMatch(/3MF is display-only/);
   });
 
-  it("save_model and the drawing tools refuse it by name; headless meshing accepts it", async () => {
+  it("save_model refuses it by name; drawings and headless meshing accept its boundary", async () => {
     const c = ctx();
     await expect(saveModelTool(c, { path: threeMfModel })).rejects.toThrow(/3MF is display-only/);
-    await expect(exportSvgSilhouetteTool(c, { path: threeMfModel, outputPath: path.join(dir, "o.svg") })).rejects.toThrow(/display-only formats/);
+    const drawn = await exportSvgSilhouetteTool(c, { path: threeMfModel, outputPath: path.join(dir, "o.svg") });
+    expect(drawn.written).toBe(path.join(dir, "o.svg"));
+    expect(c.pipeline.convertToStlBoundary).toHaveBeenCalledWith(expect.any(Uint8Array), "3mf", "model.3mf", []);
     await generateMeshTool(c, { path: threeMfModel });
     expect(c.pipeline.generateMesh).toHaveBeenCalled();
+  });
+});
+
+describe("shrinkwrap_mesh", () => {
+  it("projects the source onto the target surface, forwards options and writes the result", async () => {
+    const out = path.join(dir, "wrapped.stl");
+    const surfaceEdit = vi.fn(async (_stl: Uint8Array, _spec: unknown, _ext?: string) => ({
+      kind: "shrinkwrap" as const,
+      facts: { numProjected: 8, numMissed: 0, numSkipped: 0, maxDisplacement: 0.25, quality: { watertight: true } },
+      warnings: [],
+      bytes: new Uint8Array([1, 2, 3]),
+    }));
+    const c = ctx(fakePipeline({ surfaceEdit }));
+    const r = await shrinkwrapMeshTool(c, {
+      path: stlModel,
+      targetPath: vtkModel,
+      offset: 0.1,
+      maxDistance: 2,
+      weights: "w",
+      targetRegion: "skin",
+      normalWeight: "area",
+      recordDistance: true,
+      recordClosestCell: true,
+      outputPath: out,
+    });
+    expect(r).toMatchObject({ supported: true, written: out, facts: { numProjected: 8 } });
+    const call = surfaceEdit.mock.calls[0];
+    expect(call[1]).toMatchObject({
+      kind: "shrinkwrap", offset: 0.1, maxDistance: 2, weights: "w", targetRegion: "skin",
+      normalWeight: "area", recordDistance: true, recordClosestCell: true,
+    });
+    expect((call[1] as { targetStl: Uint8Array }).targetStl).toBeInstanceOf(Uint8Array);
+    expect(call[2]).toBe("stl");
+    expect(Array.from(await fs.readFile(out))).toEqual([1, 2, 3]);
+  });
+  it("returns facts without outputPath and refuses a source as target or destination", async () => {
+    const surfaceEdit = vi.fn(async () => ({
+      kind: "shrinkwrap" as const,
+      facts: { numProjected: 8, numMissed: 0, numSkipped: 0, maxDisplacement: 0 },
+      warnings: [],
+    }));
+    const c = ctx(fakePipeline({ surfaceEdit }));
+    const r = await shrinkwrapMeshTool(c, { path: stlModel, targetPath: vtkModel });
+    expect(r).toMatchObject({ supported: true, facts: { numProjected: 8 } });
+    expect(r).not.toHaveProperty("written");
+    await expect(shrinkwrapMeshTool(c, { path: stlModel, targetPath: vtkModel, outputPath: stlModel })).rejects.toThrow(/source/i);
+    await expect(shrinkwrapMeshTool(c, { path: stlModel, targetPath: vtkModel, outputPath: vtkModel })).rejects.toThrow(/source/i);
+    await expect(shrinkwrapMeshTool(c, { path: stlModel, targetPath: vtkModel, maxDistance: -1 })).rejects.toThrow(/maxDistance/);
   });
 });
 

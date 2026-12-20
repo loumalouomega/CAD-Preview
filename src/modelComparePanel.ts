@@ -1,5 +1,5 @@
 import * as vscode from "vscode";
-import { routeFile, COMPARABLE_MESH_FORMATS, DISPLAY_ONLY_MESH_FORMATS, displayOnlyMeshMessage, type CadFormat, type MeshParseFormat } from "./fileRouter";
+import { routeFile, COMPARABLE_MESH_FORMATS, DISPLAY_ONLY_MESH_FORMATS, displayOnlyMeshMessage, ROUTED_EXTENSIONS, type CadFormat, type MeshParseFormat } from "./fileRouter";
 import { resolveExternalBuffers, type GltfExternalBuffers } from "./gltfParser";
 import { resolveEffectiveSource, ScadUnavailableError, type ScadConvertOptions } from "./scadService";
 import { readScadSettings } from "./scadSettings";
@@ -10,13 +10,36 @@ import type { ModelDiff, SolidSignature } from "./modelDiff";
 import type { BRepFormat } from "./massProperties";
 import { DEFAULT_VIEWS, type RenderImage } from "./renderService";
 import type { KernelClient } from "./kernelClient";
+import { isMeshioBoundaryRoute } from "./meshSourceInput";
+import { meshioCompanionCandidates } from "./meshioCompanions";
+import { meshioBoundarySideFromResult, type MeshioBoundarySide } from "./meshioBoundarySide";
+import type { MeshioCompanion } from "./meshioService";
 
 const COMPARE_FILTER = {
-  "STEP / IGES / BREP / CSG / SCAD / STL / OBJ / PLY / glTF / Collada / AMF / USD / VRML / FBX": [
-    "step", "stp", "iges", "igs", "brep", "csg", "scad", "stl", "obj", "ply", "gltf", "glb",
-    "dae", "amf", "usd", "usda", "usdc", "usdz", "wrl", "fbx",
-  ],
+  "STEP / IGES / BREP / CSG / SCAD / mesh / glTF / meshio++ / 3MF": Array.from(
+    new Set([
+      "step", "stp", "iges", "igs", "brep", "csg", "scad", "stl", "obj", "ply", "gltf", "glb",
+      "dae", "amf", "usd", "usda", "usdc", "usdz", "wrl", "fbx", "3mf",
+      ...ROUTED_EXTENSIONS,
+    ])
+  ),
 };
+
+async function resolveCompareCompanions(uri: vscode.Uri, basename: string, format: string, bytes: Uint8Array): Promise<MeshioCompanion[]> {
+  const primaryText = format === "xdmf" ? Buffer.from(bytes).toString("utf8") : undefined;
+  const candidates = meshioCompanionCandidates(basename, format, primaryText);
+  if (candidates.length === 0) return [];
+  const resolved = await Promise.all(
+    candidates.map(async (name): Promise<MeshioCompanion | undefined> => {
+      try {
+        return { name, bytes: await vscode.workspace.fs.readFile(vscode.Uri.joinPath(uri, "..", name)) };
+      } catch {
+        return undefined;
+      }
+    })
+  );
+  return resolved.filter((c): c is MeshioCompanion => c !== undefined);
+}
 
 async function pickCompareFile(title: string): Promise<vscode.Uri | undefined> {
   const uris = await vscode.window.showOpenDialog({
@@ -29,23 +52,27 @@ async function pickCompareFile(title: string): Promise<vscode.Uri | undefined> {
 
 /** Builds the `CompareSource` `compareModels()` needs for one side, plus any
  * warning about what it couldn't account for — `undefined` (with a warning)
- * when the file's format isn't compare-able at all (only the meshio-only
- * formats now: they never expose a triangle array to JS, so there is no
- * host-side geometry to independently derive centroids/volumes from without a
- * webview; STEP/IGES/BREP/CSG/SCAD/STL/OBJ/PLY/glTF/Collada/AMF/USD/VRML/FBX are all supported — SCAD
- * converts via the user-installed openscad binary first, and a missing
- * binary degrades to the same `{source: undefined}` shape with the install
- * hint as its warning). */
-async function resolveCompareSource(uri: vscode.Uri, decodeGltf: (bytes: Uint8Array, external: GltfExternalBuffers) => Promise<GltfExternalBuffers>, wasm?: ScadConvertOptions["wasm"]): Promise<{ source: CompareSource; warning?: string } | { source: undefined; warning: string }> {
+ * only for a format with no host-readable geometry at all. STEP/IGES/BREP/CSG/
+ * SCAD (edits baked), host-parseable mesh formats (raw bytes), and meshio++
+ * formats plus 3MF (their extracted boundary surface, reported surface-derived)
+ * are all supported; a missing openscad binary degrades to `{source: undefined}`
+ * with the install hint as its warning. */
+async function resolveCompareSource(
+  uri: vscode.Uri,
+  pipeline: KernelClient,
+  decodeGltf: (bytes: Uint8Array, external: GltfExternalBuffers) => Promise<GltfExternalBuffers>,
+  wasm?: ScadConvertOptions["wasm"]
+): Promise<{ source: CompareSource; warning?: string } | { source: undefined; warning: string }> {
   const route = routeFile(uri.fsPath);
   const name = vscode.workspace.asRelativePath(uri);
   const meshFormat = route?.strategy === "three" && COMPARABLE_MESH_FORMATS.has(route.format) ? (route.format as MeshParseFormat) : null;
-  if (!route || (route.strategy !== "occt" && !meshFormat)) {
+  const boundaryRoute = route ? isMeshioBoundaryRoute(route) : false;
+  if (!route || (route.strategy !== "occt" && !meshFormat && !boundaryRoute)) {
     return {
       source: undefined,
       warning: DISPLAY_ONLY_MESH_FORMATS.has(route?.format as CadFormat)
         ? `${name}: ${displayOnlyMeshMessage(route!.format, "Compare Models")}`
-        : `${name}: unsupported format for Compare Models (STEP/IGES/BREP/CSG/SCAD and host-parseable mesh formats only).`,
+        : `${name}: unsupported format for Compare Models (B-rep, host-parseable mesh, meshio++ formats and 3MF are supported).`,
     };
   }
   const rawBytes = await vscode.workspace.fs.readFile(uri);
@@ -74,6 +101,28 @@ async function resolveCompareSource(uri: vscode.Uri, decodeGltf: (bytes: Uint8Ar
       source: { kind: "brep", bytes, format: format as BRepFormat, ops: replayTail(parsed.ops, parsed.bakedThrough) },
       warning: warnings.length > 0 ? warnings.join(" ") : undefined,
     };
+  }
+  if (boundaryRoute) {
+    const bytes = rawBytes;
+    const { ops } = await readEdits(uri);
+    const basename = uri.path.slice(uri.path.lastIndexOf("/") + 1);
+    let side: MeshioBoundarySide;
+    try {
+      if (route.strategy === "meshio" && route.format === "openfoam") {
+        side = meshioBoundarySideFromResult({ stlBytes: await pipeline.convertFoamCaseToStlBoundary(uri.fsPath) });
+      } else {
+        const companions = route.strategy === "meshio" ? await resolveCompareCompanions(uri, basename, route.format, bytes) : [];
+        side = meshioBoundarySideFromResult(await pipeline.convertToStlBoundaryWithRegions(bytes, route.format, basename, companions));
+      }
+    } catch (err) {
+      return { source: undefined, warning: `${name}: could not extract a meshio++ boundary surface (${(err as Error).message}).` };
+    }
+    if (side.triangleCount === 0) return { source: undefined, warning: `${name}: the extracted boundary surface has no triangles to compare.` };
+    const warnings = [
+      `${name}: read host-side via meshio++ — compared from its ${side.triangleCount}-triangle extracted boundary surface (surface-derived; ${side.regionCount} cell region(s) correlated; boundary ${side.watertight ? "watertight" : "open"}), not the source's volume cells.`,
+    ];
+    if (ops.length > 0) warnings.push(`${name}: pending edits are NOT baked in — comparing the raw file only.`);
+    return { source: { kind: "stl", bytes: side.stlBytes }, warning: warnings.join(" ") };
   }
   const bytes = rawBytes;
   const { ops } = await readEdits(uri);
@@ -108,11 +157,9 @@ async function resolveCompareSource(uri: vscode.Uri, decodeGltf: (bytes: Uint8Ar
  * skipping straight to picking B), diffs them via `modelDiffHost.ts`'s
  * `compareModels()`, and renders the result in a standalone webview panel
  * mirroring `whatsNew.ts`'s precedent. STEP/IGES/BREP/CSG (edits baked in) and
- * STL/OBJ/PLY/glTF/Collada/AMF/USD/VRML/FBX (raw file bytes — the panel does not bake mesh edits
- * edits with) are supported, in any combination; meshio-only formats are
- * rejected with a clear message rather than crashing, matching this
- * feature's original B-rep-only graceful-skip convention (see AGENTS.md's
- * "Model comparison" section for why those remain out of reach headlessly).
+ * STL/OBJ/PLY/glTF/Collada/AMF/USD/VRML/FBX (raw file bytes — the panel does not bake mesh
+ * edits with) and meshio++-only/3MF sources (their extracted boundary surface,
+ * reported surface-derived) are supported in any combination.
  */
 export async function runCompareModelsCommand(
   context: vscode.ExtensionContext,
@@ -131,7 +178,10 @@ export async function runCompareModelsCommand(
     const uriB = await pickCompareFile(vscode.l10n.t("Select model B"));
     if (!uriB) return;
 
-    const [resolvedA, resolvedB] = await Promise.all([resolveCompareSource(uriA, decodeGltf, wasm), resolveCompareSource(uriB, decodeGltf, wasm)]);
+    const [resolvedA, resolvedB] = await Promise.all([
+      resolveCompareSource(uriA, pipeline, decodeGltf, wasm),
+      resolveCompareSource(uriB, pipeline, decodeGltf, wasm),
+    ]);
     if (!resolvedA.source || !resolvedB.source) {
       const message = [resolvedA.warning, resolvedB.warning].filter(Boolean).join(" ");
       void vscode.window.showErrorMessage(vscode.l10n.t("Compare Models: {0}", message));
@@ -157,17 +207,12 @@ export async function runCompareModelsCommand(
 
 /**
  * Visual diff (roadmap item, closed): renders each side's whole-model
- * snapshot via the same headless `render_snapshot` engine `mcpTools.ts`'s
- * `compare_models` tool uses (`renderService.ts`) — B-rep sources only, same
- * gate as that tool; mesh (STL/OBJ/PLY) sides degrade to a warning, never a
- * blocked comparison. Probes `isRenderAvailable()` ONCE (not per side) only
- * when at least one side actually needs it, then renders both B-rep sides in
- * parallel (`Promise.all` — each gets its own independent, disposable
- * Chromium instance, verified safe to run concurrently; see `renderService.
- * ts`'s doc comment). Never throws: a skipped/failed snapshot is reported as
- * a warning and must never block the numeric diff this feature already
- * produces (same "additive, not required" convention as every other
- * `supported: false` path in this codebase).
+ * snapshot — B-rep sides through the headless `render_snapshot` engine
+ * (`renderService.ts`, which probes `isRenderAvailable()` ONCE and runs both
+ * B-rep sides in parallel), mesh/meshio/3MF sides through meshio++'s
+ * deterministic software rasterizer (no Playwright needed). Never throws: a
+ * skipped/failed snapshot is reported as a warning and must never block the
+ * numeric diff this feature already produces.
  */
 async function renderCompareSnapshots(
   pipeline: KernelClient,
@@ -184,17 +229,24 @@ async function renderCompareSnapshots(
     if (!available) warnings.push(`Visual snapshots skipped — ${avail.reason ?? "renderer unavailable"}.`);
   }
   const renderOne = async (label: "A" | "B", source: CompareSource): Promise<RenderImage[]> => {
-    if (source.kind !== "brep") {
-      warnings.push(`Model ${label}: visual snapshot not available for ${source.kind.toUpperCase()} sources (render_snapshot is B-rep sources only).`);
+    if (source.kind === "brep") {
+      if (!available) return [];
+      const result = await pipeline.renderSnapshot(extensionPath, source.bytes, source.format, source.ops, { views: DEFAULT_VIEWS });
+      if (!result.supported || !result.images) {
+        warnings.push(`Model ${label}: visual snapshot failed — ${result.reason ?? "unknown error"}.`);
+        return [];
+      }
+      return result.images;
+    }
+    try {
+      const external = source.kind === "gltf" ? source.externalBuffers : undefined;
+      const result = await pipeline.renderMeshSoftware(source.bytes, source.kind, {}, external);
+      warnings.push(`Model ${label}: rendered by meshio++'s software rasterizer (mesh triangles, not the Playwright viewer render).`);
+      return result.images;
+    } catch (err) {
+      warnings.push(`Model ${label}: visual snapshot failed — ${(err as Error).message}.`);
       return [];
     }
-    if (!available) return [];
-    const result = await pipeline.renderSnapshot(extensionPath, source.bytes, source.format, source.ops, { views: DEFAULT_VIEWS });
-    if (!result.supported || !result.images) {
-      warnings.push(`Model ${label}: visual snapshot failed — ${result.reason ?? "unknown error"}.`);
-      return [];
-    }
-    return result.images;
   };
   const [imagesA, imagesB] = await Promise.all([renderOne("A", sourceA), renderOne("B", sourceB)]);
   return { imagesA, imagesB, warnings };

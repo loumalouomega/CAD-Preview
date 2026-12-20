@@ -1499,6 +1499,72 @@ test("mesh ops: the meshio++ 18.1 operations show their own rows and post valida
   spec = await lastOp();
   assert(spec.op === "denoiseSurface" && spec.method === "bilateral" && spec.vertexIterations === 2 && spec.fixBoundary === true && spec.guardFoldover === true, `denoiseSurface posts method, iterations and guards (got ${JSON.stringify(spec)})`);
   await settle();
+
+  // meshio++ surface repair / field smoothing / skeleton / FFD + RBF rows.
+  await pick("repair");
+  labels = await visibleLabels();
+  assert(labels.includes("Fix winding") && labels.includes("Hole fill style") && !labels.includes("Vertex iterations"), `repair shows its own rows (got ${JSON.stringify(labels)})`);
+  const beforeRepair = await requests();
+  await page.click("#meshing-ops-run");
+  await page.waitForFunction((n) => (window.__sent ?? []).filter((m) => m.type === "meshioOpsRequest").length > n, beforeRepair);
+  spec = await lastOp();
+  assert(spec.op === "repair" && !("fixOrientation" in spec), `repair posts its op with upstream defaults (got ${JSON.stringify(spec)})`);
+  await settle();
+
+  await pick("smoothField");
+  labels = await visibleLabels();
+  assert(labels.includes("Array(s)") && labels.includes("Smooth iterations") && !labels.includes("Fix winding"), `smoothField shows its own rows (got ${JSON.stringify(labels)})`);
+  const beforeSmooth = await requests();
+  await setField("Array(s)", "");
+  await page.click("#meshing-ops-run");
+  await sleep(150);
+  assert((await requests()) === beforeSmooth && /point-data array/.test(await status()), `smoothField without an array is refused in the panel (status ${JSON.stringify(await status())})`);
+  await setField("Array(s)", "temp");
+  await setField("Smooth iterations", "3");
+  await page.click("#meshing-ops-run");
+  await page.waitForFunction((n) => (window.__sent ?? []).filter((m) => m.type === "meshioOpsRequest").length > n, beforeSmooth);
+  spec = await lastOp();
+  assert(spec.op === "smoothField" && spec.array === "temp" && spec.maxIterations === 3, `smoothField posts its array and iteration cap (got ${JSON.stringify(spec)})`);
+  await settle();
+
+  await pick("extractSkeleton");
+  labels = await visibleLabels();
+  assert(labels.includes("Skeleton iterations") && !labels.includes("Array(s)"), `extractSkeleton shows its own rows (got ${JSON.stringify(labels)})`);
+  const beforeSkeleton = await requests();
+  await page.click("#meshing-ops-run");
+  await page.waitForFunction((n) => (window.__sent ?? []).filter((m) => m.type === "meshioOpsRequest").length > n, beforeSkeleton);
+  spec = await lastOp();
+  assert(spec.op === "extractSkeleton", `extractSkeleton posts its op (got ${JSON.stringify(spec)})`);
+  await settle();
+
+  await pick("deformFfd");
+  labels = await visibleLabels();
+  assert(labels.includes("FFD grid") && labels.includes("Displacements") && !labels.includes("Skeleton iterations"), `deformFfd shows its own rows (got ${JSON.stringify(labels)})`);
+  const beforeFfd = await requests();
+  await page.click("#meshing-ops-run");
+  await sleep(150);
+  assert((await requests()) === beforeFfd && /Displacements/.test(await status()), "deformFfd without displacements is refused in the panel");
+  await setField("Displacements", "0,0,0.1");
+  await page.click("#meshing-ops-run");
+  await page.waitForFunction((n) => (window.__sent ?? []).filter((m) => m.type === "meshioOpsRequest").length > n, beforeFfd);
+  spec = await lastOp();
+  assert(spec.op === "deformFfd" && JSON.stringify(spec.gridDims) === "[2,2,2]" && JSON.stringify(spec.displacements) === "[0,0,0.1]", `deformFfd posts gridDims and displacements (got ${JSON.stringify(spec)})`);
+  await settle();
+
+  await pick("deformRbf");
+  labels = await visibleLabels();
+  assert(labels.includes("RBF control points") && labels.includes("Displacements") && !labels.includes("FFD grid"), `deformRbf shows its own rows (got ${JSON.stringify(labels)})`);
+  const beforeRbf = await requests();
+  await page.click("#meshing-ops-run");
+  await sleep(150);
+  assert((await requests()) === beforeRbf && /control points/.test(await status()), "deformRbf without control points is refused in the panel");
+  await setField("RBF control points", "0,0,0");
+  await setField("Displacements", "0,0,0.1");
+  await page.click("#meshing-ops-run");
+  await page.waitForFunction((n) => (window.__sent ?? []).filter((m) => m.type === "meshioOpsRequest").length > n, beforeRbf);
+  spec = await lastOp();
+  assert(spec.op === "deformRbf" && JSON.stringify(spec.controlPoints) === "[0,0,0]" && JSON.stringify(spec.displacements) === "[0,0,0.1]", `deformRbf posts control points and displacements (got ${JSON.stringify(spec)})`);
+  await settle();
 });
 
 /**

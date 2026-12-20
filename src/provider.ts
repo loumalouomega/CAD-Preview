@@ -111,7 +111,7 @@ import { isExternalAppend, parseEditsJson, replayTail } from "./editsSidecar";
 import { parseMeshJson } from "./meshOptionsSidecar";
 import { DISPLAY_UNITS, displayUnitFromUnitName, unitScaleFactor, type DisplayUnit } from "./lengthUnits";
 import { scaleStlBytes } from "./stlParser";
-import { isMeshSourceRoute, resolveMeshSourceInput } from "./meshSourceInput";
+import { isMeshSourceRoute, isMeshioBoundaryRoute, resolveMeshSourceInput } from "./meshSourceInput";
 import { runMeshSweep, validateSweepSizes, sweepOutputName, SWEEP_NOTE } from "./meshSweep";
 import { getNonce } from "./nonce";
 import { showLatestWhatsNew } from "./whatsNew";
@@ -6219,6 +6219,57 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
   }
 
   /**
+   * Builds the `CompareSource` a drawing export needs for any supported route:
+   * B-rep (edits replayed), native mesh (raw bytes), or meshio++/3MF (their
+   * extracted boundary surface, with pending mesh edits baked). Warnings from
+   * source resolution are posted on the status line.
+   */
+  private async resolveDrawingCompareSource(
+    uri: vscode.Uri,
+    route: FileRoute,
+    ops: EditOp[],
+    bakedThrough: number,
+    post: (msg: HostToWebview) => void
+  ): Promise<CompareSource> {
+    if (route.strategy === "occt") {
+      const scadWarnings: string[] = [];
+      const src = await this.readOcctSource(uri, route.format, scadWarnings);
+      for (const w of scadWarnings) post({ type: "status", text: w });
+      return { kind: "brep", bytes: src.bytes, format: src.format as Extract<CadFormat, "step" | "iges" | "brep" | "csg">, ops: replayTail(ops, bakedThrough) };
+    }
+    if (isMeshioBoundaryRoute(route)) {
+      const pipeline = this.docPipeline(uri);
+      const basename = uri.path.slice(uri.path.lastIndexOf("/") + 1);
+      const warnings: string[] = [];
+      const input = await resolveMeshSourceInput(
+        route,
+        uri.fsPath,
+        replayTail(ops, bakedThrough),
+        {
+          readBytes: async () => vscode.workspace.fs.readFile(uri),
+          resolveGltfBuffers: (bytes) => resolveGltfBuffersFor(uri, route.format, bytes, this.decodeGltf),
+          resolveMeshioCompanions: (bytes) => resolveMeshioCompanionsFor(uri, basename, route.format, bytes),
+          convertToStlBoundary: (bytes, format, name, companions) => pipeline.convertToStlBoundary(bytes, format, name, companions),
+          convertFoamCaseToStlBoundary: (markerPath) => pipeline.convertFoamCaseToStlBoundary(markerPath),
+          bakeEdits: (bytes, format, tail, external) => pipeline.bakeMeshEdits(bytes, format, tail, "stl", external),
+        },
+        warnings
+      );
+      warnings.push(`${route.format} source drawn from its meshio++ boundary surface (surface-derived; pending mesh edits baked).`);
+      for (const w of warnings) post({ type: "status", text: w });
+      if (input.kind !== "stl") throw new Error("No drawing geometry available for this source.");
+      return { kind: "stl", bytes: input.stlBytes };
+    }
+    const scadWarnings: string[] = [];
+    const src = await this.readOcctSource(uri, route.format, scadWarnings);
+    for (const w of scadWarnings) post({ type: "status", text: w });
+    const bytes = src.bytes;
+    return route.format === "gltf"
+      ? { kind: "gltf", bytes, externalBuffers: await resolveGltfBuffersFor(uri, route.format, bytes, this.decodeGltf) }
+      : { kind: route.format as MeshParseFormat, bytes };
+  }
+
+  /**
    * "SVG silhouette export" (roadmap item, closed) — File ▸ Export Silhouette
    * SVG… and the `cad-preview.exportSvg` command.
    *
@@ -6255,14 +6306,14 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
     /** Tier 0: leading baked-op count — the brep `CompareSource` replays the tail. */
     bakedThrough = 0
   ): Promise<void> {
-    if (route.strategy !== "occt" && !COMPARABLE_MESH_FORMATS.has(route.format)) {
+    if (route.strategy !== "occt" && !COMPARABLE_MESH_FORMATS.has(route.format) && !isMeshioBoundaryRoute(route)) {
       const label = format.toUpperCase();
       post({
         type: "error",
         message:
           route.strategy === "three"
             ? displayOnlyMeshMessage(route.format, `a ${label} silhouette export`)
-            : `Silhouette ${label} export requires a STEP/IGES/BREP/CSG/SCAD or host-parseable mesh source.`,
+            : `Silhouette ${label} export requires a STEP/IGES/BREP/CSG/SCAD, host-parseable mesh, meshio++ or 3MF source.`,
       });
       return;
     }
@@ -6307,16 +6358,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
       ext,
       filterLabel,
       async () => {
-        const scadWarnings: string[] = [];
-        const src = await this.readOcctSource(uri, route.format, scadWarnings);
-        for (const w of scadWarnings) post({ type: "status", text: w });
-        const bytes = src.bytes;
-        const source: CompareSource =
-          route.strategy === "occt"
-            ? { kind: "brep", bytes, format: src.format as Extract<CadFormat, "step" | "iges" | "brep" | "csg">, ops: replayTail(ops, bakedThrough) }
-            : route.format === "gltf"
-              ? { kind: "gltf", bytes, externalBuffers: await resolveGltfBuffersFor(uri, route.format, bytes, this.decodeGltf) }
-              : { kind: route.format as MeshParseFormat, bytes };
+        const source = await this.resolveDrawingCompareSource(uri, route, ops, bakedThrough, post);
         const result = await this.docPipeline(uri).exportSvgSilhouette(this.context.extensionPath, source, {
           direction: picked.direction,
           up: picked.up,
@@ -6354,13 +6396,13 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
     layers: Layer[],
     bakedThrough: number
   ): Promise<void> {
-    if (route.strategy !== "occt" && !COMPARABLE_MESH_FORMATS.has(route.format)) {
+    if (route.strategy !== "occt" && !COMPARABLE_MESH_FORMATS.has(route.format) && !isMeshioBoundaryRoute(route)) {
       post({
         type: "error",
         message:
           route.strategy === "three"
             ? displayOnlyMeshMessage(route.format, "a drawing sheet export")
-            : "Drawing sheet export requires a STEP/IGES/BREP/CSG/SCAD or host-parseable mesh source.",
+            : "Drawing sheet export requires a STEP/IGES/BREP/CSG/SCAD, host-parseable mesh, meshio++ or 3MF source.",
       });
       return;
     }
@@ -6423,16 +6465,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
       format,
       format === "dxf" ? "DXF Drawing" : "SVG Drawing",
       async () => {
-        const scadWarnings: string[] = [];
-        const src = await this.readOcctSource(uri, route.format, scadWarnings);
-        for (const w of scadWarnings) post({ type: "status", text: w });
-        const bytes = src.bytes;
-        const source: CompareSource =
-          route.strategy === "occt"
-            ? { kind: "brep", bytes, format: src.format as Extract<CadFormat, "step" | "iges" | "brep" | "csg">, ops: replayTail(ops, bakedThrough) }
-            : route.format === "gltf"
-              ? { kind: "gltf", bytes, externalBuffers: await resolveGltfBuffersFor(uri, route.format, bytes, this.decodeGltf) }
-              : { kind: route.format as MeshParseFormat, bytes };
+        const source = await this.resolveDrawingCompareSource(uri, route, ops, bakedThrough, post);
         const result = await this.docPipeline(uri).exportDrawingSheet(this.context.extensionPath, source, {
           views: settings.views.map((view) => {
             const cut = settings.viewSections.find((s) => s.view === view.name);

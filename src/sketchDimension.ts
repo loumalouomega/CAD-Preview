@@ -13,13 +13,13 @@ import { evaluateVariables, type ParamVariable } from "./editVariables";
 import { isValidVariableName } from "./paramExpr";
 import type { SketchConstraint, SketchLineRef, SketchPointRef } from "./sketchConstraints";
 
-export type SketchDimensionKind = "distance" | "distanceX" | "distanceY" | "radius" | "diameter" | "pointLineDistance" | "angle";
+export type SketchDimensionKind = "distance" | "distanceX" | "distanceY" | "radius" | "diameter" | "arcLength" | "pointLineDistance" | "angle";
 
 export interface SketchDimensionRequest {
   kind: SketchDimensionKind;
   a?: SketchPointRef;
   b?: SketchPointRef;
-  /** Radius target (`addArc` / `addCircleProfile` op index). */
+  /** Radius/diameter (`addArc` / `addCircleProfile`) or arcLength (`addArc`) target. */
   entity?: { op: number };
   /** Point-to-line distance target line (`addLine` op index). */
   line?: { op: number };
@@ -130,6 +130,11 @@ export function prepareSketchDimension(
       if (!validRef(request.entity)) return { ok: false, reason: "diameter needs entity {op}" };
       if (!(numericValue > 0)) return { ok: false, reason: "diameter must be positive" };
       constraint = { kind: "diameter", entity: { op: request.entity.op }, value: numericValue, expr: variableName };
+      break;
+    case "arcLength":
+      if (!validRef(request.entity)) return { ok: false, reason: "arcLength needs entity {op}" };
+      if (!(numericValue > 0)) return { ok: false, reason: "arcLength must be positive" };
+      constraint = { kind: "arcLength", entity: { op: request.entity.op }, value: numericValue, expr: variableName };
       break;
     case "pointLineDistance":
       if (!validPoint(request.a) || !validRef(request.line)) return { ok: false, reason: "pointLineDistance needs point ref a and line {op}" };

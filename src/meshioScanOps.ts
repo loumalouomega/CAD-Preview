@@ -18,7 +18,8 @@ export interface ScanOpOutcome {
 /** Ops this module runs; `meshioService.runMeshioOps` delegates these and keeps its own switch for the rest. */
 export const SCAN_OP_IDS: ReadonlySet<string> = new Set([
   "flipNormals", "removeIslands", "offsetSurface", "thicken", "hollow", "clip", "autoAlign", "silhouette", "thickness", "colorize", "exaggerate",
-  "filterPoints", "subsamplePoints", "denoiseSurface",
+  "filterPoints", "subsamplePoints", "denoiseSurface", "repair",
+  "smoothField", "extractSkeleton", "deformFfd", "deformRbf",
 ]);
 
 function pick(spec: MeshioOpSpec, keys: readonly (keyof MeshioOpSpec)[]): Record<string, unknown> {
@@ -139,6 +140,67 @@ export function applyScanOp(m: any, mesh: any, spec: MeshioOpSpec): ScanOpOutcom
         mesh: r.mesh,
         detail: `${spec.method ?? "bilateral"}: moved ${r.numNodesMoved} node(s), max displacement ${sig(r.maxDisplacement)}, ${r.numSkippedFoldover} skipped by the fold-over guard, sigmaSpatial ${sig(r.sigmaSpatialUsed)}`,
         warnings: strings(r.warnings),
+      };
+    }
+    case "repair": {
+      const r = m.repair(
+        mesh,
+        spec.fixOrientation,
+        spec.orientOutward,
+        spec.fillHoles,
+        spec.splitNonManifold,
+        spec.maxHoleEdges,
+        spec.weldTolerance,
+        spec.recordProvenance,
+        spec.fillStyle
+      );
+      const after = r.qualityAfter ?? {};
+      const warnings: string[] = [];
+      if (Number(after.nonManifoldEdges ?? 0) > 0) warnings.push(`repair left ${Number(after.nonManifoldEdges)} non-manifold edge(s) (reported, not split)`);
+      if (!after.watertight) warnings.push(`surface is still not watertight after repair (${Number(after.boundaryEdges ?? 0)} boundary edge(s))`);
+      return {
+        mesh: r.mesh,
+        detail: `${r.numComponents} component(s), ${r.numFlipped} flipped, ${r.numVerticesSplit} vertex split, welded ${r.pointsWelded}, holes ${r.numHolesFilled}/${r.numHolesDetected} filled (+${r.numFacesAdded} faces, +${r.numPointsAdded} points), watertight ${after.watertight ? "yes" : "no"}`,
+        warnings,
+      };
+    }
+    case "smoothField": {
+      if (!spec.array) throw new Error("smoothField needs a point-data array name");
+      const r = m.smoothField(mesh, pick(spec, ["array", "output", "length", "tolerance", "maxIterations"]));
+      return {
+        mesh: r.mesh,
+        detail: `smoothed "${spec.array}"${spec.output ? ` into "${spec.output}"` : ""}: ${r.iterations} iteration(s), ${r.numDegenerate} degenerate value(s), converged ${r.converged ? "yes" : "no"}`,
+        warnings: [],
+      };
+    }
+    case "extractSkeleton": {
+      const r = m.extractSkeleton(mesh, pick(spec, ["maxIterations", "contractionWeight", "attractionWeight", "volumeTolerance", "mergeTolerance", "recenter"]));
+      return {
+        mesh: r.mesh,
+        detail: `skeleton with ${r.numNodes} node(s), ${r.numSegments} segment(s), ${r.numBranches} branch(es); ${r.contractionIterations} contraction iteration(s), volume ratio ${sig(r.volumeRatio, 4)}`,
+        warnings: [],
+      };
+    }
+    case "deformFfd": {
+      if (!spec.gridDims || !spec.displacements) throw new Error("deformFfd needs gridDims [nx,ny,nz] and a displacement list");
+      const r = m.deformFfd(mesh, pick(spec, ["gridDims", "degrees", "displacements", "region"]));
+      const warnings: string[] = [];
+      if (Number(r.numInverted) > 0) warnings.push(`FFD inverted ${Number(r.numInverted)} cell(s)`);
+      return {
+        mesh: r.mesh,
+        detail: `FFD grid ${spec.gridDims.join("×")}; max displacement ${sig(r.maxDisplacement)}, inverted cells ${r.numInverted}`,
+        warnings,
+      };
+    }
+    case "deformRbf": {
+      if (!spec.controlPoints || !spec.displacements) throw new Error("deformRbf needs controlPoints and displacements (flat xyz lists)");
+      const r = m.deformRbf(mesh, pick(spec, ["controlPoints", "displacements", "kernel", "polynomial", "radius", "regularization", "region"]));
+      const warnings: string[] = [];
+      if (Number(r.numInverted) > 0) warnings.push(`RBF deformation inverted ${Number(r.numInverted)} cell(s)`);
+      return {
+        mesh: r.mesh,
+        detail: `RBF over ${spec.controlPoints.length / 3} control point(s)${spec.kernel ? ` (${spec.kernel})` : ""}; max displacement ${sig(r.maxDisplacement)}, inverted cells ${r.numInverted}`,
+        warnings,
       };
     }
     default:

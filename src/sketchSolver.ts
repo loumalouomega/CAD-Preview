@@ -593,7 +593,7 @@ export async function solveSketch(input: {
   // Pass 1 — collect every referenced point/line/curve (and `fixed` marks)
   // BEFORE pushing primitives: constraint building must not discover new points.
   interface Resolved {
-    a?: string; b?: string; line?: number; lineB?: number; value?: number;
+    a?: string; b?: string; about?: string; line?: number; lineB?: number; value?: number;
     curve?: ResolvedCurve; curveA?: ResolvedCurve; curveB?: ResolvedCurve;
   }
   const resolved: Resolved[] = prepared.map((c, i): Resolved => {
@@ -662,7 +662,22 @@ export async function solveSketch(input: {
         const l = lineEntryFor(c.line, i);
         return { a, b, line: l ? c.line.op : undefined };
       }
+      case "pointSymmetric": {
+        const a = pointKeyFor(c.a, i) ?? undefined;
+        const b = pointKeyFor(c.b, i) ?? undefined;
+        const about = pointKeyFor(c.about, i) ?? undefined;
+        return { a, b, about };
+      }
+      case "pointOnPerpBisector": {
+        const a = pointKeyFor(c.point, i) ?? undefined;
+        const l = lineEntryFor(c.line, i);
+        return { a, line: l ? c.line.op : undefined };
+      }
       case "diameter": {
+        const curve = resolveCurve(c.entity, i) ?? undefined;
+        return { curve, value: c.value };
+      }
+      case "arcLength": {
         const curve = resolveCurve(c.entity, i) ?? undefined;
         return { curve, value: c.value };
       }
@@ -929,6 +944,16 @@ export async function solveSketch(input: {
         break;
       case "symmetric":
         if (r.a && r.b && r.line !== undefined) prim = { id, type: "p2p_symmetric_ppl", p1_id: pid(r.a), p2_id: pid(r.b), l_id: `l${r.line}` };
+        break;
+      case "pointSymmetric":
+        if (r.a && r.b && r.about !== undefined) prim = { id, type: "p2p_symmetric_ppp", p1_id: pid(r.a), p2_id: pid(r.b), p_id: pid(r.about) };
+        break;
+      case "pointOnPerpBisector":
+        if (r.a && r.line !== undefined) prim = { id, type: "point_on_perp_bisector_pl", p_id: pid(r.a), l_id: `l${r.line}` };
+        break;
+      case "arcLength":
+        if (r.curve?.kind === "arc") prim = { id, type: "arc_length", a_id: `a${r.curve.op}`, dist: r.value };
+        else if (r.curve) skip(i, `arcLength needs an addArc, got ${r.curve.kind} (op${r.curve.op})`);
         break;
       case "diameter":
         if (r.curve?.kind === "circle") prim = { id, type: "circle_diameter", c_id: `c${r.curve.op}`, diameter: r.value };

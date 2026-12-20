@@ -57,6 +57,12 @@ export type SketchConstraint =
   | { kind: "symmetric"; a: SketchPointRef; b: SketchPointRef; line: SketchLineRef }
   /** Diameter driving constraint for a circle profile or arc (PlaneGCS circle_diameter / arc_diameter). */
   | { kind: "diameter"; entity: SketchCurveRef; value: number; expr?: string }
+  /** Two points symmetric about a centre point (PlaneGCS p2p_symmetric_ppp). */
+  | { kind: "pointSymmetric"; a: SketchPointRef; b: SketchPointRef; about: SketchPointRef }
+  /** A point lies on the perpendicular bisector of a line (PlaneGCS point_on_perp_bisector_pl). */
+  | { kind: "pointOnPerpBisector"; point: SketchPointRef; line: SketchLineRef }
+  /** Driving arc length for an addArc (PlaneGCS arc_length); value is in sketch length units. */
+  | { kind: "arcLength"; entity: SketchCurveRef; value: number; expr?: string }
   | { kind: "fixed"; at: SketchPointRef };
 
 /** Hard cap per document (each becomes a solver primitive set). */
@@ -193,6 +199,25 @@ export function validateSketchConstraints(raw: unknown): SketchConstraint[] | un
         if (entity && isFiniteNum(e.value) && e.value > 0) out.push({ kind: "diameter", entity, value: e.value, ...(expr ? { expr } : {}) });
         break;
       }
+      case "pointSymmetric": {
+        const sa = pointRef(e.a);
+        const sb = pointRef(e.b);
+        const about = pointRef(e.about);
+        if (sa && sb && about) out.push({ kind: "pointSymmetric", a: sa, b: sb, about });
+        break;
+      }
+      case "pointOnPerpBisector": {
+        const at = pointRef(e.point);
+        const l = lineRef(e.line);
+        if (at && l) out.push({ kind: "pointOnPerpBisector", point: at, line: l });
+        break;
+      }
+      case "arcLength": {
+        const entity = curveRef(e.entity);
+        const expr = typeof e.expr === "string" && e.expr.trim() !== "" ? e.expr.trim().slice(0, 256) : undefined;
+        if (entity && isFiniteNum(e.value) && e.value > 0) out.push({ kind: "arcLength", entity, value: e.value, ...(expr ? { expr } : {}) });
+        break;
+      }
       case "fixed": {
         const at = pointRef(e.at);
         if (at) out.push({ kind: "fixed", at });
@@ -231,6 +256,9 @@ export function describeSketchConstraint(c: SketchConstraint): string {
     case "pointLineDistance": return `dist ${P(c.point)}–${L(c.line)} = ${c.expr ? `${c.expr} (${c.value})` : c.value}`;
     case "symmetric": return `symmetric ${P(c.a)} = ${P(c.b)} about ${L(c.line)}`;
     case "diameter": return `diameter ${L(c.entity)} = ${c.expr ? `${c.expr} (${c.value})` : c.value}`;
+    case "pointSymmetric": return `symmetric ${P(c.a)} = ${P(c.b)} about point ${P(c.about)}`;
+    case "pointOnPerpBisector": return `point ${P(c.point)} on perpendicular bisector of ${L(c.line)}`;
+    case "arcLength": return `arc length ${L(c.entity)} = ${c.expr ? `${c.expr} (${c.value})` : c.value}`;
     case "fixed": return `fixed ${P(c.at)}`;
   }
 }

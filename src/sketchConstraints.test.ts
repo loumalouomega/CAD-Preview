@@ -24,10 +24,13 @@ describe("validateSketchConstraints", () => {
       { kind: "pointLineDistance", point: { op: 1, at: "position" }, line: { op: 0 }, value: 4 },
       { kind: "symmetric", a: { op: 2, at: "position" }, b: { op: 6, at: "position" }, line: { op: 0 } },
       { kind: "diameter", entity: { op: 7 }, value: 12, expr: "D1" },
+      { kind: "pointSymmetric", a: { op: 2, at: "position" }, b: { op: 6, at: "position" }, about: { op: 1, at: "position" } },
+      { kind: "pointOnPerpBisector", point: { op: 1, at: "position" }, line: { op: 0 } },
+      { kind: "arcLength", entity: { op: 8 }, value: 10, expr: "L" },
       { kind: "fixed", at: { op: 0, at: "position" } },
     ];
     const out = validateSketchConstraints(raw)!;
-    expect(out).toHaveLength(21);
+    expect(out).toHaveLength(24);
     expect(out[0]).toEqual({ kind: "coincident", a: { op: 0, at: "end" }, b: { op: 1, at: "start" } });
     expect(out[7]).toEqual({ kind: "distance", a: { op: 0, at: "start" }, b: { op: 1, at: "start" }, value: 3.5 });
   });
@@ -76,6 +79,9 @@ describe("describeSketchConstraint", () => {
     expect(describeSketchConstraint({ kind: "pointLineDistance", point: { op: 1, at: "position" }, line: { op: 0 }, value: 4 })).toBe("dist op1.position–op0 = 4");
     expect(describeSketchConstraint({ kind: "symmetric", a: { op: 2, at: "position" }, b: { op: 6, at: "position" }, line: { op: 0 } })).toBe("symmetric op2.position = op6.position about op0");
     expect(describeSketchConstraint({ kind: "diameter", entity: { op: 7 }, value: 12, expr: "D1" })).toBe("diameter op7 = D1 (12)");
+    expect(describeSketchConstraint({ kind: "pointSymmetric", a: { op: 2, at: "position" }, b: { op: 6, at: "position" }, about: { op: 1, at: "position" } })).toBe("symmetric op2.position = op6.position about point op1.position");
+    expect(describeSketchConstraint({ kind: "pointOnPerpBisector", point: { op: 1, at: "position" }, line: { op: 0 } })).toBe("point op1.position on perpendicular bisector of op0");
+    expect(describeSketchConstraint({ kind: "arcLength", entity: { op: 8 }, value: 10, expr: "L" })).toBe("arc length op8 = L (10)");
   });
 
   it("validates pointOnEllipse, focus slots and dimension exprs; describes expression-bound dims", () => {
@@ -101,6 +107,9 @@ describe("describeSketchConstraint", () => {
       { kind: "pointLineDistance", point: { op: 0, at: "position" }, line: { op: 1 }, value: "4" },
       { kind: "symmetric", a: { op: 0, at: "position" }, b: { op: 1, at: "position" }, line: { op: -1 } },
       { kind: "diameter", entity: { op: 0 }, value: 0 },
+      { kind: "pointSymmetric", a: { op: 0, at: "position" }, b: { op: 1, at: "position" }, about: { op: 2, at: "middle" } },
+      { kind: "pointOnPerpBisector", point: { op: 0, at: "middle" }, line: { op: 1 } },
+      { kind: "arcLength", entity: { op: 0 }, value: 0 },
       { kind: "parallel", a: { op: 0 }, b: { op: 1 } },
     ]);
     expect(out).toEqual([{ kind: "parallel", a: { op: 0 }, b: { op: 1 } }]);

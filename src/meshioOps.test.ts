@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 import { MESHIO_OP_IDS, MESHIO_OP_LABELS, validateMeshioOpSpec } from "./meshioOps";
 
 describe("meshioOps", () => {
-  it("covers the thirty-eight transform_mesh operations", () => {
+  it("covers the forty-three transform_mesh operations", () => {
     expect([...MESHIO_OP_IDS].sort()).toEqual(
-      ["adapt", "adaptVolume", "agglomerate", "clean", "convertCells", "convertCoordinates", "convexHull", "decimate", "delaunay2d", "discretizeLevelset", "estimateNormals", "geodesicDistance", "laplacianEigenmodes", "morph", "optimizeVolume", "parameterize", "polyToTet", "prepareMetric", "reconstructSurface", "refine", "smooth", "subdivide", "tetToPoly", "untangle", "flipNormals", "removeIslands", "offsetSurface", "thicken", "hollow", "clip", "autoAlign", "silhouette", "thickness", "colorize", "exaggerate", "filterPoints", "subsamplePoints", "denoiseSurface"].sort()
+      ["adapt", "adaptVolume", "agglomerate", "clean", "convertCells", "convertCoordinates", "convexHull", "decimate", "delaunay2d", "discretizeLevelset", "estimateNormals", "geodesicDistance", "laplacianEigenmodes", "morph", "optimizeVolume", "parameterize", "polyToTet", "prepareMetric", "reconstructSurface", "refine", "smooth", "subdivide", "tetToPoly", "untangle", "flipNormals", "removeIslands", "offsetSurface", "thicken", "hollow", "clip", "autoAlign", "silhouette", "thickness", "colorize", "exaggerate", "filterPoints", "subsamplePoints", "denoiseSurface", "repair", "smoothField", "extractSkeleton", "deformFfd", "deformRbf"].sort()
     );
     for (const id of MESHIO_OP_IDS) expect(MESHIO_OP_LABELS[id].length).toBeGreaterThan(0);
   });
@@ -141,5 +141,35 @@ describe("meshioOps", () => {
     expect(validateMeshioOpSpec({ op: "denoiseSurface", method: "taubin" })).toEqual({ op: "denoiseSurface" });
     // smooth still rejects subsample/denoise methods.
     expect(validateMeshioOpSpec({ op: "smooth", method: "bilateral" })).toEqual({ op: "smooth" });
+  });
+
+  it("validates the repair op parameters", () => {
+    expect(validateMeshioOpSpec({ op: "repair" })).toEqual({ op: "repair" });
+    expect(validateMeshioOpSpec({
+      op: "repair", fixOrientation: false, orientOutward: true, fillHoles: false, splitNonManifold: true,
+      maxHoleEdges: 12.7, weldTolerance: 1e-4, recordProvenance: true, fillStyle: "flat",
+    })).toEqual({
+      op: "repair", fixOrientation: false, orientOutward: true, fillHoles: false, splitNonManifold: true,
+      maxHoleEdges: 12, weldTolerance: 1e-4, recordProvenance: true, fillStyle: "flat",
+    });
+    expect(validateMeshioOpSpec({ op: "repair", fixOrientation: "yes", maxHoleEdges: -2, weldTolerance: -1, fillStyle: "sphere" }))
+      .toEqual({ op: "repair" });
+  });
+
+  it("validates the field/skeleton/deformation ops", () => {
+    expect(validateMeshioOpSpec({ op: "smoothField" })).toBeNull();
+    expect(validateMeshioOpSpec({ op: "smoothField", array: "temp", output: "smooth", length: 1.5, tolerance: 1e-4, maxIterations: 8.7 }))
+      .toEqual({ op: "smoothField", array: "temp", output: "smooth", length: 1.5, tolerance: 1e-4, maxIterations: 8 });
+    expect(validateMeshioOpSpec({ op: "extractSkeleton", maxIterations: 5.9, contractionWeight: 2, attractionWeight: 1, volumeTolerance: 0, mergeTolerance: 0.1, recenter: true }))
+      .toEqual({ op: "extractSkeleton", maxIterations: 5, contractionWeight: 2, attractionWeight: 1, volumeTolerance: 0, mergeTolerance: 0.1, recenter: true });
+    expect(validateMeshioOpSpec({ op: "deformFfd", gridDims: [2, 2, 2], degrees: [2, 2, 2], displacements: [0, 0, 1, 0, 0, 1], region: "skin" }))
+      .toEqual({ op: "deformFfd", gridDims: [2, 2, 2], degrees: [2, 2, 2], displacements: [0, 0, 1, 0, 0, 1], region: "skin" });
+    expect(validateMeshioOpSpec({ op: "deformFfd" })).toBeNull();
+    expect(validateMeshioOpSpec({ op: "deformFfd", gridDims: [2, 2], displacements: [0, 0, 1] })).toBeNull();
+    expect(validateMeshioOpSpec({ op: "deformRbf", controlPoints: [0, 0, 0, 1, 0, 0], displacements: [0, 0, 1, 0, 0, 1], kernel: "thin_plate_spline", polynomial: true, radius: 2, regularization: 1e-6 }))
+      .toEqual({ op: "deformRbf", controlPoints: [0, 0, 0, 1, 0, 0], displacements: [0, 0, 1, 0, 0, 1], kernel: "thin_plate_spline", polynomial: true, radius: 2, regularization: 1e-6 });
+    expect(validateMeshioOpSpec({ op: "deformRbf" })).toBeNull();
+    expect(validateMeshioOpSpec({ op: "deformRbf", controlPoints: [0, 0, 0], displacements: [0, 0, 1] }))
+      .toEqual({ op: "deformRbf", controlPoints: [0, 0, 0], displacements: [0, 0, 1] });
   });
 });
