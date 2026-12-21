@@ -60,8 +60,13 @@ export function setupPanelNavigation(side: HTMLElement, resize: (width: number) 
   label.className = "panel-start-label";
   label.textContent = "Use panel tabs";
   start.append(label);
-  const menubar = document.getElementById("ribbon-toggle")?.parentElement;
-  if (menubar) { start.classList.add("tb-menu"); menubar.append(start); } else side.prepend(start);
+  // Both webviews have a #menubar; keep the toggle there so the sidebar keeps its height.
+  const menubar = document.getElementById("menubar");
+  if (menubar) {
+    start.classList.add("tb-menu");
+    const chip = document.getElementById("doc-chip");
+    menubar.insertBefore(start, chip?.parentElement === menubar ? chip : null);
+  } else side.prepend(start);
   const picker = document.createElement("select");
   picker.setAttribute("aria-label", "Go to panel");
   picker.onchange = () => openPanel(picker.value);
