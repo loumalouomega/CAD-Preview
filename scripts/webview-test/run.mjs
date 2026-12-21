@@ -7664,6 +7664,24 @@ test("navigation presets: Touchpad pans on a two-finger scroll and zooms on a pi
   assert(Math.abs(after.area - before.area) > before.area * 0.1, `Default: a plain wheel zooms (area ${before.area} → ${after.area})`);
 });
 
+test("navigation cube: isometric, face and roll targets follow the camera", async (page) => {
+  await populate(page);
+  const box = await viewportBox(page);
+  // Click the drawing's 280-unit coordinates in the actual 112 CSS pixel inset.
+  const click = async (x, y) => {
+    await page.evaluate(() => (window.__sent.length = 0));
+    await page.mouse.click(box.x + 10 + x * 112 / 280, box.y + 10 + y * 112 / 280);
+    await page.waitForFunction(() => window.__sent.some(m => m.type === "viewChanged"), null, { timeout: 5000 });
+    return page.evaluate(() => window.__sent.filter(m => m.type === "viewChanged").at(-1).view);
+  };
+  const iso = await click(226, 230);
+  assert(iso.viewDirection.every(v => Math.abs(v - 1 / Math.sqrt(3)) < 1e-4), "small cube returns to isometric");
+  const front = await click(106, 164);
+  assert(front.viewDirection[2] > 0.999, "FRONT still looks from +Z");
+  const rolled = await click(75, 46);
+  assert(rolled.viewDirection[2] > 0.999 && rolled.cameraUp[0] > 0.999, "roll changes up by 90 degrees without orbiting");
+});
+
 test("look at face: the context-menu entry fetches the face normal and turns the camera onto it", async (page) => {
   await populate(page);
   await enablePicking(page, "surface");
@@ -7824,7 +7842,7 @@ test("form ergonomics: the docked placement moves the one form over the viewport
       dockRendered: dock.offsetParent !== null && dr.height > 0,
       paramCount: document.querySelectorAll("#edits-params").length,
       value: document.querySelector("#edits-params .edits-form-body input")?.value,
-      clearOfCube: dr.left >= app.left + 96 + 8,
+      clearOfCube: dr.left >= app.left + 112 + 10,
       insideApp: dr.right <= app.right + 0.5 && dr.top >= app.top - 0.5 && dr.bottom <= app.bottom + 0.5,
       footerShown: !!fr && fr.height > 0 && fr.bottom <= dr.bottom + 1,
       pressed: document.getElementById("edits-dock-toggle").getAttribute("aria-pressed"),
@@ -14493,7 +14511,7 @@ test("dpr: off-centre picking, pinned label anchor, and orientation cube align w
   const dpr = await page.evaluate(() => window.devicePixelRatio);
   const box = await viewportBox(page);
 
-  // 1. Orientation cube draws inside its scissored CSS viewport [10..106, 10..106]
+  // 1. Orientation cube draws inside its scissored CSS viewport [10..122, 10..122]
   //    (plus 2 px AA margin) and a click on it snaps the view.
   await page.click("#view-menu");
   await page.click("#grid");
@@ -14513,10 +14531,11 @@ test("dpr: off-centre picking, pinned label anchor, and orientation cube align w
           const ctx = c.getContext("2d");
           ctx.drawImage(img, 0, 0);
           const { data } = ctx.getImageData(0, 0, c.width, c.height);
-          // Cube faces are #2b6cb0 (R~43, G~108, B~176).
-          const isCubeBlue = (i) => data[i + 2] > 140 && data[i + 2] - data[i] > 80 && data[i + 2] - data[i + 1] > 35;
+          // The cube's neutral face fill is #d2d2d2 before texture filtering.
+          const isCubeFace = (i) => data[i] >= 205 && data[i] <= 215 &&
+            Math.abs(data[i] - data[i + 1]) < 3 && Math.abs(data[i] - data[i + 2]) < 3;
           const minPx = Math.floor(8 * ratio);
-          const maxPx = Math.ceil(108 * ratio);
+          const maxPx = Math.ceil(124 * ratio);
           const cornerPx = Math.ceil(130 * ratio);
           let inside = 0;
           let outside = 0;
@@ -14526,7 +14545,7 @@ test("dpr: off-centre picking, pinned label anchor, and orientation cube align w
           for (let y = 0; y < c.height; y++) {
             for (let x = 0; x < c.width; x++) {
               const i = (y * c.width + x) * 4;
-              if (x < cornerPx && y < cornerPx && isCubeBlue(i)) {
+              if (x < cornerPx && y < cornerPx && isCubeFace(i)) {
                 if (x >= minPx && x <= maxPx && y >= minPx && y <= maxPx) inside++;
                 else outside++;
               }
@@ -14546,14 +14565,18 @@ test("dpr: off-centre picking, pinned label anchor, and orientation cube align w
       }),
     { b64: cubeShot, ratio: dpr }
   );
-  assert(cubeStats.inside > 40 && cubeStats.outside === 0, `DPR ${dpr}: orientation cube renders inside its 96×96 CSS viewport (inside=${cubeStats.inside}, outside=${cubeStats.outside})`);
+  assert(cubeStats.inside > 40 && cubeStats.outside === 0, `DPR ${dpr}: orientation cube renders inside its 112×112 CSS viewport (inside=${cubeStats.inside}, outside=${cubeStats.outside})`);
 
-  // Snap to Front ('1') first so clicking the cube corner/face changes the view.
+  // Snap to Front ('1') first so the isometric control changes the view.
   await page.keyboard.press("1");
   await sleep(250);
+  // View changes are debounced. Wait for the new direction, not a fixed delay.
   const viewBeforeCube = await sentCount(page, "viewChanged");
-  await page.mouse.click(box.x + 10 + 48, box.y + 10 + 48);
-  await sleep(250);
+  await page.mouse.click(box.x + 10 + 226 * 112 / 280, box.y + 10 + 230 * 112 / 280);
+  await page.waitForFunction(count => {
+    const views = window.__sent.filter(m => m.type === "viewChanged");
+    return views.length > count && views.at(-1).view.viewDirection.every(v => Math.abs(v - 1 / Math.sqrt(3)) < 1e-4);
+  }, viewBeforeCube, { timeout: 5000 });
   assert((await sentCount(page, "viewChanged")) > viewBeforeCube, `DPR ${dpr}: clicking the orientation cube snaps the camera`);
 
   // 2. Off-centre picking: click near the model's right edge and left edge so

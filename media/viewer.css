@@ -633,10 +633,10 @@ body.sidebar-resizing {
   align-items: center;
   justify-content: space-between;
   padding: 6px 8px;
-  font-size: var(--ui-fs-sm);
+  font-size: var(--ui-fs-md);
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
+  text-transform: none;
+  letter-spacing: normal;
   color: var(--vscode-sideBarSectionHeader-foreground, #bbb);
   border-bottom: 1px solid var(--vscode-sideBar-border, #3c3c3c);
   flex-shrink: 0;
@@ -1239,7 +1239,7 @@ body.sidebar-resizing {
    * Capping at `100% - side-width - margins` keeps the left edge clear of
    * #side (same var #side{width} and #view-controls read); overflow wraps
    * onto a second row inside the cap, like #vc-body does. */
-  max-width: calc(100% - var(--side-width, 272px) - 24px);
+  max-width: max(115px, calc(100% - var(--side-width, 272px) - 144px));
   /* Explicit, because `#toolbar` never had one: it inherited whatever the page
    * default was. Real VS Code injects a sans body font, so nobody saw it there —
    * but the screenshot harness does not, and every toolbar image in the docs
@@ -1254,7 +1254,7 @@ body.sidebar-resizing {
 /* `:has` only: when the sidebar is NOT visible it occupies no layout, so the
  * cap reverts to the whole-body width. Mirrors the #view-controls fallback. */
 body:not(:has(#side.visible)) #toolbar {
-  max-width: calc(100% - 24px);
+  max-width: max(115px, calc(100% - 144px));
 }
 
 /* Ghost. NOTE the specificity: this is (1,0,1,1) and paints EVERY descendant
@@ -4193,7 +4193,7 @@ button.edit-report:hover { text-decoration: underline; }
   display: flex;
   flex-direction: column;
   width: 280px;
-  max-width: calc(100% - 128px);
+  max-width: calc(100% - 138px);
   max-height: calc(100% - 16px);
   overflow-y: auto;
   padding: 6px 8px;
@@ -5293,7 +5293,8 @@ button.edit-report:hover { text-decoration: underline; }
   height: 22px;
   margin-right: var(--ui-s-2);
   border-radius: var(--ui-r-sm);
-  background: var(--vscode-input-background, #3c3c3c);
+  background: color-mix(in srgb, var(--vscode-textLink-foreground) 10%, transparent);
+  color: var(--vscode-textLink-foreground);
   opacity: 1;
 }
 .panel-icon svg {
@@ -6305,7 +6306,7 @@ body.ribbon-hidden #ribbon {
   background: var(--vscode-toolbar-hoverBackground, rgba(90, 93, 94, 0.31));
 }
 #ribbon .ribbon-tab.active {
-  color: var(--vscode-foreground, #ccc);
+  color: var(--vscode-textLink-foreground, var(--vscode-foreground));
   border-bottom-color: var(--vscode-focusBorder, #007fd4);
 }
 
@@ -6410,7 +6411,8 @@ body.ribbon-hidden #ribbon {
 /* Pressed = the target's mode is on, or the op's form is open. Same idiom as
  * `#toolbar .tb-menu.active`; the label does not say which mode is live. */
 #ribbon .ribbon-btn.active {
-  background: var(--vscode-inputValidation-infoBackground, #063b49);
+  background: var(--vscode-list-activeSelectionBackground);
+  color: var(--vscode-list-activeSelectionForeground);
   border-color: var(--vscode-focusBorder, #007fd4);
 }
 

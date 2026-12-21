@@ -199,7 +199,7 @@ export class Viewer {
    * precedent `setBackground()` documents against `applyDefaults()`. */
   private backgroundOverridden = false;
   private readonly gizmo = new OrientationCube();
-  private readonly gizmoSize = 96;
+  private readonly gizmoSize = 112;
   private readonly gizmoMargin = 10;
   private model: THREE.Object3D | null = null;
   /** The generated FE-mesh overlay (if any) — a scene sibling of `model`, never a child. */
@@ -4319,9 +4319,10 @@ export class Viewer {
     const ndcX = ((cssX - gx) / s) * 2 - 1;
     const ndcY = 1 - ((cssY - gy) / s) * 2;
     this.gizmo.syncCamera(this.getViewDirection(), this.getCameraUp());
-    const dir = this.gizmo.pick(ndcX, ndcY);
-    if (dir) {
-      this.setViewDirection(dir);
+    const view = this.gizmo.pick(ndcX, ndcY);
+    if (view) {
+      if (view.up) this.setCameraUp(new THREE.Vector3(...view.up));
+      else this.setViewDirection(new THREE.Vector3(...view.direction));
       // Stop OrbitControls (a listener on the same element) from also reacting.
       event.stopImmediatePropagation();
       event.preventDefault();
