@@ -6996,5 +6996,6 @@ body:has(.panel-compact) { --side-width: 40px !important; }
   border-radius: var(--ui-r-sm);
   cursor: pointer;
 }
-.panel-start:not([hidden]) { margin: 4px; padding: 5px; flex-shrink: 0; font: inherit; }
+/* Out of flow so the stacked layout keeps its original height. */
+.panel-start:not([hidden]) { position: absolute; right: 6px; bottom: 6px; z-index: 3; padding: 4px 6px; font: inherit; background: var(--vscode-sideBar-background, #252526); }
 .panel-start:hover { background: var(--vscode-list-hoverBackground); }
