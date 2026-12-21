@@ -7,6 +7,7 @@ import {
   octreeUnsupportedOptions,
   meshcadUnsupportedOptions,
   meshioppUnsupportedOptions,
+  removeLooseWireframe,
 } from "./gmshService";
 import { DEFAULT_MESH_OPTIONS } from "./meshOptions";
 import type { PartGroupInfo, PartGroupMaps } from "./gmshPartsMap";
@@ -447,5 +448,35 @@ describe("octreeUnsupportedOptions", () => {
     expect(ignored).toHaveLength(2);
     expect(ignored[0]).toContain("netgen");
     expect(ignored[1]).toMatch(/1 Part\(s\).*not preserved/);
+  });
+});
+
+describe("removeLooseWireframe", () => {
+  /** `upward` lists what each entity bounds; `[]` marks a loose one. */
+  function fake(surfaces: number[], upward: Record<string, number[]>) {
+    const removed: number[][] = [];
+    const tagsOf = (dim: number) => Object.keys(upward).filter((k) => k.startsWith(`${dim}:`)).flatMap((k) => [dim, Number(k.slice(2))]);
+    return {
+      removed,
+      gmsh: {
+        model: {
+          getEntities: (dim: number) => ({ dimTags: dim === 2 ? surfaces.flatMap((t) => [2, t]) : tagsOf(dim) }),
+          getAdjacencies: (dim: number, tag: number) => ({ upward: upward[`${dim}:${tag}`], downward: [] }),
+          occ: { remove: (dimTags: number[]) => removed.push(dimTags), synchronize: () => {} },
+        },
+      },
+    };
+  }
+
+  it("drops the curves and points that bound nothing beside a surface", () => {
+    const { gmsh, removed } = fake([1], { "1:1": [1], "1:5": [], "0:1": [1], "0:9": [] });
+    removeLooseWireframe(gmsh);
+    expect(removed).toEqual([[1, 5], [0, 9]]);
+  });
+
+  it("leaves a wireframe-only shape alone", () => {
+    const { gmsh, removed } = fake([], { "1:1": [] });
+    removeLooseWireframe(gmsh);
+    expect(removed).toEqual([]);
   });
 });
