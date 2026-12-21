@@ -6,9 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 
 ## [Unreleased]
 
+## [4.9.0] - 2026-12-21
+
 ### Fixed
 
 - **Parts simulation pickers are hidden by default and the local-axes picker is 1D-only.** The **Role…** picker (boundary/domain role intent) and **Axes…** picker (named local coordinate system) no longer appear on every Part row at rest: both follow the Material/Rule hover-or-focus reveal and stay visible once assigned. **Axes…** is only rendered when the FE Mesh **Dimension** is **1D** (beam/truss Parts), so 2D/3D rows carry no local-axes control; the stored `axes` value is preserved if the dimension changes.
+- **FE Mesh Size helpers block.** The **Physics size** ladder, the **Recommended** handoff picker and the **Acoustic size** rule now share one captioned **Size helpers** block below the primary size control (the Element size readout, slider and Coarse/Medium/Fine presets come first), with aligned label/control rows; the **Recommended** status line takes no layout space until a recommendation, error or cancellation arrives, and the acoustic button keeps its **Apply size** label (distinct from the saved-preset **Apply**, so tests and users cannot confuse the two). `doc/getting-started.md`, `doc/webview-api.md` and the en/es webview string catalogue are synced.
+- **Variables panel controls restyled.** The **Import… / CSV… / JSON…** and **Apply / Revert** buttons, the **Filter** field and the **Apply each change as you leave its field** checkbox now match the rest of the chrome (quiet secondary buttons, native checkbox, wrapping tools row) in `media/viewer.css`.
+- **Docs screenshots regenerated** for the Parts and FE Mesh panel changes (`doc/public/screenshots/` plus both `images/` heroes), and the `test:webview` saved-preset Apply case was unblocked by restoring the distinct **Apply size** label (previously the acoustic button was the first exact-text `Apply` in DOM order, so the test clicked it and posted nothing).
 
 ## [4.8.0] - 2026-12-20
 
@@ -1457,7 +1462,8 @@ This release republishes v1.9.0's full changelog (below) unchanged; v1.9.0 itsel
 
 - Initial release: read-only 3D preview for CAD and mesh files (STEP, IGES, BREP, STL, OBJ, PLY, glTF) inside a VS Code custom editor, using OpenCascade.js (OCCT WASM) in the extension host for B-rep formats and Three.js in the webview for rendering.
 
-[Unreleased]: https://github.com/loumalouomega/CAD-Preview/compare/v4.8.0...HEAD
+[Unreleased]: https://github.com/loumalouomega/CAD-Preview/compare/v4.9.0...HEAD
+[4.9.0]: https://github.com/loumalouomega/CAD-Preview/compare/v4.8.0...v4.9.0
 [4.8.0]: https://github.com/loumalouomega/CAD-Preview/compare/v4.7.0...v4.8.0
 [4.7.0]: https://github.com/loumalouomega/CAD-Preview/compare/v4.6.0...v4.7.0
 [4.6.0]: https://github.com/loumalouomega/CAD-Preview/compare/v4.5.0...v4.6.0
