@@ -80,7 +80,7 @@ CAD-Preview combines an interactive 3D viewer with non-destructive editing, side
 - Interactive camera: orbit, pan, zoom (OrbitControls with damping); an **Ortho/Persp** toggle switches between orthographic and perspective projection at any time
 - View-manipulation panel: stepped rotate (15° / 45° / 90°), pan, zoom, **Fit** (reframe in place) and **Ctr** (reset to the default isometric view); a **Clip** group with a live, solid-capped section plane — along **X/Y/Z**, or along an arbitrary normal derived from a selected planar face (**Face**) or three selected points (**3 Pts**); an **Appearance** group for a session-only background colour override, whole-model opacity, the ortho/perspective toggle, a **Units** selector (mm/cm/m/in/ft) that rescales Mass Properties/Measurement readouts — display-only, seeded from a STEP file's own declared unit when present (geometry itself is always internally consistent in millimetres regardless of the source file's unit) — and a **Grid size** field controlling the Transform Gizmo's grid-snap increment. The panel is collapsible — use the **⌄ / ⌃** button to hide or show it.
 - Grid and entity-point snapping: **View ▾ → Snap to grid / Snap to points** make a Transform Gizmo Translate drag round to the Grid size increment and/or snap onto nearby existing vertices — both off by default, and can be combined.
-- Orientation cube: a labeled gizmo in the top-left corner that mirrors the current view; click a face to snap to that standard view
+- **Orientation cube** — use the labeled faces, bevels and corners for 26 standard views. The surrounding arrows turn or roll the view.
 - Fit-to-view on open and on demand
 - Shaded / wireframe toggle; edges can be shown/hidden independently of faces
 - Axes and grid helpers

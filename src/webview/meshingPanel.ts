@@ -1639,6 +1639,7 @@ export class MeshingPanel {
     this.sweepRun = document.createElement("button");
     this.sweepRun.type = "button";
     this.sweepRun.id = "meshing-sweep-run";
+    this.sweepRun.className = "ui-button";
     this.sweepRun.textContent = "Run sweep";
     this.sweepRun.addEventListener("click", () => {
       let sizes: number[];
@@ -1662,6 +1663,7 @@ export class MeshingPanel {
     this.sweepCancel = document.createElement("button");
     this.sweepCancel.type = "button";
     this.sweepCancel.id = "meshing-sweep-cancel";
+    this.sweepCancel.className = "meshing-reset";
     this.sweepCancel.textContent = "Cancel";
     this.sweepCancel.title = "Stop the sweep after the current run; completed runs are kept";
     this.sweepCancel.disabled = true;
@@ -1676,6 +1678,7 @@ export class MeshingPanel {
     this.sweepCopy = document.createElement("button");
     this.sweepCopy.type = "button";
     this.sweepCopy.id = "meshing-sweep-copy";
+    this.sweepCopy.className = "meshing-reset";
     this.sweepCopy.textContent = "Copy TSV";
     this.sweepCopy.disabled = true;
     this.sweepCopy.title = "Copy the rows as tab-separated text (the same TSV compare_mesh_refinement returns)";
@@ -1926,6 +1929,7 @@ export class MeshingPanel {
     this.meshOpsRun = document.createElement("button");
     this.meshOpsRun.type = "button";
     this.meshOpsRun.id = "meshing-ops-run";
+    this.meshOpsRun.className = "ui-button";
     this.meshOpsRun.textContent = "Run op…";
     this.meshOpsRun.title = "Run the selected operation — prompts for a save location for the result";
     this.meshOpsRun.addEventListener("click", () => {
@@ -2306,12 +2310,15 @@ export class MeshingPanel {
     const input = document.createElement("input");
     input.type = "text";
     input.id = "meshing-gate-spec";
+    input.className = "meshing-num meshing-gate-spec";
     input.value = "scaled_jacobian >= 0.2";
     input.spellcheck = false;
     input.title = 'Your threshold text: clauses separated by ";", each METRIC >= V or METRIC <= V with an optional "@ N%" allowed violating fraction, e.g. "scaled_jacobian >= 0.2; aspect_ratio <= 5 @ 1%". Inverted and degenerate cells are always gated.';
     input.setAttribute("aria-label", "Quality gate threshold text");
     const btn = document.createElement("button");
     btn.id = "meshing-gate-run";
+    btn.type = "button";
+    btn.className = "ui-button";
     btn.textContent = "Run";
     btn.title = "Gate the last generated mesh against this threshold text";
     const run = () => {
