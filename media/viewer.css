@@ -5324,8 +5324,8 @@ button.edit-report:hover { text-decoration: underline; }
   height: 22px;
   margin-right: var(--ui-s-2);
   border-radius: var(--ui-r-sm);
-  background: color-mix(in srgb, var(--vscode-textLink-foreground) 10%, transparent);
-  color: var(--vscode-textLink-foreground);
+  background: color-mix(in srgb, var(--vscode-textLink-foreground, #3794ff) 10%, transparent);
+  color: var(--vscode-textLink-foreground, #3794ff);
   opacity: 1;
 }
 .panel-icon svg {
