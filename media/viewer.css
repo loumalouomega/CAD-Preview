@@ -7018,3 +7018,8 @@ body:has(.panel-compact) { --side-width: 40px !important; }
 /* No scrollbars in the sidebar: content still scrolls with the wheel, touch and keyboard. */
 #side, #side * { scrollbar-width: none; }
 #side::-webkit-scrollbar, #side *::-webkit-scrollbar { display: none; width: 0; height: 0; }
+
+/* Edge fades replace the hidden scrollbars. */
+#side [data-fade="bottom"] { mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent); }
+#side [data-fade="top"] { mask-image: linear-gradient(to top, #000 calc(100% - 28px), transparent); }
+#side [data-fade="both"] { mask-image: linear-gradient(to bottom, transparent, #000 28px, #000 calc(100% - 28px), transparent); }
