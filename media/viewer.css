@@ -2868,25 +2868,56 @@ input[type="range"].meshing-slider:focus {
 #meshing-gate[hidden] {
   display: none;
 }
-.meshing-gate-label,
+.meshing-gate-label {
+  font-size: var(--ui-fs-micro);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: var(--ui-track-caps);
+  opacity: 0.6;
+}
 .meshing-gate-result {
   font-size: var(--ui-fs-label);
-  opacity: 0.75;
+  color: var(--vscode-descriptionForeground, #aaa);
 }
 .meshing-gate-row {
   display: flex;
-  gap: 4px;
-  margin: 2px 0;
+  align-items: center;
+  gap: var(--ui-s-2);
+  margin: var(--ui-s-2) 0;
 }
-.meshing-gate-row input {
+.meshing-gate-row .meshing-gate-spec {
   flex: 1;
   min-width: 0;
+  width: auto;
+  padding: var(--ui-s-2) var(--ui-s-2);
+  font-family: var(--vscode-editor-font-family, monospace);
+}
+.meshing-gate-row .ui-button {
+  flex-shrink: 0;
 }
 .meshing-gate-result:empty {
   display: none;
 }
 .meshing-gate-head {
-  margin-bottom: 2px;
+  margin-bottom: var(--ui-s-1);
+  color: var(--vscode-foreground, #ccc);
+  font-weight: 600;
+}
+.meshing-gate-check,
+.meshing-gate-part {
+  color: var(--vscode-foreground, #ccc);
+}
+.meshing-gate-parts {
+  margin-top: var(--ui-s-2);
+  padding-left: var(--ui-s-3);
+}
+/* Secondary buttons sitting in a field row (sweep Cancel / Copy TSV). */
+.ui-field > .meshing-reset {
+  margin-top: 0;
+}
+.meshing-status {
+  font-size: var(--ui-fs-label);
+  color: var(--vscode-descriptionForeground, #aaa);
 }
 
 .meshing-quality-summary {
