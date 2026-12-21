@@ -2,14 +2,14 @@
 
 Candidate features for future CAD-Preview releases, prioritized by value versus effort given what the extension already ships:
 
-- **Six WASM kernels in the extension host,** all in one forked child process (`src/kernelWorker.ts`): OCCT (through `opencascade.js`), Gmsh, meshio++, fTetWild, MMG, and OpenSCAD (through the bundled OpenSCAD WASM; a user-installed `openscad` binary is the fallback, not a prerequisite).
-- **The rest of the pipeline:** a full picking/selection pipeline in the webview, a seven-sidecar persistence model, and an MCP server mirroring the pipeline headless.
+- **Host WASM kernels and native-speed modules,** running in one forked child process (`src/kernelWorker.ts`): OCCT (through `opencascade.js`), Gmsh, meshio++, fTetWild, MMG, OpenSCAD (bundled OpenSCAD WASM; a user-installed `openscad` binary is the fallback, not a prerequisite), PlaneGCS (`@salusoft89/planegcs` for 2D sketch constraints), `manifold-3d` (mesh booleans/holes), and `crates/cad-core` (Rust/WASM host kernels for hot triangle, STL, facet-merge, ray-grid and plane-clip paths).
+- **The rest of the pipeline:** a full picking/selection pipeline in the webview, a seven-sidecar persistence model, a shared token/recipe UI layer, and an MCP server (140+ tools) mirroring the pipeline headless.
 
 Many high-value features are cheap precisely because that infrastructure exists.
 
 This page is aspirational, not a release commitment — items may be re-ordered, re-scoped, or dropped. Effort is a rough order of magnitude including implementation, documentation and focused verification: **S** (a day or two), **M** (roughly a week), **L** (multi-week). Estimates assume the stated dependencies hold; a short wiring change can still require substantial verification.
 
-**Planning review: 2026-12-16.** Every open item was re-checked against the tree at 4.1.0. Items whose scope had shipped were removed (their history is in `CHANGELOG.md` and git; only what a future change could break is in `AGENTS.md`); partially shipped items were trimmed to their remainder; two probes that failed their gates (per-document kernel isolation, a newer gmsh-wasm build) moved to Non-goals with their numbers; and the survivors were renumbered gaplessly, per the rule under "How this file works". Heading anchors are unchanged, so name-based links survive the renumbering. The previous full review was 2026-09-24, extended by reviews of outside projects (kept, shrunk, under Reviews below).
+**Planning review: 2026-12-21.** Every open item was re-checked against the tree at 4.9.0 (after constrained 2D sketches, multilingual UI, MCP App inline preview, physics-calibrated size presets, B-rep repair by refit, checking-only kinematic poses/joints/sweeps, meshio++ 21.3 scan/repair/deformation ops, meshio++/3MF boundary parity, and expanded `cad-core` Rust/WASM kernels all shipped). Remaining items were clarified against current code, historical verification-debt narratives were condensed into a grouped status summary, section numbering gaps left by closed probes were renumbered gaplessly, and new candidate items were admitted across sections 1–5. Heading anchors are unchanged, so name-based links survive the renumbering. Previous full reviews: 2026-12-16 (4.1.0) and 2026-09-24.
 
 ## How this file works
 
@@ -67,8 +67,8 @@ CAD-Preview is embedded in [KKSS](https://github.com/loumalouomega/KKSS) as its 
 | Ask | From | Status here |
 | --- | --- | --- |
 | A small, reproducible structural example that a geometry-to-results tutorial can reuse | KKSS roadmap | [Canonical worked example](#canonical-worked-example-for-the-simulation-tutorial) (2.1) — the page ships; the cross-repo check remains |
-| Menu commands reachable by an embedder; Part identity across renames | KKSS roadmap | Embedder commands shipped; [Part rename and delete events](#part-rename-and-delete-events) (5.3) — this repo's half shipped, KKSS's carry-over check remains |
-| One UI vocabulary across both extensions | VSCode-MDPA-Preview | View snaps and renames shipped here; the [one shared design layer](#shared-design-layer) (5.5) token + recipe generator and local gates shipped here — sibling/KKSS adoption PRs remain |
+| Menu commands reachable by an embedder; Part identity across renames | KKSS roadmap | Embedder commands shipped; [Part rename and delete events](#part-rename-and-delete-events) (5.1) — this repo's half shipped, KKSS's carry-over check remains |
+| One UI vocabulary across both extensions | VSCode-MDPA-Preview | View snaps and renames shipped here; the [one shared design layer](#shared-design-layer) (5.2) token + recipe generator and local gates shipped here — sibling/KKSS adoption PRs remain |
 | KKSS staging of the Rust core (`dist/cad-core/`, two files) | KKSS | This repo's half shipped (see `AGENTS.md`'s Rust/WASM core section); the staging change is KKSS's |
 
 Shipped since the review: dependency watch, performance baselines beyond OCCT/Gmsh, the handoff-manifest contract (consuming half is the sibling's), and every MCP-reachability ask (the house rule above). The repository had no open GitHub issue at the review; #35 "OpenSCAD" closed 2026-09-26 when the port it asked for shipped.
@@ -88,7 +88,7 @@ Two agent-oriented projects were read for this extension: [ReOpenSCAD](https://g
 
 | Source feature | Status here |
 | --- | --- |
-| Model-tree "Used By" links and delete-in-use warnings | [Part rename and delete events](#part-rename-and-delete-events) (5.3); the cross-mode report itself is KKSS's |
+| Model-tree "Used By" links and delete-in-use warnings | [Part rename and delete events](#part-rename-and-delete-events) (5.1); the cross-mode report itself is KKSS's |
 | Acceptance checks at 100–200 % display scaling | Shipped: the `test:webview` DPR pass (1/1.25/1.5/2) |
 
 ### SolidCraft review — 2026-11-01 {#solidcraft-review}
@@ -110,7 +110,7 @@ Read this repository at 3.41.0 beside VSCode-MDPA-Preview 5.38.0 and KKSS 2.36.0
 
 | Evidence | Opportunity and owner |
 | --- | --- |
-| `media/viewer.css` had duplicated redesign sections; `ui-drift-check` only informs | [One design layer shared with VSCode-MDPA-Preview and KKSS](#shared-design-layer) (5.5) — canonical `design/ui-tokens.json` + `design/ui-recipes.json` + `scripts/ui-tokens.mjs` generator/gates shipped here (all eleven shared recipes including keyframes); sibling/KKSS adoption PRs remain |
+| `media/viewer.css` had duplicated redesign sections; `ui-drift-check` only informs | [One design layer shared with VSCode-MDPA-Preview and KKSS](#shared-design-layer) (5.2) — canonical `design/ui-tokens.json` + `design/ui-recipes.json` + `scripts/ui-tokens.mjs` generator/gates shipped here (all eleven shared recipes including keyframes); sibling/KKSS adoption PRs remain |
 
 Solver-side meaning (which condition a role maps to, which element a section property feeds) stays with VSCode-MDPA-Preview: nothing here authors a boundary condition, a load or a solver setting.
 
@@ -132,10 +132,11 @@ CAD-Preview moved from `GPL-2.0-or-later` to `GPL-3.0-or-later` on 2026-09-24. B
 
 | Wave | Outcome | Start with | Exit signal |
 | --- | --- | --- | --- |
-| Upkeep | The base stays current and trustworthy | Verification-debt burn-down (1.1, 10 open claims) | The verification debt count keeps falling by closure |
-| Ready product work | Close the remaining item with no kernel unknown | The canonical example's cross-repo check (2.1, needs VSCode-MDPA-Preview) | Both SubModelParts populate in the sibling |
-| Platform remainders | Close the environment-gated checks | Cross-repo checks: Part rename/delete carry-over (5.3, KKSS's side) and sibling design-layer adoption (5.5) | Each cross-repo check decided against the other repository |
-| Strategic | Remove the kernel ceiling; widen the modelling scope deliberately | Self-built OCCT WASM (6.1, unscheduled: no OCCT checkout exists); kinematic-mates authoring scope decision (6.2 — checking-only poses/joints, sweeps and viewer pickers shipped) | The existing test suites pass unchanged against the new build; the kinematic-mates authoring scope decided |
+| Upkeep (1.1–1.2) | The base stays honest, verified and doc-synced | Known-limitations drift audit (1.2); verification-debt burn-down (1.1, 10 open claims) | Known limitations match 4.9.0; verification debt stays ratcheted and drops only by closure |
+| Ready product work (2.1–2.6) | High-value user & agent workflows on shipped kernels | Cantilever cross-repo check (2.1); additional UI locales (2.2); interactive sketch curves (2.3); drawing-sheet section/detail views (2.4); visual 3D model diff (2.5); parametric sweep table (2.6) | Each ships with unit/smoke/webview coverage and MCP + interactive parity |
+| Geometry & meshing probes (3.1–4.2) | Validate next analysis, frame, and adaptive-meshing capabilities | 3D draft/thickness heatmaps (3.1); multi-way frame junctions (3.2); MMG anisotropic remeshing (4.1); quality-driven local repair loop (4.2) | Each probe passes its discriminating gate and moves to Section 2 or Non-goals |
+| Platform probes & remainders (5.1–5.3) | Close cross-repo contracts and improve large-assembly latency | Part rename/delete carry-over check (5.1, KKSS); shared design-layer adoption (5.2, sibling/KKSS + icon polish); progressive large-assembly tessellation probe (5.3) | Cross-repo checks verified; progressive loading gate decided |
+| Strategic (6.1–6.2) | Remove the OCCT 7.4 ceiling; settle kinematic authoring scope | Self-built OCCT WASM (6.1, unscheduled: no OCCT checkout); kinematic-mates authoring scope decision (6.2 — checking-only shipped) | Suites pass unchanged against new OCCT build; kinematic authoring either admitted or closed to Rejected scope |
 
 These are outcome groupings, not release numbers. Independent small items can ship between waves; a failed probe must not block unrelated work.
 
@@ -147,30 +148,88 @@ These are outcome groupings, not release numbers. Independent small items can sh
 
 *Area: Platform.*
 
-- **Done so far:** the gate shipped — `src/verificationGaps.ts`, run by `npm test`, over `scripts/verification-gaps/registry.json` and a checked-in baseline (`{"open": 10}`). The registry is the single list of unverified claims, and its baseline ratchets the unresolved count so debt cannot grow silently; an entry closes only by naming harness test titles that literally exist, so rewording cannot close it and renaming the test re-opens it. Twelve increments (2026-10-19…2026-12-19) took it from 71 to 10 (the tenth closed four and deliberately raised the baseline by one for the MCP-App host check; the eleventh closed that claim and the AP242 fixture; the twelfth closed the three Kratos deck-import claims): host halves of the panels into `test:integration` (modal stubs, Test seams), panel-form claims into `test:webview`, every assertion bug-injected before it was trusted. The increment-by-increment account is in git history.
-- **Still open (10 entries):**
-  - **The host halves** of nearly every panel — quick-picks, save dialogs, `provider.ts` handlers — are what `test:webview` structurally cannot reach. They belong in `test:integration`, using the modal stubs and Test seams already there. What remains is the *feel* of a panel and the parts of a flow the stubs still cannot reach.
-  - **The remainder is mostly look-and-feel.** What is left in the registry is dominated by claims no harness can assert — how a panel reads in the light and high-contrast themes, how a toast feels, how a render looks after a recovery. Those are the F5 checklist, and each one says so in its own text.
-- **Seventh increment: done (2026-12-16).** **Six entries closed, baseline 29 → 23.** Three by naming existing cases after a clause-by-clause audit against the original claims: `saved-view-bookmarks` (six webview cases decide save/restore/rename/delete/hydrate-silence; the rename-collision guard spot bug-injected), `clash-panel` (the two clauses no case asserted — the empty-side short-circuit and the `<2`-usable-Parts refusal — added to the existing clearance and Check-all integration cases, each bug-injected red; bypassing the short-circuit alone is not observable, the kernel path returning the identical clean result) and `recoverable-mesh-save-in-place` (the integration recovery cases including the double-apply sensitivity control). Three by new `test:webview` cases: `unify-same-domain-faces` (a nothing-to-merge apply's ⚠ marking with diagnostic+hint tooltip; suppressed/applied exclusions), `build-time-classification-buckets` (chip rendering and tooltip, click-pin pixel-decided with no timeline jump, unpin restore; the hover tint pre-existed) and `explain-the-geometry-under-the-cursor` (tooltip edge-flip measured against its host rect — and a harness trap found: `showHoverTip` places from the previous `pointermove`, the canvas handler running before the `#app` listener updates `lastHoverPointer`, so cases must move twice per target). `drawing-sheet-settings-and-reusable-templa` was assessed and left open with its note recording the settings-half coverage (see the seam bullet above).
-- **Eighth increment: done (2026-12-16).** **Two entries closed, baseline 23 → 21.** `split-view` through one new `test:webview` case: select in pane 0, then drag the Move gizmo's X arrow in pane 3 of a 2×2 layout — the pane gate focuses pane 3 and `syncTransformControlsToFocus` retargets the viewport, the form previews an X-only delta with no op or `viewChanged` posted, and Apply commits it (`gizmoHandle` gained a pane-region scan; Apply is evaluate-clicked because the sticky compose footer sits under a neighbouring section in 2×2). Bug-injected by pinning the viewport sync to pane 0 (the pane-3 drag wrote `[0,0,0]`) and restored. `author-profiles-on-a-named-construction-pl` through one new `test:integration` case with sidecars staged directly on disk — land on the plane, follow a move over a stale persisted cache, freeze on delete, each phase pinned to its analytic bbox — plus the three pre-existing webview picker cases. Two staging facts were found by sidecar dump after red runs: seam-fed `editsChanged` state does not survive editor close in the harness (`closeAllEditors` flushes `ops: []`), so integration staging writes `.edits.json`/`.planes.json` directly; and the frozen-cache phase is unaffected by a resolution injection, correctly (no plane left to resolve). Bug-injected by ignoring `plane.point[0]` in `profilePlacementFromPlane` and restored.
-- **Ninth increment: done (2026-12-18).** **Three entries closed, baseline 21 → 18.** `import-svg` through one new `test:webview` case driving a transformed, text-derived "O": the `importSvgResult` message becomes two closed `addPolyline` ops with the ancestor translate+scale and Y-flip applied (outer `[2,18]×[-18,-2]`, counter `[6,14]×[-14,-6]`), selecting all eight sketch edges by id list, Build Surface posting one `addSurfaceFromLines` over them, and Extrude posting the built `face-0` as its profile. `layers-sheet-form` and `drawing-sheet-settings-and-reusable-templa` by extracting the standalone Export Drawing Sheet panel's markup/client script into vscode-free `drawingSheetFormHtml.ts` (shared by `drawingSheetForm.ts` and the screenshot fixtures) and driving it in a new `test:webview` case: template listing and apply (projection, paper, scale, format, title-block fields, views, layers, hole callouts), the Layers fieldset's default-checked checkboxes, restricted-subset vs minimal all-checked Export payloads, and Save as template.
-- **Tenth increment: done (2026-12-19).** **Four entries closed, baseline 18 → 14, then raised deliberately to 15 for one new claim.** `per-band-operation-preview-colouring` closed by the existing bucket-reply legend/retirement case, `pass-3` by the Part compact-row hover-reveal case plus a new `test:webview` case asserting line glyphs inherit the theme text colour in dark, light and both high-contrast themes (all four VS Code theme classes propagated through `--vscode-foreground`), `pass-4` by the existing toolbar-size and dock-order cases plus that same glyph case, and `pass-5` by the existing dark selection-tint case plus a new light/high-contrast case driving a real canvas click in each theme and measuring the selected face pixels (hue family preserved, blue rises toward the accent, red stays above blue). Each closed entry's claim was rewritten to the harness-decidable part with the live-editor feel left in the note as an F5 residual. The new open claim `mcp-app-inline-preview-host` records that `show_preview`'s inline page has no MCP-Apps-capable host check in this environment. `test:webview` gained the dev-only `CAD_PREVIEW_WEBVIEW_FILTER` substring filter used for the targeted runs.
-- **Eleventh increment: done (2026-12-19).** **Two entries closed, baseline 15 → 13.** `step-pmi-fixture` closed by committing the public-domain NIST CTC-01 AP242 STEP fixture (`examples/STP/nist-ctc-01-ap242.stp`, 396 445 bytes, SHA-256 `85a5752d…`) and an integration test that spawns the built MCP server through the real Electron executable with `ELECTRON_RUN_AS_NODE=1`, calls `inspect_step_pmi`, and pins 12 dimensions (including the 60 +0.5/0.5, 35 +0/0.2 mm, 25 +0.15/0.15 mm bands and 4 unclassified), 11 datum labels naming A/B/C, and 6 geometric-tolerance labels. `mcp-app-inline-preview-host` closed after the stock reference MCP Apps `basic-host` 2.2.0 rendered `show_preview` for both `bull.stp` (1 756 triangles, 31.7 KB page) and `turbine.stp` (19 718 triangles, 332.6 KB page) in Chromium with drag/zoom/double-click-reset pixels verified, plus a new `test:webview` case that drives the static shell's `ui/initialize` → `initialized` → `tool-result` handshake in a sandboxed iframe and scores the painted mesh pixels.
-- **Twelfth increment: done (2026-12-19).** **Three entries closed, baseline 13 → 10.** `hanging-octree-mpc-kratos`, `partitioned-mdpa-kratos` and `prism-layers-kratos` close by the environment-gated integration case `"kratos: exported MDPA decks load in real Kratos 10.4.2 ModelPartIO (hanging constraints, prism volume, partition union)"` (`scripts/verify-kratos/run.mjs` + `check.py`, enabled by `KRATOS_PYTHONPATH` pointing at a built Kratos `bin/Release`): generated decks come from the real MCP server and import through Kratos 10.4.2 `ModelPartIO` — hanging octree at 2163 nodes / 1450 hexahedra / 1134 `LinearMasterSlaveConstraint` rows + 1134-constraint `HangingNodes` SubModelPart, meshcad prism layers at 520 nodes / 756 wedges + 367 tets with positive element volumes summing to 60, and the four KaHIP rank files whose per-rank counts, shared-node coordinates, `InterfaceNodes` union and unique 1282-element union all agree. Each closed note records the residual: a full structural/MPI solve needs `StructuralMechanicsApplication` or a parallel Kratos build, which this checkout does not have.
-- **Next increment (13):** the remaining 10 are F5 feel, external-blocked (live network, GitHub render, a real trackpad, a third-party MCP client), or pure look-and-feel umbrellas — do not force closures from those by rewording. The rule the increments followed stays the one to keep: **rewrite an entry's claim to the part a harness can decide, then close it by a test that decides exactly that part, and leave the residual in the note.**
-- **Done when:** the unresolved count keeps falling **by closure** (not by rewording).
+- **Done so far:** `src/verificationGaps.ts` (run by `npm test`) checks `scripts/verification-gaps/registry.json` against a ratcheted baseline (`{"open": 10}`). An entry closes only by naming literal harness test titles in `test:webview` or `test:integration`, so rewording cannot close it and renaming a test re-opens it. Twelve completed increments (2026-10-19…2026-12-19, full log in git history and `CHANGELOG.md`) brought the count from 71 to 10 — closing panel host halves, split-view gizmo drags, SVG/drawing-sheet form flows, theme selection-tint/glyph checks, the NIST AP242 PMI fixture, the MCP Apps `basic-host` inline preview check, and live Kratos 10.4.2 `ModelPartIO` deck-import verification.
+- **Still open (10 entries), grouped by blocker:**
+  - **Live Extension Development Host look-and-feel / F5 subjective checks (5):** `verification`, `chrome-redesign-toolbar-dock-document-chip`, `sidebar-layout-and-keyboard-usability`, `two-tone-icons-f5`, `save-reopen-and-recovery-regression-covera`.
+  - **External network, hardware, or third-party client gated (5):** `standard-parts-thumbnails` (live `api.step.parts` fetch + airplane-mode fallback), `touchpad-real-trackpad` (physical precision trackpad), `contribution-templates-and-durable-referen` (GitHub web rendering), `coded-mcp-errors-client` (third-party MCP client), `mcp-vscode-registration` (live VS Code agent mode).
+- **Closure rule:** do **not** force closures from these 10 by rewording. Close an entry only by either (a) adding a harness seam that decides an objective clause (leaving any subjective feel residual in the note), or (b) recording a dated real-environment F5 / external verification pass.
+- **Done when:** the unresolved count keeps falling **by closure** (not by rewording), and every new feature lands with zero unbudgeted verification gaps.
+
+#### 1.2 Known-limitations and documentation drift audit {#known-limitations-drift-audit}
+
+*Area: Platform, Parity. Effort: S.*
+
+- **Why:** `doc/getting-started.md`'s **Known Limitations** section carries stale statements contradicted by 4.6–4.9 releases — for example, stating that OBJ `.mtl` material files are not loaded (shipped, documented in `doc/file-formats.md`) and that 3MF refuses Mesh Health, Promote to B-rep, Repair, drawings and printability (shipped in 4.6.0 via meshio++ boundary parity, noted eight lines later in the same list).
+- **First useful increment:** reconcile every bullet in `doc/getting-started.md#known-limitations` against `doc/file-formats.md`, `doc/mcp-server.md`, and current code; remove contradicted claims and cross-link the canonical format/capability tables instead of duplicating matrices in prose.
+- **Parity:** documentation-only; covers both interactive and headless MCP behaviour.
+- **Done when:** every Known Limitations entry matches shipped 4.9.0+ behaviour, and `npm test` + `npm run docs:build` pass cleanly.
 
 ### 2. Ready product work {#tier-1-—-ready-product-work}
 
 *Admission: no kernel unknown remains. Either a probe passed and its call shapes are in `AGENTS.md`, or the work only reuses shipped machinery. The estimate is firm.*
+
+| ID | Item | Area | Effort | Depends on |
+| --- | --- | --- | --- | --- |
+| 2.1 | [Canonical worked example for the simulation tutorial](#canonical-worked-example-for-the-simulation-tutorial) | Ecosystem | S | VSCode-MDPA-Preview + KKSS |
+| 2.2 | [Additional UI locales beyond Spanish](#additional-ui-locales) | Interface, Platform | S / locale | Shipped l10n gates |
+| 2.3 | [Interactive sketch arc, spline and corner-fillet creation](#interactive-sketch-curves) | Geometry, Interface | M | Shipped `sketchCreate.ts` + PlaneGCS |
+| 2.4 | [Drawing-sheet section views and detail callouts](#drawing-sheet-section-views) | Drawings, Parity | M | Shipped HLR + `cad-core` plane clip |
+| 2.5 | [Visual 3D model diff overlay](#visual-3d-model-diff) | Interface, Geometry | M | Shipped `compare_models` + deviation ramp |
+| 2.6 | [Parametric variable sweep and sensitivity table](#parametric-sweep-table) | Geometry, Meshing, Parity | M | Shipped `readEditsResolved` + mass/budget |
 
 #### 2.1 Canonical worked example for the simulation tutorial {#canonical-worked-example-for-the-simulation-tutorial}
 
 *Area: Ecosystem. Effort: S.*
 
 - **Done so far:** [A cantilever beam](/tutorials/cantilever) — a 100 × 10 × 10 box, `FixedEnd` and `LoadFace` Parts, an optional steel density, and an MDPA export with a handoff manifest. `mcp:smoke` pins it on the live kernel: the beam's volume is exactly 10 000 mm³, and every node of each `SubModelPart` sits exactly on its end plane (x = −50 / +50).
-- **What is left (S):** the cross-repository check — open the exported `.mdpa` in VSCode-MDPA-Preview and confirm both SubModelParts populate. It needs that extension and is not exercised from this repository.
-- **Done when:** that check passes, and KKSS's tutorial links to the page.
+- **What is left (S):** the cross-repository check — open the exported `.mdpa` and its handoff manifest in VSCode-MDPA-Preview, confirm both `FixedEnd` and `LoadFace` SubModelParts populate with matching node counts, and link KKSS's end-to-end tutorial to `/tutorials/cantilever`.
+- **Parity:** already verified headless via `mcp:smoke`; the remaining step is the sibling extension check.
+- **Done when:** the VSCode-MDPA-Preview check passes and KKSS's tutorial links to the page.
+
+#### 2.2 Additional UI locales beyond Spanish {#additional-ui-locales}
+
+*Area: Interface, Platform. Effort: S per locale.*
+
+- **Why:** Multilingual UI infrastructure shipped in 4.3–4.7 (`package.nls.*.json`, `l10n/bundle.l10n.*.json`, `src/webviewStrings.*.json`, `Intl.NumberFormat`/`Intl.PluralRules`, plus the structural gates `src/l10n.test.ts` and `src/webviewStrings.test.ts`). Adding French (`fr`) and German (`de`) — the next highest-demand European engineering/CAD locales — reuses every existing gate with zero new runtime code.
+- **First useful increment:** add `package.nls.fr.json`, `l10n/bundle.l10n.fr.json`, and `src/webviewStrings.fr.json` (followed by `de`), using standard engineering terminology for B-rep, mesh and drawing terms rather than literal machine translations.
+- **Parity:** interactive VS Code manifest, host notifications/quick-picks, and webview panels. MCP server tool messages and schemas stay English by contract (agents rely on locale-independent `code` fields and schema keys).
+- **Done when:** every added locale passes `src/l10n.test.ts` and `src/webviewStrings.test.ts` (zero missing keys or placeholder mismatches), and a `test:webview` locale-switch assertion verifies static labels, attributes and dynamic status messages render cleanly without clipping.
+
+#### 2.3 Interactive sketch arc, spline and corner-fillet creation {#interactive-sketch-curves}
+
+*Area: Geometry, Interface. Effort: M.*
+
+- **Why:** Click-to-place sketch creation (`src/sketchCreate.ts`, shipped 4.7.0) covers Point, Line, Circle and Rectangle, while `addArc`, `addThreePointArc`, `addSpline` and `filletProfile` are already validated ops and PlaneGCS already solves arc constraints (`radius`, `tangent`, `equalRadius`, `arcLength`, `pointOnCircle`). Users sketching profiles with rounded corners or curved segments still have to drop back to numeric forms for those curves.
+- **First useful increment:** extend `sketchCreate.ts` and the Sketch panel's draw row with **3-Pt Arc**, **Arc (centre-start-end)**, **Spline** (multi-click + Enter/double-click finish), and **Corner Fillet / Chamfer** (pick two adjacent sketch edges → posts `filletProfile`), reusing the existing capture-phase preview overlay and Escape cancellation.
+- **Parity:** interactive webview conveniences posting the exact existing ops (`addThreePointArc`, `addArc`, `addSpline`, `filletProfile`) that headless `apply_edit_ops` already accepts.
+- **Done when:** analytic unit tests in `sketchCreate.test.ts`, live `test:webview` click-sequence/cancel/single-commit assertions, `doc/getting-started.md` updated, and panel screenshots regenerated.
+
+#### 2.4 Drawing-sheet section views and detail callouts {#drawing-sheet-section-views}
+
+*Area: Drawings, Parity. Effort: M.*
+
+- **Why:** Multi-view drawing sheets (`export_drawing_sheet` / `drawingSheetFormHtml.ts`), hidden-line removal (`src/hiddenLineRemoval.ts`), and the Rust/WASM plane clipper (`clipTrianglesToPlane` in `crates/cad-core`, 8–9× faster since 4.8.0) all ship today. Internal cavities, blind counterbores and wall thicknesses are still hard to document on a sheet without a cutting-plane section view or a zoomed detail callout.
+- **First useful increment:** add optional `sectionViews` (cutting plane + view direction → clipped HLR projection plus 45° hatched cut loops on a `HATCH`/`SECTION` layer, with labelled `A–A` cutting-line arrows on the parent view) and `detailViews` (circular crop region on a parent view re-projected at a higher scale, e.g. `DETAIL B — SCALE 2:1`) to `export_drawing_sheet` and the Export Drawing Sheet form.
+- **Parity:** both headless `export_drawing_sheet` (additive optional parameters, SVG + DXF output) and the interactive Export Drawing Sheet panel.
+- **Done when:** analytic unit tests on a holed block (verified cut-face loop area, hatch segments and detail magnification), `mcp:smoke` SVG/DXF assertions, and a `test:webview` form-payload test.
+
+#### 2.5 Visual 3D model diff overlay {#visual-3d-model-diff}
+
+*Area: Interface, Geometry. Effort: M.*
+
+- **Why:** Compare Models (`compare_models` + the Compare Models panel) currently produces a display-only table and static snapshots ("no 3D view, no merge"). The viewer already supports multi-mesh overlays, per-entity colour overrides, X-ray opacity, and `measure_mesh_deviation`'s signed-distance colour ramp.
+- **First useful increment:** add a read-only **3D Diff Overlay** toggle in the Compare Models workflow that loads model B's tessellation alongside model A in the active viewport: unchanged matched solids muted/translucent, added solids in green, removed solids in red, and an optional surface-deviation colour ramp on modified matched solids. Exiting the overlay cleanly disposes model B's meshes and restores the original scene without touching any sidecar.
+- **Parity:** interactive 3D overlay in the viewer; headless `compare_models` gains an optional `includeDiffOverlay` snapshot mode so agents can inspect the same colour-coded geometry without running two separate snapshots.
+- **Done when:** unit-tested solid classification and overlay payload builder, `test:webview` pixel assertions for added/removed/unchanged colouring and clean teardown, and `mcp:smoke` coverage.
+
+#### 2.6 Parametric variable sweep and sensitivity table {#parametric-sweep-table}
+
+*Area: Geometry, Meshing, Parity. Effort: M.*
+
+- **Why:** Document variables (`paramExpr.ts`), configurations (`readEditsResolved`), `get_mass_properties`, `check_interference_all`, and `estimate_mesh_budget` all ship, but exploring how a design responds across a parameter range (e.g. `wall = 2, 3, 4, 5 mm`) currently requires creating N configurations or scripting N separate tool calls.
+- **First useful increment:** add a read-only `sweep_variables` MCP tool (1–2 numeric variables, explicit values or `min`/`max`/`steps`, hard-capped at 32 evaluation points, never mutating sidecars) that evaluates each point via `readEditsResolved` and returns a table of requested metrics (`mass`, `volume`, `bbox`, `minClearance`, `estimatedElements`) plus TSV/CSV text; pair it with a compact **Sweep** runner in the Variables panel with copyable CSV/TSV output and cancellation support.
+- **Parity:** headless `sweep_variables` MCP tool and interactive Variables panel section sharing the same pure sweep-grid validator and formatter.
+- **Done when:** unit tests for grid validation, step caps and TSV formatting; `mcp:smoke` sweeping a variable-driven solid verifying monotonic volume/mass and untouched sidecars; and a `test:webview` panel assertion.
 
 ### Probe-gated — establish feasibility before estimating
 
@@ -178,7 +237,7 @@ These are outcome groupings, not release numbers. Independent small items can sh
 
 **Probe protocol.** Every probe write-up records:
 
-- **Installed artifact versions.** At the time of writing: `opencascade.js` 1.1.1, `@loumalouomega/gmsh-wasm` 0.4.0 (Gmsh `5.0.0-git-29726e7`, the same commit as 0.3.0; it adds only the `view` namespace) and `@meshioplusplus/wasm` 21.3.0 (adopted 2026-12-19; the MMG probes install `@loumalouomega/mmg-wasm` 0.1.0 first).
+- **Installed artifact versions.** At the time of writing: `opencascade.js` 1.1.1, `@loumalouomega/gmsh-wasm` 0.4.0 (Gmsh `5.0.0-git-29726e7`, same commit as 0.3.0; adds `view`), `@meshioplusplus/wasm` 21.3.0, `@loumalouomega/mmg-wasm` 0.1.0, `float-tetwild-wasm` 0.2.0, `@loumalouomega/openscad-wasm` 0.3.1, `@salusoft89/planegcs` 1.3.0, and `manifold-3d` 4.0.0.
 - **The fixture path.**
 - **The exact call shapes that worked:** overload suffix and argument count. There is no `.d.ts` for OCCT, so signatures are found by enumerating a prototype and trying suffixes, the same way every other OCCT call site here was found.
 - **The output facts.**
@@ -195,14 +254,89 @@ MEMFS paths stay at 10 characters or fewer; the 11+ cliff silently corrupts STEP
 
 Probes are grouped by area. Each group has its own order table. The order is the recommendation within that group, and the groups can proceed in parallel.
 
+#### 3. Geometry probes {#geometry-probes}
+
+| ID | Item | Needs | Why here |
+| --- | --- | --- | --- |
+| 3.1 | [Interactive 3D draft-angle and wall-thickness heatmaps](#3d-analysis-heatmaps) | `cad-core` ray-grid timing + payload probe | Per-triangle thickness ray-casting cost and IPC payload size on large meshes need measurement |
+| 3.2 | [Multi-way frame junctions (T- and Y-joints)](#frame-multi-way-joints) | OCCT coping/cut probe | `frameMembers` currently refuses degree ≥ 3 vertices; coping booleans on hollow tubes need stability evidence |
+
+##### 3.1 Interactive 3D draft-angle and wall-thickness heatmaps {#3d-analysis-heatmaps}
+
+*Area: Geometry, Interface.*
+
+- **Hypothesis:** computing per-triangle draft angles and inward ray-cast wall thickness host-side via `crates/cad-core`'s uniform ray grid (`castRay`, 4.3–5.3× faster since 4.8.0) and sending a quantised `Uint8Array` colour-ramp channel to the viewer produces responsive 3D heatmaps (< 500 ms on `bull.stp`, < 3 s on `turbine.stp`) without duplicating geometry buffers.
+- **Evidence today:**
+  - `check_draft` and `check_printability` already compute draft, overhang and thin-wall facts host-side, and `check_curvature` / `measure_mesh_deviation` already paint per-vertex/per-triangle scalar maps with legends in the viewer.
+  - Draft and wall-thickness results are currently tables and counts only, forcing users to hunt for thin walls or undercuts by face ID.
+- **Probe (S):** benchmark inward ray-cast thickness sampling (centroid normal ray + opposite-face guard) and draft-angle classification on `examples/STP/bull.stp`, `examples/STP/turbine.stp`, and a stepped-thickness block fixture; measure wall-clock time, payload bytes, and thickness accuracy against analytic wall widths.
+- **Decision gate:**
+  - **Pass:** < 500 ms on `bull.stp`, < 3 s on `turbine.stp`, analytic stepped-block thickness within 1% on flat walls, and payload < 1 byte/triangle.
+  - **Fail / Partial:** if thin curved walls suffer ray-miss noise above 5%, narrow to draft-angle heatmap only (zero ray-casting) and record ray-thickness limitations.
+- **If admitted (M, provisional):** add **Show heatmap** toggles + legend bars to the Draft and Printability panels, plus `displayMode` / heatmap overlay parity in `render_snapshot`.
+- **Out of scope:** manufacturing pass/fail verdicts (keep facts-only ramps with user-chosen thresholds).
+
+##### 3.2 Multi-way frame junctions (T- and Y-joints) {#frame-multi-way-joints}
+
+*Area: Geometry.*
+
+- **Hypothesis:** at a skeleton vertex joining 3 or more straight `frameMembers` edges, picking one continuous through-member (collinear pair first, else longest member) and coping each branch member against the through-member's outer solid with `BRepAlgoAPI_Cut` yields watertight solids and accurate cut lengths in `frame_cut_list`.
+- **Evidence today:**
+  - `frameMembers` (shipped 4.5.0) supports `tube`, `bar` and `angle` profiles with `mitre` and `butt` corners, cut lists, centreline DXF, and handoff section tables, but explicitly refuses any vertex of degree ≥ 3 (`doc/edit-ops-reference.md`).
+  - Real trusses, spaceframes and equipment racks routinely contain T-joints and 3-way corner nodes.
+- **Probe (S):** prototype T-joint (3 coplanar tubes), 3D orthogonal corner (3 mutually perpendicular tubes), and 4-way truss node coping in `npm run probe`, checking `BRepCheck` validity, wall-clock time, and exact cut-length agreement on hollow rectangular tubes and angles.
+- **Decision gate:**
+  - **Pass:** all three junction topologies produce valid closed solids with no self-intersections and cut lengths accurate to < 0.1 mm within 2 s.
+  - **Fail / Partial:** if hollow-tube boolean coping fails on oblique angles, narrow to planar-butt coping against the through-member's bounding face planes and record oblique coping as unsupported.
+- **If admitted (M, provisional):** lift the degree-2 restriction in `frameMembers` for `butt`/`cope` joints, extend `frame_cut_list` and `generate_bom` with end-cut annotations, and add `mcp:smoke` + unit tests.
+- **Out of scope:** weld-prep bevels, gusset-plate authoring, or finite-element joint stiffness modelling.
+
+#### 4. Meshing probes {#meshing-probes}
+
+| ID | Item | Needs | Why here |
+| --- | --- | --- | --- |
+| 4.1 | [Anisotropic metric remeshing with MMG](#mmg-anisotropic-remeshing) | `@loumalouomega/mmg-wasm` tensor-metric probe | Tensor-metric bindings and memory behaviour in 0.1.0 have not been probed |
+| 4.2 | [Mesh quality-driven local repair loop](#mesh-quality-repair-loop) | Gmsh `Ball` vs MMG localized refinement probe | Must prove measurable `minSICN` gain without runaway element growth |
+
+##### 4.1 Anisotropic metric remeshing with MMG {#mmg-anisotropic-remeshing}
+
+*Area: Meshing.*
+
+- **Hypothesis:** `@loumalouomega/mmg-wasm` 0.1.0 exposes MMG's symmetric 3×3 tensor-metric API (`MMG3D_Set_tensorSol` / `MMGS_Set_tensorSol`), allowing directional remeshing (e.g. elongated ribs, thin shells, or field-Hessian-adapted meshes) with significantly fewer elements than isotropic refinement at the same geometric accuracy.
+- **Evidence today:**
+  - Isotropic MMG remeshing and scalar `adaptField` refinement already ship (`remesh_mesh`, `doc/gmsh-integration.md#mmg-remeshing`), bounded by `IPARAM_mem = 128` MiB.
+  - Directional features currently force isotropic refinement in all three axes, inflating cell counts unnecessarily.
+- **Probe (S):** verify whether `mmg3d` and `mmgs` in `@loumalouomega/mmg-wasm` 0.1.0 expose tensor-metric sizing; remesh a stretched box and curved shell at 5:1 target aspect ratio, recording element counts, Part-reference preservation, `minSICN`, Hausdorff error, and worker RSS.
+- **Decision gate:**
+  - **Pass:** tensor bindings work without abort, Part references survive, and element count drops ≥ 2× vs isotropic at matched transverse resolution within the 128 MiB target.
+  - **Fail:** if tensor setters are unbound in 0.1.0, move to Kernel-blocked with the exact missing symbols and what a newer `@loumalouomega/mmg-wasm` build must export.
+- **If admitted (M, provisional):** add an additive `anisotropic` metric option (principal directions + sizes, or scalar-field Hessian recovery) to `remesh_mesh` and the FE Mesh MMG controls.
+- **Out of scope:** solver-specific anisotropic error estimators beyond standard field Hessian recovery.
+
+##### 4.2 Mesh quality-driven local repair loop {#mesh-quality-repair-loop}
+
+*Area: Meshing.*
+
+- **Hypothesis:** extracting the locations of elements below a `minSICN` threshold from a generated Gmsh volume mesh and running one bounded localized refinement pass (either a Gmsh `Ball` size field around worst-element clusters or a targeted MMG local metric floor) measurably raises `minSICN` and eliminates inverted elements with < 30% total element growth.
+- **Evidence today:**
+  - `QualitySummary` already reports `minSICN`, `invalidElements` (`getJacobians`), and worst-element locations; the FE Mesh panel already highlights worst elements in 3D.
+  - Mesh retry with local refinement shipped for failed meshes (`daratech.stp`), but a mesh that *succeeds* with poor sliver quality still requires manual global size reduction or engine switching.
+- **Probe (S):** benchmark one-pass Gmsh `Ball`-field clustering vs localized MMG metric floor on `bull.stp` and `boeing_part.stp` at default sizes, recording before/after `minSICN`, `invalidElements`, element-count ratio, and wall-clock time.
+- **Decision gate:**
+  - **Pass:** at least one strategy raises `minSICN` by ≥ 2× (or eliminates all `invalidElements`) on both fixtures with < 30% element growth and no volume drift.
+  - **Fail:** if localized refinement moves slivers elsewhere without raising worst-element `minSICN` (as `Relocate3D` and `setCompound` did), move to Rejected scope with the measured numbers.
+- **If admitted (M, provisional):** add an opt-in, bounded (max 1–2 passes) **Improve low-quality elements** action in the FE Mesh panel and `improve_mesh_quality` / `MeshOptions.qualityTarget` in MCP, reporting before/after quality facts transparently.
+- **Out of scope:** unbounded auto-retry loops or silent substitution of mesh quality gates.
+
 #### 5. Platform probes {#platform-probes}
 
 | ID | Item | Needs | Why here |
 | --- | --- | --- | --- |
-| 5.3 | Part rename and delete events for embedders | KKSS's check | This repo's half shipped; the carry-over check is the sibling's |
-| 5.5 | One design layer shared with VSCode-MDPA-Preview and KKSS | sibling PRs | Token + recipe generator landed here; adoption is cross-repo |
+| 5.1 | [Part rename and delete events for embedders](#part-rename-and-delete-events) | KKSS's check | This repo's half shipped; the carry-over check is KKSS's |
+| 5.2 | [One design layer shared with VSCode-MDPA-Preview and KKSS](#shared-design-layer) | Sibling PRs + icon polish | Token + 11-recipe generator landed here; adoption is cross-repo |
+| 5.3 | [Progressive tessellation for large assemblies](#progressive-large-assembly-loading) | Draft-first vs per-solid IPC probe | Must prove ≥ 2× faster time-to-first-frame without entity-ID drift or RSS spike |
 
-##### 5.3 Part rename and delete events for embedders {#part-rename-and-delete-events}
+##### 5.1 Part rename and delete events for embedders {#part-rename-and-delete-events}
 
 *Area: Platform, Ecosystem.*
 
@@ -211,28 +345,43 @@ Probes are grouped by area. Each group has its own order table. The order is the
   - KKSS keys a mesh case's boundary-condition assignments by SubModelPart path, i.e. by the Part *name* exported here; renaming a Part or deleting one silently orphans those assignments on the next export.
   - ElmerStudio's dependency graph (`core/deps.py`: "Used By" links, a warning before deleting a node in use, lost entities flagged) shows the user-facing half; KKSS's roadmap owns that report.
   - The handoff manifest already carries Part names and the source revision, so the receiving side can detect a change, but not distinguish a rename from a delete plus an add.
-- **Shipped 2026-12-15 (this repo's steps 1–2):** Parts carry a stable `id` (`Part.id`, minted at creation by `set_part`/the panel, preserved by parse/rebind/clone, absent on legacy sidecars until next written). `set_part` gains `newName` (rename preserving id + membership) and every mutation returns `partEvents` — `{renamed, deleted, added, membershipChanged}` from the pure `diffParts` (id-matched, name fallback for legacy parts, where a rename still reads as delete+add). `get_state` parts and handoff-manifest parts carry the id, so successive manifests diff renames by id. Verified in `mcp:smoke` (create → rename → membership → delete all report by id, id stable across rename) and unit tests (bug-injected id matching → rename reads as delete+add, caught).
-- **What is left (KKSS's half):** step 3 — KKSS's carry-over report checked against these ids: a rename keeps every assignment, a delete reports each orphan by name. Nothing is owed on this side unless that check finds a gap in the ids/events.
-- **Done when:** KKSS confirms rename/delete are distinguishable end to end against the shipped ids.
+- **Shipped 2026-12-15 (this repo's half — complete):** Parts carry a stable `id` (`Part.id`, minted at creation by `set_part`/the panel, preserved by parse/rebind/clone, absent on legacy sidecars until next written). `set_part` supports `newName` (rename preserving id + membership) and every mutation returns `partEvents` — `{renamed, deleted, added, membershipChanged}` from pure `diffParts` (id-matched, name fallback for legacy parts). `get_state` parts and handoff-manifest parts carry `id`, so successive manifests diff renames by id. Verified in `mcp:smoke` and unit tests.
+- **What is left (KKSS's half):** verify three acceptance cases in KKSS against the shipped ids/events: (1) renaming a Part preserves every bound BC/monitor by `Part.id`, (2) deleting a Part reports each orphaned assignment by name, and (3) a legacy id-less sidecar degrades explicitly as delete+add without silent misbinding. Nothing is owed on this side unless that check finds a gap.
+- **Done when:** KKSS confirms those three cases end to end against the shipped ids.
 - **Out of scope:** any knowledge of the embedder's case format here.
 
-##### 5.5 One design layer shared with VSCode-MDPA-Preview and KKSS {#shared-design-layer}
+##### 5.2 One design layer shared with VSCode-MDPA-Preview and KKSS {#shared-design-layer}
 
 *Area: Interface, Platform, Ecosystem. Cross-repository: the sibling's roadmap carries the same item; KKSS consumes the result in `kkss-ui.css`.*
 
 - **Hypothesis:** the metric tokens (`--ui-*`), the control recipes that exist in all three products under different class names, the line-glyph set (`uiGlyphs.ts`) and the style rules can live in one source that each product consumes, so a change is made once and a local divergence fails a test.
 - **Evidence today:**
-  - `media/viewer.css` defines the tokens; the sibling has `webview/design-system.css` and a design document whose hoisting proposal was never executed; KKSS re-exports this repository's `uiGlyphs.ts` and keeps its own token copy.
-  - `scripts/ui-drift-check.mjs` already fetches and compares, and now exits non-zero on unallowed token drift (the icon sets differ by design and stay informational).
-  - Three icon systems exist here (two TikZ-generated sets and the hand-drawn glyphs) and the two-tone treatment covers seventeen op icons.
-- **Probe result (2026-12-15): mechanism (a) generated copies chosen; adoption is cross-repo.** Trialled on the tokens alone: generating this repo's 29 `--ui-*` tokens into sibling/KKSS-shaped files diffs as — sibling (`VSCode-MDPA-Preview/webview/design-system.css`): 27/29 identical values, 0 changed, 2 CAD-only additions (`--ui-cmdbar-h`, `--ui-icon-accent`, already allow-listed in `ui-drift-check.mjs`); KKSS (`kkss-ui.css`): 26/27 identical, 3 only-here, 1 only-there, 1 changed (`--ui-elev-3`). The token sets have already converged by copying, so (a) costs one small generator per consumer repo plus the existing drift check as the gate; (b) a versioned package adds submodule/version overhead three repos must bump for ~29 values. **Decision: (a).**
-- **Shipped 2026-12-19 (this repo's generator and gate):** `design/ui-tokens.json` is the canonical token source (29 base `--ui-*` tokens in commented groups, the high-contrast `--ui-icon-accent` override, and the light elevation overrides). `scripts/ui-tokens.mjs` renders the CSS section, wraps it in `GENERATED:UI_TOKENS` markers in `media/viewer.css`, supports `--check`/`--write`/`--emit-css`/`--emit-json` (`npm run ui:tokens`), and rejects colour leaks outside `--ui-icon-accent`/elevation shadows, duplicate names and unknown overrides. `scripts/ui-tokens.test.mjs` fails `npm test` if `media/viewer.css` drifts from the canonical file (and pins the 29-token count and flattening behaviour).
-- **Shipped 2026-12-19 (shared recipe generator slice):** `design/ui-recipes.json` is the canonical source for the first four shared control recipes (`ui-num`, `ui-glyph`, `ui-badge`, `ui-dot` with ok/accent states), generated into a `GENERATED:UI_RECIPES` section of `media/viewer.css`; `scripts/ui-tokens.mjs` checks/rewrites both blocks, adds `--emit-recipes-css`/`--emit-recipes-json`, and rejects literal colours outside `var(--vscode-*)`/`var(--ui-*)`, duplicate names and malformed selectors/declarations. `scripts/ui-tokens.test.mjs` pins the recipe block, drift failure and canonical regeneration. The consumer pattern (one PR each in VSCode-MDPA-Preview and KKSS: same canonical files + generator + marker gates, emitting their own `design-system.css`/`kkss-ui.css` shape) is not landed in those repositories yet.
-- **Shipped 2026-12-19 (remaining shared recipes + keyframes):** `design/ui-recipes.json` gains the remaining seven component recipes (`ui-button`, `ui-icon-button`, `ui-field`, `ui-segmented`, `ui-section-header`, `ui-toast`, `ui-spinner`); `scripts/ui-tokens.mjs` supports an optional per-recipe `keyframes` block (the spinner animation), emits all eleven recipes into the generated marker block of `media/viewer.css`, and the existing `.ui-field` declarations moved into that generated block. `scripts/ui-tokens.test.mjs` pins the eleven recipe names and keyframe validation; `scripts/ui-tokens.mjs --check` and `npm test` stay green.
-- **What is left:** landing the same canonical files + generator + marker gates in VSCode-MDPA-Preview and KKSS (one PR each — outside this repo's session; their drift is currently caught only by `npm run ui:drift`), then glyphs follow the same route when admitted; the remaining one-tone op and toolbar icons redrawn two-tone so the sets match; the glossary differences settled with the sibling (`Cut Plane` and `Clip`, `REAR` and `BACK`) and applied in both.
-- **First visual comparison:** use the [FElupe Studio tree and viewport toolbar](https://github.com/adtzlr/felupe-studio/blob/main/docs/images/engine-mount.png) as a reference. In the cantilever example, align Part names on the left and muted entity counts on the right. Give the active row a tinted surface and a visible focus outline. Group view tools on a compact strip with a fine border and keep the accent for the active tool. Compare light, dark and high-contrast captures with the mesh viewer. At narrow widths truncate secondary detail first and expose the full text on focus and hover. Verify that FixedEnd and LoadFace remain distinguishable without colour.
-- **Done when:** a token change lands in all three products with one pull request each and no manual copying, and the drift gate fails on a local divergence.
+  - `design/ui-tokens.json` (29 `--ui-*` tokens + high-contrast/light overrides) and `design/ui-recipes.json` (all eleven shared recipes including keyframes) are canonical here, generated into `GENERATED:UI_TOKENS` / `GENERATED:UI_RECIPES` markers in `media/viewer.css` by `scripts/ui-tokens.mjs` and gated by `scripts/ui-tokens.test.mjs` in `npm test`.
+  - `scripts/ui-drift-check.mjs` exits non-zero on unallowed token drift against VSCode-MDPA-Preview and KKSS.
+  - Recent UI polish (4.9.0 / PRs #234–#235) aligned panel icons, Variables controls, FE Mesh quality gate and sweep/ops buttons onto the shared recipes.
+- **Probe result (2026-12-15):** mechanism (a) generated copies chosen over a shared npm package (27/29 tokens identical with sibling, 26/27 with KKSS).
+- **What is left — split by owner:**
+  - **Here (S):** redraw the remaining one-tone op and toolbar icons in the two-tone style so the icon sets match; settle the two glossary differences (`Cut Plane` vs `Clip`, `REAR` vs `BACK`) once agreed with the sibling.
+  - **Cross-repo (VSCode-MDPA-Preview & KKSS):** land one PR in each repository adopting `design/ui-tokens.json`, `design/ui-recipes.json`, `scripts/ui-tokens.mjs` and the marker drift gates, then follow the same route for shared line glyphs.
+- **First visual comparison:** use the [FElupe Studio tree and viewport toolbar](https://github.com/adtzlr/felupe-studio/blob/main/docs/images/engine-mount.png) as a reference. In the cantilever example, align Part names on the left and muted entity counts on the right; give the active row a tinted surface and visible focus outline; compare light, dark and high-contrast captures with the mesh viewer; verify `FixedEnd` and `LoadFace` remain distinguishable without colour.
+- **Done when:** a token or recipe change lands in all three products with one PR each and no manual copying, and the drift gate fails on any local divergence.
 - **Out of scope:** the scene palette (`--cad-*`), which is this viewer's own, and any change to what a control does.
+
+##### 5.3 Progressive tessellation for large assemblies {#progressive-large-assembly-loading}
+
+*Area: Platform, Interface.*
+
+- **Hypothesis:** on large multi-solid B-rep assemblies (> 20 MB / dozens of solids), sending a coarse `draft`-deflection pass (or streaming completed solids in batches over kernel IPC) before upgrading to `standard` deflection cuts time-to-first-frame by ≥ 2× without changing final `solid-N`/`face-N`/`edge-N` IDs or doubling peak worker RSS.
+- **Evidence today:**
+  - `doc/getting-started.md` notes that STEP/IGES files above ~50 MB block for several seconds because tessellation runs synchronously in the single kernel worker with no streaming.
+  - `tessellationQuality` (`draft`/`standard`/`fine`) already exists in `occtService.ts`; `draft` produces roughly half as many triangles as `standard`.
+  - Earlier GPU instancing probes (`scripts/assembly-probe/instancing.mjs`) showed draw-call submission is not the primary bottleneck — initial host tessellation and payload transfer are.
+- **Probe (S):** measure parse time vs `draft` tessellation vs `standard` tessellation vs per-solid incremental tessellation + peak RSS on `examples/STP/rear.stp`, `examples/STP/boeing_part.stp`, and a synthetic 50 MB multi-solid assembly; verify whether two-pass (`draft` → `standard`) re-tessellation in OCCT cleanly replaces triangulation without leaking memory or shifting entity enumeration order.
+- **Decision gate:**
+  - **Pass:** time-to-first-frame drops ≥ 2× on the large assembly, peak worker RSS rises < 15%, and final entity IDs and triangle counts are bit-identical to single-pass `standard`.
+  - **Fail:** if STEP parse time dominates > 80% of total open latency (making tessellation streaming marginal), record the timing breakdown in Non-goals / Known Limitations and drop the item.
+- **If admitted (L, provisional):** progressive load path in `provider.ts` + webview status chip ("Refining display…") with clean cancellation on close or edit; headless MCP calls remain single-pass and deterministic.
+- **Out of scope:** streaming partial STEP parsing (OCCT's `STEPControl_Reader` is whole-file) or moving OCCT into the webview.
 
 ### 6. Strategic — multi-phase bets {#strategic-—-multi-phase-bets}
 
@@ -245,28 +394,28 @@ Probes are grouped by area. Each group has its own order table. The order is the
 - **Hypothesis:** a WASM build of OCCT 7.8, built by this project the way `@loumalouomega/gmsh-wasm`, `mmg-wasm` and `float-tetwild-wasm` were, can replace `opencascade.js` 1.1.1 with this codebase's call shapes unchanged. Its bindings list would be chosen for this codebase, and that could make kernel-blocked APIs reachable.
 - **Evidence today:**
   - **The pin is old and alone.** `opencascade.js` 1.1.1 references OCCT `V7_4_0`, and its 2.0 beta has had no release since 2023. The Gmsh binary in the same extension already carries OCC 7.8.1.
-  - **Most Kernel-blocked Non-goals are binding gaps in this particular build**, not limits of OCCT:
-    - `HLRBRep_*` is entirely red;
-    - `Font_*` is entirely red;
-    - `TCollection_ExtendedString` cannot become a JS string, which blocks XCAF names;
-      - `IMeshTools_Parameters` is unbound;
-    - `GeomAPI_Interpolate` and all of `BOPAlgo_*` are red;
-    - `BRepOffsetAPI_MakePipeShell`'s `SetMode_4` returns `false`.
-  - **The call surface is known.** Every OCCT call this codebase makes has its overload suffix and argument count recorded in `AGENTS.md`, and the committed probe harness can replay them.
-  - **The regression net exists:** `npm run mcp:smoke`, `npm run compat`, `npm run perf`, and the unit tests that exercise OCCT through the kernel worker.
-- **Environment check (2026-12-15): not started — no OCCT source checkout is present.** `~/src/GMSH-JS/gmsh` (the sibling build repo) is an uninitialised submodule (empty directory), so there is no local OCCT 7.8 tree to configure against Emscripten, and no published 7.8 WASM binding set for this codebase's call shapes exists to swap in instead (`opencascade.js` 2.0 remains unreleased). Step 1 is a multi-day build-and-bindings project (OCCT CMake/Emscripten shims, then embind generation for the recorded call surface, then suite-green verification); it has not been attempted and should be scheduled as its own effort, not squeezed into a probe session.
+  - **The alternate route failed:** meshio++'s OpenCASCADE reader was probed on 2026-12-19 (`meshio-occ-facts.ts`, recorded under [Kernel-blocked](#kernel-blocked)) and exposes no entity names, colours, layers, hidden lines or exact self-intersection facts — so a self-built OCCT WASM remains the only route to reopen those bindings.
+  - **Prioritized unlock targets** (binding gaps in `opencascade.js` 1.1.1, not limits of OCCT):
+    1. `TCollection_ExtendedString` JS string marshalling (unlocks XCAF STEP entity names and IGESCAF reads);
+    2. `HLRBRep_*` (exact analytic hidden-line removal for technical drawings);
+    3. `XCAFDoc_GeomTolerance` (GD&T tolerance values in `inspect_step_pmi`);
+    4. `BRepExtrema_SelfIntersection` + `BRepExtrema_ElementFilter` (exact face self-intersection in `check_brep_health`);
+    5. `ShapeFix_Shape` / `ShapeFix_Shell` (analytic B-rep repair);
+    6. `BOPAlgo_*` (`CellsBuilder`, `MakePeriodic`, `ArgumentAnalyzer`, `RemoveFeatures`), `IMeshTools_Parameters`, `GeomAPI_Interpolate`, `Font_*`, and `BRepOffsetAPI_MakePipeShell.SetMode_4`.
+  - **The call surface and regression net exist:** every OCCT call and overload suffix is recorded in `AGENTS.md`, and `npm run mcp:smoke`, `npm run compat`, `npm run perf` plus the unit suite exercise OCCT through the kernel worker.
+- **Environment check (2026-12-15): not started — no OCCT source checkout is present.** `~/src/GMSH-JS/gmsh` (the sibling build repo) is an uninitialised submodule (empty directory), so there is no local OCCT 7.8 tree to configure against Emscripten, and no published 7.8 WASM binding set for this codebase's call shapes exists to swap in instead (`opencascade.js` 2.0 remains unreleased). Step 1 is a multi-day build-and-bindings project (OCCT CMake/Emscripten shims, embind generation for the recorded call surface, suite-green verification); it should be scheduled as its own effort, not squeezed into a probe session.
 - **Probe (M), when scheduled:**
-  1. Build OCCT 7.8 to WASM with Emscripten. Generate embind bindings for exactly the classes and overloads this codebase calls, keeping the suffix naming.
-  2. Swap it in behind the existing `getOcct()` singleton, then run `mcp:smoke`, `compat` and `perf` unchanged. Record every failing call.
-  3. Measure the `.wasm` size against the current binary.
-  4. Add the kernel-blocked classes listed above, one at a time. Re-run each recorded probe, the HLR and `ColorTool` ones first.
+  1. Build OCCT 7.8 to WASM with Emscripten and generate embind bindings for the exact classes and overload suffixes this codebase calls.
+  2. Swap it in behind `getOcct()`, then run `mcp:smoke`, `compat` and `perf` unchanged. Record every failing call.
+  3. Measure the `.wasm` size and worker RSS against `opencascade.js` 1.1.1.
+  4. Add the prioritized unlock targets above one at a time, starting with `TCollection_ExtendedString` and `HLRBRep_*`, and re-run each recorded probe.
 - **Decision gate:**
   - **Pass:** the suites pass with call shapes unchanged, the build is no larger, and at least two kernel-blocked probes flip.
   - **Partial:** the suites pass but nothing flips. Adopt it for currency alone, and keep the Non-goals.
   - **Fail:** the build or the suites fail → stay on 1.1.1. Record the blockers, and re-check the upstream 2.x line yearly.
 - **If admitted (L):**
-  - Publish `@loumalouomega/occt-wasm` and switch the dependency. The licence is LGPL-2.1 with the OCCT exception, and the attribution stays as it is today.
-  - Then re-open each Kernel-blocked Non-goal as a probe in its own right.
+  - Publish `@loumalouomega/occt-wasm` and switch the dependency. The licence is LGPL-2.1 with the OCCT exception, and attribution stays as it is today.
+  - Re-open each unlocked Kernel-blocked Non-goal as a probe in its own right.
 - **Out of scope:** changing any op's behaviour during the swap. The first milestone is identical output.
 
 #### 6.2 Kinematic mates, named poses and pose-swept clearance {#kinematic-mates-and-pose-sweeps}
@@ -275,23 +424,16 @@ Probes are grouped by area. Each group has its own order table. The order is the
 
 - **Hypothesis:** revolute and slider joints between Parts, with limits and named poses, let the existing interference and clearance checks run across a motion range instead of at the one pose a file happens to be saved in.
 - **Evidence today:**
-  - Assembly support stops at static placement: `mate` aligns two faces once, and `explode` previews a spread. Nothing records that a lid rotates about a hinge axis between 0° and 110°.
-  - SolidCraft (see the [SolidCraft review](#solidcraft-review)) ships joints with limits, as-built joints, rigid groups, motion links, contact sets and motion studies, which is the authoring side the scope question below must rule on.
-  - text-to-cad models this directly — `revolute`, `slider`, `cylindrical` and `fastened` mates with required limits on anything that moves, couplings, and named poses — and its own validation guide says a static clearance check "proves only that pose".
-  - The checking half is already here: `check_interference_all` and its `minClearance` near-miss reporting run on whatever geometry they are given. What is missing is a way to put a Part at a pose without rewriting the op list.
-- **Probe (M — a design question as much as a kernel one):**
-  1. **Scope.** Decide with the maintainer whether this is assembly *checking* (in scope: preparing a model for analysis) or assembly *authoring* (a modelling application, which the Non-goals reject). The answer bounds everything below. **Still open**; the shipped slice is checking-only.
-  2. **Storage.** Joints and poses are neither geometry nor display state. Decide whether they are an eighth sidecar or ride the parts sidecar, and how they survive `entityRebind.ts` when the axis references a face. **Decided:** both ride the parts sidecar as additive top-level lists (no eighth sidecar): `poses` carries each entry's authored Part-name keys plus a stable `Part.id` map, so renames follow the id and deleted parts skip with a warning; `joints` stores the resolved `axisPoint`/`axisDir` vectors authoritatively with an optional `axisFace` provenance string that is never re-resolved, so topology renumbering cannot move the axis, and resolves its moving Part by stable `Part.id` first (a deleted mapped id refuses the sweep rather than guessing a same-named Part).
-  3. **Evaluation.** Prototype a pose as a rigid transform applied to one Part's solids after the op-list replay (`BRepBuilderAPI_Transform_2`, the verified call shape), and sample a hinge at N angles through `checkInterferenceAll`. Record the cost per sample on a real assembly. **Prototype done as the shipped pose-op route.**
-- **Shipped 2026-12-19 (checking-only pose slice):** `src/poseTransforms.ts` validates a pose map (`{PartName: {rotate?: {axisPoint, axisDir, angleDeg}, translate?: [dx,dy,dz]}}`, rotate then translate) and a sweep spec (exactly one of rotate `{axisPoint, axisDir, fromDeg, toDeg}` or translate `{from, to}`; `steps` integer 2–64, default 5, inclusive endpoints). `check_interference` and `check_interference_all` accept an additive optional `pose`; `check_pose_sweep` (new MCP tool) samples the moving Part across the sweep and returns per-pose pair facts, `firstCollision` (first pose/pair with a real overlap, or null) and `elapsedMs`. Poses are applied by appending ordinary `rotate`/`translate` ops for that Part's volumes to a COPY of the resolved ops seen by the kernel — never persisted to `.edits.json`, never written to a Part, solid ids stay in enumeration order across rigid transforms. Validation refuses malformed vectors/zero axes/unknown keys/both-or-neither sweep kinds before kernel work; unresolved Part names warn and skip. Live probe `scripts/probe/examples/kinematic-pose-sweep.ts`: two 4×4×4 boxes overlap 32 at base, a +20 z pose clears it, a 20-pose translation sweep runs in 582 ms (ms timing per sample recorded), rotation sweep returns the expected 3 poses; `mcp:smoke` pins BoxA×BoxB (700 overlap) cleared by pose, sweep `firstCollision` at pose 0, parameter `[0,10,20]` and the edits sidecar untouched. Unit tests `src/poseTransforms.test.ts` + `mcpTools.test.ts`. Interactive surface was not part of this slice; the viewer pose/joint pickers ship below.
-- **Shipped 2026-12-19 (named-pose storage slice):** additive top-level `poses` list in `<model>.parts.json` (tolerant parse, omitted when empty so old parts sidecars stay byte-identical; both `partsStore` and `mcpSidecars` preserve the list when a Part write omits it). New revision-guarded MCP tools `set_named_pose` (name + same PoseMap shape; resolves each key to the current Part's stable `id` and stores `partIds`) and `delete_named_pose`; `get_state` reports `namedPoses`. `check_interference`/`check_interference_all` accept `namedPose` XOR `pose`, resolving by stable `Part.id` first (a Part rename keeps its pose; a deleted mapped id is skipped with a warning rather than guessed onto a same-named Part). `mcp:smoke` pins set → rename → `check_interference_all` clear → delete and the `pose`+`namedPose` refusal. Interactive surface was not part of this slice; the viewer pickers ship below.
-- **Shipped 2026-12-19 (checking-only joints, joint sweep, viewer pickers and large-assembly timing):** additive top-level `joints` list in `<model>.parts.json` (`src/joints.ts`; omitted when empty, tolerant last-wins parse; both stores preserve it when a Part write omits it) with `set_joint`/`delete_joint` revision-guarded MCP tools, stable `partId` capture, resolved authoritative `axisPoint`/`axisDir` and inclusive `[min, max]` limits (degrees for `revolute`, normalised-direction model units for `slider`), and optional `axisFace` provenance only. `check_pose_sweep` accepts `joint` XOR `movingPart`/`rotate`/`translate`, resolves the moving Part by stable id first, samples the joint limits and reports `joint`. The Parts panel shows display-only **Named pose** and **Joint** pickers under the Part rows (the joint picker with a limit-adopting range scrubber), sharing one pristine-base snapshot, restoring on **Assembled**, never posting `editsChanged`/`partsChanged`; host hydration posts `namedPoses`/`joints` with the parts sidecar watcher. `Pipeline.checkInterferenceAllOverPoses` parses/replays the base source once and applies every pose's ops to that in-memory base shape; the large-assembly probe `scripts/probe/examples/kinematic-pose-sweep-large.ts` on `rear.stp` (40 solids, 20 poses, 1 pair/pose) went from 337,952 ms (20 full parses, over the 300 s watchdog) to 89,852 ms after the single-parse batch kernel (load 68,350 ms; first collision pose 0, overlap 5,964.43 volume; no partial poses). `mcp:smoke` pins set → rename → joint sweep (parameters `[0,10,20]`, first collision 700) → mixed-argument refusal → delete; unit tests `src/joints.test.ts`, `partsSidecar.test.ts`, `mcpSidecars.test.ts`, `mcpTools.test.ts`; `test:webview` exercises the pose and joint pickers.
-- **What is left:**
-  1. The scope decision for assembly *authoring* (if admitted: joint authoring UI beyond headless `set_joint`, multiple joint couplings and motion studies); the checking-only scope is shipped end to end.
-  2. Multiple-joint coupling/solver features beyond the shipped single-joint sweep and scrubber — explicitly out of scope unless authoring is admitted.
-- **Decision gate: checking-only side PASS (2026-12-19).** The checking-only scope is shipped end to end: storage rides the parts sidecar with resolved axes whose provenance-only face reference cannot drift under renumbering; `rear.stp` 20-pose timing is 89.9 s (under the 300 s kernel watchdog) with no partial poses.
-- **If admitted (L, provisional):** an authoring admission would add a joint authoring UI and couplings/motion studies over the shipped checking-only pose/joint storage and sweeps.
-- **Out of scope:** URDF/SDF export; animation authoring or video export; joint couplings and solvers.
+  - Static assembly tools (`mate`, `explode`) and `check_interference_all` / `minClearance` were already in place; the gap was evaluating Parts across a motion range without mutating the edit history.
+  - SolidCraft and text-to-cad both separate checking (named poses, single-joint limit sweeps) from full assembly authoring (interactive mate builders, multi-joint couplings, contact sets, motion studies).
+- **Shipped 2026-12-19 (checking-only scope — complete end to end):**
+  - **Storage (decided):** additive top-level `poses` and `joints` lists in `<model>.parts.json` (no eighth sidecar; omitted when empty; tolerant parse; preserved across Part writes). Both resolve Parts by stable `Part.id` first so Part renames survive; joints store authoritative `axisPoint`/`axisDir` vectors with optional provenance-only `axisFace` so topology renumbering cannot move an axis.
+  - **Headless MCP:** `set_named_pose` / `delete_named_pose`, `set_joint` / `delete_joint`, optional `pose`/`namedPose` on `check_interference`/`check_interference_all`, and `check_pose_sweep` (2–64 inclusive steps, backed by single-parse `Pipeline.checkInterferenceAllOverPoses`; `rear.stp` 40-solid 20-pose sweep runs in 89.9 s, well under the 300 s watchdog).
+  - **Interactive viewer:** display-only **Named pose** and **Joint** pickers + limit-adopting range scrubber in the Parts panel, restoring on **Assembled** and never mutating `.edits.json`/`.parts.json`. Covered by unit tests, `mcp:smoke` and `test:webview`.
+- **Decision gate: checking-only side PASS (2026-12-19).** The only remaining item is the **maintainer scope decision on assembly authoring**, which has two clean exit paths:
+  - **Path A (close as checking-only):** accept the shipped checking-only scope as complete, close 6.2, and record interactive joint-authoring UI, multi-joint couplings and motion studies under [Rejected scope](#rejected-scope).
+  - **Path B (admit bounded authoring, L provisional):** add an interactive **Create Joint** workflow (pick a cylindrical/planar axis face + moving Part + limits → writes to `<model>.parts.json` using the existing `set_joint` schema) and optional parent-child joint chains in `check_pose_sweep`, still keeping physics/contact solvers, video export and URDF/SDF out of scope.
+- **Out of scope (under either path):** URDF/SDF export; animation authoring or video export; physics-based contact sets and dynamic motion solvers.
 
 ## Definition of done
 
@@ -419,7 +561,7 @@ Filing upstream Gmsh issues for rows 1–4 is the maintainer's call. **When a ne
 
 - **Hosted, shared workspaces and an HTTP MCP transport** — rejected. ReOpenSCAD serves its MCP over HTTP, with the workspace URL itself granting edit access. This extension's MCP server is a local stdio process that reads and writes files the user already owns; a network listener would be a new attack surface with nothing local to gain. What survives: registering the server with VS Code (shipped — the MCP server-definition provider and the **Connect an agent…** snippets) and copyable client snippets. **Revive only** for a concrete embedding request that cannot spawn a process (for example, a KKSS deployment that runs the server remotely), with authentication designed in from the start. **Status 2026-10-31:** the embedding case this entry anticipated (a KKSS deployment that cannot spawn the server locally) is served on the KKSS side — its bearer-token, Host-checked HTTP meta server re-exposes these tools over loopback — so nothing is owed here and the rejection stands.
 
-- **Slicing, printer hand-off, supplier ordering and robot-description export** — rejected. text-to-cad ships skills that slice with OrcaSlicer, open Bambu Studio, preflight a SendCutSend order and write URDF/SDF. These are manufacturing and robotics execution, outside a tool for previewing, inspecting and preparing models. What survives is the fact-only analysis these skills start from: the printability facts report (shipped as `check_printability` and the Advanced ▸ Analysis **Printability** panel) and draft and undercut analysis (shipped as `check_draft` and the **Draft** panel). **Revive only** if a downstream tool needs a file format this extension cannot already export (3MF is tracked separately).
+- **Slicing, printer hand-off, supplier ordering and robot-description export** — rejected. text-to-cad ships skills that slice with OrcaSlicer, open Bambu Studio, preflight a SendCutSend order and write URDF/SDF. These are manufacturing and robotics execution, outside a tool for previewing, inspecting and preparing models. What survives is the fact-only analysis these skills start from: the printability facts report (shipped as `check_printability` and the Advanced ▸ Analysis **Printability** panel) and draft and undercut analysis (shipped as `check_draft` and the **Draft** panel). **Revive only** if a downstream tool needs a file format this extension cannot already export (3MF export and host boundary reading already ship).
 
 - **An in-viewer OpenSCAD editor with live re-evaluation** — rejected. ReOpenSCAD's workbench is a text area with syntax highlighting and live preview; here, VS Code is the editor and the viewer opens beside it. What survives: the Customizer panel (shipped), include tracking (shipped) so a saved edit reloads promptly, and structured diagnostics (shipped). **Revive only** if the side-by-side workflow turns out to be unworkable in practice.
 
