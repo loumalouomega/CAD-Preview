@@ -485,6 +485,7 @@ export class Viewer {
     this.renderer.domElement.addEventListener("wheel", this.onTouchpadWheel, { capture: true, passive: false });
     // Capture-phase so a face click is handled before OrbitControls starts a drag.
     this.renderer.domElement.addEventListener("pointerdown", this.onGizmoPointerDown, true);
+    this.renderer.domElement.addEventListener("wheel", this.onCancelViewAnimation, { passive: true, capture: true });
     // Parameter-handle drag (5.5): also capture-phase, after the pane gate so
     // the pane under the pointer is focused, before OrbitControls.
     this.renderer.domElement.addEventListener("pointerdown", this.onHandlePointerDown, true);
@@ -3960,6 +3961,8 @@ export class Viewer {
     this.renderer.domElement.removeEventListener("wheel", this.onGateWheel, { capture: true });
     this.renderer.domElement.removeEventListener("wheel", this.onTouchpadWheel, { capture: true });
     this.renderer.domElement.removeEventListener("pointerdown", this.onGizmoPointerDown, true);
+    this.renderer.domElement.removeEventListener("wheel", this.onCancelViewAnimation, true);
+    this.cancelViewAnimation();
     this.renderer.domElement.removeEventListener("pointerdown", this.onHandlePointerDown, true);
     this.renderer.domElement.removeEventListener("pointermove", this.onHandlePointerMove);
     this.renderer.domElement.removeEventListener("pointerup", this.onHandlePointerUp);
@@ -4303,7 +4306,51 @@ export class Viewer {
     return { point, entityType: r.entityType, entityId: r.entityId, direction, polyline };
   }
 
+  private viewAnimation = 0;
+  private readonly onCancelViewAnimation = (): void => this.cancelViewAnimation();
+
+  /** Stops a running cube-driven camera animation, leaving the camera where it is. */
+  cancelViewAnimation(): void {
+    if (this.viewAnimation) cancelAnimationFrame(this.viewAnimation);
+    this.viewAnimation = 0;
+  }
+
+  /**
+   * Eases the camera from its current view direction (or up vector) to `dir`
+   * (or `up`) over a short, fixed time instead of jumping. Each frame goes
+   * through the same `setViewDirection`/`setCameraUp` a jump used, so view
+   * persistence, linked panes and on-demand rendering behave as before. Any
+   * new pointer or wheel input cancels it; reduced-motion users get the jump.
+   */
+  animateCamera(dir: THREE.Vector3 | null, up: THREE.Vector3 | null, durationMs = 350): void {
+    this.cancelViewAnimation();
+    const reduced = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const from = dir ? this.getViewDirection() : this.getCameraUp().normalize();
+    const to = (dir ?? up!).clone().normalize();
+    const q = new THREE.Quaternion().setFromUnitVectors(from, to);
+    const identity = new THREE.Quaternion();
+    const apply = (v: THREE.Vector3): void => (dir ? this.setViewDirection(v) : this.setCameraUp(v));
+    if (reduced || durationMs <= 0 || q.angleTo(identity) < 1e-4) {
+      apply(to);
+      return;
+    }
+    const t0 = performance.now();
+    const step = (now: number): void => {
+      const t = Math.min(1, (now - t0) / durationMs);
+      const eased = t * t * (3 - 2 * t);
+      if (t >= 1) {
+        this.viewAnimation = 0;
+        apply(to);
+        return;
+      }
+      apply(from.clone().applyQuaternion(identity.clone().slerp(q, eased)));
+      this.viewAnimation = requestAnimationFrame(step);
+    };
+    this.viewAnimation = requestAnimationFrame(step);
+  }
+
   private onGizmoPointerDown = (event: PointerEvent): void => {
+    this.cancelViewAnimation();
     const rect = this.renderer.domElement.getBoundingClientRect();
     const cssX = event.clientX - rect.left;
     const cssY = event.clientY - rect.top;
@@ -4321,8 +4368,8 @@ export class Viewer {
     this.gizmo.syncCamera(this.getViewDirection(), this.getCameraUp());
     const view = this.gizmo.pick(ndcX, ndcY);
     if (view) {
-      if (view.up) this.setCameraUp(new THREE.Vector3(...view.up));
-      else this.setViewDirection(new THREE.Vector3(...view.direction));
+      if (view.up) this.animateCamera(null, new THREE.Vector3(...view.up));
+      else this.animateCamera(new THREE.Vector3(...view.direction), null);
       // Stop OrbitControls (a listener on the same element) from also reacting.
       event.stopImmediatePropagation();
       event.preventDefault();

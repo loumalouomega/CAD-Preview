@@ -83,8 +83,11 @@ export function setupSidebarResizer(onChange: (width: number) => void): SidebarR
   let current = SIDEBAR_DEFAULT_PX;
   applyVar(current);
 
+  const clamp = (width: number) => clampSidebarWidth(
+    side.classList.contains("panel-tabs") ? Math.max(SIDEBAR_DEFAULT_PX, width) : width,
+  );
   const step = (delta: number): void => {
-    const next = clampSidebarWidth(current + delta);
+    const next = clamp(current + delta);
     if (next === null || next === current) return;
     current = next;
     applyVar(current);
@@ -124,7 +127,7 @@ export function setupSidebarResizer(onChange: (width: number) => void): SidebarR
     if (!dragging) return;
     // The rect can be 0 wide while #side is display:none, which must never
     // drive the width — the clamp is the only width authority.
-    const next = clampSidebarWidth(e.clientX - side.getBoundingClientRect().left);
+    const next = clamp(e.clientX - side.getBoundingClientRect().left);
     if (next === null || next === current) return;
     current = next;
     applyVar(current);
@@ -149,7 +152,7 @@ export function setupSidebarResizer(onChange: (width: number) => void): SidebarR
   return {
     getWidth: () => current,
     setWidth(width: number) {
-      const clamped = clampSidebarWidth(width);
+      const clamped = clamp(width);
       if (clamped === null) return;
       current = clamped;
       applyVar(current);

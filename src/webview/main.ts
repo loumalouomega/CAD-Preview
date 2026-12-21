@@ -1,3 +1,4 @@
+import { setupPanelNavigation } from "./panelNavigation";
 import * as THREE from "three";
 import { isKernelFailureMessage } from "../issueDraft";
 import { Viewer } from "./viewer";
@@ -4789,6 +4790,7 @@ function openEditForm(panelId: PanelOpId, body: Record<string, unknown> | null |
   const chevron = document.querySelector<HTMLElement>("#edits-panel.collapsed #edits-header .panel-chevron");
   chevron?.click(); // an open form inside a collapsed section would be invisible
   if (!editsPanel.openOp(panelId)) return false;
+  document.getElementById("edits-panel")?.dispatchEvent(new Event("show-panel", { bubbles: true }));
   if (body) {
     selectBodyIds(body);
     const { skipped } = editsPanel.prefillFromBody(body);
@@ -7180,7 +7182,12 @@ document.getElementById("tree-close")?.addEventListener("click", () => {
   window.dispatchEvent(new Event("resize"));
 });
 document.getElementById("tree-toggle")?.addEventListener("click", () => {
-  treePanel.toggle();
+  if (panelEl.classList.contains("visible") && panelEl.classList.contains("panel-away")) {
+    panelEl.dispatchEvent(new Event("show-panel", { bubbles: true }));
+  } else {
+    treePanel.toggle();
+    if (panelEl.classList.contains("visible")) panelEl.dispatchEvent(new Event("show-panel", { bubbles: true }));
+  }
   window.dispatchEvent(new Event("resize"));
 });
 
@@ -8233,6 +8240,10 @@ try {
   // derive from the MODEL extents, not the viewport, and `notifyResize` calls
   // the same code `window.onresize` does.
   sidebarResizer = setupSidebarResizer(applySidebarWidth);
+  setupPanelNavigation(document.getElementById("side")!, width => {
+    sidebarResizer?.setWidth(width);
+    viewer.notifyResize();
+  });
   setupThemeReactivity();
   // A thin, mutating accessibility net: see `setupIconAriaLabelMirror`. Runs
   // one MutationObserver with a microtask-batched pass — cheap and covers
@@ -8786,6 +8797,7 @@ function setConstraintLinks(obj: THREE.Object3D | null, source: "generated" | "f
 try {
   meshingToggle = document.getElementById("meshing-toggle");
   meshingToggle?.addEventListener("click", () => {
+    document.getElementById("meshing-panel")?.dispatchEvent(new Event("show-panel", { bubbles: true }));
     meshingEnabled = !meshingEnabled;
     meshingToggle?.classList.toggle("active", meshingEnabled);
     // Show/hide in place (keeps the generated overlay alive) rather than
