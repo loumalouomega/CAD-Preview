@@ -7014,3 +7014,7 @@ body:has(.panel-compact) { --side-width: 40px !important; }
    header, and its content is clipped instead of painting over the next header. */
 #side:not(.panel-tabs) > :is(.side-section, .browser-section) { min-height: 36px; overflow: hidden; }
 
+
+/* No scrollbars in the sidebar: content still scrolls with the wheel, touch and keyboard. */
+#side, #side * { scrollbar-width: none; }
+#side::-webkit-scrollbar, #side *::-webkit-scrollbar { display: none; width: 0; height: 0; }
