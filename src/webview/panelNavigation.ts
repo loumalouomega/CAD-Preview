@@ -56,7 +56,10 @@ export function setupPanelNavigation(side: HTMLElement, resize: (width: number) 
   const layout = "M3 4H21V20H3Z M9 4V20 M5 8H7 M5 12H7";
   const start = button(side, "Use panel tabs", layout, toggle);
   start.className = "panel-start";
-  start.append("Use panel tabs");
+  const label = document.createElement("span");
+  label.className = "panel-start-label";
+  label.textContent = "Use panel tabs";
+  start.append(label);
   const menubar = document.getElementById("ribbon-toggle")?.parentElement;
   if (menubar) { start.classList.add("tb-menu"); menubar.append(start); } else side.prepend(start);
   const picker = document.createElement("select");

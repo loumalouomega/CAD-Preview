@@ -7003,3 +7003,9 @@ body:has(.panel-compact) { --side-width: 40px !important; }
 
 /* In panel-tab mode Advanced is a section like the others, not an inset card. */
 .panel-tabs > #advanced-group { margin: 0; border: 0; border-radius: 0; border-top: 1px solid var(--vscode-sideBar-border, #3c3c3c); }
+
+/* Narrow webviews: keep only the icon so the toggle never gets clipped off the menubar. */
+@media (max-width: 640px) {
+  .panel-start.tb-menu .panel-start-label { display: none; }
+  .panel-start.tb-menu:not([hidden]) { padding: 0 6px; flex-shrink: 0; }
+}
