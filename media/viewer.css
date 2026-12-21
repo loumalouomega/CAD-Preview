@@ -6996,6 +6996,7 @@ body:has(.panel-compact) { --side-width: 40px !important; }
   border-radius: var(--ui-r-sm);
   cursor: pointer;
 }
-/* Out of flow so the stacked layout keeps its original height. */
-.panel-start:not([hidden]) { position: absolute; right: 6px; bottom: 6px; z-index: 3; padding: 4px 6px; font: inherit; background: var(--vscode-sideBar-background, #252526); }
+/* In the menubar when there is one, so the sidebar keeps its height. */
+.panel-start.tb-menu:not([hidden]) { margin: 0; padding: 0 8px; gap: 4px; border: 0; }
+.panel-start:not(.tb-menu):not([hidden]) { margin: 4px; padding: 5px; flex-shrink: 0; font: inherit; }
 .panel-start:hover { background: var(--vscode-list-hoverBackground); }

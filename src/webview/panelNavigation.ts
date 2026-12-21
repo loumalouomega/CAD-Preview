@@ -57,7 +57,8 @@ export function setupPanelNavigation(side: HTMLElement, resize: (width: number) 
   const start = button(side, "Use panel tabs", layout, toggle);
   start.className = "panel-start";
   start.append("Use panel tabs");
-  side.prepend(start);
+  const menubar = document.getElementById("ribbon-toggle")?.parentElement;
+  if (menubar) { start.classList.add("tb-menu"); menubar.append(start); } else side.prepend(start);
   const picker = document.createElement("select");
   picker.setAttribute("aria-label", "Go to panel");
   picker.onchange = () => openPanel(picker.value);
