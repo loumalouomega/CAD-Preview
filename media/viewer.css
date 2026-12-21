@@ -7009,3 +7009,7 @@ body:has(.panel-compact) { --side-width: 40px !important; }
   .panel-start.tb-menu .panel-start-label { display: none; }
   .panel-start.tb-menu:not([hidden]) { padding: 0 6px; flex-shrink: 0; }
 }
+
+/* Stacked layout on a short window: a section may shrink, but never below its
+   header, and its content is clipped instead of painting over the next header. */
+#side:not(.panel-tabs) > :is(.side-section, .browser-section) { min-height: 36px; overflow: hidden; }
