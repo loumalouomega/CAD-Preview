@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createRequire } from "node:module";
 import { resolveRuntimePackage } from "./runtimePackage";
-import { MMG_MEMORY_MB, validateMmgOptions, type MmgOptions } from "./mmgOptions";
+import { MMG_MEMORY_MB, buildAnisotropicTensor, validateMmgOptions, type MmgOptions } from "./mmgOptions";
 
 let singleton: Promise<Mmg> | null = null;
 
@@ -85,6 +85,16 @@ export async function remeshMmg(extensionPath: string, input: MmgMesh, requested
       if (input.vertexSizes.length !== np) throw new Error("MMG vertex sizes must have one value per vertex");
       api.setSolSize(mesh, met, mmg.MMG5_Vertex, np, mmg.MMG5_Scalar);
       api.setScalarSols(met, input.vertexSizes);
+    } else if (options.anisotropic) {
+      const [m11, m12, m13, m22, m23, m33] = buildAnisotropicTensor(options.anisotropic);
+      const sols = new Float64Array(np * 6);
+      for (let i = 0; i < np; i++) {
+        const o = i * 6;
+        sols[o] = m11; sols[o + 1] = m12; sols[o + 2] = m13;
+        sols[o + 3] = m22; sols[o + 4] = m23; sols[o + 5] = m33;
+      }
+      api.setSolSize(mesh, met, mmg.MMG5_Vertex, np, mmg.MMG5_Tensor);
+      api.setTensorSols(met, sols);
     }
     for (const [key, parameter] of [["hmin", api.DPARAM_hmin], ["hmax", api.DPARAM_hmax], ["hgrad", api.DPARAM_hgrad]] as const) {
       if (options[key] !== undefined) api.setDparameter(mesh, met, parameter, options[key]!);

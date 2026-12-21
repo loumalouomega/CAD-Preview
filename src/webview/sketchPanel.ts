@@ -19,7 +19,7 @@ export interface SketchSolveReportView {
   solveMs: number;
 }
 
-export type SketchDrawTool = "none" | "drag" | "point" | "line" | "circle" | "rectangle";
+export type SketchDrawTool = "none" | "drag" | "point" | "line" | "circle" | "rectangle" | "threePointArc" | "arc" | "spline";
 
 export interface SketchPanelCallbacks {
   onSolve: () => void;
@@ -126,7 +126,7 @@ export class SketchPanel {
 
   drawTool(): SketchDrawTool {
     const v = this.drawToolSelect?.value;
-    return v === "drag" || v === "point" || v === "line" || v === "circle" || v === "rectangle" ? v : "none";
+    return v === "drag" || v === "point" || v === "line" || v === "circle" || v === "rectangle" || v === "threePointArc" || v === "arc" || v === "spline" ? v : "none";
   }
 
   planeId(): string {

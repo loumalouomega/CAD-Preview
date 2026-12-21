@@ -154,6 +154,7 @@ import {
   saveParametricScript,
   setVariables,
   setConfiguration,
+  sweepVariablesTool,
   configurationScope,
   setPart,
   setPlane,
@@ -1182,13 +1183,14 @@ server.registerTool(
       pathA: modelPath,
       pathB: modelPath,
       includeSnapshots: z.boolean().optional().describe("Also render before/after PNG snapshots for any B-rep side (default false)"),
+      includeDiffOverlay: z.boolean().optional().describe("Also return a colour-coded read-only diffOverlay plan classifying unchanged/modified/added/removed solids (default false)"),
       tessellationQuality: z
         .string()
         .optional()
         .describe("Snapshot tessellation density: draft | standard | fine (default standard). Only used with includeSnapshots; the response's tessellation block reports what each side was rendered at."),
     },
   },
-  wrap((args: { pathA: string; pathB: string; includeSnapshots?: boolean; tessellationQuality?: string }) => compareModelsTool(ctx, args))
+  wrap((args: { pathA: string; pathB: string; includeSnapshots?: boolean; includeDiffOverlay?: boolean; tessellationQuality?: string }) => compareModelsTool(ctx, args))
 );
 
 server.registerTool("remesh_mesh", {
@@ -1204,6 +1206,13 @@ server.registerTool("remesh_mesh", {
       hgrad: z.number().min(1).optional().describe("Dimensionless gradation, at least 1; omitted sizes/gradation retain MMG defaults"),
       adaptField: z.string().optional().describe("File mode, linear tetrahedra: name of a scalar point_data array (see inspect_meshio_fields). Target sizes come from its ZZ error indicator — fine where the field varies, coarse (hmax, default 0.3 x bbox diagonal) where it does not, floor hmin (default 0.02 x diagonal) — and the field is carried to the new mesh with conservativeInterpolate. The result reports the achieved sizes, cell counts and conservation error; other data arrays are dropped."),
       adaptStrength: z.number().positive().max(1000).optional().describe("With adaptField: alpha in h = hmax / (1 + alpha * e / mean(e)); default 6. Larger refines harder (and makes more cells)."),
+      anisotropic: z.object({
+        dir1: z.tuple([z.number().finite(), z.number().finite(), z.number().finite()]).describe("Principal direction 1"),
+        dir2: z.tuple([z.number().finite(), z.number().finite(), z.number().finite()]).describe("Principal direction 2 (orthogonalized against dir1; dir3 = dir1 x dir2)"),
+        h1: z.number().positive().describe("Target edge length along dir1"),
+        h2: z.number().positive().describe("Target edge length along dir2"),
+        h3: z.number().positive().describe("Target edge length along dir3"),
+      }).optional().describe("Uniform anisotropic 3x3 metric tensor (cannot be combined with adaptField). Works on both mmgs (~3x reduction at 5:1) and mmg3d (~1.8x reduction at 5:1); preserves Part references."),
     }).strict().optional(),
     meshOptions: z.record(z.string(), z.unknown()).optional().describe("generate_mesh options overrides, used only for source=generated"),
   },
@@ -3601,6 +3610,38 @@ server.registerTool(
     },
   },
   wrap((args: { zipPath: string; outputPath: string }) => loadPreprocessTool(args))
+);
+
+server.registerTool(
+  "sweep_variables",
+  {
+    description:
+      "Read-only parametric variable sweep and sensitivity table over 1–2 numeric document variables (explicit `values` or `min`/`max`/`steps`, hard-capped at 32 evaluation points). Never modifies `<model>.edits.json` or any other sidecar. Evaluates requested metrics (`mass`, `volume`, `bbox`, `minClearance`, `estimatedElements`) at each point and returns structured rows plus formatted TSV/CSV text.",
+    inputSchema: {
+      path: modelPath,
+      axes: z.array(
+        z.object({
+          name: z.string().describe("Document variable name to sweep"),
+          values: z.array(z.number().finite()).optional().describe("Explicit numeric values to evaluate"),
+          min: z.number().finite().optional().describe("Range start (used with max and steps)"),
+          max: z.number().finite().optional().describe("Range end (used with min and steps)"),
+          steps: z.number().int().min(1).max(32).optional().describe("Number of evenly spaced points in [min, max]"),
+        })
+      ).min(1).max(2).describe("1 or 2 variables to sweep (Cartesian product capped at 32 points)"),
+      metrics: z.array(z.enum(["mass", "volume", "bbox", "minClearance", "estimatedElements"])).optional().describe("Metrics to evaluate per point (defaults to ['volume', 'bbox'])"),
+      format: z.enum(["tsv", "csv"]).optional().describe("Formatted table output separator (default 'tsv')"),
+      entityId: z.string().optional().describe("Optional solid-N entity id for mass/volume"),
+    },
+  },
+  wrap(
+    (args: {
+      path: string;
+      axes: Array<{ name: string; values?: number[]; min?: number; max?: number; steps?: number }>;
+      metrics?: Array<"mass" | "volume" | "bbox" | "minClearance" | "estimatedElements">;
+      format?: "tsv" | "csv";
+      entityId?: string;
+    }) => sweepVariablesTool(ctx, args)
+  )
 );
 
 async function main(): Promise<void> {

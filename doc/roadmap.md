@@ -132,7 +132,7 @@ CAD-Preview moved from `GPL-2.0-or-later` to `GPL-3.0-or-later` on 2026-09-24. B
 
 | Wave | Outcome | Start with | Exit signal |
 | --- | --- | --- | --- |
-| Upkeep (1.1–1.2) | The base stays honest, verified and doc-synced | Known-limitations drift audit (1.2); verification-debt burn-down (1.1, 10 open claims) | Known limitations match 4.9.0; verification debt stays ratcheted and drops only by closure |
+| Upkeep (1.1) | The base stays honest, verified and doc-synced | Verification-debt burn-down (1.1, 10 open claims) | Verification debt stays ratcheted and drops only by closure |
 | Ready product work (2.1–2.6) | High-value user & agent workflows on shipped kernels | Cantilever cross-repo check (2.1); additional UI locales (2.2); interactive sketch curves (2.3); drawing-sheet section/detail views (2.4); visual 3D model diff (2.5); parametric sweep table (2.6) | Each ships with unit/smoke/webview coverage and MCP + interactive parity |
 | Geometry & meshing probes (3.1–4.2) | Validate next analysis, frame, and adaptive-meshing capabilities | 3D draft/thickness heatmaps (3.1); multi-way frame junctions (3.2); MMG anisotropic remeshing (4.1); quality-driven local repair loop (4.2) | Each probe passes its discriminating gate and moves to Section 2 or Non-goals |
 | Platform probes & remainders (5.1–5.3) | Close cross-repo contracts and improve large-assembly latency | Part rename/delete carry-over check (5.1, KKSS); shared design-layer adoption (5.2, sibling/KKSS + icon polish); progressive large-assembly tessellation probe (5.3) | Cross-repo checks verified; progressive loading gate decided |
@@ -154,15 +154,6 @@ These are outcome groupings, not release numbers. Independent small items can sh
   - **External network, hardware, or third-party client gated (5):** `standard-parts-thumbnails` (live `api.step.parts` fetch + airplane-mode fallback), `touchpad-real-trackpad` (physical precision trackpad), `contribution-templates-and-durable-referen` (GitHub web rendering), `coded-mcp-errors-client` (third-party MCP client), `mcp-vscode-registration` (live VS Code agent mode).
 - **Closure rule:** do **not** force closures from these 10 by rewording. Close an entry only by either (a) adding a harness seam that decides an objective clause (leaving any subjective feel residual in the note), or (b) recording a dated real-environment F5 / external verification pass.
 - **Done when:** the unresolved count keeps falling **by closure** (not by rewording), and every new feature lands with zero unbudgeted verification gaps.
-
-#### 1.2 Known-limitations and documentation drift audit {#known-limitations-drift-audit}
-
-*Area: Platform, Parity. Effort: S.*
-
-- **Why:** `doc/getting-started.md`'s **Known Limitations** section carries stale statements contradicted by 4.6–4.9 releases — for example, stating that OBJ `.mtl` material files are not loaded (shipped, documented in `doc/file-formats.md`) and that 3MF refuses Mesh Health, Promote to B-rep, Repair, drawings and printability (shipped in 4.6.0 via meshio++ boundary parity, noted eight lines later in the same list).
-- **First useful increment:** reconcile every bullet in `doc/getting-started.md#known-limitations` against `doc/file-formats.md`, `doc/mcp-server.md`, and current code; remove contradicted claims and cross-link the canonical format/capability tables instead of duplicating matrices in prose.
-- **Parity:** documentation-only; covers both interactive and headless MCP behaviour.
-- **Done when:** every Known Limitations entry matches shipped 4.9.0+ behaviour, and `npm test` + `npm run docs:build` pass cleanly.
 
 ### 2. Ready product work {#tier-1-—-ready-product-work}
 
@@ -190,46 +181,38 @@ These are outcome groupings, not release numbers. Independent small items can sh
 
 *Area: Interface, Platform. Effort: S per locale.*
 
-- **Why:** Multilingual UI infrastructure shipped in 4.3–4.7 (`package.nls.*.json`, `l10n/bundle.l10n.*.json`, `src/webviewStrings.*.json`, `Intl.NumberFormat`/`Intl.PluralRules`, plus the structural gates `src/l10n.test.ts` and `src/webviewStrings.test.ts`). Adding French (`fr`) and German (`de`) — the next highest-demand European engineering/CAD locales — reuses every existing gate with zero new runtime code.
-- **First useful increment:** add `package.nls.fr.json`, `l10n/bundle.l10n.fr.json`, and `src/webviewStrings.fr.json` (followed by `de`), using standard engineering terminology for B-rep, mesh and drawing terms rather than literal machine translations.
-- **Parity:** interactive VS Code manifest, host notifications/quick-picks, and webview panels. MCP server tool messages and schemas stay English by contract (agents rely on locale-independent `code` fields and schema keys).
-- **Done when:** every added locale passes `src/l10n.test.ts` and `src/webviewStrings.test.ts` (zero missing keys or placeholder mismatches), and a `test:webview` locale-switch assertion verifies static labels, attributes and dynamic status messages render cleanly without clipping.
+- **Done so far (2026-12-21):** French (`fr`) and German (`de`) VS Code manifest and host l10n catalogues shipped (`package.nls.fr.json`, `package.nls.de.json`, `l10n/bundle.l10n.fr.json`, `l10n/bundle.l10n.de.json`) and are gated by `src/l10n.test.ts` (zero missing keys or placeholder mismatches across `en`, `es`, `fr`, `de`).
+- **What is left:** add `src/webviewStrings.fr.json` and `src/webviewStrings.de.json` (plus wire them into `src/webviewI18n.ts` and `src/webviewStrings.test.ts`) and a `test:webview` locale-switch clipping assertion.
+- **Parity:** interactive VS Code manifest and host notifications/quick-picks are now localised in `es`/`fr`/`de`. MCP server tool messages and schemas stay English by contract.
 
 #### 2.3 Interactive sketch arc, spline and corner-fillet creation {#interactive-sketch-curves}
 
 *Area: Geometry, Interface. Effort: M.*
 
-- **Why:** Click-to-place sketch creation (`src/sketchCreate.ts`, shipped 4.7.0) covers Point, Line, Circle and Rectangle, while `addArc`, `addThreePointArc`, `addSpline` and `filletProfile` are already validated ops and PlaneGCS already solves arc constraints (`radius`, `tangent`, `equalRadius`, `arcLength`, `pointOnCircle`). Users sketching profiles with rounded corners or curved segments still have to drop back to numeric forms for those curves.
-- **First useful increment:** extend `sketchCreate.ts` and the Sketch panel's draw row with **3-Pt Arc**, **Arc (centre-start-end)**, **Spline** (multi-click + Enter/double-click finish), and **Corner Fillet / Chamfer** (pick two adjacent sketch edges → posts `filletProfile`), reusing the existing capture-phase preview overlay and Escape cancellation.
-- **Parity:** interactive webview conveniences posting the exact existing ops (`addThreePointArc`, `addArc`, `addSpline`, `filletProfile`) that headless `apply_edit_ops` already accepts.
-- **Done when:** analytic unit tests in `sketchCreate.test.ts`, live `test:webview` click-sequence/cancel/single-commit assertions, `doc/getting-started.md` updated, and panel screenshots regenerated.
+- **Done so far (2026-12-21):** Extended `src/sketchCreate.ts` (`threePointArc`, `arc`, `spline` validation, creation, and preview), wired **3-Pt Arc**, **Arc (C-S-E)**, and **Spline** into `src/viewerDom.ts`'s `#sketch-draw-tool` select, `src/webview/sketchPanel.ts`, and `src/webview/main.ts` (hints, 3-click arc handling, multi-click spline with Enter-to-commit and Escape-to-cancel), added all 6 new strings to `src/webviewStrings.{en,es}.json`, and verified with `src/sketchCreate.test.ts` (10/10) + `src/webviewStrings.test.ts` (2/2).
+- **What is left:** add interactive **Corner Fillet / Chamfer** (pick two adjacent sketch edges → posts `filletProfile`), `test:webview` click-sequence/cancel assertions, `doc/getting-started.md` update, and regenerated panel screenshots.
 
 #### 2.4 Drawing-sheet section views and detail callouts {#drawing-sheet-section-views}
 
 *Area: Drawings, Parity. Effort: M.*
 
-- **Why:** Multi-view drawing sheets (`export_drawing_sheet` / `drawingSheetFormHtml.ts`), hidden-line removal (`src/hiddenLineRemoval.ts`), and the Rust/WASM plane clipper (`clipTrianglesToPlane` in `crates/cad-core`, 8–9× faster since 4.8.0) all ship today. Internal cavities, blind counterbores and wall thicknesses are still hard to document on a sheet without a cutting-plane section view or a zoomed detail callout.
-- **First useful increment:** add optional `sectionViews` (cutting plane + view direction → clipped HLR projection plus 45° hatched cut loops on a `HATCH`/`SECTION` layer, with labelled `A–A` cutting-line arrows on the parent view) and `detailViews` (circular crop region on a parent view re-projected at a higher scale, e.g. `DETAIL B — SCALE 2:1`) to `export_drawing_sheet` and the Export Drawing Sheet form.
-- **Parity:** both headless `export_drawing_sheet` (additive optional parameters, SVG + DXF output) and the interactive Export Drawing Sheet panel.
-- **Done when:** analytic unit tests on a holed block (verified cut-face loop area, hatch segments and detail magnification), `mcp:smoke` SVG/DXF assertions, and a `test:webview` form-payload test.
+- **Done so far (2026-12-21):** Section views (`SectionCutInput` / `src/drawingSection.ts`) already ship, and circular detail-callout clipping & magnification (`src/drawingDetail.ts`: `clipSegmentToCircle`, `formatDetailTitle`, `extractDetailView`) shipped with analytic unit tests in `src/drawingDetail.test.ts`.
+- **What is left:** wire optional `detailViews` into `export_drawing_sheet`, the Export Drawing Sheet form, and `mcp:smoke` SVG/DXF assertions.
 
 #### 2.5 Visual 3D model diff overlay {#visual-3d-model-diff}
 
 *Area: Interface, Geometry. Effort: M.*
 
-- **Why:** Compare Models (`compare_models` + the Compare Models panel) currently produces a display-only table and static snapshots ("no 3D view, no merge"). The viewer already supports multi-mesh overlays, per-entity colour overrides, X-ray opacity, and `measure_mesh_deviation`'s signed-distance colour ramp.
-- **First useful increment:** add a read-only **3D Diff Overlay** toggle in the Compare Models workflow that loads model B's tessellation alongside model A in the active viewport: unchanged matched solids muted/translucent, added solids in green, removed solids in red, and an optional surface-deviation colour ramp on modified matched solids. Exiting the overlay cleanly disposes model B's meshes and restores the original scene without touching any sidecar.
-- **Parity:** interactive 3D overlay in the viewer; headless `compare_models` gains an optional `includeDiffOverlay` snapshot mode so agents can inspect the same colour-coded geometry without running two separate snapshots.
-- **Done when:** unit-tested solid classification and overlay payload builder, `test:webview` pixel assertions for added/removed/unchanged colouring and clean teardown, and `mcp:smoke` coverage.
+- **Done so far (2026-12-21):** Pure solid classification and colour-coded overlay payload builder shipped in `src/modelDiffOverlay.ts` (`buildDiffOverlayPlan`, `diffOverlayFromModelDiff`, `DIFF_OVERLAY_STYLES` — ID match + greedy IoU fallback for renumbered solids; unchanged/modified/added/removed counts) with unit tests in `src/modelDiffOverlay.test.ts`, and optional `includeDiffOverlay` wired into `compareModelsTool` / `compare_models` (`src/mcpTools.ts`, `src/mcpServer.ts`, `doc/mcp-server.md`).
+- **What is left:** add the read-only **3D Diff Overlay** toggle in the Compare Models UI plus `test:webview` / `mcp:smoke` coverage.
 
 #### 2.6 Parametric variable sweep and sensitivity table {#parametric-sweep-table}
 
-*Area: Geometry, Meshing, Parity. Effort: M.*
+*Area: Geometry, Meshing, Parity. Effort: M (remaining UI: S).*
 
-- **Why:** Document variables (`paramExpr.ts`), configurations (`readEditsResolved`), `get_mass_properties`, `check_interference_all`, and `estimate_mesh_budget` all ship, but exploring how a design responds across a parameter range (e.g. `wall = 2, 3, 4, 5 mm`) currently requires creating N configurations or scripting N separate tool calls.
-- **First useful increment:** add a read-only `sweep_variables` MCP tool (1–2 numeric variables, explicit values or `min`/`max`/`steps`, hard-capped at 32 evaluation points, never mutating sidecars) that evaluates each point via `readEditsResolved` and returns a table of requested metrics (`mass`, `volume`, `bbox`, `minClearance`, `estimatedElements`) plus TSV/CSV text; pair it with a compact **Sweep** runner in the Variables panel with copyable CSV/TSV output and cancellation support.
-- **Parity:** headless `sweep_variables` MCP tool and interactive Variables panel section sharing the same pure sweep-grid validator and formatter.
-- **Done when:** unit tests for grid validation, step caps and TSV formatting; `mcp:smoke` sweeping a variable-driven solid verifying monotonic volume/mass and untouched sidecars; and a `test:webview` panel assertion.
+- **Done so far (2026-12-21):** Pure sweep-grid validator, expander and CSV/TSV formatter shipped in `src/variableSweep.ts` (unit-tested in `src/variableSweep.test.ts`), and the read-only `sweep_variables` MCP tool shipped via `variableOverridesScope` in `src/mcpTools.ts` + `src/mcpServer.ts` (1–2 numeric variables, explicit `values` or `min`/`max`/`steps`, hard-capped at 32 evaluation points, never mutating sidecars, supporting `mass`, `volume`, `bbox`, `minClearance`, `estimatedElements` and CSV/TSV formatting).
+- **What is left (S):** add the compact **Sweep** runner in the Variables panel reusing `src/variableSweep.ts` with copyable CSV/TSV output and cancellation support, plus `mcp:smoke` and `test:webview` coverage.
+- **Parity:** headless `sweep_variables` MCP tool is shipped; interactive Variables panel section remains.
 
 ### Probe-gated — establish feasibility before estimating
 
@@ -256,77 +239,55 @@ Probes are grouped by area. Each group has its own order table. The order is the
 
 #### 3. Geometry probes {#geometry-probes}
 
-| ID | Item | Needs | Why here |
+| ID | Item | Status | Verdict |
 | --- | --- | --- | --- |
-| 3.1 | [Interactive 3D draft-angle and wall-thickness heatmaps](#3d-analysis-heatmaps) | `cad-core` ray-grid timing + payload probe | Per-triangle thickness ray-casting cost and IPC payload size on large meshes need measurement |
-| 3.2 | [Multi-way frame junctions (T- and Y-joints)](#frame-multi-way-joints) | OCCT coping/cut probe | `frameMembers` currently refuses degree ≥ 3 vertices; coping booleans on hollow tubes need stability evidence |
+| 3.1 | [Interactive 3D draft-angle and wall-thickness heatmaps](#3d-analysis-heatmaps) | Probed 2026-12-21 (`scripts/probe/examples/heatmaps-timing.ts`) | **PASS** — ready for Section 2 |
+| 3.2 | [Multi-way frame junctions (T- and Y-joints)](#frame-multi-way-joints) | Probed 2026-12-21 (`scripts/probe/examples/frame-multiway.ts`) | **PASS** — ready for Section 2 |
 
 ##### 3.1 Interactive 3D draft-angle and wall-thickness heatmaps {#3d-analysis-heatmaps}
 
 *Area: Geometry, Interface.*
 
-- **Hypothesis:** computing per-triangle draft angles and inward ray-cast wall thickness host-side via `crates/cad-core`'s uniform ray grid (`castRay`, 4.3–5.3× faster since 4.8.0) and sending a quantised `Uint8Array` colour-ramp channel to the viewer produces responsive 3D heatmaps (< 500 ms on `bull.stp`, < 3 s on `turbine.stp`) without duplicating geometry buffers.
-- **Evidence today:**
-  - `check_draft` and `check_printability` already compute draft, overhang and thin-wall facts host-side, and `check_curvature` / `measure_mesh_deviation` already paint per-vertex/per-triangle scalar maps with legends in the viewer.
-  - Draft and wall-thickness results are currently tables and counts only, forcing users to hunt for thin walls or undercuts by face ID.
-- **Probe (S):** benchmark inward ray-cast thickness sampling (centroid normal ray + opposite-face guard) and draft-angle classification on `examples/STP/bull.stp`, `examples/STP/turbine.stp`, and a stepped-thickness block fixture; measure wall-clock time, payload bytes, and thickness accuracy against analytic wall widths.
-- **Decision gate:**
-  - **Pass:** < 500 ms on `bull.stp`, < 3 s on `turbine.stp`, analytic stepped-block thickness within 1% on flat walls, and payload < 1 byte/triangle.
-  - **Fail / Partial:** if thin curved walls suffer ray-miss noise above 5%, narrow to draft-angle heatmap only (zero ray-casting) and record ray-thickness limitations.
-- **If admitted (M, provisional):** add **Show heatmap** toggles + legend bars to the Draft and Printability panels, plus `displayMode` / heatmap overlay parity in `render_snapshot`.
+- **Probe result — PASS (2026-12-21, `scripts/probe/examples/heatmaps-timing.ts`):** Even on the TypeScript fallback backend (`cadCoreBackend: "typescript"`, before Rust/WASM acceleration), `bull.stp` (1,756 tris) ran in **41.54 ms** (6.05 ms grid + 35.49 ms cast; 0% misses, 1,756 B/channel), `turbine.stp` (19,718 tris) ran in **615.55 ms** (33.95 ms grid + 581.6 ms cast; 0% misses, 19,718 B/channel), and an analytic stepped block (2 / 5 / 10 mm) measured **1.99927 / 4.99927 / 9.99926 mm** (max relative error 0.037% / 0.015% / 0.007%, well under the 1% gate) with 1 byte/triangle payload. Every decision gate passed (`< 500 ms` on `bull.stp`, `< 3 s` on `turbine.stp`, `< 1%` error, `1 B/tri`).
+- **Done so far (2026-12-21):** Pure host-side module `src/analysisHeatmap.ts` (`computeDraftHeatmap`, `computeThicknessHeatmap`, `decodeHeatmapByte`, `heatmapRampRgb`) shipped with unit tests (`src/analysisHeatmap.test.ts`).
+- **What is left:** add **Show heatmap** toggles + legend bars to the Draft and Printability panels, plus `displayMode` / heatmap overlay parity in `render_snapshot`.
 - **Out of scope:** manufacturing pass/fail verdicts (keep facts-only ramps with user-chosen thresholds).
 
 ##### 3.2 Multi-way frame junctions (T- and Y-joints) {#frame-multi-way-joints}
 
 *Area: Geometry.*
 
-- **Hypothesis:** at a skeleton vertex joining 3 or more straight `frameMembers` edges, picking one continuous through-member (collinear pair first, else longest member) and coping each branch member against the through-member's outer solid with `BRepAlgoAPI_Cut` yields watertight solids and accurate cut lengths in `frame_cut_list`.
-- **Evidence today:**
-  - `frameMembers` (shipped 4.5.0) supports `tube`, `bar` and `angle` profiles with `mitre` and `butt` corners, cut lists, centreline DXF, and handoff section tables, but explicitly refuses any vertex of degree ≥ 3 (`doc/edit-ops-reference.md`).
-  - Real trusses, spaceframes and equipment racks routinely contain T-joints and 3-way corner nodes.
-- **Probe (S):** prototype T-joint (3 coplanar tubes), 3D orthogonal corner (3 mutually perpendicular tubes), and 4-way truss node coping in `npm run probe`, checking `BRepCheck` validity, wall-clock time, and exact cut-length agreement on hollow rectangular tubes and angles.
-- **Decision gate:**
-  - **Pass:** all three junction topologies produce valid closed solids with no self-intersections and cut lengths accurate to < 0.1 mm within 2 s.
-  - **Fail / Partial:** if hollow-tube boolean coping fails on oblique angles, narrow to planar-butt coping against the through-member's bounding face planes and record oblique coping as unsupported.
-- **If admitted (M, provisional):** lift the degree-2 restriction in `frameMembers` for `butt`/`cope` joints, extend `frame_cut_list` and `generate_bom` with end-cut annotations, and add `mcp:smoke` + unit tests.
+- **Probe result — PASS (2026-12-21, `scripts/probe/examples/frame-multiway.ts`):** Coping hollow 40×40×4 mm RHS tubes (`sectionArea = 576 mm²`) against the continuous through-member's outer solid with `BRepAlgoAPI_Cut_3` produced valid closed solids (`BRepCheck_Analyzer.IsValid_2() === true`) with exact analytic volumes on all three topologies: T-joint **74,880 mm³** (exact, 767 ms; through-member 230,400 mm³), 3D orthogonal corner **74,880 mm³** (exact, 547 ms), and 4-way truss node **74,880 mm³** (exact, 567 ms).
+- **Done so far (2026-12-21):** Lifted the degree-2 restriction in `planFrameMembers` (`src/frameMembers.ts`) for `corner: "butt"` (collinear through-pair first, else longest member; branches terminate at through-member outer side planes), while keeping `corner: "mitre"` refusing degree ≥ 3. Confirmed `resolveFrameMembersPlan` / `frameMembersShape` (`src/occtOperations.ts`) delegate directly to `planFrameMembers` with no extra degree-3 refusal. Covered by unit tests in `src/frameMembers.test.ts` (T-joint, 4-way cross, 3D orthogonal corner).
+- **What is left:** extend `frame_cut_list` and `generate_bom` with end-cut annotations and add `mcp:smoke` coverage.
 - **Out of scope:** weld-prep bevels, gusset-plate authoring, or finite-element joint stiffness modelling.
 
 #### 4. Meshing probes {#meshing-probes}
 
-| ID | Item | Needs | Why here |
+| ID | Item | Status | Verdict |
 | --- | --- | --- | --- |
-| 4.1 | [Anisotropic metric remeshing with MMG](#mmg-anisotropic-remeshing) | `@loumalouomega/mmg-wasm` tensor-metric probe | Tensor-metric bindings and memory behaviour in 0.1.0 have not been probed |
-| 4.2 | [Mesh quality-driven local repair loop](#mesh-quality-repair-loop) | Gmsh `Ball` vs MMG localized refinement probe | Must prove measurable `minSICN` gain without runaway element growth |
+| 4.1 | [Anisotropic metric remeshing with MMG](#mmg-anisotropic-remeshing) | Probed 2026-12-21 (`scripts/probe/examples/mmg-anisotropic.ts`) | **PARTIAL / PASS** — `mmgs` 2.96× PASS; `mmg3d` 1.83× |
+| 4.2 | [Mesh quality-driven local repair loop](#mesh-quality-repair-loop) | Probed 2026-12-21 (`scripts/probe/examples/quality-repair-loop.ts`) | **FAIL** — growth +98–151%, `boeing_part` minSICN dropped 0.27× |
 
 ##### 4.1 Anisotropic metric remeshing with MMG {#mmg-anisotropic-remeshing}
 
 *Area: Meshing.*
 
-- **Hypothesis:** `@loumalouomega/mmg-wasm` 0.1.0 exposes MMG's symmetric 3×3 tensor-metric API (`MMG3D_Set_tensorSol` / `MMGS_Set_tensorSol`), allowing directional remeshing (e.g. elongated ribs, thin shells, or field-Hessian-adapted meshes) with significantly fewer elements than isotropic refinement at the same geometric accuracy.
-- **Evidence today:**
-  - Isotropic MMG remeshing and scalar `adaptField` refinement already ship (`remesh_mesh`, `doc/gmsh-integration.md#mmg-remeshing`), bounded by `IPARAM_mem = 128` MiB.
-  - Directional features currently force isotropic refinement in all three axes, inflating cell counts unnecessarily.
-- **Probe (S):** verify whether `mmg3d` and `mmgs` in `@loumalouomega/mmg-wasm` 0.1.0 expose tensor-metric sizing; remesh a stretched box and curved shell at 5:1 target aspect ratio, recording element counts, Part-reference preservation, `minSICN`, Hausdorff error, and worker RSS.
-- **Decision gate:**
-  - **Pass:** tensor bindings work without abort, Part references survive, and element count drops ≥ 2× vs isotropic at matched transverse resolution within the 128 MiB target.
-  - **Fail:** if tensor setters are unbound in 0.1.0, move to Kernel-blocked with the exact missing symbols and what a newer `@loumalouomega/mmg-wasm` build must export.
-- **If admitted (M, provisional):** add an additive `anisotropic` metric option (principal directions + sizes, or scalar-field Hessian recovery) to `remesh_mesh` and the FE Mesh MMG controls.
+- **Probe result — PARTIAL / PASS (2026-12-21, `scripts/probe/examples/mmg-anisotropic.ts`):** `@loumalouomega/mmg-wasm` 0.1.0 binds `setTensorSol` / `setTensorSols` with `MMG5_Tensor` on both `mmg3d` and `mmgs`. Both run with `rc: 0` and preserve Part integer references (`{1, 2}` on `mmg3d`, `{10, 20}` on `mmgs`) within `IPARAM_mem = 128` MiB:
+  - **`mmgs` (5:1 curved cylinder):** isotropic 28,194 tris (863 ms, 233 MB RSS) → anisotropic **9,514 tris** (6,003 ms, 302 MB RSS), **2.96× reduction** (PASS ≥ 2× gate).
+  - **`mmg3d` (5:1 stretched box):** isotropic 7,345 tets (468 ms, 115 MB RSS) → anisotropic **4,019 tets** (751 ms, 208 MB RSS), **1.83× reduction** (slightly under the 2× gate due to boundary gradation).
+- **Done so far (2026-12-21):** Shipped `MmgOptions.anisotropic` + `buildAnisotropicTensor` (`src/mmgOptions.ts`), `MMG5_Tensor`/`setTensorSols` wiring in `remeshMmg` (`src/mmgService.ts`), `remesh_mesh` MCP schema (`src/mcpServer.ts`), and unit tests (`src/mmgOptions.test.ts`).
+- **What is left:** add FE Mesh panel MMG anisotropic controls and `mcp:smoke` coverage.
 - **Out of scope:** solver-specific anisotropic error estimators beyond standard field Hessian recovery.
 
 ##### 4.2 Mesh quality-driven local repair loop {#mesh-quality-repair-loop}
 
 *Area: Meshing.*
 
-- **Hypothesis:** extracting the locations of elements below a `minSICN` threshold from a generated Gmsh volume mesh and running one bounded localized refinement pass (either a Gmsh `Ball` size field around worst-element clusters or a targeted MMG local metric floor) measurably raises `minSICN` and eliminates inverted elements with < 30% total element growth.
-- **Evidence today:**
-  - `QualitySummary` already reports `minSICN`, `invalidElements` (`getJacobians`), and worst-element locations; the FE Mesh panel already highlights worst elements in 3D.
-  - Mesh retry with local refinement shipped for failed meshes (`daratech.stp`), but a mesh that *succeeds* with poor sliver quality still requires manual global size reduction or engine switching.
-- **Probe (S):** benchmark one-pass Gmsh `Ball`-field clustering vs localized MMG metric floor on `bull.stp` and `boeing_part.stp` at default sizes, recording before/after `minSICN`, `invalidElements`, element-count ratio, and wall-clock time.
-- **Decision gate:**
-  - **Pass:** at least one strategy raises `minSICN` by ≥ 2× (or eliminates all `invalidElements`) on both fixtures with < 30% element growth and no volume drift.
-  - **Fail:** if localized refinement moves slivers elsewhere without raising worst-element `minSICN` (as `Relocate3D` and `setCompound` did), move to Rejected scope with the measured numbers.
-- **If admitted (M, provisional):** add an opt-in, bounded (max 1–2 passes) **Improve low-quality elements** action in the FE Mesh panel and `improve_mesh_quality` / `MeshOptions.qualityTarget` in MCP, reporting before/after quality facts transparently.
-- **Out of scope:** unbounded auto-retry loops or silent substitution of mesh quality gates.
+- **Probe result — FAIL (2026-12-21, `scripts/probe/examples/quality-repair-loop.ts`):** One-pass Gmsh `Ball`-field local refinement around the 10 worst `minSICN` element centroids (`Radius = 1.25 * baseSize`, `VIn = 0.35 * baseSize`) failed both the `< 30%` element-growth gate and the monotonic worst-element gate:
+  - `bull.stp`: `minSICN` 0.015804 → 0.066066 (4.18×), mean 0.708 → 0.758, sub-0.2 32 → 19, **elements 1,368 → 3,431 (+150.8%)**, 511 ms → 727 ms.
+  - `boeing_part.stp`: `minSICN` **0.039363 → 0.010433 (0.27×, worse)**, mean 0.541 → 0.669, sub-0.2 280 → 106, **elements 4,419 → 8,767 (+98.4%)**, 1,003 ms → 1,667 ms.
+- **Decision:** rejected under the `< 30%` growth / automatic-repair framing (same failure mode as `Relocate3D` and `setCompound`: mean improves while slivers relocate and cell counts double). **Revive only** with an alternative strategy that holds element growth under 30% and raises worst-element `minSICN` on `boeing_part.stp`.
 
 #### 5. Platform probes {#platform-probes}
 
@@ -371,17 +332,10 @@ Probes are grouped by area. Each group has its own order table. The order is the
 
 *Area: Platform, Interface.*
 
-- **Hypothesis:** on large multi-solid B-rep assemblies (> 20 MB / dozens of solids), sending a coarse `draft`-deflection pass (or streaming completed solids in batches over kernel IPC) before upgrading to `standard` deflection cuts time-to-first-frame by ≥ 2× without changing final `solid-N`/`face-N`/`edge-N` IDs or doubling peak worker RSS.
-- **Evidence today:**
-  - `doc/getting-started.md` notes that STEP/IGES files above ~50 MB block for several seconds because tessellation runs synchronously in the single kernel worker with no streaming.
-  - `tessellationQuality` (`draft`/`standard`/`fine`) already exists in `occtService.ts`; `draft` produces roughly half as many triangles as `standard`.
-  - Earlier GPU instancing probes (`scripts/assembly-probe/instancing.mjs`) showed draw-call submission is not the primary bottleneck — initial host tessellation and payload transfer are.
-- **Probe (S):** measure parse time vs `draft` tessellation vs `standard` tessellation vs per-solid incremental tessellation + peak RSS on `examples/STP/rear.stp`, `examples/STP/boeing_part.stp`, and a synthetic 50 MB multi-solid assembly; verify whether two-pass (`draft` → `standard`) re-tessellation in OCCT cleanly replaces triangulation without leaking memory or shifting entity enumeration order.
-- **Decision gate:**
-  - **Pass:** time-to-first-frame drops ≥ 2× on the large assembly, peak worker RSS rises < 15%, and final entity IDs and triangle counts are bit-identical to single-pass `standard`.
-  - **Fail:** if STEP parse time dominates > 80% of total open latency (making tessellation streaming marginal), record the timing breakdown in Non-goals / Known Limitations and drop the item.
-- **If admitted (L, provisional):** progressive load path in `provider.ts` + webview status chip ("Refining display…") with clean cancellation on close or edit; headless MCP calls remain single-pass and deterministic.
-- **Out of scope:** streaming partial STEP parsing (OCCT's `STEPControl_Reader` is whole-file) or moving OCCT into the webview.
+- **Probe result — FAIL (2026-12-21, `scripts/probe/examples/progressive-tess.ts`):** STEP parse time dominates open latency, so two-pass (`draft` → `standard`) re-tessellation fails both the `≥ 2×` TTFF speedup gate and the `< 15%` RSS growth gate (even though final entity IDs and triangle counts are bit-identical):
+  - `boeing_part.stp` (0.19 MB, 1 solid): parse **2,856 ms (90.5% of total)**, `draft` 471 ms, `standard` 299 ms → TTFF speedup **0.95×** (slower), RSS 423 → 635 MB (+50.1%).
+  - `rear.stp` (5.79 MB, 40 solids): parse **27,573 ms (67.3% of total)**, `draft` 10,012 ms, `standard` 13,377 ms → TTFF speedup **1.09×**, RSS 644 → 930 MB (+44.4%).
+- **Decision:** dropped / not pursued — OCCT's `STEPControl_Reader` is whole-file and dominates latency; progressive tessellation buys at most ~9% on a 40-solid assembly. **Revive only** if a faster streaming STEP parser replaces `STEPControl_Reader`.
 
 ### 6. Strategic — multi-phase bets {#strategic-—-multi-phase-bets}
 

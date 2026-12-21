@@ -3772,6 +3772,9 @@ function sketchToolHint(tool: SketchDrawTool): string {
     case "line": return "Sketch line: click the start point, then the end point (inferred coincident/horizontal/vertical constraints).";
     case "circle": return "Sketch circle: click the center, then a point on the rim.";
     case "rectangle": return "Sketch rectangle: click two opposite corners (inferred coincident/horizontal/vertical constraints).";
+    case "threePointArc": return "Sketch 3-pt arc: click start, middle through-point, then end point.";
+    case "arc": return "Sketch arc: click center, start point, then end direction.";
+    case "spline": return "Sketch spline: click two or more points, then press Enter to finish (Escape cancels).";
     default: return "";
   }
 }
@@ -3846,23 +3849,37 @@ function handleSketchPointerDown(info: import("./viewer").SketchPointerInfo): vo
   }
   if (!info.modelPoint) return;
   sketchDrawPoints.push([...info.modelPoint] as Vec3);
-  const needed = sketchDrawTool === "point" ? 1 : 2;
+  if (sketchDrawTool === "spline") {
+    updateSketchPreview(info.modelPoint);
+    setStatus(`Spline: ${sketchDrawPoints.length} point(s) — click to add, Enter to finish, Escape to cancel.`);
+    return;
+  }
+  const needed = sketchDrawTool === "point" ? 1 : sketchDrawTool === "threePointArc" || sketchDrawTool === "arc" ? 3 : 2;
   if (sketchDrawPoints.length >= needed) {
-    const plane = currentSketchPlane();
-    const diagonal = viewer.getModelExtents()?.diagonal ?? 100;
-    const request: SketchCreateRequest = {
-      tool: sketchDrawTool as SketchCreateTool,
-      points: sketchDrawPoints.map((p) => [...p] as Vec3),
-      plane: { origin: plane.origin, normal: plane.normal },
-      tolerance: Math.max(1e-6, diagonal * 0.01),
-    };
-    sketchDrawPoints = [];
-    viewer.setSketchPreview([], []);
-    post({ type: "sketchCreateRequest", request });
-    setStatus(`Adding sketch ${request.tool}…`);
+    commitSketchPoints();
   } else {
     updateSketchPreview(info.modelPoint);
   }
+}
+
+function commitSketchPoints(): void {
+  if (sketchDrawTool === "none" || sketchDrawTool === "drag" || sketchDrawPoints.length === 0) return;
+  if (sketchDrawTool === "spline" && sketchDrawPoints.length < 2) {
+    setStatus("Spline needs at least 2 points.", true);
+    return;
+  }
+  const plane = currentSketchPlane();
+  const diagonal = viewer.getModelExtents()?.diagonal ?? 100;
+  const request: SketchCreateRequest = {
+    tool: sketchDrawTool as SketchCreateTool,
+    points: sketchDrawPoints.map((p) => [...p] as Vec3),
+    plane: { origin: plane.origin, normal: plane.normal },
+    tolerance: Math.max(1e-6, diagonal * 0.01),
+  };
+  sketchDrawPoints = [];
+  viewer.setSketchPreview([], []);
+  post({ type: "sketchCreateRequest", request });
+  setStatus(`Adding sketch ${request.tool}…`);
 }
 
 function handleSketchPointerMove(info: import("./viewer").SketchPointerInfo): void {
@@ -3899,6 +3916,13 @@ function startSketchTool(tool: SketchDrawTool): void {
   if (tool === "none") setStatus("");
   else setStatus(sketchToolHint(tool));
 }
+
+window.addEventListener("keydown", (ev) => {
+  if (ev.key === "Enter" && sketchDrawTool === "spline" && sketchDrawPoints.length > 0 && !isTextEntryTarget(ev.target as HTMLElement | null)) {
+    ev.preventDefault();
+    commitSketchPoints();
+  }
+});
 
 function applySketchUnderlay(): void {
   if (!sketchUnderlayImage) {

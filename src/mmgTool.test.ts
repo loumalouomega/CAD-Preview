@@ -74,4 +74,15 @@ describe("remesh_mesh orchestration", () => {
     await expect(remeshMeshTool(ctx, { path: path.join(dir, "source.med"), outputPath: out })).rejects.toThrow();
     expect(fs.readFileSync(out + ".parts.json", "utf8")).toBe("user metadata");
   });
+  it("passes valid anisotropic tensor metric options through and rejects invalid ones", async () => {
+    const source = path.join(dir, "source.med"), out = path.join(dir, "aniso.med");
+    const anisotropic = { dir1: [1, 0, 0] as [number, number, number], dir2: [0, 1, 0] as [number, number, number], h1: 5, h2: 1, h3: 1 };
+    await remeshMeshTool(ctx, { path: source, outputPath: out, options: { anisotropic } });
+    expect(ctx.pipeline.remeshMesh).toHaveBeenCalledWith(dir, expect.any(Uint8Array), "med", { anisotropic }, "source.med", expect.any(Array));
+    await expect(remeshMeshTool(ctx, {
+      path: source,
+      outputPath: path.join(dir, "bad-aniso.med"),
+      options: { anisotropic: { ...anisotropic, dir2: [2, 0, 0] } },
+    })).rejects.toThrow(/parallel/i);
+  });
 });

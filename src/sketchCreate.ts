@@ -30,7 +30,7 @@ import {
  * the host appends the returned ops and solves the updated constraint list.
  */
 
-export type SketchCreateTool = "point" | "line" | "circle" | "rectangle";
+export type SketchCreateTool = "point" | "line" | "circle" | "rectangle" | "threePointArc" | "arc" | "spline";
 
 export interface SketchCreatePlane {
   origin: Vec3;
@@ -39,7 +39,7 @@ export interface SketchCreatePlane {
 
 export interface SketchCreateRequest {
   tool: SketchCreateTool;
-  /** World/model-space clicks, in order: Point 1; Line 2; Circle center+rim; Rectangle opposite corners. */
+  /** World/model-space clicks, in order: Point 1; Line 2; Circle center+rim; Rectangle opposite corners; 3-Pt Arc p1+p2+p3; Arc center+start+end; Spline 2+ points. */
   points: Vec3[];
   plane: SketchCreatePlane;
   /** Snap / axis-inference tolerance in model units (webview passes ~1% of model diagonal). */
@@ -138,14 +138,26 @@ function pointOnPlane(frame: SketchPlaneFrame, p: Vec3): Vec3 {
 export function validateSketchCreateRequest(raw: unknown): SketchCreateRequest | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const r = raw as Record<string, unknown>;
-  if (r.tool !== "point" && r.tool !== "line" && r.tool !== "circle" && r.tool !== "rectangle") return null;
+  if (
+    r.tool !== "point" &&
+    r.tool !== "line" &&
+    r.tool !== "circle" &&
+    r.tool !== "rectangle" &&
+    r.tool !== "threePointArc" &&
+    r.tool !== "arc" &&
+    r.tool !== "spline"
+  ) return null;
   if (!Array.isArray(r.points) || !r.points.every(finiteVec3)) return null;
   const plane = r.plane;
   if (!plane || typeof plane !== "object" || Array.isArray(plane)) return null;
   const p = plane as Record<string, unknown>;
   if (!finiteVec3(p.origin) || !finiteVec3(p.normal) || LEN3(p.normal) <= 1e-12) return null;
-  const needed = r.tool === "point" ? 1 : 2;
-  if (r.points.length !== needed) return null;
+  if (r.tool === "spline") {
+    if (r.points.length < 2) return null;
+  } else {
+    const needed = r.tool === "point" ? 1 : r.tool === "threePointArc" || r.tool === "arc" ? 3 : 2;
+    if (r.points.length !== needed) return null;
+  }
   const tolerance = typeof r.tolerance === "number" && Number.isFinite(r.tolerance) && r.tolerance >= 0 ? r.tolerance : 0;
   return {
     tool: r.tool,
@@ -254,6 +266,72 @@ export function createSketchEntities(
     return { ok: true, ops, constraints: [...existingConstraints, ...newConstraints], addedOps: 1, inferred };
   }
 
+  if (request.tool === "threePointArc") {
+    const [p1s, p2s, p3s] = snaps;
+    const p1 = fromPlaneLocal(frame, p1s.x, p1s.y);
+    const p2 = fromPlaneLocal(frame, p2s.x, p2s.y);
+    const p3 = fromPlaneLocal(frame, p3s.x, p3s.y);
+    const minSep = Math.max(axisTol * 0.25, 1e-9);
+    if (pointDistance(p1, p2) <= minSep || pointDistance(p2, p3) <= minSep || pointDistance(p1, p3) <= minSep) {
+      return fail("three-point arc needs three distinct points");
+    }
+    const cross = Math.abs((p2s.x - p1s.x) * (p3s.y - p1s.y) - (p2s.y - p1s.y) * (p3s.x - p1s.x));
+    if (cross <= 1e-9) return fail("three-point arc points are collinear — pick a middle point off the line");
+    ops.push({ op: "addThreePointArc", p1, p2, p3 });
+    return { ok: true, ops, constraints: [...existingConstraints, ...newConstraints], addedOps: 1, inferred };
+  }
+
+  if (request.tool === "arc") {
+    const [cs, ss, es] = snaps;
+    const center = fromPlaneLocal(frame, cs.x, cs.y);
+    const startPt = fromPlaneLocal(frame, ss.x, ss.y);
+    const endPt = fromPlaneLocal(frame, es.x, es.y);
+    const radius = pointDistance(center, startPt);
+    if (!(radius > Math.max(axisTol * 0.25, 1e-9))) {
+      return fail("arc radius must be positive — click a start point away from the center");
+    }
+    if (pointDistance(center, endPt) <= Math.max(axisTol * 0.25, 1e-9)) {
+      return fail("arc end direction is undefined — click an end point away from the center");
+    }
+    const basis = gpAx2Basis(frame.normal);
+    const angleDeg = (pt: Vec3): number => {
+      const d = SUB3(pt, center);
+      return (Math.atan2(DOT3(d, basis.yAxis), DOT3(d, basis.xAxis)) * 180) / Math.PI;
+    };
+    let startAngleDeg = angleDeg(startPt);
+    let endAngleDeg = angleDeg(endPt);
+    if (startAngleDeg < 0) startAngleDeg += 360;
+    if (endAngleDeg <= startAngleDeg) endAngleDeg += 360;
+    if (Math.abs(endAngleDeg - startAngleDeg) <= 1e-6) {
+      return fail("arc start and end angles coincide — click distinct angular directions");
+    }
+    ops.push({
+      op: "addArc",
+      center,
+      normal: frame.normal,
+      radius,
+      startAngleDeg: Math.round(startAngleDeg * 1e6) / 1e6,
+      endAngleDeg: Math.round(endAngleDeg * 1e6) / 1e6,
+    });
+    if (cs.ref) addConstraint({ kind: "coincident", a: { op: baseIndex, at: "center" }, b: cs.ref });
+    return { ok: true, ops, constraints: [...existingConstraints, ...newConstraints], addedOps: 1, inferred };
+  }
+
+  if (request.tool === "spline") {
+    if (snaps.length < 2) return fail("spline needs at least two points");
+    const minSep = Math.max(axisTol * 0.25, 1e-9);
+    const worldPts: Vec3[] = [];
+    for (const s of snaps) {
+      const pt = fromPlaneLocal(frame, s.x, s.y);
+      if (worldPts.length === 0 || pointDistance(worldPts[worldPts.length - 1], pt) > minSep) {
+        worldPts.push(pt);
+      }
+    }
+    if (worldPts.length < 2) return fail("spline needs at least two distinct points");
+    ops.push({ op: "addSpline", points: worldPts });
+    return { ok: true, ops, constraints: [...existingConstraints, ...newConstraints], addedOps: 1, inferred };
+  }
+
   // rectangle: click 1 = corner A, click 2 = opposite corner B
   const a = snaps[0], b = snaps[1];
   const dx = b.x - a.x, dy = b.y - a.y;
@@ -308,6 +386,81 @@ export function previewSketchCreate(
       return { segments: [[start, end]], points: outPoints };
     }
     return { segments: [], points: outPoints };
+  }
+  if (tool === "spline") {
+    const seq = cur ? [...pts, cur] : [...pts];
+    if (seq.length === 0) return { segments: [], points: [] };
+    const segs: Array<[Vec3, Vec3]> = [];
+    for (let i = 1; i < seq.length; i++) segs.push([seq[i - 1], seq[i]]);
+    return { segments: segs, points: seq };
+  }
+  if (tool === "threePointArc") {
+    const seq = cur && pts.length < 3 ? [...pts, cur] : [...pts];
+    if (seq.length === 0) return { segments: [], points: [] };
+    if (seq.length < 3) {
+      const segs: Array<[Vec3, Vec3]> = seq.length === 2 ? [[seq[0], seq[1]]] : [];
+      return { segments: segs, points: seq };
+    }
+    const [a2, b2, c2] = seq.map((q) => toPlaneLocal(frame, q));
+    const d = 2 * (a2[0] * (b2[1] - c2[1]) + b2[0] * (c2[1] - a2[1]) + c2[0] * (a2[1] - b2[1]));
+    if (Math.abs(d) <= 1e-9) return { segments: [[seq[0], seq[1]], [seq[1], seq[2]]], points: seq };
+    const a2sq = a2[0] * a2[0] + a2[1] * a2[1];
+    const b2sq = b2[0] * b2[0] + b2[1] * b2[1];
+    const c2sq = c2[0] * c2[0] + c2[1] * c2[1];
+    const ux = (a2sq * (b2[1] - c2[1]) + b2sq * (c2[1] - a2[1]) + c2sq * (a2[1] - b2[1])) / d;
+    const uy = (a2sq * (c2[0] - b2[0]) + b2sq * (a2[0] - c2[0]) + c2sq * (b2[0] - a2[0])) / d;
+    const r = Math.hypot(a2[0] - ux, a2[1] - uy);
+    const t1 = Math.atan2(a2[1] - uy, a2[0] - ux);
+    const t2 = Math.atan2(b2[1] - uy, b2[0] - ux);
+    const t3 = Math.atan2(c2[1] - uy, c2[0] - ux);
+    const normAng = (a: number) => (a < 0 ? a + Math.PI * 2 : a);
+    const sweepCCW = (from: number, to: number) => {
+      const diff = normAng(to - from);
+      return diff;
+    };
+    const ccw = sweepCCW(t1, t2) <= sweepCCW(t1, t3);
+    const total = ccw ? sweepCCW(t1, t3) : -sweepCCW(t3, t1);
+    const steps = 24;
+    const segs: Array<[Vec3, Vec3]> = [];
+    let prev = fromPlaneLocal(frame, ux + r * Math.cos(t1), uy + r * Math.sin(t1));
+    for (let i = 1; i <= steps; i++) {
+      const ang = t1 + (total * i) / steps;
+      const next = fromPlaneLocal(frame, ux + r * Math.cos(ang), uy + r * Math.sin(ang));
+      segs.push([prev, next]);
+      prev = next;
+    }
+    return { segments: segs, points: seq };
+  }
+  if (tool === "arc") {
+    const center = pts[0] ?? cur;
+    if (!center) return { segments: [], points: [] };
+    outPoints.push(center);
+    const startPt = pts[1] ?? (pts[0] && cur ? cur : null);
+    if (!startPt) return { segments: [], points: outPoints };
+    outPoints.push(startPt);
+    const radius = Math.hypot(...SUB3(startPt, center));
+    if (!(radius > 1e-9)) return { segments: [], points: outPoints };
+    const endPt = pts[2] ?? (pts[1] && cur ? cur : null);
+    if (!endPt) return { segments: [[center, startPt]], points: outPoints };
+    outPoints.push(endPt);
+    const basis = gpAx2Basis(frame.normal);
+    const angOf = (q: Vec3) => {
+      const diff = SUB3(q, center);
+      return Math.atan2(DOT3(diff, basis.yAxis), DOT3(diff, basis.xAxis));
+    };
+    const a0 = angOf(startPt);
+    let sweep = angOf(endPt) - a0;
+    while (sweep <= 0) sweep += Math.PI * 2;
+    const steps = 24;
+    const segs: Array<[Vec3, Vec3]> = [];
+    let prev = ADD3(center, ADD3(SCALE3(basis.xAxis, radius * Math.cos(a0)), SCALE3(basis.yAxis, radius * Math.sin(a0))));
+    for (let i = 1; i <= steps; i++) {
+      const ang = a0 + (sweep * i) / steps;
+      const next = ADD3(center, ADD3(SCALE3(basis.xAxis, radius * Math.cos(ang)), SCALE3(basis.yAxis, radius * Math.sin(ang))));
+      segs.push([prev, next]);
+      prev = next;
+    }
+    return { segments: segs, points: outPoints };
   }
   if (tool === "circle") {
     const center = pts[0] ?? cur;

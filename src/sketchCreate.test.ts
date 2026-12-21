@@ -119,6 +119,41 @@ describe("createSketchEntities", () => {
     expect(res.constraints).toContainEqual({ kind: "horizontal", line: { op: 0 } });
   });
 
+  it("creates three-point arcs, center-start-end arcs, and splines with analytic checks", () => {
+    expect(validateSketchCreateRequest(make("threePointArc", [[0, 0, 0], [5, 5, 0], [10, 0, 0]]))?.tool).toBe("threePointArc");
+    expect(validateSketchCreateRequest(make("threePointArc", [[0, 0, 0], [5, 5, 0]]))).toBeNull();
+    expect(validateSketchCreateRequest(make("arc", [[0, 0, 0], [5, 0, 0], [0, 5, 0]]))?.tool).toBe("arc");
+    expect(validateSketchCreateRequest(make("spline", [[0, 0, 0], [3, 4, 0], [6, 0, 0]]))?.tool).toBe("spline");
+    expect(validateSketchCreateRequest(make("spline", [[0, 0, 0]]))).toBeNull();
+
+    const tp = createSketchEntities([], [], make("threePointArc", [[0, 0, 0], [5, 5, 0], [10, 0, 0]]));
+    expect(tp.ok && tp.addedOps === 1 && tp.ops[0]).toEqual({
+      op: "addThreePointArc",
+      p1: [0, 0, 0],
+      p2: [5, 5, 0],
+      p3: [10, 0, 0],
+    });
+    expect(createSketchEntities([], [], make("threePointArc", [[0, 0, 0], [5, 0, 0], [10, 0, 0]]))).toMatchObject({ ok: false, reason: /collinear/ });
+
+    const arc = createSketchEntities([], [], make("arc", [[0, 0, 0], [5, 0, 0], [0, 5, 0]]));
+    expect(arc.ok).toBe(true);
+    expect(arc.ops[0]).toMatchObject({
+      op: "addArc",
+      center: [0, 0, 0],
+      normal: [0, 0, 1],
+      radius: 5,
+      startAngleDeg: 0,
+      endAngleDeg: 90,
+    });
+    expect(createSketchEntities([], [], make("arc", [[0, 0, 0], [0, 0, 0], [0, 5, 0]]))).toMatchObject({ ok: false, reason: /radius must be positive/ });
+
+    const sp = createSketchEntities([], [], make("spline", [[0, 0, 0], [2, 3, 0], [5, 1, 0]]));
+    expect(sp.ok && sp.addedOps === 1 && sp.ops[0]).toEqual({
+      op: "addSpline",
+      points: [[0, 0, 0], [2, 3, 0], [5, 1, 0]],
+    });
+  });
+
   it("preserves existing constraints/ops and refuses at the constraint cap", () => {
     const existing: SketchConstraint[] = [{ kind: "fixed", at: { op: 0, at: "start" } }];
     const base: EditOp[] = [{ op: "addLine", start: [0, 0, 0], end: [1, 0, 0] }];
@@ -131,7 +166,7 @@ describe("createSketchEntities", () => {
 });
 
 describe("previewSketchCreate", () => {
-  it("returns line/circle/rectangle geometry for the in-progress gesture", () => {
+  it("returns line/circle/rectangle/arc/spline geometry for the in-progress gesture", () => {
     expect(previewSketchCreate("point", [], xyPlane, [1, 2, 0])).toEqual({ segments: [], points: [[1, 2, 0]] });
     const line = previewSketchCreate("line", [[0, 0, 0]], xyPlane, [4, 0, 0]);
     expect(line.segments).toEqual([[[0, 0, 0], [4, 0, 0]]]);
@@ -146,5 +181,11 @@ describe("previewSketchCreate", () => {
       [[4, 3, 0], [0, 3, 0]],
       [[0, 3, 0], [0, 0, 0]],
     ]);
+    const tpArc = previewSketchCreate("threePointArc", [[0, 0, 0], [5, 5, 0]], xyPlane, [10, 0, 0]);
+    expect(tpArc.segments.length).toBe(24);
+    const arc = previewSketchCreate("arc", [[0, 0, 0], [5, 0, 0]], xyPlane, [0, 5, 0]);
+    expect(arc.segments.length).toBe(24);
+    const spline = previewSketchCreate("spline", [[0, 0, 0], [2, 3, 0]], xyPlane, [5, 1, 0]);
+    expect(spline.segments.length).toBe(2);
   });
 });

@@ -472,9 +472,9 @@ export function planFrameMembers(
     }
   });
   for (const [k, list] of byVertex) {
-    if (list.length > 2) {
+    if (list.length > 2 && corner === "mitre") {
       const [x, y, z] = k.split(",").map(Number);
-      return { ok: false, reason: `vertex (${x}, ${y}, ${z}) joins ${list.length} members — three-member joints have no planar mitre and are refused.` };
+      return { ok: false, reason: `vertex (${x}, ${y}, ${z}) joins ${list.length} members — three-member joints have no planar mitre and are refused (use corner: "butt").` };
     }
   }
 
@@ -493,6 +493,67 @@ export function planFrameMembers(
     frameProfileExtent(profile, frameProfileBasis(dirOf(e), angleDeg), dir);
 
   for (const [, list] of byVertex) {
+    if (list.length > 2) {
+      // Multi-way butt junction (roadmap "Multi-way frame junctions"):
+      // pick a collinear through-pair first (longest combined length), else
+      // the single longest member as through-member. Every branch terminates
+      // at the through-member's outer side face plane.
+      const V = list[0].point;
+      const outDirOf = (r: EndRef): V3 => (r.atStart ? dirOf(edges[r.edgeIdx]) : mul(dirOf(edges[r.edgeIdx]), -1));
+      const lenOf = (r: EndRef): number => vlen(sub(edges[r.edgeIdx].end, edges[r.edgeIdx].start));
+
+      let throughRefs: EndRef[] | null = null;
+      let bestPairLen = -1;
+      for (let i = 0; i < list.length; i++) {
+        const di = outDirOf(list[i]);
+        for (let j = i + 1; j < list.length; j++) {
+          const dj = outDirOf(list[j]);
+          if (dot(di, dj) < -1 + 1e-6) {
+            const sum = lenOf(list[i]) + lenOf(list[j]);
+            if (sum > bestPairLen) {
+              bestPairLen = sum;
+              throughRefs = [list[i], list[j]];
+            }
+          }
+        }
+      }
+      if (!throughRefs) {
+        let best = list[0];
+        let bestLen = lenOf(best);
+        for (let i = 1; i < list.length; i++) {
+          const l = lenOf(list[i]);
+          if (l > bestLen) { best = list[i]; bestLen = l; }
+        }
+        throughRefs = [best];
+      }
+      const throughSet = new Set(throughRefs.map((r) => r.edgeIdx));
+      const throughRef = throughRefs[0];
+      const throughEdge = edges[throughRef.edgeIdx];
+      const branches = list.filter((r) => !throughSet.has(r.edgeIdx));
+
+      // Single through-member (e.g. 3D orthogonal corner): extend past V to
+      // cover the widest branch profile along its travel direction.
+      if (throughRefs.length === 1 && branches.length > 0) {
+        const throughTravel = mul(outDirOf(throughRef), -1);
+        let maxExt = 0;
+        for (const br of branches) {
+          maxExt = Math.max(maxExt, extentAlong(edges[br.edgeIdx], throughTravel));
+        }
+        const tm = members[throughRef.edgeIdx];
+        if (throughRef.atStart) tm.from = sub(tm.from, mul(dirOf(throughEdge), maxExt));
+        else tm.to = add(tm.to, mul(dirOf(throughEdge), maxExt));
+      }
+
+      for (const br of branches) {
+        const abutOutDir = outDirOf(br);
+        const inset = extentAlong(throughEdge, abutOutDir);
+        const cutPoint = add(V, mul(abutOutDir, inset));
+        members[br.edgeIdx].endCuts.push({ point: cutPoint, normal: [...abutOutDir] as V3, keepSign: 1 });
+        const am = members[br.edgeIdx];
+        if (br.atStart) am.from = cutPoint; else am.to = cutPoint;
+      }
+      continue;
+    }
     if (list.length !== 2) continue;
     const [ra, rb] = list;
     const V = ra.point;

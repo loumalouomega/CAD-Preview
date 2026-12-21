@@ -160,7 +160,7 @@ describe("planFrameMembers", () => {
     expect(byId.get("edge-3")?.cutLengthMm).toBe(40);
   });
 
-  it("refuses a three-member vertex, a zero-length edge and duplicates", () => {
+  it("refuses a three-member mitre vertex, a zero-length edge and duplicates", () => {
     const tee: FrameEdgeInput[] = [
       { id: "edge-0", start: [0, 0, 0], end: [50, 0, 0] },
       { id: "edge-1", start: [50, 0, 0], end: [100, 0, 0] },
@@ -174,6 +174,55 @@ describe("planFrameMembers", () => {
     const r3 = planFrameMembers([...rectEdges, rectEdges[0]], tube);
     expect(r3.ok).toBe(false);
     if (!r3.ok) expect(r3.reason).toMatch(/duplicate/);
+  });
+
+  it("plans multi-way butt junctions (T-joint, 3D corner, 4-way node) with exact cut lengths", () => {
+    // T-joint with 20x10 tube (extent along Y is 5)
+    const tee: FrameEdgeInput[] = [
+      { id: "thru-a", start: [0, 0, 0], end: [50, 0, 0] },
+      { id: "thru-b", start: [50, 0, 0], end: [100, 0, 0] },
+      { id: "branch", start: [50, 0, 0], end: [50, 50, 0] },
+    ];
+    const rTee = planFrameMembers(tee, tube, { corner: "butt" });
+    expect(rTee.ok).toBe(true);
+    if (rTee.ok) {
+      const byId = new Map(rTee.members.map((m) => [m.edgeId, m]));
+      expect(byId.get("thru-a")?.endCuts).toHaveLength(0);
+      expect(byId.get("thru-b")?.endCuts).toHaveLength(0);
+      expect(byId.get("branch")?.endCuts).toHaveLength(1);
+      expect(byId.get("branch")?.cutLengthMm).toBeCloseTo(40, 6);
+    }
+
+    // 4-way cross node
+    const cross: FrameEdgeInput[] = [
+      { id: "x0", start: [-50, 0, 0], end: [0, 0, 0] },
+      { id: "x1", start: [0, 0, 0], end: [50, 0, 0] },
+      { id: "y+", start: [0, 0, 0], end: [0, 50, 0] },
+      { id: "y-", start: [0, 0, 0], end: [0, -50, 0] },
+    ];
+    const rCross = planFrameMembers(cross, tube, { corner: "butt" });
+    expect(rCross.ok).toBe(true);
+    if (rCross.ok) {
+      const byId = new Map(rCross.members.map((m) => [m.edgeId, m]));
+      expect(byId.get("y+")?.cutLengthMm).toBeCloseTo(40, 6);
+      expect(byId.get("y-")?.cutLengthMm).toBeCloseTo(40, 6);
+    }
+
+    // 3D orthogonal corner (single longest through-member extends to cover branches)
+    const corner3d: FrameEdgeInput[] = [
+      { id: "x", start: [0, 0, 0], end: [100, 0, 0] },
+      { id: "y", start: [0, 0, 0], end: [0, 60, 0] },
+      { id: "z", start: [0, 0, 0], end: [0, 0, 60] },
+    ];
+    const r3d = planFrameMembers(corner3d, tube, { corner: "butt" });
+    expect(r3d.ok).toBe(true);
+    if (r3d.ok) {
+      const byId = new Map(r3d.members.map((m) => [m.edgeId, m]));
+      expect(byId.get("x")?.endCuts).toHaveLength(0);
+      expect(byId.get("x")?.from[0]).toBeLessThan(0);
+      expect(byId.get("y")?.endCuts).toHaveLength(1);
+      expect(byId.get("z")?.endCuts).toHaveLength(1);
+    }
   });
 
   it("colinear joint needs no cuts; free ends stay flush", () => {
