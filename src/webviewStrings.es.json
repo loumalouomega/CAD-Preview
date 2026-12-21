@@ -131,6 +131,7 @@
   "Apply each change as you leave its field": "Aplicar cada cambio al salir de su campo",
   "Apply every pending change in one step": "Aplicar todos los cambios pendientes de una vez",
   "Apply local size": "Aplicar tamaño local",
+  "Apply size": "Aplicar tamaño",
   "Apply the boolean: captured A against the current selection (B)": "Aplicar la operación booleana: A capturada contra la selección actual (B)",
   "Apply the selected preset as the document's meshing options (settings only — nothing is generated)": "Aplicar el ajuste predefinido seleccionado como opciones de mallado del documento (solo ajustes; no se genera nada)",
   "Apply to the selected edges (Line mode)": "Aplicar a las aristas seleccionadas (modo Línea)",

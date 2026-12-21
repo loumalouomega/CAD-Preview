@@ -131,6 +131,7 @@
   "Apply each change as you leave its field": "Apply each change as you leave its field",
   "Apply every pending change in one step": "Apply every pending change in one step",
   "Apply local size": "Apply local size",
+  "Apply size": "Apply size",
   "Apply the boolean: captured A against the current selection (B)": "Apply the boolean: captured A against the current selection (B)",
   "Apply the selected preset as the document's meshing options (settings only — nothing is generated)": "Apply the selected preset as the document's meshing options (settings only — nothing is generated)",
   "Apply to the selected edges (Line mode)": "Apply to the selected edges (Line mode)",

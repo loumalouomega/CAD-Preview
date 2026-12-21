@@ -615,7 +615,9 @@ export class MeshingPanel {
     acousticApply.id = "meshing-acoustic-apply";
     acousticApply.type = "button";
     acousticApply.className = "meshing-reset meshing-helper-btn";
-    acousticApply.textContent = "Apply";
+    // Keep this label distinct from the saved-preset "Apply" button: the webview
+    // tests select that one by exact label, and "Apply" here wins in DOM order.
+    acousticApply.textContent = "Apply size";
     acousticApply.title = "Compute h = c / (5·f_max) and set Size max (never generates)";
     acousticControls.append(acousticSpeed, acousticFreq, acousticApply);
     acousticRow.appendChild(acousticControls);
