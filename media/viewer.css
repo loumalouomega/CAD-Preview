@@ -7000,3 +7000,6 @@ body:has(.panel-compact) { --side-width: 40px !important; }
 .panel-start.tb-menu:not([hidden]) { margin: 0; padding: 0 8px; gap: 4px; border: 0; }
 .panel-start:not(.tb-menu):not([hidden]) { margin: 4px; padding: 5px; flex-shrink: 0; font: inherit; }
 .panel-start:hover { background: var(--vscode-list-hoverBackground); }
+
+/* In panel-tab mode Advanced is a section like the others, not an inset card. */
+.panel-tabs > #advanced-group { margin: 0; border: 0; border-radius: 0; border-top: 1px solid var(--vscode-sideBar-border, #3c3c3c); }
