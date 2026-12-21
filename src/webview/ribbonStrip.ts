@@ -15,6 +15,7 @@
  * toggled with `hidden` has an explicit `#id[hidden]{display:none}` in
  * `viewer.css`; nothing here draws to the canvas or requests a render.
  */
+import { ribbonTools } from "./ribbonTools";
 import { TOOLBAR_ICONS } from "../toolbarIcons";
 import { UI_GLYPHS } from "../uiGlyphs";
 import { setupDropdown, type DropdownHandle } from "./dropdownMenu";
@@ -142,10 +143,14 @@ export function setupRibbon(host: RibbonHost): RibbonHandle | null {
     return b;
   }
 
+  const arrange = ribbonTools<RibbonItem>("cad", RIBBON_TABS.map(tab => ({
+    name: tab, groups: ribbonGroups(tab).map(g => ({ name: g.title, items: g.items })),
+  })), item => item.id, run, item => stateOf(item).disabled, renderTab);
+
   function renderTab(): void {
     groupsEl!.textContent = "";
     stripButtons = [];
-    const groups: RibbonGroup[] = ribbonGroups(state.tab);
+    const groups: RibbonGroup[] = arrange(state.tab, ribbonGroups(state.tab), g => g.title);
     for (const g of groups) {
       const groupEl = document.createElement("div");
       groupEl.className = "ribbon-group";

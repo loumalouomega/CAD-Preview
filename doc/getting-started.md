@@ -4,6 +4,14 @@ This page is the reference: one section per panel, feature by feature. If you wo
 by building something, the [tutorials](/tutorials/) walk through a real part from start to
 finish and link back here for the details.
 
+## Panel navigation
+
+Select **Use panel tabs** in the sidebar for a compact layout. Use the icons at the left or **Go to panel** to switch sections. Pin a panel to keep it visible while opening another. Only long lists and forms inside a panel need scrolling. **Toggle focus mode** hides the panels until you pick one again.
+
+Drag the divider to set a width. Double-click it to resume automatic sizing. **Stack panels** returns to the original layout. Select **Use panel tabs** to switch back.
+
+The ribbon opens by default in KKSS. The VS Code extension starts with the ribbon off. With the ribbon enabled, use the magnifying glass in the panel rail to find a command. Star a command to put it first in search results. **Customize** lets you hide or reorder groups within a tab. Hidden commands remain searchable.
+
 ## Installation
 
 Install **CAD Preview** from the VS Code Marketplace:

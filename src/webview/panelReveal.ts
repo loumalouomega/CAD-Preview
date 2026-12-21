@@ -5,6 +5,7 @@
  * opening a panel means. No DOM access at module scope.
  */
 export function revealPanel(section: HTMLElement): void {
+  section.dispatchEvent(new Event("show-panel", { bubbles: true }));
   const expand = (el: HTMLElement | null): void => {
     if (el?.classList.contains("collapsed")) el.querySelector<HTMLElement>(".panel-header .panel-chevron")?.click();
   };
