@@ -322,7 +322,7 @@ Probes are grouped by area. Each group has its own order table. The order is the
   - Recent UI polish (4.9.0 / PRs #234–#235) aligned panel icons, Variables controls, FE Mesh quality gate and sweep/ops buttons onto the shared recipes.
 - **Probe result (2026-12-15):** mechanism (a) generated copies chosen over a shared npm package (27/29 tokens identical with sibling, 26/27 with KKSS).
 - **What is left — split by owner:**
-  - **Here (S):** redraw the remaining one-tone op and toolbar icons in the two-tone style so the icon sets match; settle the two glossary differences (`Cut Plane` vs `Clip`, `REAR` vs `BACK`) once agreed with the sibling.
+  - **Here (S):** redraw the remaining one-tone op and toolbar icons in the two-tone style so the icon sets match. (`Cut Plane` → `Clip` and `REAR` → `BACK` are converged with `VSCode-MDPA-Preview`.)
   - **Cross-repo (VSCode-MDPA-Preview & KKSS):** land one PR in each repository adopting `design/ui-tokens.json`, `design/ui-recipes.json`, `scripts/ui-tokens.mjs` and the marker drift gates, then follow the same route for shared line glyphs.
 - **First visual comparison:** use the [FElupe Studio tree and viewport toolbar](https://github.com/adtzlr/felupe-studio/blob/main/docs/images/engine-mount.png) as a reference. In the cantilever example, align Part names on the left and muted entity counts on the right; give the active row a tinted surface and visible focus outline; compare light, dark and high-contrast captures with the mesh viewer; verify `FixedEnd` and `LoadFace` remain distinguishable without colour.
 - **Done when:** a token or recipe change lands in all three products with one PR each and no manual copying, and the drift gate fails on any local divergence.

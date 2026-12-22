@@ -7020,6 +7020,24 @@ body:has(.panel-compact) { --side-width: 40px !important; }
    header, and its content is clipped instead of painting over the next header. */
 #side:not(.panel-tabs) > :is(.side-section, .browser-section) { min-height: 36px; overflow: hidden; }
 
+/* Short viewports (<= 600px tall): scroll the stacked sidebar vertically so
+   edits and variable controls stay reachable instead of collapsing to zero height. */
+@media (max-height: 600px) {
+  #side:not(.panel-tabs) { overflow-y: auto; overflow-x: hidden; }
+  #side:not(.panel-tabs) > :is(.side-section, .browser-section):not(.collapsed) {
+    flex-shrink: 0;
+    min-height: auto;
+    overflow: visible;
+  }
+  #side:not(.panel-tabs) > #edits-panel:not(.collapsed) {
+    flex: 0 0 auto;
+    min-height: auto;
+  }
+  #side:not(.panel-tabs) > #edits-panel:not(.collapsed) > #edits-scroll {
+    overflow: visible;
+  }
+}
+
 
 /* No scrollbars in the sidebar: content still scrolls with the wheel, touch and keyboard. */
 #side, #side * { scrollbar-width: none; }
