@@ -12,11 +12,12 @@ import { weldTriangleSoupTs } from "./meshComponents";
 import { parseStlTs } from "./stlParser";
 import { parseObj } from "./objParser";
 import { parsePly } from "./plyParser";
-import { coplanarFacetsTs, coplanarFacetsWasm } from "./draftAnalysis";
+import { coplanarFacetsTs, coplanarFacetsWasm, type FacetNormals } from "./draftAnalysis";
 import { growRegionTs, growRegionWasm } from "./meshRegionGrow";
 import { segmentFacetsTs, segmentFacetsWasm, triangleNormals } from "./meshFacetMerge";
 import { silhouetteEdgesTs, silhouetteEdgesWasm } from "./silhouetteEdges";
 import { triangleNormals as f32Normals } from "./silhouetteEdges";
+import { hiddenLineDrawing, hiddenLineDrawingTs, hiddenLineDrawingWasm, type HiddenLineOptions, type ScreenBasis } from "./hiddenLineRemoval";
 
 const mod = loadCadCore();
 const root = path.resolve(__dirname, "..");
@@ -75,20 +76,31 @@ function planarish(r: () => number): Mesh {
   return { name: "planarish", positions: new Float32Array(positions), indices: new Uint32Array(indices) };
 }
 
+/** One normal per triangle as columns; null is a degenerate triangle. */
+function columns(normals: Array<[number, number, number] | null>): FacetNormals {
+  const out = { valid: new Uint8Array(normals.length), n: new Float64Array(normals.length * 3) };
+  normals.forEach((v, t) => {
+    if (!v) return;
+    out.valid[t] = 1;
+    out.n.set(v, t * 3);
+  });
+  return out;
+}
+
 describe.skipIf(!mod)("cad-core parity: edge walks", { timeout: 180_000 }, () => {
   it("coplanarFacets matches on fixtures and fuzz, with null normals and NaN normals", () => {
     const r = rng(1);
     const cases = [...fixtureMeshes(), ...Array.from({ length: 150 }, () => (r() < 0.5 ? fuzzMesh(r) : planarish(r)))];
     for (const m of cases) {
       const nTri = m.indices.length / 3;
-      const normals: Array<[number, number, number] | null> = Array.from({ length: nTri }, (_, t) => {
+      const normals = columns(Array.from({ length: nTri }, (): [number, number, number] | null => {
         const x = r();
         if (x < 0.1) return null;
         if (x < 0.13) return [NaN, 0, 1];
         const a = Math.floor(r() * 4) * 0.1;
         const v: [number, number, number] = [Math.sin(a), 0, Math.cos(a)];
         return v;
-      });
+      }));
       expect(coplanarFacetsWasm(mod!, m, normals), m.name).toEqual(coplanarFacetsTs(m, normals));
     }
   });
@@ -99,10 +111,10 @@ describe.skipIf(!mod)("cad-core parity: edge walks", { timeout: 180_000 }, () =>
     const mesh = { positions: new Float32Array(12), indices: new Uint32Array([0, 1, 2, 0, 2, 3]) };
     for (const deg of [0.5, 1, 2, 3]) {
       const a = deg * RAD;
-      const normals: Array<[number, number, number] | null> = [[0, 0, 1], [Math.sin(a), 0, Math.cos(a)]];
+      const normals = columns([[0, 0, 1], [Math.sin(a), 0, Math.cos(a)]]);
       expect(coplanarFacetsWasm(mod!, mesh, normals), `${deg} deg`).toEqual(coplanarFacetsTs(mesh, normals));
     }
-    const tie: Array<[number, number, number] | null> = [[0, 0, 1], [Math.sin(RAD), 0, Math.cos(RAD)]];
+    const tie = columns([[0, 0, 1], [Math.sin(RAD), 0, Math.cos(RAD)]]);
     expect(coplanarFacetsTs(mesh, tie)).toEqual(["facet-0", "facet-0"]); // pins that this input really is a tie that passes
   });
 
@@ -170,5 +182,91 @@ describe.skipIf(!mod)("cad-core parity: edge walks", { timeout: 180_000 }, () =>
       for (const d of [[0, 0, 1], [0, 0, -1], [0.3, 0.5, 0.8], [1, 0, 0], [r() - 0.5, r() - 0.5, r() - 0.5]] as const)
         expect(silhouetteEdgesWasm(mod!, m.positions, m.indices, d), m.name).toEqual(silhouetteEdgesTs(m.positions, m.indices, d));
     }
+  });
+});
+
+describe.skipIf(!mod)("cad-core parity: hiddenLineDrawing", { timeout: 180_000 }, () => {
+  /** An orthonormal screen basis looking along `f`. */
+  const view = (f: number[]): ScreenBasis => {
+    const unit = (v: number[]) => { const l = Math.hypot(...v); return v.map((x) => x / l) as [number, number, number]; };
+    const cross = (a: number[], b: number[]) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    const forward = unit(f);
+    const right = unit(cross(Math.abs(forward[2]) > 0.9 ? [0, 1, 0] : [0, 0, 1], forward));
+    return { right, up: unit(cross(forward, right)), forward };
+  };
+  const axes = [[0, 0, 1], [0, 0, -1], [1, 0, 0], [0, -1, 0]].map(view);
+  const check = (m: Mesh, triangleFace: Uint32Array | undefined, basis: ScreenBasis, options: HiddenLineOptions, label: string) => {
+    const mesh = { positions: m.positions, indices: m.indices, triangleFace };
+    const ts = hiddenLineDrawingTs(mesh, basis, options);
+    expect(hiddenLineDrawingWasm(mod!, mesh, basis, options), label).toEqual(ts);
+    const slice = { ...options, slice: { part: 1, parts: 3 } };
+    expect(hiddenLineDrawingWasm(mod!, mesh, basis, slice), `${label}, slice`).toEqual(hiddenLineDrawingTs(mesh, basis, slice));
+    return ts;
+  };
+
+  it("matches on fixtures for axis, isometric and random views, with and without face ids", () => {
+    const r = rng(60);
+    let hidden = 0;
+    for (const m of fixtureMeshes().filter((f) => f.indices.length < 60_000)) {
+      const faces = new Uint32Array(m.indices.length / 3).map((_, t) => Math.floor(t / 7) % 5);
+      for (const basis of [...axes, view([1, 1, 1]), view([r() - 0.5, r() - 0.5, r() - 0.5])]) {
+        hidden += check(m, undefined, basis, {}, m.name).hidden.length;
+        check(m, faces, basis, { tangentAngleDeg: r() * 20 }, `${m.name} faces`);
+      }
+    }
+    expect(hidden).toBeGreaterThan(0);
+  });
+
+  it("matches on fuzz: crossing sheets, degenerate and non-manifold triangles, NaN vertices, explicit epsilons", () => {
+    const r = rng(61);
+    let split = 0, warned = 0;
+    for (let n = 0; n < 400; n++) {
+      const m = n % 2 ? fuzzMesh(r) : planarish(r);
+      if (n % 3 === 0) for (let i = 0; i < m.positions.length; i++) m.positions[i] += r();
+      if (n % 5 === 0) m.positions[Math.floor(r() * m.positions.length)] = r() < 0.5 ? NaN : Infinity;
+      const options: HiddenLineOptions = { creaseAngleDeg: n % 4 === 0 ? 0 : r() * 90, depthEpsilon: [undefined, 0, 1e-3][n % 3] };
+      const basis = n % 7 < 4 ? axes[n % 7] : view([r() - 0.5, r() - 0.5, r() - 0.5]);
+      const ts = check(m, n % 6 === 0 ? new Uint32Array(m.indices.length / 3).map(() => Math.floor(r() * 3)) : undefined, basis, options, `case ${n}`);
+      if (ts.visible.length && ts.hidden.length) split++;
+      warned += ts.warnings.length;
+    }
+    expect(split).toBeGreaterThan(50);
+    expect(warned).toBeGreaterThan(20);
+  });
+
+  it("matches when huge triangles go to the oversized list and long edges cross many grid cells", () => {
+    const r = rng(62);
+    for (let n = 0; n < 10; n++) {
+      const positions: number[] = [], indices: number[] = [];
+      const add = (...p: number[]) => { indices.push(positions.length / 3, positions.length / 3 + 1, positions.length / 3 + 2); positions.push(...p); };
+      for (let t = 0; t < 1500; t++) {
+        const [x, y, z] = [r() * 100, r() * 100, r() * 10];
+        add(x, y, z, x + r() * 3, y, z + r(), x, y + r() * 3, z);
+      }
+      for (let k = 0; k < 4; k++) add(0, 0, r() * 10, 100, r() * 20, r() * 10, r() * 20, 100, r() * 10);
+      const m = { name: "slabs", positions: new Float32Array(positions), indices: new Uint32Array(indices) };
+      expect(check(m, undefined, n % 2 ? axes[0] : view([0.1, 0.2, 1]), {}, `slabs ${n}`).hidden.length).toBeGreaterThan(0);
+    }
+  });
+
+  it("agrees with the TypeScript when float32 normals overflow", () => {
+    const r = rng(63);
+    for (let n = 0; n < 60; n++) {
+      const m = fuzzMesh(r);
+      for (let i = 0; i < m.positions.length; i++) m.positions[i] = (r() - 0.5) * 10 ** (19 + (n % 19));
+      check(m, undefined, view([r(), r(), 1]), {}, `overflow ${n}`);
+    }
+  });
+
+  it("dispatches from 5,000 triangles and leaves out-of-range indices to the TypeScript", () => {
+    const n = 60;
+    const positions: number[] = [], indices: number[] = [];
+    for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) positions.push(i, j, Math.sin(i * 0.9) * Math.cos(j * 0.7) * 4);
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const a = j * (n + 1) + i; indices.push(a, a + 1, a + n + 2, a, a + n + 2, a + n + 1); }
+    const mesh = { positions: new Float32Array(positions), indices: new Uint32Array(indices) };
+    const basis = view([1, 0.4, 0.3]);
+    expect(hiddenLineDrawing(mesh, basis)).toEqual(hiddenLineDrawingTs(mesh, basis));
+    mesh.indices[5] = 1e6;
+    expect(hiddenLineDrawing(mesh, basis)).toEqual(hiddenLineDrawingTs(mesh, basis));
   });
 });

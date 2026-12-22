@@ -8,7 +8,7 @@
 //! caller or recomputed here with the TS operation order; wasm has no implicit
 //! FMA, so every dot product matches bit for bit.
 
-use crate::edges::EdgeTable;
+use crate::edges::{EdgeIds, EdgeTable};
 use crate::fxhash::FxMixHashMap;
 use crate::jsmath::{hypot3, round};
 
@@ -54,7 +54,7 @@ pub fn coplanar_facets(indices: &[u32], normals: &[f64], valid: &[u8], cos_tol: 
 
 /// `normalCos` over float32 normals (`hiddenLineRemoval.ts`): NaN for a zero normal.
 #[inline]
-fn normal_cos(normals: &[f32], t0: usize, t1: usize) -> f64 {
+pub fn normal_cos(normals: &[f32], t0: usize, t1: usize) -> f64 {
     let (ax, ay, az) = (normals[t0 * 3] as f64, normals[t0 * 3 + 1] as f64, normals[t0 * 3 + 2] as f64);
     let (bx, by, bz) = (normals[t1 * 3] as f64, normals[t1 * 3 + 1] as f64, normals[t1 * 3 + 2] as f64);
     let la = hypot3(ax, ay, az);
@@ -171,8 +171,7 @@ pub fn silhouette_edges(positions: &[f32], indices: &[u32], dir: [f64; 3]) -> Ve
         front[t] = (nx * dir[0] + ny * dir[1] + nz * dir[2] > 0.0) as u8;
     }
     // buildEdgeAdjacency skips a degenerate side (a === b) before keying, so the table must too.
-    let mut ids: FxMixHashMap<u64, u32> = FxMixHashMap::default();
-    ids.reserve(n * 3 / 2 + 16);
+    let mut ids = EdgeIds::new(EdgeIds::max_vertex(indices, 0..n), n * 3);
     let mut ends: Vec<(u32, u32)> = Vec::new();
     let mut first: Vec<u32> = Vec::new();
     let mut count: Vec<u32> = Vec::new();
@@ -184,7 +183,7 @@ pub fn silhouette_edges(positions: &[f32], indices: &[u32], dir: [f64; 3]) -> Ve
                 continue;
             }
             let next = ends.len() as u32;
-            let e = *ids.entry(crate::edges::key(a, b)) .or_insert(next);
+            let e = ids.id(a, b);
             if e == next {
                 ends.push((a, b));
                 first.push(t as u32);

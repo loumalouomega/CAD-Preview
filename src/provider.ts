@@ -113,6 +113,8 @@ import { parseMeshJson } from "./meshOptionsSidecar";
 import { DISPLAY_UNITS, displayUnitFromUnitName, unitScaleFactor, type DisplayUnit } from "./lengthUnits";
 import { scaleStlBytes } from "./stlParser";
 import { isMeshSourceRoute, isMeshioBoundaryRoute, resolveMeshSourceInput } from "./meshSourceInput";
+import { createKernelLanes } from "./kernelLanes";
+import type { KernelLanes } from "./laneRunner";
 import { runMeshSweep, validateSweepSizes, sweepOutputName, SWEEP_NOTE } from "./meshSweep";
 import { getNonce } from "./nonce";
 import { showLatestWhatsNew } from "./whatsNew";
@@ -466,6 +468,17 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
     return scoped;
   }
 
+  /** Extra kernel processes for one batch or sweep (`cadPreview.parallelJobs`); `job` cancels them with it. */
+  private kernelLanes(main: ScopedPipeline | KernelClient, job: { signal?: AbortSignal }): KernelLanes {
+    return createKernelLanes({
+      extensionPath: this.context.extensionPath,
+      main,
+      memoryLimitMb: kernelMemoryLimitMb(),
+      setting: () => vscode.workspace.getConfiguration("cadPreview").get<number>("parallelJobs") ?? 0,
+      jobOptions: () => ({ ...job, timeoutMs: kernelTimeoutMs() }),
+    });
+  }
+
   private meshingJobKey(uri: vscode.Uri, requestId: string): string {
     return `${uri.toString()}\0${requestId}`;
   }
@@ -586,7 +599,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
       vscode.commands.registerCommand("cad-preview.batchExport", () =>
         // Forward the resolved result so `executeCommand` callers can read the
         // per-row statuses/errors; the error path still surfaces a message.
-        runBatchExportCommand(this.context, this.pipeline).then(
+        runBatchExportCommand(this.context, this.pipeline, (main, signal) => this.kernelLanes(main, { signal })).then(
           (r) => r,
           (err) => {
             void vscode.window.showErrorMessage(vscode.l10n.t("Batch export failed: {0}", String((err as Error)?.message ?? err)));
@@ -3147,9 +3160,11 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
             const runs = await runMeshSweep(
               sizes,
               options,
-              (runOptions) => pipeline.generateMesh(this.context.extensionPath, input, runOptions, parts),
+              (runOptions, lane) => lane.generateMesh(this.context.extensionPath, input, runOptions, parts),
               {
                 warnings,
+                pipeline,
+                lanes: this.kernelLanes(pipeline, { signal: this.meshingJobScope.getStore()?.controller.signal }),
                 // The panel's Cancel aborts this job's controller, so the same
                 // predicate the MCP layer builds from its request signal. The
                 // loop checks it between runs and on a mid-generate

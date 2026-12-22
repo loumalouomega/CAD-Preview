@@ -23,6 +23,7 @@
  */
 
 import { buildEdgeAdjacency, triangleNormals, type MeshEdge } from "./silhouetteEdges";
+import { allBelow, cadCoreFor, freeQuietly, wasmOrFallback, type CadCoreModule } from "./cadCoreWasm";
 
 export type Vec3 = readonly [number, number, number];
 
@@ -69,6 +70,12 @@ export interface HiddenLineOptions {
   tangentAngleDeg?: number;
   /** Overrides the derived depth epsilon; see {@link hiddenLineDrawing}. */
   depthEpsilon?: number;
+  /**
+   * Draw only this contiguous slice of the feature edges. Joining the slices'
+   * runs in order gives exactly the whole drawing (`joinHiddenLineSlices`);
+   * `featureEdgeCount` and the warnings describe the whole mesh in every slice.
+   */
+  slice?: { part: number; parts: number };
 }
 
 export interface HiddenLineResult {
@@ -114,6 +121,13 @@ const CREASE_EXPLOSION_FRACTION = 0.35;
  */
 const CREASE_EXPLOSION_MIN_EDGES = 64;
 
+/**
+ * Work weight per triangle against `CAD_CORE_MIN_WORK`: every feature edge is
+ * clipped against many triangles, so the WASM pays off on far smaller meshes
+ * than for a single pass over the triangles.
+ */
+const HIDDEN_LINE_WORK_PER_TRIANGLE = 4;
+
 /** Relative epsilons. See the constructor comments at each use. */
 const DEPTH_EPSILON_FRACTION = 1e-6;
 const DEGENERATE_FRACTION = 1e-9;
@@ -128,6 +142,72 @@ const MIN_RUN_FRACTION = 1e-6;
  * with that writer's dimension glyphs and with other views of the same model.
  */
 export function hiddenLineDrawing(
+  mesh: HiddenLineMesh,
+  basis: ScreenBasis,
+  options: HiddenLineOptions = {}
+): HiddenLineResult {
+  const { positions, indices, triangleFace } = mesh;
+  const triangleCount = Math.floor(indices.length / 3);
+  const mod = cadCoreFor(triangleCount * HIDDEN_LINE_WORK_PER_TRIANGLE);
+  if (
+    mod?.hiddenLineDrawing &&
+    (triangleFace === undefined || triangleFace.length >= triangleCount) &&
+    allBelow(indices, Math.floor(positions.length / 3), triangleCount * 3)
+  ) {
+    return wasmOrFallback(() => hiddenLineDrawingWasm(mod, mesh, basis, options), () => hiddenLineDrawingTs(mesh, basis, options));
+  }
+  return hiddenLineDrawingTs(mesh, basis, options);
+}
+
+/**
+ * `hiddenLineDrawing` through `cad-core`: the whole split runs in Rust, the
+ * warnings are worded here.
+ */
+export function hiddenLineDrawingWasm(
+  mod: CadCoreModule,
+  mesh: HiddenLineMesh,
+  basis: ScreenBasis,
+  options: HiddenLineOptions = {}
+): HiddenLineResult {
+  const { positions, indices, triangleFace } = mesh;
+  if (indices.length < 3) return { visible: [], hidden: [], featureEdgeCount: 0, warnings: [] };
+  const handle = mod.hiddenLineDrawing!(
+    positions,
+    indices,
+    triangleFace ?? new Uint32Array(0),
+    triangleFace !== undefined,
+    Float64Array.of(...basis.right, ...basis.up, ...basis.forward),
+    creaseCosine(options),
+    tangentCosine(options),
+    options.depthEpsilon,
+    options.slice?.part ?? 0,
+    options.slice?.parts ?? 1
+  );
+  try {
+    const [featureEdgeCount, interiorCount, creaseCount, skipped] = handle.counts();
+    const warnings: string[] = [];
+    warnCreaseExplosion(warnings, triangleFace !== undefined, interiorCount, creaseCount);
+    warnSkippedTriangles(warnings, skipped);
+    return { visible: toSegments(handle.visible()), hidden: toSegments(handle.hidden()), featureEdgeCount, warnings };
+  } finally {
+    freeQuietly(handle);
+  }
+}
+
+/** The whole drawing from its slices, in slice order. */
+export function joinHiddenLineSlices(slices: readonly HiddenLineResult[]): HiddenLineResult {
+  if (slices.length === 1) return slices[0];
+  return { ...slices[0], visible: slices.flatMap((s) => s.visible), hidden: slices.flatMap((s) => s.hidden) };
+}
+
+function toSegments(flat: Float64Array): Segment2[] {
+  const out: Segment2[] = new Array(flat.length / 4);
+  for (let i = 0, j = 0; i < out.length; i++, j += 4) out[i] = [[flat[j], flat[j + 1]], [flat[j + 2], flat[j + 3]]];
+  return out;
+}
+
+/** The TypeScript engine: the oracle and the fallback for `hiddenLineDrawingWasm`. */
+export function hiddenLineDrawingTs(
   mesh: HiddenLineMesh,
   basis: ScreenBasis,
   options: HiddenLineOptions = {}
@@ -157,7 +237,9 @@ export function hiddenLineDrawing(
   const visible: Segment2[] = [];
   const hidden: Segment2[] = [];
 
-  for (const edge of feature) {
+  const { part, parts } = options.slice ?? { part: 0, parts: 1 };
+  const bound = (k: number) => Math.floor((feature.length * k) / parts);
+  for (const edge of feature.slice(bound(part), bound(part + 1))) {
     const ax = x[edge.a];
     const ay = y[edge.a];
     const bx = x[edge.b];
@@ -287,8 +369,8 @@ function selectFeatureEdges(
   options: HiddenLineOptions,
   warnings: string[]
 ): MeshEdge[] {
-  const creaseCos = Math.cos((options.creaseAngleDeg ?? DEFAULT_MESH_CREASE_ANGLE_DEG) * (Math.PI / 180));
-  const tangentCos = Math.cos((options.tangentAngleDeg ?? DEFAULT_TANGENT_ANGLE_DEG) * (Math.PI / 180));
+  const creaseCos = creaseCosine(options);
+  const tangentCos = tangentCosine(options);
 
   const kept: MeshEdge[] = [];
   let interiorCount = 0;
@@ -318,22 +400,44 @@ function selectFeatureEdges(
     }
   }
 
-  // The crease-threshold disaster is silent by nature: too low a threshold on a
-  // curved surface draws every tessellation facet and still produces a
-  // well-formed drawing. Say so rather than let it pass as detail.
-  // Gated on BOTH size and the absence of face ids, because neither alone is
-  // right. A cube legitimately has 12 of its 18 interior edges as creases — a
-  // simple polyhedron is *supposed* to be mostly creases, so the fraction alone
-  // cries wolf on the most ordinary shape there is. And a B-rep with face ids
-  // cannot explode at all, since face identity is exact rather than angular.
-  const explosionPossible = triangleFace === undefined && interiorCount >= CREASE_EXPLOSION_MIN_EDGES;
+  warnCreaseExplosion(warnings, triangleFace !== undefined, interiorCount, creaseCount);
+  return kept;
+}
+
+function creaseCosine(options: HiddenLineOptions): number {
+  return Math.cos((options.creaseAngleDeg ?? DEFAULT_MESH_CREASE_ANGLE_DEG) * (Math.PI / 180));
+}
+
+function tangentCosine(options: HiddenLineOptions): number {
+  return Math.cos((options.tangentAngleDeg ?? DEFAULT_TANGENT_ANGLE_DEG) * (Math.PI / 180));
+}
+
+/**
+ * The crease-threshold disaster is silent by nature: too low a threshold on a
+ * curved surface draws every tessellation facet and still produces a
+ * well-formed drawing. Say so rather than let it pass as detail.
+ *
+ * Gated on BOTH size and the absence of face ids, because neither alone is
+ * right. A cube legitimately has 12 of its 18 interior edges as creases — a
+ * simple polyhedron is *supposed* to be mostly creases, so the fraction alone
+ * cries wolf on the most ordinary shape there is. And a B-rep with face ids
+ * cannot explode at all, since face identity is exact rather than angular.
+ */
+function warnCreaseExplosion(warnings: string[], hasFaceIds: boolean, interiorCount: number, creaseCount: number): void {
+  const explosionPossible = !hasFaceIds && interiorCount >= CREASE_EXPLOSION_MIN_EDGES;
   if (explosionPossible && creaseCount > CREASE_EXPLOSION_FRACTION * interiorCount) {
     warnings.push(
       `${creaseCount} of ${interiorCount} interior edges were classified as creases — the drawing may be a wireframe. ` +
         `A coarse tessellation, a mesh with inconsistent triangle winding, or too low a crease angle all cause this.`
     );
   }
-  return kept;
+}
+
+/** A NaN occluder never hides anything, so dropping one must be said out loud. */
+function warnSkippedTriangles(warnings: string[], skipped: number): void {
+  if (skipped > 0) {
+    warnings.push(`${skipped} triangle(s) with non-finite coordinates were excluded from the visibility test.`);
+  }
 }
 
 /** Cosine of the angle between two triangles' normals, or NaN if degenerate.
@@ -361,6 +465,10 @@ interface TriangleGrid {
   cells: number[][];
   /** Triangles spanning too many cells to bucket; consulted on every query. */
   oversized: number[];
+  /** Query scratch: the last query that saw each triangle, and its result list. */
+  seen: Uint32Array;
+  stamp: number;
+  found: number[];
 }
 
 /**
@@ -432,10 +540,8 @@ function buildTriangleGrid(
       for (let c = loC; c <= hiC; c++) cells[r * cols + c].push(t);
     }
   }
-  if (skipped > 0) {
-    warnings.push(`${skipped} triangle(s) with non-finite coordinates were excluded from the visibility test.`);
-  }
-  return { cols, rows, minX, minY, cellW, cellH, cells, oversized };
+  warnSkippedTriangles(warnings, skipped);
+  return { cols, rows, minX, minY, cellW, cellH, cells, oversized, seen: new Uint32Array(triangleCount), stamp: 0, found: [] };
 }
 
 function cellIndex(v: number, min: number, size: number, count: number): number {
@@ -469,9 +575,11 @@ function occludedIntervals(
   const bx = x[edge.b], by = y[edge.b], bd = depth[edge.b];
 
   const intervals: Array<[number, number]> = [];
-  const adjacent = new Set(edge.triangles);
+  const adjacent = edge.triangles;
+  const candidates = candidateTriangles(grid, Math.min(ax, bx), Math.min(ay, by), Math.max(ax, bx), Math.max(ay, by));
 
-  for (const t of candidateTriangles(grid, Math.min(ax, bx), Math.min(ay, by), Math.max(ax, bx), Math.max(ay, by))) {
+  for (let i = 0; i < candidates.length; i++) {
+    const t = candidates[i];
     // A triangle sharing this edge can only touch it ALONG the edge — a planar
     // triangle's interior lies strictly on one side of the line through any of
     // its own edges, so it can never strictly contain a point of it. Excluding
@@ -483,7 +591,7 @@ function occludedIntervals(
     // 0. It is kept because it is free, it skips two triangles per edge, and it
     // is what makes the epsilon a guard against float noise rather than the
     // thing holding self-occlusion back on its own.
-    if (adjacent.has(t)) continue;
+    if (adjacent.includes(t)) continue;
     const span = clipToTriangle(t, indices, x, y, ax, ay, bx, by);
     if (!span) continue;
 
@@ -619,28 +727,30 @@ function clipToTriangle(
   return lo < hi ? [lo, hi] : null;
 }
 
-function* candidateTriangles(grid: TriangleGrid, minX: number, minY: number, maxX: number, maxY: number): Generator<number> {
+/** Triangles whose cells the box touches, each once, in cell order with the
+ * oversized ones last. The returned list is reused by the next query. */
+function candidateTriangles(grid: TriangleGrid, minX: number, minY: number, maxX: number, maxY: number): number[] {
   const loC = cellIndex(minX, grid.minX, grid.cellW, grid.cols);
   const hiC = cellIndex(maxX, grid.minX, grid.cellW, grid.cols);
   const loR = cellIndex(minY, grid.minY, grid.cellH, grid.rows);
   const hiR = cellIndex(maxY, grid.minY, grid.cellH, grid.rows);
-  const seen = new Set<number>();
+  const { seen, found } = grid;
+  const stamp = ++grid.stamp;
+  found.length = 0;
   for (let r = loR; r <= hiR; r++) {
     for (let c = loC; c <= hiC; c++) {
-      for (const t of grid.cells[r * grid.cols + c]) {
-        if (!seen.has(t)) {
-          seen.add(t);
-          yield t;
+      const cell = grid.cells[r * grid.cols + c];
+      for (let i = 0; i < cell.length; i++) {
+        const t = cell[i];
+        if (seen[t] !== stamp) {
+          seen[t] = stamp;
+          found.push(t);
         }
       }
     }
   }
-  for (const t of grid.oversized) {
-    if (!seen.has(t)) {
-      seen.add(t);
-      yield t;
-    }
-  }
+  for (let i = 0; i < grid.oversized.length; i++) found.push(grid.oversized[i]);
+  return found;
 }
 
 function mergeIntervals(intervals: Array<[number, number]>): Array<[number, number]> {

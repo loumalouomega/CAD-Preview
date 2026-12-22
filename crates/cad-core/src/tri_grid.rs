@@ -178,6 +178,27 @@ impl TriGrid {
         self.tri_count
     }
 
+    #[inline]
+    fn scan_cell(&self, c: usize, p: [f64; 3], best_d2: &mut f64) {
+        let pos = &self.positions;
+        let idx = &self.indices;
+        for &t in &self.cell_tris[self.cell_start[c] as usize..self.cell_start[c + 1] as usize] {
+            let t = t as usize;
+            let a = idx[t * 3] as usize * 3;
+            let b = idx[t * 3 + 1] as usize * 3;
+            let cc = idx[t * 3 + 2] as usize * 3;
+            let d2 = closest_d2(
+                p[0], p[1], p[2],
+                pos[a], pos[a + 1], pos[a + 2],
+                pos[b], pos[b + 1], pos[b + 2],
+                pos[cc], pos[cc + 1], pos[cc + 2],
+            );
+            if d2 < *best_d2 {
+                *best_d2 = d2;
+            }
+        }
+    }
+
     /// `nearestOnGrid(grid, p).distance`; `None` for an empty grid.
     pub fn nearest(&self, p: [f64; 3]) -> Option<f64> {
         if self.tri_count == 0 {
@@ -186,17 +207,15 @@ impl TriGrid {
         let dims = self.dims;
         let cell = self.cell;
         let mn = self.min;
-        let pos = &self.positions;
-        let idx = &self.indices;
         let mut ci = [0i64; 3];
         for a in 0..3 {
             ci[a] = min((dims[a] - 1) as f64, max(0.0, ((p[a] - mn[a]) / cell).floor())) as i64;
         }
         let max_r = dims[0].max(dims[1]).max(dims[2]);
         let mut best_d2 = f64::INFINITY;
-        let mut have = false;
         for r in 0..=max_r {
-            if have {
+            // Any hit makes this finite: positions are finite, and a NaN distance never wins.
+            if best_d2 < f64::INFINITY {
                 let s = r - 1;
                 let mut bound = f64::INFINITY;
                 for a in 0..3 {
@@ -211,29 +230,23 @@ impl TriGrid {
                     break;
                 }
             }
-            for i in ci[0] - r..=ci[0] + r {
-                if i < 0 || i >= dims[0] { continue; }
-                for j in ci[1] - r..=ci[1] + r {
-                    if j < 0 || j >= dims[1] { continue; }
-                    for k in ci[2] - r..=ci[2] + r {
-                        if k < 0 || k >= dims[2] { continue; }
-                        if (i - ci[0]).abs().max((j - ci[1]).abs()).max((k - ci[2]).abs()) != r { continue; }
-                        let c = ((i * dims[1] + j) * dims[2] + k) as usize;
-                        for s in self.cell_start[c]..self.cell_start[c + 1] {
-                            let t = self.cell_tris[s as usize] as usize;
-                            let a = idx[t * 3] as usize * 3;
-                            let b = idx[t * 3 + 1] as usize * 3;
-                            let cc = idx[t * 3 + 2] as usize * 3;
-                            let d2 = closest_d2(
-                                p[0], p[1], p[2],
-                                pos[a], pos[a + 1], pos[a + 2],
-                                pos[b], pos[b + 1], pos[b + 2],
-                                pos[cc], pos[cc + 1], pos[cc + 2],
-                            );
-                            if d2 < best_d2 {
-                                best_d2 = d2;
-                                have = true;
-                            }
+            // Only the shell cells at Chebyshev radius r, in ascending (i, j, k): a
+            // row on an i or j face of the box is walked whole, any other row holds
+            // just its two end cells.
+            for i in (ci[0] - r).max(0)..=(ci[0] + r).min(dims[0] - 1) {
+                let on_i = (i - ci[0]).abs() == r;
+                for j in (ci[1] - r).max(0)..=(ci[1] + r).min(dims[1] - 1) {
+                    let row = (i * dims[1] + j) * dims[2];
+                    if on_i || (j - ci[1]).abs() == r {
+                        for k in (ci[2] - r).max(0)..=(ci[2] + r).min(dims[2] - 1) {
+                            self.scan_cell((row + k) as usize, p, &mut best_d2);
+                        }
+                    } else {
+                        if ci[2] - r >= 0 {
+                            self.scan_cell((row + ci[2] - r) as usize, p, &mut best_d2);
+                        }
+                        if ci[2] + r < dims[2] {
+                            self.scan_cell((row + ci[2] + r) as usize, p, &mut best_d2);
                         }
                     }
                 }

@@ -13,6 +13,7 @@
 import * as THREE from "three";
 import { toCreasedNormals } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { Manifold, ManifoldToplevel } from "manifold-3d/manifold";
+import { Vec3Interner } from "../vec3Interner";
 
 let engine: ManifoldToplevel | null = null;
 
@@ -64,17 +65,12 @@ function toManifold(m: ManifoldToplevel, operand: BooleanOperand): Manifold {
   }
   const diagonal = bounds.getSize(v).length();
   const quantum = Math.max(diagonal, 1e-9) * 1e-7;
-  const welded = new Map<string, number>();
+  const welded = new Vec3Interner(pos.count);
   const remap = new Uint32Array(pos.count);
   const verts: number[] = [];
   for (let i = 0; i < pos.count; i++) {
-    const key = `${Math.round(world[3 * i] / quantum)},${Math.round(world[3 * i + 1] / quantum)},${Math.round(world[3 * i + 2] / quantum)}`;
-    let id = welded.get(key);
-    if (id === undefined) {
-      id = verts.length / 3;
-      welded.set(key, id);
-      verts.push(world[3 * i], world[3 * i + 1], world[3 * i + 2]);
-    }
+    const id = welded.id(Math.round(world[3 * i] / quantum), Math.round(world[3 * i + 1] / quantum), Math.round(world[3 * i + 2] / quantum));
+    if (id * 3 === verts.length) verts.push(world[3 * i], world[3 * i + 1], world[3 * i + 2]);
     remap[i] = id;
   }
   const tris: number[] = [];

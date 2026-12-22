@@ -62,6 +62,7 @@ const required = [...new Set([
   "dist/extension.js",
   "dist/mcp-server.js",
   "dist/kernel-worker.js",
+  "dist/compute-worker.js",
   "dist/opencascade.wasm.wasm",
   "dist/gmsh-core.wasm",
   "dist/mmg-core.wasm",

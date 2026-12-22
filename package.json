@@ -525,6 +525,13 @@
           "maximum": 90,
           "markdownDescription": "%cadPreview.config.kernelMemoryLimitPercent.markdownDescription%"
         },
+        "cadPreview.parallelJobs": {
+          "type": "integer",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 4,
+          "markdownDescription": "%cadPreview.config.parallelJobs.markdownDescription%"
+        },
         "cadPreview.showStepColors": {
           "type": "boolean",
           "default": true,

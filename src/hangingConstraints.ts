@@ -64,8 +64,11 @@ const HEX_FACE_RINGS: ReadonlyArray<readonly number[]> = [
 
 type Vec = [number, number, number];
 
-function gridKey(i: number, j: number, k: number): string {
-  return `${i},${j},${k}`;
+/** `map.get(key)`, inserting an empty map first when it is missing. */
+function child<V>(map: Map<number, Map<number, V>>, key: number): Map<number, V> {
+  let inner = map.get(key);
+  if (!inner) map.set(key, (inner = new Map()));
+  return inner;
 }
 
 /** Point-to-segment: distance and the parameter along it. */
@@ -129,55 +132,53 @@ interface Found {
  * names an unknown tag is skipped.
  */
 export function findHangingConstraints(nodes: readonly MpcNode[], hexes: ReadonlyArray<readonly number[]>): HangingResult {
-  const index = new Map<number, number>();
-  nodes.forEach((n, i) => index.set(n.tag, i));
-  const P = (tag: number): Vec => {
-    const n = nodes[index.get(tag)!];
-    return [n.x, n.y, n.z];
-  };
-  const cells = hexes.filter((h) => h.length === 8 && h.every((t) => index.has(t)));
+  const position = new Map<number, Vec>();
+  for (const n of nodes) position.set(n.tag, [n.x, n.y, n.z]);
+  const cells = hexes.filter((h) => h.length === 8 && h.every((t) => position.has(t)));
   if (cells.length === 0 || nodes.length === 0) return { constraints: [], cellsChecked: 0, chained: 0, hostFaces: [] };
 
   // Grid cell size: the mean edge length, so a cell's box touches few grid cells.
   let sum = 0;
   let count = 0;
-  for (const cell of cells) {
+  const shortest = new Float64Array(cells.length).fill(Infinity);
+  cells.forEach((cell, c) => {
+    const corners = cell.map((t) => position.get(t)!);
     for (const [a, b] of HEX_EDGES) {
-      const pa = P(cell[a]);
-      const pb = P(cell[b]);
-      sum += Math.hypot(pa[0] - pb[0], pa[1] - pb[1], pa[2] - pb[2]);
+      const length = Math.hypot(corners[a][0] - corners[b][0], corners[a][1] - corners[b][1], corners[a][2] - corners[b][2]);
+      sum += length;
       count++;
+      shortest[c] = Math.min(shortest[c], length);
     }
-  }
+  });
   const size = Math.max(sum / Math.max(count, 1), 1e-12);
-  const grid = new Map<string, number[]>();
+  // x cell -> y cell -> z cell -> its nodes, in input order.
+  const buckets = new Map<number, Map<number, Map<number, number[]>>>();
   nodes.forEach((n, i) => {
-    const key = gridKey(Math.floor(n.x / size), Math.floor(n.y / size), Math.floor(n.z / size));
-    const list = grid.get(key);
+    const row = child(child(buckets, Math.floor(n.x / size)), Math.floor(n.y / size));
+    const key = Math.floor(n.z / size);
+    const list = row.get(key);
     if (list) list.push(i);
-    else grid.set(key, [i]);
+    else row.set(key, [i]);
   });
 
   const found = new Map<number, Found>();
-  for (const cell of cells) {
-    const corners = cell.map(P);
+  for (let c = 0; c < cells.length; c++) {
+    const cell = cells[c];
+    const corners = cell.map((t) => position.get(t)!);
     const lo: Vec = [Infinity, Infinity, Infinity];
     const hi: Vec = [-Infinity, -Infinity, -Infinity];
     for (const p of corners) for (let d = 0; d < 3; d++) { lo[d] = Math.min(lo[d], p[d]); hi[d] = Math.max(hi[d], p[d]); }
-    let shortest = Infinity;
-    for (const [a, b] of HEX_EDGES) {
-      shortest = Math.min(shortest, Math.hypot(corners[a][0] - corners[b][0], corners[a][1] - corners[b][1], corners[a][2] - corners[b][2]));
-    }
-    const tol = Math.max(shortest * 1e-6, 1e-12);
-    const cornerSet = new Set(cell);
+    const tol = Math.max(shortest[c] * 1e-6, 1e-12);
     const i0 = lo.map((v) => Math.floor((v - tol) / size));
     const i1 = hi.map((v) => Math.floor((v + tol) / size));
-    for (let i = i0[0]; i <= i1[0]; i++) for (let j = i0[1]; j <= i1[1]; j++) for (let k = i0[2]; k <= i1[2]; k++) {
-      for (const ni of grid.get(gridKey(i, j, k)) ?? []) {
+    for (let i = i0[0]; i <= i1[0]; i++) for (let j = i0[1]; j <= i1[1]; j++) {
+      const row = buckets.get(i)?.get(j);
+      if (!row) continue;
+      for (let k = i0[2]; k <= i1[2]; k++) for (const ni of row.get(k) ?? []) {
         const n = nodes[ni];
-        if (cornerSet.has(n.tag)) continue;
+        if (n.x < lo[0] - tol || n.x > hi[0] + tol || n.y < lo[1] - tol || n.y > hi[1] + tol || n.z < lo[2] - tol || n.z > hi[2] + tol) continue;
+        if (cell.includes(n.tag)) continue;
         const p: Vec = [n.x, n.y, n.z];
-        if (p.some((v, d) => v < lo[d] - tol || v > hi[d] + tol)) continue;
         // Edges first: the tighter relation wins over a face that happens to contain it.
         let hit: Found | undefined;
         for (const [a, b] of HEX_EDGES) {
@@ -189,15 +190,15 @@ export function findHangingConstraints(nodes: readonly MpcNode[], hexes: Readonl
         }
         if (!hit) {
           for (const face of HEX_FACE_RINGS) {
-            const uv = onQuad(p, face.map((c) => corners[c]), tol);
+            const uv = onQuad(p, face.map((v) => corners[v]), tol);
             if (uv) {
               const { u, v } = uv;
               hit = {
                 node: n.tag,
-                masters: face.map((c) => cell[c]),
+                masters: face.map((v) => cell[v]),
                 weights: [(1 - u) * (1 - v), u * (1 - v), u * v, (1 - u) * v],
                 on: "face",
-                ring: face.map((c) => cell[c]),
+                ring: face.map((v) => cell[v]),
               };
               break;
             }

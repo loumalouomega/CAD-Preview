@@ -135,6 +135,19 @@ const kernelConfig = {
   logLevel: "info",
 };
 
+/** Thread bundle for `src/computePool.ts`: pure drawing calculations only, no
+ *  kernel. It loads `dist/cad-core/` like every other Node bundle. */
+const computeConfig = {
+  entryPoints: ["src/computeWorker.ts"],
+  bundle: true,
+  platform: "node",
+  format: "cjs",
+  target: "node18",
+  outfile: "dist/compute-worker.js",
+  sourcemap: true,
+  logLevel: "info",
+};
+
 /** The webview cannot load `cad-core`'s Node-target glue (roadmap 6.5): resolve
  *  any `cadCoreWasm` import to its lazy browser loader; the shared host modules
  *  (`meshComponents.ts` via `triangleMassProperties.ts`, `webview/meshFacets.ts`) run TypeScript until it is ready. */
@@ -349,8 +362,9 @@ if (watch) {
   const ctxExt = await esbuild.context(extensionConfig);
   const ctxMcp = await esbuild.context(mcpConfig);
   const ctxKernel = await esbuild.context(kernelConfig);
+  const ctxCompute = await esbuild.context(computeConfig);
   const ctxWv = await esbuild.context(webviewConfig);
-  await Promise.all([ctxExt.watch(), ctxMcp.watch(), ctxKernel.watch(), ctxWv.watch()]);
+  await Promise.all([ctxExt.watch(), ctxMcp.watch(), ctxKernel.watch(), ctxCompute.watch(), ctxWv.watch()]);
   copyWasm();
   copyMacros();
   copyMeshPresets();
@@ -367,6 +381,7 @@ if (watch) {
     esbuild.build(extensionConfig),
     esbuild.build(mcpConfig),
     esbuild.build(kernelConfig),
+    esbuild.build(computeConfig),
     esbuild.build(webviewConfig),
   ]);
   copyWasm();

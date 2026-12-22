@@ -209,6 +209,8 @@ type Seg = [[number, number], [number, number]];
 class DxfEntityWriter {
   private readonly out: string[] = [];
 
+  constructor(private readonly fitted?: FittedSegments) {}
+
   private push(code: number, value: string): void {
     this.out.push(String(code), value);
   }
@@ -308,7 +310,7 @@ class DxfEntityWriter {
 
   /** Chains segments (LWPOLYLINE) and keeps unmatched singletons as LINEs. */
   segments(layer: string, segments: ReadonlyArray<Seg>): { chainCount: number; lineCount: number } {
-    const { polyChains, singleLines } = splitChains(segments);
+    const { polyChains, singleLines } = this.fitted?.get(segments) ?? splitChains(segments);
     this.chains(layer, polyChains);
     this.lines(layer, singleLines);
     return { chainCount: polyChains.length, lineCount: singleLines.length };
@@ -380,7 +382,16 @@ export function flatPatternDxf(
  * chaining, singletons to LINE, everything else to LWPOLYLINE with circular
  * runs fitted to bulges / CIRCLE (`arcTolerance === 0` skips the fit).
  */
-function splitChains(segments: ReadonlyArray<Seg>, arcTolerance?: number): { polyChains: Chain[]; singleLines: Seg[] } {
+export interface SplitChains {
+  polyChains: Chain[];
+  singleLines: Seg[];
+}
+
+/** `splitChains` results computed ahead, by segment list. */
+export type FittedSegments = ReadonlyMap<ReadonlyArray<Seg>, SplitChains>;
+
+/** Chains one segment list and fits its arcs; `arcTolerance` 0 leaves the arcs to `sheetArcFit.ts`. */
+export function splitChains(segments: ReadonlyArray<Seg>, arcTolerance?: number): SplitChains {
   const polyChains: Chain[] = [];
   const singleLines: Seg[] = [];
   for (const ch of segmentsToPolylines(segments as Seg[])) {
@@ -408,8 +419,8 @@ function arcFacts(...groups: ReadonlyArray<Chain>[]): { arcCount?: number; circl
  * exact endpoint, so one concatenated list could chain a run of one view into a
  * run of another that merely touches it.
  */
-export function sheetDxf(layout: SheetLayout, options: { title?: string } = {}): { dxf: string; chainCount: number; lineCount: number } {
-  const w = new DxfEntityWriter();
+export function sheetDxf(layout: SheetLayout, options: { title?: string; fitted?: FittedSegments } = {}): { dxf: string; chainCount: number; lineCount: number } {
+  const w = new DxfEntityWriter(options.fitted);
   w.header(options.title, { width: layout.width, height: layout.height });
   const grouped = layout.views.some((v) => v.layerGroups && v.layerGroups.length > 0);
   if (grouped) {

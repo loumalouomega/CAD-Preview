@@ -3,7 +3,7 @@
 //! Builds the same grid bounds/dims/cell and per-cell triangle lists in the
 //! same insertion order, and the ray walk keeps the TS operation order.
 
-use crate::jsmath::round;
+use crate::jsmath::{js_max, js_min, round};
 use std::cell::{Cell, RefCell};
 const MAX_DIM: i32 = 64;
 
@@ -28,41 +28,15 @@ fn pos_at(positions: &[f32], idx: u64) -> f64 {
     }
 }
 
-#[inline]
-fn js_min(a: f64, b: f64) -> f64 {
-    if a.is_nan() || b.is_nan() {
-        f64::NAN
-    } else if a == 0.0 && b == 0.0 && (a.is_sign_negative() || b.is_sign_negative()) {
-        -0.0
-    } else if b < a {
-        b
-    } else {
-        a
-    }
-}
-
-#[inline]
-fn js_max(a: f64, b: f64) -> f64 {
-    if a.is_nan() || b.is_nan() {
-        f64::NAN
-    } else if a == 0.0 && b == 0.0 && (a.is_sign_positive() || b.is_sign_positive()) {
-        0.0
-    } else if b > a {
-        b
-    } else {
-        a
-    }
-}
-
 impl RayGrid {
-    pub fn build(positions: &[f32], indices: &[u32]) -> RayGrid {
+    pub fn build(positions: Vec<f32>, indices: Vec<u32>) -> RayGrid {
         let n_tri = indices.len() / 3;
         let mut min = [f64::INFINITY; 3];
         let mut max = [f64::NEG_INFINITY; 3];
         let mut i = 0usize;
         while i < positions.len() {
             for a in 0..3usize {
-                let v = pos_at(positions, (i + a) as u64);
+                let v = pos_at(&positions, (i + a) as u64);
                 if v < min[a] {
                     min[a] = v;
                 }
@@ -74,8 +48,8 @@ impl RayGrid {
         }
         if n_tri == 0 || !min[0].is_finite() {
             return RayGrid {
-                positions: positions.to_vec(),
-                indices: indices.to_vec(),
+                positions,
+                indices,
                 min: [0.0, 0.0, 0.0],
                 cell: [1.0, 1.0, 1.0],
                 dims: [1, 1, 1],
@@ -117,7 +91,7 @@ impl RayGrid {
                 let id = indices.get(t * 3 + k).copied().unwrap_or(u32::MAX);
                 let base = id as u64 * 3;
                 for a in 0..3usize {
-                    let p = if id == u32::MAX { f64::NAN } else { pos_at(positions, base + a as u64) };
+                    let p = if id == u32::MAX { f64::NAN } else { pos_at(&positions, base + a as u64) };
                     if p < lo[a] {
                         lo[a] = p;
                     }
@@ -129,6 +103,9 @@ impl RayGrid {
             let c0 = [clamp_cell(lo[0], 0), clamp_cell(lo[1], 1), clamp_cell(lo[2], 2)];
             let c1 = [clamp_cell(hi[0], 0), clamp_cell(hi[1], 1), clamp_cell(hi[2], 2)];
             if c0.iter().any(|x| x.is_nan()) || c1.iter().any(|x| x.is_nan()) {
+                // Not counted, so the fill pass must skip it too: an empty range
+                // (lo > hi). The zeroed default 0..=0 would write into cell 0.
+                tri_ranges[t * 6] = 1;
                 continue;
             }
             let (x0, y0, z0) = (c0[0] as i32, c0[1] as i32, c0[2] as i32);
@@ -152,7 +129,8 @@ impl RayGrid {
         for c in 1..=cell_count {
             counts[c] += counts[c - 1];
         }
-        let cell_start = counts.clone();
+        let cell_start = counts;
+        let counts = &cell_start;
         let mut fill = counts[..cell_count].to_vec();
         let mut cell_tris = vec![0u32; counts[cell_count] as usize];
         for t in 0..n_tri {
@@ -179,8 +157,8 @@ impl RayGrid {
             }
         }
         RayGrid {
-            positions: positions.to_vec(),
-            indices: indices.to_vec(),
+            positions,
+            indices,
             min,
             cell,
             dims,

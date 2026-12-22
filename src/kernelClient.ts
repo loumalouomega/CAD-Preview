@@ -125,6 +125,8 @@ export interface KernelClient extends DocumentPipeline {
   cancel(match: { owner?: string; jobId?: number }): number;
   /** Returns a pipeline whose calls all carry `opts` (see `JobOptions`). */
   withJob(opts: JobOptions): ScopedPipeline;
+  /** Rejects every job, ends the child and refuses later calls, so no process outlives its owner. */
+  dispose(): void;
   /** Snapshot of queued + running jobs, running first. */
   jobs(): JobInfo[];
   /** Subscribes to job-list changes; returns an unsubscribe. */
@@ -192,10 +194,11 @@ export function memoryLimitExceeded(rssMb: number, limitMb: number): boolean {
   return limitMb > 0 && rssMb > limitMb;
 }
 
-export function createKernelClient(extensionPath: string, options?: { timeoutMs?: number; memoryLimitMb?: number }): KernelClient {
+export function createKernelClient(extensionPath: string, options?: { timeoutMs?: number; memoryLimitMb?: number; env?: Record<string, string> }): KernelClient {
   const defaultTimeoutMs = options?.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const memoryLimitMb = options?.memoryLimitMb && options.memoryLimitMb > 0 ? options.memoryLimitMb : 0;
   let child: ChildProcess | null = null;
+  let disposed = false;
   let nextRequestId = 1;
   let nextJobId = 1;
   // One job runs at a time (the kernels are single-threaded per process);
@@ -266,7 +269,10 @@ export function createKernelClient(extensionPath: string, options?: { timeoutMs?
     // is fine, stdout must stay pure" rule mcpServer.ts already established
     // for the WASM modules it hosts directly.
     ktrace("spawn child");
-    const spawned = fork(workerPath, [], { stdio: ["ignore", "ignore", "pipe", "ipc"] });
+    const spawned = fork(workerPath, [], {
+      stdio: ["ignore", "ignore", "pipe", "ipc"],
+      ...(options?.env ? { env: { ...process.env, ...options.env } } : {}),
+    });
     spawned.stderr?.on("data", (chunk: Buffer) => {
       console.error(`[kernel-worker] ${chunk.toString().replace(/\n$/, "")}`);
     });
@@ -385,7 +391,7 @@ export function createKernelClient(extensionPath: string, options?: { timeoutMs?
         settled: false,
       };
       const signal = opts?.signal;
-      if (signal?.aborted) {
+      if (signal?.aborted || disposed) {
         reject(new JobCancelledError(fn));
         return;
       }
@@ -423,6 +429,13 @@ export function createKernelClient(extensionPath: string, options?: { timeoutMs?
       else killChild(child); // nothing running: still recycle the idle child (old contract)
     },
     cancel,
+    dispose: () => {
+      disposed = true;
+      for (const job of [...queue, ...(active ? [active] : [])]) cancelJob(job);
+      const idle = child;
+      child = null;
+      killChild(idle);
+    },
     withJob: (opts) => ({
       ...methods(opts),
       owner: opts.owner ?? null,

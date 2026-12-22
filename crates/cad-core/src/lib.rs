@@ -3,12 +3,17 @@
 //! fallback; `src/cadCoreWasm.ts` loads the `wasm-bindgen --target nodejs`
 //! build and the TS callers dispatch when an export exists. Bulk data crosses
 //! as typed arrays only.
+//!
+//! **Array getters on the result handles are read-once:** they move the buffer
+//! out (`std::mem::take`) rather than clone it, because wasm-bindgen copies it
+//! into JS anyway. A second call returns an empty array.
 
 pub mod clip;
 pub mod crinkle;
 pub mod edges;
 pub mod facet_merge;
 pub mod fxhash;
+pub mod hidden_line;
 pub mod jsmath;
 pub mod jsnum;
 pub mod mass;
@@ -33,11 +38,11 @@ pub struct WasmWelded {
 
 #[wasm_bindgen]
 impl WasmWelded {
-    pub fn positions(&self) -> Vec<f32> {
-        self.inner.positions.clone()
+    pub fn positions(&mut self) -> Vec<f32> {
+        std::mem::take(&mut self.inner.positions)
     }
-    pub fn indices(&self) -> Vec<u32> {
-        self.inner.indices.clone()
+    pub fn indices(&mut self) -> Vec<u32> {
+        std::mem::take(&mut self.inner.indices)
     }
 }
 
@@ -60,11 +65,11 @@ pub struct WasmComponents {
 
 #[wasm_bindgen]
 impl WasmComponents {
-    pub fn order(&self) -> Vec<u32> {
-        self.inner.order.clone()
+    pub fn order(&mut self) -> Vec<u32> {
+        std::mem::take(&mut self.inner.order)
     }
-    pub fn offsets(&self) -> Vec<u32> {
-        self.inner.offsets.clone()
+    pub fn offsets(&mut self) -> Vec<u32> {
+        std::mem::take(&mut self.inner.offsets)
     }
 }
 
@@ -139,11 +144,11 @@ pub struct WasmCrinkleSoup {
 
 #[wasm_bindgen]
 impl WasmCrinkleSoup {
-    pub fn soup(&self) -> Vec<f32> {
-        self.inner.soup.clone()
+    pub fn soup(&mut self) -> Vec<f32> {
+        std::mem::take(&mut self.inner.soup)
     }
-    pub fn values(&self) -> Vec<f32> {
-        self.inner.values.clone()
+    pub fn values(&mut self) -> Vec<f32> {
+        std::mem::take(&mut self.inner.values)
     }
     pub fn crossed(&self) -> u32 {
         self.inner.crossed
@@ -177,19 +182,19 @@ pub struct WasmClippedMesh {
 
 #[wasm_bindgen]
 impl WasmClippedMesh {
-    pub fn positions(&self) -> Vec<f32> {
-        self.inner.positions.clone()
+    pub fn positions(&mut self) -> Vec<f32> {
+        std::mem::take(&mut self.inner.positions)
     }
-    pub fn indices(&self) -> Vec<u32> {
-        self.inner.indices.clone()
+    pub fn indices(&mut self) -> Vec<u32> {
+        std::mem::take(&mut self.inner.indices)
     }
     #[wasm_bindgen(js_name = triangleFace)]
-    pub fn triangle_face(&self) -> Vec<u32> {
-        self.inner.triangle_face.clone()
+    pub fn triangle_face(&mut self) -> Vec<u32> {
+        std::mem::take(&mut self.inner.triangle_face)
     }
     #[wasm_bindgen(js_name = cutSegments)]
-    pub fn cut_segments(&self) -> Vec<f64> {
-        self.inner.cut_segments.clone()
+    pub fn cut_segments(&mut self) -> Vec<f64> {
+        std::mem::take(&mut self.inner.cut_segments)
     }
     pub fn crossed(&self) -> bool {
         self.inner.crossed
@@ -244,39 +249,39 @@ pub struct WasmFacetMergePlan {
 #[wasm_bindgen]
 impl WasmFacetMergePlan {
     #[wasm_bindgen(js_name = mergedTriangles)]
-    pub fn merged_triangles(&self) -> Vec<u32> {
-        self.inner.merged_triangles.clone()
+    pub fn merged_triangles(&mut self) -> Vec<u32> {
+        std::mem::take(&mut self.inner.merged_triangles)
     }
     #[wasm_bindgen(js_name = mergedTriangleOffsets)]
-    pub fn merged_triangle_offsets(&self) -> Vec<u32> {
-        self.inner.merged_triangle_offsets.clone()
+    pub fn merged_triangle_offsets(&mut self) -> Vec<u32> {
+        std::mem::take(&mut self.inner.merged_triangle_offsets)
     }
     #[wasm_bindgen(js_name = mergedNormals)]
-    pub fn merged_normals(&self) -> Vec<f64> {
-        self.inner.merged_normals.clone()
+    pub fn merged_normals(&mut self) -> Vec<f64> {
+        std::mem::take(&mut self.inner.merged_normals)
     }
     #[wasm_bindgen(js_name = mergedOuter)]
-    pub fn merged_outer(&self) -> Vec<u32> {
-        self.inner.merged_outer.clone()
+    pub fn merged_outer(&mut self) -> Vec<u32> {
+        std::mem::take(&mut self.inner.merged_outer)
     }
     #[wasm_bindgen(js_name = mergedOuterOffsets)]
-    pub fn merged_outer_offsets(&self) -> Vec<u32> {
-        self.inner.merged_outer_offsets.clone()
+    pub fn merged_outer_offsets(&mut self) -> Vec<u32> {
+        std::mem::take(&mut self.inner.merged_outer_offsets)
     }
     #[wasm_bindgen(js_name = mergedHoles)]
-    pub fn merged_holes(&self) -> Vec<u32> {
-        self.inner.merged_holes.clone()
+    pub fn merged_holes(&mut self) -> Vec<u32> {
+        std::mem::take(&mut self.inner.merged_holes)
     }
     #[wasm_bindgen(js_name = mergedHoleLoopOffsets)]
-    pub fn merged_hole_loop_offsets(&self) -> Vec<u32> {
-        self.inner.merged_hole_loop_offsets.clone()
+    pub fn merged_hole_loop_offsets(&mut self) -> Vec<u32> {
+        std::mem::take(&mut self.inner.merged_hole_loop_offsets)
     }
     #[wasm_bindgen(js_name = mergedHoleCounts)]
-    pub fn merged_hole_counts(&self) -> Vec<u32> {
-        self.inner.merged_hole_counts.clone()
+    pub fn merged_hole_counts(&mut self) -> Vec<u32> {
+        std::mem::take(&mut self.inner.merged_hole_counts)
     }
-    pub fn singles(&self) -> Vec<u32> {
-        self.inner.singles.clone()
+    pub fn singles(&mut self) -> Vec<u32> {
+        std::mem::take(&mut self.inner.singles)
     }
     pub fn rejected(&self) -> u32 {
         self.inner.rejected
@@ -299,7 +304,7 @@ pub struct WasmRayGrid {
 #[wasm_bindgen]
 impl WasmRayGrid {
     #[wasm_bindgen(constructor)]
-    pub fn new(positions: &[f32], indices: &[u32]) -> WasmRayGrid {
+    pub fn new(positions: Vec<f32>, indices: Vec<u32>) -> WasmRayGrid {
         WasmRayGrid { inner: ray_grid::RayGrid::build(positions, indices) }
     }
     pub fn min(&self) -> Vec<f64> {
@@ -326,11 +331,11 @@ pub struct WasmSamples {
 
 #[wasm_bindgen]
 impl WasmSamples {
-    pub fn points(&self) -> Vec<f64> {
-        self.inner.points.clone()
+    pub fn points(&mut self) -> Vec<f64> {
+        std::mem::take(&mut self.inner.points)
     }
-    pub fn triangles(&self) -> Vec<u32> {
-        self.inner.triangles.clone()
+    pub fn triangles(&mut self) -> Vec<u32> {
+        std::mem::take(&mut self.inner.triangles)
     }
 }
 
@@ -361,8 +366,8 @@ pub struct WasmTriangleGrid {
 #[wasm_bindgen]
 impl WasmTriangleGrid {
     #[wasm_bindgen(constructor)]
-    pub fn new(positions: &[f64], indices: &[u32], max_cells: f64) -> WasmTriangleGrid {
-        WasmTriangleGrid { inner: tri_grid::TriGrid::build(positions.to_vec(), indices.to_vec(), max_cells) }
+    pub fn new(positions: Vec<f64>, indices: Vec<u32>, max_cells: f64) -> WasmTriangleGrid {
+        WasmTriangleGrid { inner: tri_grid::TriGrid::build(positions, indices, max_cells) }
     }
 
     #[wasm_bindgen(js_name = triangleCount)]
@@ -395,8 +400,8 @@ pub struct WasmRegion {
 
 #[wasm_bindgen]
 impl WasmRegion {
-    pub fn triangles(&self) -> Vec<u32> {
-        self.triangles.clone()
+    pub fn triangles(&mut self) -> Vec<u32> {
+        std::mem::take(&mut self.triangles)
     }
     pub fn capped(&self) -> bool {
         self.capped
@@ -418,11 +423,11 @@ pub struct WasmGroups {
 
 #[wasm_bindgen]
 impl WasmGroups {
-    pub fn order(&self) -> Vec<u32> {
-        self.order.clone()
+    pub fn order(&mut self) -> Vec<u32> {
+        std::mem::take(&mut self.order)
     }
-    pub fn offsets(&self) -> Vec<u32> {
-        self.offsets.clone()
+    pub fn offsets(&mut self) -> Vec<u32> {
+        std::mem::take(&mut self.offsets)
     }
 }
 
@@ -436,6 +441,49 @@ pub fn segment_facets(positions: &[f32], indices: &[u32], triangles: &[u32], cos
 #[wasm_bindgen(js_name = silhouetteEdges)]
 pub fn silhouette_edges(positions: &[f32], indices: &[u32], dx: f64, dy: f64, dz: f64) -> Vec<u32> {
     walks::silhouette_edges(positions, indices, [dx, dy, dz])
+}
+
+/// `hiddenLineDrawing` result (`hiddenLineRemoval.ts`): flat `x0 y0 x1 y1` runs.
+#[wasm_bindgen]
+pub struct WasmHiddenLines {
+    inner: hidden_line::HiddenLines,
+}
+
+#[wasm_bindgen]
+impl WasmHiddenLines {
+    pub fn visible(&mut self) -> Vec<f64> {
+        std::mem::take(&mut self.inner.visible)
+    }
+    pub fn hidden(&mut self) -> Vec<f64> {
+        std::mem::take(&mut self.inner.hidden)
+    }
+    /// `[feature edges, interior edges, crease edges, skipped triangles]`.
+    pub fn counts(&self) -> Vec<u32> {
+        self.inner.counts.to_vec()
+    }
+}
+
+/// `hiddenLineDrawing`; `basis` is right, up, forward (nine numbers). Draws only
+/// slice `part` of `parts` of the feature edges; the counts cover all of them.
+#[wasm_bindgen(js_name = hiddenLineDrawing)]
+#[allow(clippy::too_many_arguments)]
+pub fn hidden_line_drawing(
+    positions: &[f32],
+    indices: &[u32],
+    triangle_face: &[u32],
+    has_face: bool,
+    basis: &[f64],
+    crease_cos: f64,
+    tangent_cos: f64,
+    depth_epsilon: Option<f64>,
+    part: u32,
+    parts: u32,
+) -> WasmHiddenLines {
+    let basis = hidden_line::Basis::from_flat(basis);
+    let faces = if has_face { Some(triangle_face) } else { None };
+    WasmHiddenLines {
+        inner: hidden_line::hidden_line_drawing(positions, indices, faces, &basis, crease_cos, tangent_cos, depth_epsilon, (part, parts)),
+    }
 }
 
 /// The webview's `segmentCoplanarFacets`; `region` is empty when the caller has no `triangleRegion`.
@@ -453,11 +501,11 @@ pub struct WasmParsedMesh {
 
 #[wasm_bindgen]
 impl WasmParsedMesh {
-    pub fn positions(&self) -> Vec<f32> {
-        self.positions.clone()
+    pub fn positions(&mut self) -> Vec<f32> {
+        std::mem::take(&mut self.positions)
     }
-    pub fn indices(&self) -> Vec<u32> {
-        self.indices.clone()
+    pub fn indices(&mut self) -> Vec<u32> {
+        std::mem::take(&mut self.indices)
     }
 }
 

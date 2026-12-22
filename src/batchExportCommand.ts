@@ -8,7 +8,8 @@
  */
 import * as vscode from "vscode";
 import * as path from "path";
-import type { KernelClient } from "./kernelClient";
+import type { KernelClient, ScopedPipeline } from "./kernelClient";
+import type { KernelLanes } from "./laneRunner";
 import { BATCH_TARGETS, batchExportTool, type BatchTarget } from "./mcpTools";
 import { batchReportHtml } from "./batchExport";
 import { ROUTED_EXTENSIONS } from "./fileRouter";
@@ -38,7 +39,8 @@ let batchCounter = 0;
  */
 export async function runBatchExportCommand(
   context: vscode.ExtensionContext,
-  pipeline: KernelClient
+  pipeline: KernelClient,
+  lanesFor?: (main: ScopedPipeline, signal: AbortSignal) => KernelLanes
 ): Promise<Awaited<ReturnType<typeof batchExportTool>> | undefined> {
   const inputs = await vscode.window.showOpenDialog({
     canSelectMany: true,
@@ -98,8 +100,9 @@ export async function runBatchExportCommand(
       const sub = token.onCancellationRequested(() => abort.abort());
       try {
         let last = 0;
+        const main = pipeline.withJob({ owner, signal: abort.signal });
         return await batchExportTool(
-          { pipeline: pipeline.withJob({ owner, signal: abort.signal }), extensionPath: context.extensionPath },
+          { pipeline: main, extensionPath: context.extensionPath, lanes: lanesFor?.(main, abort.signal) },
           { inputs: inputs.map((u) => u.fsPath), target: targetPick.target, outDir: outDirs[0].fsPath, onCollision: collisionPick.policy, ...(perConfiguration ? { allConfigurations: true } : {}) },
           (p) => {
             const total = p.total ?? inputs.length;

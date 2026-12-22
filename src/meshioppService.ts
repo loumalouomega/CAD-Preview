@@ -1,4 +1,6 @@
 import { getMeshio, wrapMeshioFault } from "./meshioService";
+import { edgeKey, type EdgeKey } from "./meshComponents";
+import { Vec3Interner } from "./vec3Interner";
 import { MESHCAD_AUTO_DIVISOR, meshcadSurfaceData } from "./meshcadService";
 import { octreeMeshRawFromSkin, type OctreeSkin } from "./octreeMeshService";
 import { octreeToMsh41, type OctreeBlock } from "./octreeService";
@@ -88,17 +90,19 @@ export interface SkinTopology {
  * the same direction make it misoriented. Pure — no WASM.
  */
 export function skinTopology(points: ArrayLike<number>, blocks: ReadonlyArray<{ type: string; data: ArrayLike<number | bigint> }>): SkinTopology {
-  const vertexIndex = new Map<string, number>();
-  const canonical = (i: number): number => {
-    const key = `${points[i * 3]}\u0000${points[i * 3 + 1]}\u0000${points[i * 3 + 2]}`;
-    const found = vertexIndex.get(key);
-    if (found !== undefined) return found;
-    const id = vertexIndex.size;
-    vertexIndex.set(key, id);
-    return id;
-  };
-  const edges = new Map<string, { count: number; sign: number }>();
+  const vertices = new Vec3Interner(points.length / 3);
+  const canonical = (i: number): number => vertices.id(points[i * 3], points[i * 3 + 1], points[i * 3 + 2]);
+  const edges = new Map<EdgeKey, { count: number; sign: number }>();
   let numTriangles = 0;
+  const addSide = (u: number, v: number): void => {
+    const key = edgeKey(u, v);
+    const sign = u < v ? 1 : -1;
+    const edge = edges.get(key);
+    if (!edge) edges.set(key, { count: 1, sign });
+    else if (edge.count === 1 && edge.sign === sign) edge.count = -2; // misoriented marker
+    else if (edge.count < 0) edge.count = 3;
+    else edge.count++;
+  };
   for (const block of blocks) {
     if (block.type !== "triangle") continue;
     const count = Math.floor(block.data.length / 3);
@@ -107,19 +111,9 @@ export function skinTopology(points: ArrayLike<number>, blocks: ReadonlyArray<{ 
       const a = canonical(Number(block.data[t * 3]));
       const b = canonical(Number(block.data[t * 3 + 1]));
       const c = canonical(Number(block.data[t * 3 + 2]));
-      for (const [u, v] of [[a, b], [b, c], [c, a]] as const) {
-        const key = u < v ? `${u}:${v}` : `${v}:${u}`;
-        const sign = u < v ? 1 : -1;
-        const edge = edges.get(key);
-        if (!edge) {
-          edges.set(key, { count: 1, sign });
-        } else {
-          if (edge.count === 1 && edge.sign === sign) edge.count = -2; // misoriented marker
-          else if (edge.count === -2) edge.count = 3;
-          else if (edge.count < 0) edge.count = 3;
-          else edge.count++;
-        }
-      }
+      addSide(a, b);
+      addSide(b, c);
+      addSide(c, a);
     }
   }
   let numOpenEdges = 0;

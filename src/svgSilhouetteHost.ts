@@ -38,9 +38,12 @@ import { silhouetteDxf, polylinesDxf, layeredDxf } from "./dxfSilhouette";
 import type { LayerDrawSubset } from "./layersSidecar";
 import { unitScaleFactor, type DisplayUnit } from "./lengthUnits";
 import type { CompareSource } from "./modelDiffHost";
-import { hiddenLineDrawing } from "./hiddenLineRemoval";
+import { hiddenLineDrawing, joinHiddenLineSlices, type HiddenLineResult } from "./hiddenLineRemoval";
+import { computePoolAvailable, runComputeJobs, shareArray } from "./computePool";
+import type { HiddenLineJob } from "./computeJobs";
 import { technicalDrawingSvg, viewBasis, dimensionDrawings, drawingBounds, sheetSvg } from "./svgSilhouette";
 import { technicalDrawingDxf, sheetDxf } from "./dxfSilhouette";
+import { fitSheetArcs } from "./sheetArcFit";
 import { resolveNamedView } from "./viewDirections";
 import { extractDetailView, type DetailCalloutSpec, type DetailSeg2D } from "./drawingDetail";
 import {
@@ -629,6 +632,20 @@ export interface DrawingSheetResult {
   warnings: string[];
 }
 
+/** Triangles over all drawings of a sheet from which the compute pool pays for itself. */
+const PARALLEL_MIN_TRIANGLES = 60_000;
+/** Views differ a lot in cost, so each is dealt out in this many slices of its edges... */
+const SLICES_PER_DRAWING = 4;
+/** ...unless the mesh is so large that every slice's own set-up would outweigh that. */
+const SLICE_MAX_TRIANGLES = 200_000;
+
+/** The view direction that looks face-on at a section's cut. */
+function sectionDirection(spec: SectionSpec): Vec3 {
+  const n = spec.normal;
+  const nlen = Math.hypot(n[0], n[1], n[2]);
+  return spec.flip === true ? [-n[0] / nlen, -n[1] / nlen, -n[2] / nlen] : [n[0] / nlen, n[1] / nlen, n[2] / nlen];
+}
+
 /**
  * Several views of one model on a single drafting sheet (roadmap "Multi-view
  * sheet layout") — see `drawingSheet.ts` for the layout rules.
@@ -739,6 +756,13 @@ export async function exportDrawingSheet(
   }
   const builtSections: BuiltSection[] = [];
   const sectionIds = new Set<string>();
+  const sectionPlanes = new Map<SectionSpec, { origin: Vec3; normal: Vec3; flip?: boolean }>();
+  /** One plane object per section: `clipFor` is keyed by it. */
+  const sectionPlaneOf = (spec: SectionSpec): { origin: Vec3; normal: Vec3; flip?: boolean } => {
+    let plane = sectionPlanes.get(spec);
+    if (!plane) sectionPlanes.set(spec, (plane = { origin: spec.origin, normal: spec.normal, flip: spec.flip }));
+    return plane;
+  };
   const project3 = (p: readonly [number, number, number], basis: ReturnType<typeof viewBasis>): [number, number] => [
     p[0] * basis.right[0] + p[1] * basis.right[1] + p[2] * basis.right[2],
     -(p[0] * basis.up[0] + p[1] * basis.up[1] + p[2] * basis.up[2]),
@@ -771,6 +795,13 @@ export async function exportDrawingSheet(
     sectionIds.add(id);
     builtSections.push({ spec: { ...spec, id, label: spec.label?.trim() || id }, parentIndex });
   });
+  const clips = new Map<object, ReturnType<typeof clipTrianglesToPlane>>();
+  /** Memoised per plane object, so `prefetchDrawings` and the assembly share one clip. */
+  const clipFor = (plane: { origin: Vec3; normal: Vec3; flip?: boolean }): ReturnType<typeof clipTrianglesToPlane> => {
+    let clipped = clips.get(plane);
+    if (!clipped) clips.set(plane, (clipped = clipTrianglesToPlane(positions, mesh.indices, triangleFace, plane)));
+    return clipped;
+  };
   const clipOrThrow = (
     plane: { origin: Vec3; normal: Vec3; flip?: boolean },
     name: string
@@ -779,7 +810,7 @@ export async function exportDrawingSheet(
     loops: Array<{ points: Vec3[]; closed: boolean }>;
     open: Array<{ points: Vec3[]; closed: boolean }>;
   } => {
-    const clipped = clipTrianglesToPlane(positions, mesh.indices, triangleFace, plane);
+    const clipped = clipFor(plane);
     if (!clipped.crossed || clipped.cutSegments.length === 0) {
       throw new Error(`Section "${name}" misses the model — no triangle crosses its plane, so it was refused rather than drawn empty.`);
     }
@@ -795,6 +826,13 @@ export async function exportDrawingSheet(
   const inputs: SheetViewInput[] = [];
   const seen = new Set<string>();
   const edgeById = new Map((edgeLines ?? []).map((e) => [e.id, e.positions]));
+  const hiddenLineOptions = {
+    creaseAngleDeg: options.creaseAngleDeg,
+    tangentAngleDeg: tangentAngleForQuality(quality),
+  };
+  const basisKey = (basis: ReturnType<typeof viewBasis>): string => [...basis.right, ...basis.up, ...basis.forward].join();
+  /** Hidden-line results computed ahead by `prefetchDrawings`, by index array and view basis. */
+  const prefetched = new Map<Uint32Array, Map<string, HiddenLineResult>>();
   /** Visible/hidden 2D runs of one triangle subset (plus owned edge polylines)
    * in one view — shared by the flat path and each filtered layer below. */
   const runsFor = (
@@ -808,10 +846,8 @@ export async function exportDrawingSheet(
     let visible: Array<[[number, number], [number, number]]> = [];
     let hidden: Array<[[number, number], [number, number]]> = [];
     if (hiddenLines) {
-      const drawing = hiddenLineDrawing({ positions: verts, indices, triangleFace: face }, basis, {
-        creaseAngleDeg: options.creaseAngleDeg,
-        tangentAngleDeg: tangentAngleForQuality(quality),
-      });
+      const drawing =
+        prefetched.get(indices)?.get(basisKey(basis)) ?? hiddenLineDrawing({ positions: verts, indices, triangleFace: face }, basis, hiddenLineOptions);
       for (const w of drawing.warnings) {
         if (!seen.has(w)) warnings.push(w); // the same crease warning for every view is noise
         seen.add(w);
@@ -853,7 +889,10 @@ export async function exportDrawingSheet(
     return { visible, hidden };
   };
   /** Triangle subset (indices + face ordinals) for one layer's members. */
+  const subsets = new Map<LayerDrawSubset, { indices: Uint32Array; face: Uint32Array }>();
   const subsetFor = (sub: LayerDrawSubset): { indices: Uint32Array; face: Uint32Array } => {
+    const known = subsets.get(sub);
+    if (known) return known;
     const faces = new Set(sub.faces);
     const volumes = new Set(sub.volumes);
     const kept: number[] = [];
@@ -866,27 +905,80 @@ export async function exportDrawingSheet(
         keptFace.push(triangleFace?.[t] ?? 0);
       }
     }
-    return { indices: new Uint32Array(kept), face: new Uint32Array(keptFace) };
+    const subset = { indices: new Uint32Array(kept), face: new Uint32Array(keptFace) };
+    subsets.set(sub, subset);
+    return subset;
   };
+  const isValidPlane = (plane: { origin: Vec3; normal: Vec3 }): boolean =>
+    Array.isArray(plane.origin) &&
+    plane.origin.length === 3 &&
+    plane.origin.every(Number.isFinite) &&
+    Array.isArray(plane.normal) &&
+    plane.normal.length === 3 &&
+    plane.normal.every(Number.isFinite) &&
+    plane.normal.some((v) => v !== 0);
   const validPlane = (
     plane: { origin: Vec3; normal: Vec3; flip?: boolean } | undefined,
     owner: string
   ): { origin: Vec3; normal: Vec3; flip?: boolean } | undefined => {
     if (!plane) return undefined;
-    const ok =
-      Array.isArray(plane.origin) &&
-      plane.origin.length === 3 &&
-      plane.origin.every(Number.isFinite) &&
-      Array.isArray(plane.normal) &&
-      plane.normal.length === 3 &&
-      plane.normal.every(Number.isFinite) &&
-      plane.normal.some((v) => v !== 0);
-    if (!ok) {
+    if (!isValidPlane(plane)) {
       warnings.push(`${owner} has an invalid section plane — drawn uncut.`);
       return undefined;
     }
     return plane;
   };
+  /**
+   * Computes the sheet's hidden-line drawings on the compute pool, one job per
+   * view, section and layer. Only the slow, pure part moves: the assembly below
+   * runs unchanged and in order, and computes in place whatever is missing here,
+   * so a bad plane is still reported or refused where it always was.
+   */
+  const prefetchDrawings = async (): Promise<void> => {
+    if (!hiddenLines) return;
+    const jobs: Array<HiddenLineJob & { source: Uint32Array }> = [];
+    const shared = new Map<object, Float32Array | Uint32Array>();
+    const share = <T extends Float32Array | Uint32Array>(values: T): T => {
+      if (!shared.has(values)) shared.set(values, shareArray(values));
+      return shared.get(values) as T;
+    };
+    const add = (verts: Float32Array, indices: Uint32Array, face: Uint32Array | undefined, basis: ReturnType<typeof viewBasis>): void => {
+      if (indices.length === 0) return;
+      const drawn = { positions: share(verts), indices: share(indices), ...(face ? { triangleFace: share(face) } : {}) };
+      jobs.push({ kind: "hiddenLine", mesh: drawn, basis, options: hiddenLineOptions, source: indices });
+    };
+    const addCut = (plane: { origin: Vec3; normal: Vec3; flip?: boolean }, basis: ReturnType<typeof viewBasis>): void => {
+      const clipped = clipFor(plane);
+      if (clipped.crossed) add(clipped.positions, clipped.indices, clipped.triangleFace, basis);
+    };
+    for (const view of options.views) {
+      const basis = viewBasis(view.direction, view.up);
+      if (layerFilter.length > 0) {
+        for (const sub of layerFilter) {
+          const { indices, face } = subsetFor(sub);
+          add(positions, indices, face, basis);
+        }
+      } else if (!view.sectionPlane) add(positions, mesh.indices, triangleFace, basis);
+      else if (isValidPlane(view.sectionPlane)) addCut(view.sectionPlane, basis);
+    }
+    for (const { spec } of builtSections) addCut(sectionPlaneOf(spec), viewBasis(sectionDirection(spec)));
+    const triangles = jobs.reduce((n, job) => n + job.source.length / 3, 0);
+    const parallel = triangles >= PARALLEL_MIN_TRIANGLES && computePoolAvailable();
+    const slices = jobs.map(({ source, ...job }) => {
+      const parts = parallel && source.length / 3 <= SLICE_MAX_TRIANGLES ? SLICES_PER_DRAWING : 1;
+      return Array.from({ length: parts }, (_, part) => ({ ...job, options: { ...job.options, slice: { part, parts } } }));
+    });
+    const done = await runComputeJobs(slices.flat(), parallel);
+    let at = 0;
+    const results = slices.map((s) => joinHiddenLineSlices(done.slice(at, (at += s.length))));
+    jobs.forEach((job, i) => {
+      const byBasis = prefetched.get(job.source) ?? new Map<string, HiddenLineResult>();
+      byBasis.set(basisKey(job.basis as ReturnType<typeof viewBasis>), results[i]);
+      prefetched.set(job.source, byBasis);
+    });
+  };
+  await prefetchDrawings();
+
   options.views.forEach((view, i) => {
     const basis = viewBasis(view.direction, view.up);
     const subset = assignment[i].map((ai) => annotations[ai]);
@@ -965,16 +1057,9 @@ export async function exportDrawingSheet(
         `Section "${built.spec.id}" is face-on to view "${parent.name}" — drawn without a cutting-plane mark.`
       );
     }
-    const nlen = Math.hypot(built.spec.normal[0], built.spec.normal[1], built.spec.normal[2]);
-    const sectionDir: Vec3 =
-      built.spec.flip === true
-        ? [-built.spec.normal[0] / nlen, -built.spec.normal[1] / nlen, -built.spec.normal[2] / nlen]
-        : [built.spec.normal[0] / nlen, built.spec.normal[1] / nlen, built.spec.normal[2] / nlen];
+    const sectionDir = sectionDirection(built.spec);
     const sectionBasis = viewBasis(sectionDir);
-    const { clipped, loops, open } = clipOrThrow(
-      { origin: built.spec.origin, normal: built.spec.normal, flip: built.spec.flip },
-      built.spec.id
-    );
+    const { clipped, loops, open } = clipOrThrow(sectionPlaneOf(built.spec), built.spec.id);
     const runs = runsFor(clipped.indices, clipped.triangleFace, sectionBasis, sectionDir, [], clipped.positions);
     const loops2D = loops.map((loop) => loop.points.map((p) => project3(p, sectionBasis)));
     const open2D: Array<[[number, number], [number, number]]> = [];
@@ -1068,7 +1153,7 @@ export async function exportDrawingSheet(
   warnings.push(...layout.warnings);
 
   const format = options.format === "dxf" ? "dxf" : "svg";
-  const content = format === "dxf" ? sheetDxf(layout, { title: options.title }).dxf : sheetSvg(layout, { title: options.title });
+  const content = format === "dxf" ? sheetDxf(layout, { title: options.title, fitted: await fitSheetArcs(layout) }).dxf : sheetSvg(layout, { title: options.title });
   const placedByName = new Map(layout.views.map((v) => [v.name, v]));
   const sections = builtSections.map((built) => {
     const placed = placedByName.get(`section-${built.spec.id}`);
