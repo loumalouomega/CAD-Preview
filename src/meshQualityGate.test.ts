@@ -82,3 +82,83 @@ describe("computePartQualityGates", () => {
     });
   });
 });
+
+import { applyQuadraticScaledJacobian } from "./meshQualityGate";
+
+describe("applyQuadraticScaledJacobian", () => {
+  it("fails a bent tetra10 whose corners look valid but whose mid-side node inverts a corner tangent", () => {
+    const gate = normalizeQualityGate({
+      passed: true,
+      numCells: 1,
+      numInverted: 0,
+      numDegenerate: 0,
+      summary: "ok",
+      checks: [
+        { name: "scaled_jacobian >= 0.2", metric: "quality:scaled_jacobian", min: 0.2, max: null, maxFraction: 0, evaluated: 1, violations: 0, fraction: 0, worst: Math.SQRT1_2, worstCell: 0, passed: true },
+        { name: "inverted <= 0", metric: "inverted", min: null, max: 0, maxFraction: 0, evaluated: 1, violations: 0, fraction: 0, worst: 0, worstCell: -1, passed: true },
+        { name: "degenerate <= 0", metric: "degenerate", min: null, max: 0, maxFraction: 0, evaluated: 1, violations: 0, fraction: 0, worst: 0, worstCell: -1, passed: true },
+      ],
+    });
+    const points = [
+      0, 0, 0,
+      1, 0, 0,
+      0, 1, 0,
+      0, 0, 1,
+      0.5, 0, 0,
+      0.5, 0.5, 0,
+      0, 0.5, 0,
+      0, 0, 0.5,
+      0.5, 0, 0.5,
+      -0.2, -0.2, 0.5, // mid-side node (2,3) pushed past corner 3/0 tangent plane
+    ];
+    const adj = applyQuadraticScaledJacobian(gate, {
+      dim: 3,
+      points,
+      cells: [{ type: "tetra10", data: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] }],
+    });
+    expect(adj.newlyInverted).toBe(1);
+    expect(gate.numInverted).toBe(1);
+    expect(gate.passed).toBe(false);
+    expect(gate.checks[0].violations).toBe(1);
+    expect(gate.checks[0].passed).toBe(false);
+    expect(gate.checks[0].worst).not.toBeNull();
+    expect(gate.checks[0].worst!).toBeLessThan(0);
+    expect(gate.checks[0].worstCell).toBe(0);
+    expect(gate.checks[1].passed).toBe(false);
+    expect(gate.checks[1].violations).toBe(1);
+  });
+
+  it("keeps a straight-sided tetra10 passing with identical scaled Jacobian", () => {
+    const gate = normalizeQualityGate({
+      passed: true,
+      numCells: 1,
+      numInverted: 0,
+      numDegenerate: 0,
+      summary: "ok",
+      checks: [
+        { name: "scaled_jacobian >= 0.2", metric: "quality:scaled_jacobian", min: 0.2, max: null, maxFraction: 0, evaluated: 1, violations: 0, fraction: 0, worst: Math.SQRT1_2, worstCell: 0, passed: true },
+        { name: "inverted <= 0", metric: "inverted", min: null, max: 0, maxFraction: 0, evaluated: 1, violations: 0, fraction: 0, worst: 0, worstCell: -1, passed: true },
+      ],
+    });
+    const points = [
+      0, 0, 0,
+      1, 0, 0,
+      0, 1, 0,
+      0, 0, 1,
+      0.5, 0, 0,
+      0.5, 0.5, 0,
+      0, 0.5, 0,
+      0, 0, 0.5,
+      0.5, 0, 0.5,
+      0, 0.5, 0.5,
+    ];
+    const adj = applyQuadraticScaledJacobian(gate, {
+      dim: 3,
+      points,
+      cells: [{ type: "tetra10", data: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] }],
+    });
+    expect(adj.newlyInverted).toBe(0);
+    expect(gate.passed).toBe(true);
+    expect(gate.checks[0].worst).toBeCloseTo(Math.SQRT1_2, 10);
+  });
+});

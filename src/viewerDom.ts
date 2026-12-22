@@ -801,7 +801,7 @@ export function viewerBodyHtml(): string {
       </div>
       <span class="vc-div" aria-hidden="true"></span>
       <div class="vc-inline-group">
-        <span class="vc-label">Cut Plane</span>
+        <span class="vc-label">Clip</span>
         <button id="clip-toggle" title="Toggle cut plane">Off</button>
         <div class="vc-segments" role="group" aria-label="Cut plane axis">
           <button class="clip-axis active" data-axis="x">X</button>

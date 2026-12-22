@@ -1,5 +1,5 @@
 import { importRuntimePackage } from "./runtimePackage";
-import { computePartQualityGates, normalizeQualityGate } from "./meshQualityGate";
+import { applyQuadraticScaledJacobian, computePartQualityGates, normalizeQualityGate } from "./meshQualityGate";
 import type { QualityGateResult } from "./meshQualityGate";
 import { remeshMmg } from "./mmgService";
 import { prepareMmgMesh, harvestMmgMesh } from "./mmgMesh";
@@ -1999,13 +1999,37 @@ export async function checkMeshQuality(
   try {
     const mesh = m.readMesh(inPath, "gmsh");
     const gate = normalizeQualityGate(m.checkQuality(mesh, spec, options.maxInverted ?? 0, options.maxDegenerate ?? 0));
+    const quadAdj = applyQuadraticScaledJacobian(gate, mesh, options);
     if (mesh.field_data && Object.keys(mesh.field_data).length > 0 && mesh.cell_data?.["gmsh:physical"]) {
       try {
         const qmesh = m.attachQuality(mesh, []);
+        const cellData: Record<string, ArrayLike<number | bigint>[]> = { ...(qmesh.cell_data ?? {}) };
+        if (quadAdj.scaledJacobianOverrides.size > 0) {
+          const sjBlocks = cellData["quality:scaled_jacobian"] ? [...cellData["quality:scaled_jacobian"]] : [];
+          const invBlocks = cellData["quality:inverted"] ? [...cellData["quality:inverted"]] : [];
+          const degBlocks = cellData["quality:degenerate"] ? [...cellData["quality:degenerate"]] : [];
+          for (const [b, overrides] of quadAdj.scaledJacobianOverrides) {
+            sjBlocks[b] = overrides;
+            const prevInv = invBlocks[b];
+            const prevDeg = degBlocks[b];
+            const nextInv = new Array<number>(overrides.length);
+            const nextDeg = new Array<number>(overrides.length);
+            for (let i = 0; i < overrides.length; i++) {
+              const v = overrides[i];
+              nextInv[i] = Number.isFinite(v) && v < 0 ? 1 : Number(prevInv?.[i] ?? 0);
+              nextDeg[i] = Number.isFinite(v) && v === 0 ? 1 : Number(prevDeg?.[i] ?? 0);
+            }
+            invBlocks[b] = nextInv;
+            degBlocks[b] = nextDeg;
+          }
+          cellData["quality:scaled_jacobian"] = sjBlocks;
+          cellData["quality:inverted"] = invBlocks;
+          cellData["quality:degenerate"] = degBlocks;
+        }
         const parts = computePartQualityGates({
           fieldData: qmesh.field_data ?? mesh.field_data,
           physicalBlocks: qmesh.cell_data?.["gmsh:physical"] ?? mesh.cell_data["gmsh:physical"],
-          cellData: qmesh.cell_data ?? {},
+          cellData,
           checks: gate.checks,
           maxInverted: options.maxInverted,
           maxDegenerate: options.maxDegenerate,
