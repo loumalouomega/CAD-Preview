@@ -12980,7 +12980,7 @@ test("sketch draw: click-to-place posts plane-projected requests with inferred-s
   });
   assert(panel.panelHidden === false && panel.drawHidden === false && panel.drawRendered && panel.underlayRendered, `canDraw shows the Sketch panel draw and reference-image rows (got ${JSON.stringify(panel)})`);
   assert(panel.dimRendered === false, `the Dimension row stays genuinely hidden when there are no sketch curves (got ${JSON.stringify(panel)})`);
-  assert(eq(panel.tools, ["none", "drag", "point", "line", "circle", "rectangle"]), `the sketch tool picker lists every click-to-place/drag tool (got ${JSON.stringify(panel.tools)})`);
+  assert(eq(panel.tools, ["none", "drag", "point", "line", "circle", "rectangle", "threePointArc", "arc", "spline"]), `the sketch tool picker lists every click-to-place/drag tool (got ${JSON.stringify(panel.tools)})`);
   assert(eq(panel.planes.map((x) => x.value), ["xy", "plane-0"]) && panel.planes[1].text === "Top plane", `saved construction planes populate the sketch plane picker (got ${JSON.stringify(panel.planes)})`);
 
   const box = await viewportBox(page);
