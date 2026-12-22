@@ -92,6 +92,9 @@ The extension host is a Node.js process. These modules run there — never in th
 | `src/hidDescriptor.ts` | Pure HID report-descriptor walker answering "declares multi-axis?" (vscode/DOM/HID-free, unit-tested) |
 | `src/toolbarIcons.ts` | **Generated** — monochrome, `currentColor`-based toolbar/panel icons (vscode-free) |
 | `src/uiGlyphs.ts` | Hand-authored `currentColor` line glyphs for the sidebar/status-bar chrome — **not** generated; kept out of `toolbarIcons.ts` so that file stays purely generated (vscode-free) |
+| `src/laneRunner.ts` / `src/kernelLanes.ts` | Parallel batches and sweeps. `runInLanes(count, main, lanes, run, isCancelled)` is the pure scheduler (starts items in order, opens another lane only when the waiting work repays it); `createKernelLanes` opens the extra kernel processes, `laneLimit` caps them by setting, cores and free memory, and a call whose process was lost reruns on the caller's pipeline |
+| `src/computePool.ts` / `src/computeWorker.ts` / `src/computeJobs.ts` | Threads for pure calculations (`dist/compute-worker.js`): `runComputeJobs(jobs, worthIt)` returns results in job order and reruns in the caller whatever a thread did not deliver |
+| `src/sheetArcFit.ts` | DXF arc fitting of a whole drawing sheet on the compute threads |
 | `src/kernelActivity.ts` | Pure kernel-readiness rules (which kernels each pipeline call touches, the reducer, the status-bar text) — consumed by `kernelClient.ts` and the webview (vscode-free, unit-tested) |
 | `src/mmgService.ts` / `src/mmgOptions.ts` | Lazy MMG external CJS singleton, 128 MiB allocation target before mesh allocation, triangle/tetra remesh with copied typed-array harvest, strict options and STRONGFAILURE/abort reset |
 | `src/mmgMesh.ts` / `src/mmgParts.ts` / `src/meshioTriangleRegions.ts` | Cell-region combination references, output topology reconstruction, name-based Part metadata rebinding, and exact facet-coordinate correlation for explicit physical boundary groups |

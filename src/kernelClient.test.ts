@@ -438,6 +438,28 @@ describe("createKernelClient", () => {
       expect(fakeChildren[0].killed).toEqual(["SIGKILL"]);
     });
 
+    it("dispose kills the child, rejects running, queued and later calls, and never spawns again", async () => {
+      const client = createKernelClient("/ext");
+      const calls = [client.isRenderAvailable(), client.isRenderAvailable()];
+      const settled = Promise.allSettled(calls);
+      await Promise.resolve();
+      client.dispose();
+      expect((await settled).map((r) => r.status)).toEqual(["rejected", "rejected"]);
+      expect(fakeChildren[0].killed.length).toBe(1);
+      await expect(client.isRenderAvailable()).rejects.toBeInstanceOf(JobCancelledError);
+      expect(fakeChildren).toHaveLength(1);
+    });
+
+    it("dispose kills an idle child", async () => {
+      const client = createKernelClient("/ext");
+      const call = client.isRenderAvailable();
+      await Promise.resolve();
+      reply(fakeChildren[0], lastRequest(fakeChildren[0]).id, true);
+      await call;
+      client.dispose();
+      expect(fakeChildren[0].killed.length).toBe(1);
+    });
+
     it("a per-call timeout overrides the client default, and the next call succeeds", async () => {
       const client = createKernelClient("/ext", { timeoutMs: 60_000 });
       await expect(client.withJob({ timeoutMs: 15 }).isRenderAvailable()).rejects.toThrow(/within 15ms/);

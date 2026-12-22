@@ -398,7 +398,8 @@ import {
 import { buildPreprocessZip, readPreprocessZip } from "./preprocessArchive";
 import { bomTsv, type BomRow } from "./bomExport";
 import { densityForMaterial, totalMass, validateDensity } from "./materialDensity";
-import { batchTsv, runBatch, type BatchRow, type BatchSummary, type CollisionPolicy } from "./batchExport";
+import { runInLanes, type KernelLanes } from "./laneRunner";
+import { batchTsv, outputNameFor, runBatch, type BatchRow, type BatchSummary, type CollisionPolicy } from "./batchExport";
 import { buildHandoffManifest, checkHandoffManifest, deterministicExportId, type HandoffManifest, parseHandoffManifest, replayFingerprint, HANDOFF_MANIFEST_SUFFIX } from "./handoffManifest";
 import { normalizeMeshExport } from "./deterministicMesh";
 import { kernelVersions } from "./kernelVersions";
@@ -523,6 +524,8 @@ export interface ToolContext {
   extensionPath: string;
   /** Optional owner-scoped runner controls. Standalone calls remain supported without them. */
   jobControl?: OwnedJobControl;
+  /** Extra kernel processes for a batch or a sweep; absent = everything on `pipeline`. */
+  lanes?: KernelLanes;
 }
 
 export type OwnedJobState = "queued" | "running" | "cancelling" | "succeeded" | "failed" | "cancelled";
@@ -10101,27 +10104,30 @@ export async function compareMeshRefinementTool(
   }
   const stem = path.basename(modelPath, path.extname(modelPath));
 
+  let sweepDone = 0;
   const { runs, cancelled } = await runMeshSweep(
     params.sizes,
     baseOptions,
-    (runOptions) => ctx.pipeline.generateMesh(ctx.extensionPath, input, runOptions, parts),
+    (runOptions, pipeline) => pipeline.generateMesh(ctx.extensionPath, input, runOptions, parts),
     {
       warnings,
+      pipeline: ctx.pipeline,
+      lanes: ctx.lanes,
       isCancelled: () => signal?.aborted === true,
       writeOutputs:
         format && outDir
-          ? async (size, runOptions, result) => {
+          ? async (size, runOptions, result, pipeline, rowWarnings) => {
               const outPath = path.join(outDir, sweepOutputName(stem, size, format.extension));
               assertNotSourcePath(modelPath, outPath);
               // Reuses this run's own result for its `msh`/meshio branches
               // (no second meshing pass); the other branches never call
               // generateMesh at all.
-              return writeMeshExportFormat(ctx, modelPath, route, input, runOptions, parts, format, outPath, "mm", warnings, result);
+              return writeMeshExportFormat({ ...ctx, pipeline }, modelPath, route, input, runOptions, parts, format, outPath, "mm", rowWarnings, result);
             }
           : undefined,
       onRunStart: (i, size) =>
-        onProgress?.({ progress: i, total: params.sizes.length, message: `Meshing at size ${size} (${i + 1}/${params.sizes.length})...` }),
-      onRunDone: (i, run) => onProgress?.({ progress: i + 1, total: params.sizes.length, message: `Size ${run.size}: ${run.status}` }),
+        onProgress?.({ progress: sweepDone, total: params.sizes.length, message: `Meshing at size ${size} (${i + 1}/${params.sizes.length})...` }),
+      onRunDone: (_i, run) => onProgress?.({ progress: ++sweepDone, total: params.sizes.length, message: `Size ${run.size}: ${run.status}` }),
     }
   );
 
@@ -11205,8 +11211,9 @@ function batchTargetExt(target: BatchTarget): string {
  * (`export_brep`, `export_technical_drawing`, `export_drawing_sheet`), so a
  * batched file is byte-identical to exporting it alone. One bad file is a
  * failed row, never an aborted batch; sources are never written; outputs
- * follow an explicit collision policy (default skip). Sequential — the kernel
- * serializes anyway — and cancellable between files via `signal`.
+ * follow an explicit collision policy (default skip). A batch large enough to
+ * pay for it is spread over `ctx.lanes`; rows stay in input order. Cancellable
+ * between files via `signal`.
  */
 export async function batchExportTool(
   ctx: ToolContext,
@@ -11255,7 +11262,8 @@ export async function batchExportTool(
   const outDir = path.resolve(params.outDir);
   await fs.mkdir(outDir, { recursive: true });
 
-  const exportOne = async (input: string, outPath: string) => {
+  const exportOne = async (input: string, outPath: string, pipeline: Pipeline) => {
+    const lane = { ...ctx, pipeline };
     const route = requireRoute(input);
     const rowWarnings: string[] = [];
     // Edits baking is a per-file fact: B-rep writers bake the whole op list;
@@ -11265,11 +11273,11 @@ export async function batchExportTool(
     const { fullOps, bakedThrough } = await readEditsResolved(input);
     let result: { written: string; warnings: string[] };
     if (target === "step" || target === "iges" || target === "brep") {
-      result = await exportBRepTool(ctx, { path: input, targetFormat: target, outputPath: outPath, unit: params.unit, deterministic: params.deterministic });
+      result = await exportBRepTool(lane, { path: input, targetFormat: target, outputPath: outPath, unit: params.unit, deterministic: params.deterministic });
     } else if (target === "svg" || target === "dxf") {
-      result = await exportTechnicalDrawingTool(ctx, { path: input, outputPath: outPath, format: target, view: params.view, unit: params.unit });
+      result = await exportTechnicalDrawingTool(lane, { path: input, outputPath: outPath, format: target, view: params.view, unit: params.unit });
     } else {
-      result = await exportDrawingSheetTool(ctx, {
+      result = await exportDrawingSheetTool(lane, {
         path: input,
         outputPath: outPath,
         format: target === "sheet-dxf" ? "dxf" : "svg",
@@ -11288,6 +11296,7 @@ export async function batchExportTool(
     ext: batchTargetExt(target),
     onCollision: policy,
     exists: (p: string) => fsSync.existsSync(p),
+    pipeline: ctx.pipeline,
     isCancelled: () => signal?.aborted === true,
   };
   const perConfiguration = params.allConfigurations === true || (params.configurations?.length ?? 0) > 0;
@@ -11297,6 +11306,7 @@ export async function batchExportTool(
     ({ rows, summary } = await runBatch(inputs, {
       ...runOptions,
       naming: params.naming,
+      lanes: ctx.lanes,
       exportOne,
       onProgress: (done, total, row) =>
         onProgress({ progress: done, total, message: `${path.basename(row.input)}: ${row.status}` }),
@@ -11312,26 +11322,38 @@ export async function batchExportTool(
       if (names.length === 0) jobs.push({ input, configuration: null });
       for (const name of names) jobs.push({ input, configuration: name });
     }
-    rows = [];
-    for (const [i, job] of jobs.entries()) {
-      if (signal?.aborted) {
-        for (const rest of jobs.slice(i)) rows.push({ input: rest.input, status: "cancelled", outputs: [], editsBaked: 0, warnings: [], ...(rest.configuration ? { configuration: rest.configuration } : {}) });
-        break;
-      }
+    const naming = params.naming ?? "{stem}-{config}.{ext}";
+    // Each job is its own `runBatch`, so it learns of another job's output only
+    // from the file on disk. Names that repeat therefore stay one at a time;
+    // `claimed` covers a suffixed name that another job is still writing.
+    const names = jobs.flatMap((j) => (j.configuration === null ? [] : [outputNameFor(j.input, runOptions.ext, naming, configurationFileSlug(j.configuration))]));
+    const lanes = new Set(names).size === names.length ? ctx.lanes : undefined;
+    const claimed = new Set<string>();
+    const jobRows: BatchRow[] = jobs.map((job) => ({ input: job.input, status: "cancelled", outputs: [], editsBaked: 0, warnings: [], ...(job.configuration ? { configuration: job.configuration } : {}) }));
+    let done = 0;
+    await runInLanes(jobs.length, ctx.pipeline, lanes, async (i, pipeline) => {
+      const job = jobs[i];
       if (job.configuration === null) {
-        rows.push({ input: job.input, status: "skipped", outputs: [], editsBaked: 0, warnings: [], error: "this model has no configurations" });
-        continue;
+        jobRows[i] = { input: job.input, status: "skipped", outputs: [], editsBaked: 0, warnings: [], error: "this model has no configurations" };
+        done++;
+        return;
       }
       const name = job.configuration;
       const res = await runBatch([job.input], {
         ...runOptions,
-        naming: params.naming ?? "{stem}-{config}.{ext}",
+        pipeline,
+        exists: (p) => claimed.has(p) || runOptions.exists(p),
+        naming,
         configuration: { name, slug: configurationFileSlug(name) },
-        exportOne: (input, outPath) => configurationScope.run({ configuration: name }, () => exportOne(input, outPath)),
+        exportOne: (input, outPath) => {
+          if (lanes) claimed.add(outPath);
+          return configurationScope.run({ configuration: name }, () => exportOne(input, outPath, pipeline));
+        },
       });
-      rows.push(...res.rows);
-      onProgress({ progress: i + 1, total: jobs.length, message: `${path.basename(job.input)} [${name}]: ${res.rows[0]?.status ?? "failed"}` });
-    }
+      jobRows[i] = res.rows[0];
+      onProgress({ progress: ++done, total: jobs.length, message: `${path.basename(job.input)} [${name}]: ${res.rows[0]?.status ?? "failed"}` });
+    }, runOptions.isCancelled);
+    rows = jobRows;
     const count = (st: BatchRow["status"]) => rows.filter((r) => r.status === st).length;
     summary = { total: rows.length, ok: count("ok"), failed: count("failed"), skipped: count("skipped"), cancelled: count("cancelled") };
   }
@@ -11797,17 +11819,19 @@ export async function sweepVariablesTool(
   }
 
   const rows: SweepRow[] = [];
-  for (const pt of grid.points) {
+  await runInLanes(grid.points.length, ctx.pipeline, ctx.lanes, async (i, pipeline) => {
+    const pt = grid.points[i];
+    const lane = { ...ctx, pipeline };
     const row: SweepRow = { index: pt.index, overrides: pt.overrides };
     try {
       await variableOverridesScope.run({ overrides: pt.overrides }, async () => {
         if (wantMassOrVol) {
-          const mp = await getMassProperties(ctx, { path: modelPath, entityId: params.entityId });
+          const mp = await getMassProperties(lane, { path: modelPath, entityId: params.entityId });
           if (metrics.includes("volume")) row.volume = mp.volume ?? null;
           if (metrics.includes("mass")) row.mass = mp.massGrams ?? null;
         }
         if (wantBbox) {
-          const loaded = await loadModel(ctx, { path: modelPath });
+          const loaded = await loadModel(lane, { path: modelPath });
           const bb = loaded.bbox;
           row.bbox = bb
             ? {
@@ -11818,7 +11842,7 @@ export async function sweepVariablesTool(
             : null;
         }
         if (wantClearance) {
-          const inter = await checkInterferenceAllTool(ctx, { path: modelPath, minClearance: 100 });
+          const inter = await checkInterferenceAllTool(lane, { path: modelPath, minClearance: 100 });
           let best: number | null = null;
           for (const pair of inter.pairs ?? []) {
             if (typeof pair.clearance === "number" && Number.isFinite(pair.clearance)) {
@@ -11830,15 +11854,15 @@ export async function sweepVariablesTool(
           row.minClearance = best;
         }
         if (wantElements) {
-          const budget = await estimateMeshBudgetTool(ctx, { path: modelPath, options: params.meshOptions });
+          const budget = await estimateMeshBudgetTool(lane, { path: modelPath, options: params.meshOptions });
           row.estimatedElements = (budget as { estimatedElements?: number }).estimatedElements ?? null;
         }
       });
     } catch (err) {
       row.error = err instanceof Error ? err.message : String(err);
     }
-    rows.push(row);
-  }
+    rows[i] = row;
+  });
 
   const table = formatSweepTable(varNames, metrics, rows, tableFormat);
   return {

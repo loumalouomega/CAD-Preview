@@ -13,6 +13,8 @@
  * Hidden editors are never opened: this is a headless pipeline loop.
  */
 import * as path from "path";
+import { runInLanes, type KernelLanes } from "./laneRunner";
+import type { Pipeline } from "./mcpTools";
 import { escapeHtml } from "./html";
 
 export type CollisionPolicy = "skip" | "suffix" | "overwrite";
@@ -94,7 +96,10 @@ export interface BatchRunOptions {
   onCollision?: CollisionPolicy;
   exists: (p: string) => boolean;
   /** Exports one input to `outPath`; returns written paths, baked-op count and warnings. Throw to fail the row. */
-  exportOne: (input: string, outPath: string) => Promise<{ outputs: string[]; editsBaked: number; warnings: string[] }>;
+  exportOne: (input: string, outPath: string, pipeline: Pipeline) => Promise<{ outputs: string[]; editsBaked: number; warnings: string[] }>;
+  /** The caller's kernel; `lanes` adds more processes when the batch is worth it. */
+  pipeline: Pipeline;
+  lanes?: KernelLanes;
   isCancelled?: () => boolean;
   onProgress?: (done: number, total: number, row: BatchRow) => void;
 }
@@ -108,13 +113,13 @@ const KERNEL_RESET_RE = /kernel has been reset/i;
 export async function runBatch(inputs: readonly string[], options: BatchRunOptions): Promise<{ rows: BatchRow[]; summary: BatchSummary }> {  const policy = options.onCollision ?? "skip";
   const inputSet = new Set(inputs.map((i) => path.resolve(i)));
   const taken = new Set<string>();
-  const rows: BatchRow[] = [];
-  for (let i = 0; i < inputs.length; i++) {
+  // Filled by index: files can finish out of order, the rows never do. Files
+  // START in input order and each reserves its name (`taken`) before its first
+  // await, so collisions resolve as they would one at a time.
+  const rows: BatchRow[] = inputs.map((input) => ({ input, status: "cancelled", outputs: [], editsBaked: 0, warnings: [] }));
+  let done = 0;
+  await runInLanes(inputs.length, options.pipeline, options.lanes, async (i, pipeline) => {
     const input = inputs[i];
-    if (options.isCancelled?.()) {
-      for (const rest of inputs.slice(i)) rows.push({ input: rest, status: "cancelled", outputs: [], editsBaked: 0, warnings: [] });
-      break;
-    }
     let row: BatchRow;
     try {
       const desired = path.join(options.outDir, outputNameFor(input, options.ext, options.naming, options.configuration?.slug));
@@ -141,7 +146,7 @@ export async function runBatch(inputs: readonly string[], options: BatchRunOptio
         let attempt = 0;
         for (;;) {
           try {
-            const r = await options.exportOne(input, resolved.path);
+            const r = await options.exportOne(input, resolved.path, pipeline);
             for (const o of r.outputs) taken.add(path.resolve(o));
             row = { input, status: "ok", outputs: r.outputs, editsBaked: r.editsBaked, warnings: r.warnings };
             break;
@@ -160,9 +165,9 @@ export async function runBatch(inputs: readonly string[], options: BatchRunOptio
       row = { input, status: "failed", outputs: [], editsBaked: 0, warnings: [], error: ((err as Error)?.message ?? String(err)).split("\n")[0] };
     }
     if (options.configuration) row = { ...row, configuration: options.configuration.name };
-    rows.push(row);
-    options.onProgress?.(i + 1, inputs.length, row);
-  }
+    rows[i] = row;
+    options.onProgress?.(++done, inputs.length, row);
+  }, options.isCancelled);
   const count = (s: BatchRow["status"]) => rows.filter((r) => r.status === s).length;
   return { rows, summary: { total: inputs.length, ok: count("ok"), failed: count("failed"), skipped: count("skipped"), cancelled: count("cancelled") } };
 }

@@ -59,6 +59,7 @@ import {
 import { REVISION_GUARDED_TOOLS, assertRevision, currentRevision, lockKey, withSidecarLock } from "./mcpRevision";
 import { AsyncLocalStorage } from "async_hooks";
 import { createKernelClient, JobCancelledError, type JobOptions, type ScopedPipeline } from "./kernelClient";
+import { createKernelLanes } from "./kernelLanes";
 import { KERNELS_BY_FUNCTION } from "./kernelActivity";
 import {
   describeCapabilities,
@@ -223,9 +224,8 @@ const extensionPath = process.env.CAD_PREVIEW_ROOT ?? path.join(__dirname, "..")
 // scope, so a client's `notifications/cancelled` cancels exactly that
 // request's queued/running kernel work — the same owner-scoped mechanism the
 // extension host uses — without threading a context through 50+ handlers.
-const kernelClient = createKernelClient(extensionPath, {
-  memoryLimitMb: Number(process.env.CAD_PREVIEW_KERNEL_MEMORY_LIMIT_MB) > 0 ? Number(process.env.CAD_PREVIEW_KERNEL_MEMORY_LIMIT_MB) : 0,
-});
+const memoryLimitMb = Number(process.env.CAD_PREVIEW_KERNEL_MEMORY_LIMIT_MB) > 0 ? Number(process.env.CAD_PREVIEW_KERNEL_MEMORY_LIMIT_MB) : 0;
+const kernelClient = createKernelClient(extensionPath, { memoryLimitMb });
 const jobScope = new AsyncLocalStorage<JobOptions>();
 const scopedByJob = new WeakMap<JobOptions, ScopedPipeline>();
 const ownedJobs = new Map<string, { record: OwnedJobRecord; controller?: AbortController }>();
@@ -286,20 +286,29 @@ const jobControl: OwnedJobControl = {
     return { ...entry.record };
   },
 };
+const pipeline: ToolContext["pipeline"] = new Proxy(kernelClient, {
+  get(target, key, receiver) {
+    const opts = jobScope.getStore();
+    if (!opts || typeof key !== "string" || !(key in KERNELS_BY_FUNCTION)) return Reflect.get(target, key, receiver);
+    let scoped = scopedByJob.get(opts);
+    if (!scoped) {
+      scoped = target.withJob(opts);
+      scopedByJob.set(opts, scoped);
+    }
+    return (scoped as unknown as Record<string, unknown>)[key];
+  },
+});
 const ctx: ToolContext = {
   extensionPath,
   jobControl,
-  pipeline: new Proxy(kernelClient, {
-    get(target, key, receiver) {
-      const opts = jobScope.getStore();
-      if (!opts || typeof key !== "string" || !(key in KERNELS_BY_FUNCTION)) return Reflect.get(target, key, receiver);
-      let scoped = scopedByJob.get(opts);
-      if (!scoped) {
-        scoped = target.withJob(opts);
-        scopedByJob.set(opts, scoped);
-      }
-      return (scoped as unknown as Record<string, unknown>)[key];
-    },
+  pipeline,
+  // A batch or sweep may start extra kernel processes; they carry the request's own signal.
+  lanes: createKernelLanes({
+    extensionPath,
+    main: pipeline,
+    memoryLimitMb,
+    setting: () => Number(process.env.CAD_PREVIEW_PARALLEL_JOBS ?? 0),
+    jobOptions: () => jobScope.getStore(),
   }),
 };
 
@@ -2186,7 +2195,7 @@ server.registerTool(
   "batch_export",
   {
     description:
-      "Export MANY models in one call, one row per file: a B-rep format (step/iges/brep), a one-view technical drawing (svg/dxf), or a drawing sheet (sheet-svg/sheet-dxf). Each file goes through the same single-file tool (export_brep / export_technical_drawing / export_drawing_sheet), so a batched output is identical to exporting it alone. One bad file is a failed row, never an aborted batch. Sources are never written; an output that would overwrite an input is always refused; existing outputs follow onCollision (skip by default, suffix, or overwrite). Each row states editsBaked (B-rep sources bake their whole op list; mesh sources' drawings bake their pending edits through the headless mesh-edit replay and say so). Sequential, with per-file progress; cancelling stops before the next file and keeps what was written. Design table: `configurations` (names) or `allConfigurations` writes one file per input per configuration (<stem>-<config>.<ext>) through the same writers, without changing any model's stored active configuration. Also returns a TSV table (optionally written to reportPath).",
+      "Export MANY models in one call, one row per file: a B-rep format (step/iges/brep), a one-view technical drawing (svg/dxf), or a drawing sheet (sheet-svg/sheet-dxf). Each file goes through the same single-file tool (export_brep / export_technical_drawing / export_drawing_sheet), so a batched output is identical to exporting it alone. One bad file is a failed row, never an aborted batch. Sources are never written; an output that would overwrite an input is always refused; existing outputs follow onCollision (skip by default, suffix, or overwrite). Each row states editsBaked (B-rep sources bake their whole op list; mesh sources' drawings bake their pending edits through the headless mesh-edit replay and say so). A long batch runs on a few kernel processes at once (CAD_PREVIEW_PARALLEL_JOBS=1 turns that off); rows and output names keep input order. Per-file progress; cancelling starts no further file and keeps what was written. Design table: `configurations` (names) or `allConfigurations` writes one file per input per configuration (<stem>-<config>.<ext>) through the same writers, without changing any model's stored active configuration. Also returns a TSV table (optionally written to reportPath).",
     inputSchema: {
       inputs: z.array(z.string()).optional().describe("Model paths (give this OR root)"),
       root: z.string().optional().describe("Folder scanned like list_workspace_models (give this OR inputs)"),

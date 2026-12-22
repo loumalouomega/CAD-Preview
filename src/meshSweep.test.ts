@@ -1,4 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
+import type { KernelLanes } from "./laneRunner";
+import type { Pipeline } from "./mcpTools";
 import { sweepTsv, sweepOutputName, runMeshSweep, parseSweepSizes, validateSweepSizes, MAX_SWEEP_RUNS, type MeshSweepRun } from "./meshSweep";
 import { DEFAULT_MESH_OPTIONS, type MeshOptions } from "./meshOptions";
 
@@ -25,6 +27,9 @@ const errRow: MeshSweepRun = {
   outputPaths: [],
   error: "Gmsh crashed while meshing (boom).",
 };
+
+/** Never called: the kernel work in these tests is a stub. */
+const pipeline = {} as Pipeline;
 
 describe("sweepTsv", () => {
   it("emits a header plus one tab-separated line per run", () => {
@@ -62,13 +67,13 @@ describe("sweepOutputName", () => {
 describe("runMeshSweep (shared by compare_mesh_refinement and the FE Mesh panel)", () => {
   it("refuses an octree-mesh sweep up front too", async () => {
     const generate = vi.fn();
-    await expect(runMeshSweep([4, 2], { ...DEFAULT_MESH_OPTIONS, engine: "octreemesh" }, generate, { warnings: [] })).rejects.toThrow(/octreeMeshMaxSize/);
+    await expect(runMeshSweep([4, 2], { ...DEFAULT_MESH_OPTIONS, engine: "octreemesh" }, generate, { warnings: [], pipeline })).rejects.toThrow(/octreeMeshMaxSize/);
     expect(generate).not.toHaveBeenCalled();
   });
 
   it("refuses an octree sweep up front — the sizes it varies are ignored by that engine", async () => {
     const generate = vi.fn();
-    await expect(runMeshSweep([4, 2], { ...DEFAULT_MESH_OPTIONS, engine: "octree" }, generate, { warnings: [] })).rejects.toThrow(/octreeMaxLevel/);
+    await expect(runMeshSweep([4, 2], { ...DEFAULT_MESH_OPTIONS, engine: "octree" }, generate, { warnings: [], pipeline })).rejects.toThrow(/octreeMaxLevel/);
     expect(generate).not.toHaveBeenCalled();
   });
 
@@ -86,7 +91,7 @@ describe("runMeshSweep (shared by compare_mesh_refinement and the FE Mesh panel)
     const { runs, cancelled } = await runMeshSweep([4, 2], { ...DEFAULT_MESH_OPTIONS, dimension: 2 }, async (o) => {
       seen.push(o);
       return fakeResult(o);
-    }, { warnings });
+    }, { warnings, pipeline });
     expect(seen.map((o) => [o.sizeMin, o.sizeMax, o.dimension])).toEqual([[4, 4, 2], [2, 2, 2]]);
     expect(runs.map((r) => [r.size, r.status, r.nodeCount, r.elementCount])).toEqual([[4, "ok", 25, 100], [2, "ok", 50, 200]]);
     expect(warnings).toEqual(["w4", "w2"]);
@@ -105,6 +110,7 @@ describe("runMeshSweep (shared by compare_mesh_refinement and the FE Mesh panel)
       },
       {
         warnings: [],
+        pipeline,
         writeOutputs: async (size) => {
           if (size === 1) throw new Error("disk full");
           return [`/out-${size}.msh`];
@@ -126,6 +132,7 @@ describe("runMeshSweep (shared by compare_mesh_refinement and the FE Mesh panel)
       const generate = vi.fn(async (o: MeshOptions) => fakeResult(o));
       const { runs, cancelled } = await runMeshSweep([4, 2, 1], DEFAULT_MESH_OPTIONS, generate, {
         warnings: [],
+        pipeline,
         isCancelled: () => true,
       });
       expect(generate).not.toHaveBeenCalled();
@@ -144,6 +151,7 @@ describe("runMeshSweep (shared by compare_mesh_refinement and the FE Mesh panel)
       });
       const { runs, cancelled } = await runMeshSweep([4, 2, 1], DEFAULT_MESH_OPTIONS, generate, {
         warnings: [],
+        pipeline,
         isCancelled: () => done >= 1,
       });
       expect(generate).toHaveBeenCalledTimes(1);
@@ -165,6 +173,7 @@ describe("runMeshSweep (shared by compare_mesh_refinement and the FE Mesh panel)
       });
       const { runs, cancelled } = await runMeshSweep([4, 2, 1], DEFAULT_MESH_OPTIONS, generate, {
         warnings: [],
+        pipeline,
         isCancelled: () => aborted,
       });
       expect(generate).toHaveBeenCalledTimes(2);
@@ -182,7 +191,7 @@ describe("runMeshSweep (shared by compare_mesh_refinement and the FE Mesh panel)
           if (o.sizeMax === 2) throw new Error("PLC Error");
           return fakeResult(o);
         },
-        { warnings: [], isCancelled: () => false }
+        { warnings: [], pipeline, isCancelled: () => false }
       );
       expect(runs.map((r) => r.status)).toEqual(["ok", "error", "ok"]);
       expect(cancelled).toBe(false);
@@ -199,5 +208,46 @@ describe("parseSweepSizes / validateSweepSizes", () => {
     expect(() => parseSweepSizes("4, x")).toThrow(/"x" is not a number/);
     expect(() => parseSweepSizes("4, 0")).toThrow(/finite positive/);
     expect(() => validateSweepSizes(Array.from({ length: MAX_SWEEP_RUNS + 1 }, () => 1))).toThrow(/capped at/);
+  });
+});
+
+describe("runMeshSweep over lanes", () => {
+  const lanes: KernelLanes = { limit: () => 2, open: () => ({ pipeline, close: () => {} }) };
+  /** Size 5 takes 6 s, the others 1 s, on two lanes: 5 finishes last. */
+  const generate = async (o: MeshOptions) => {
+    await new Promise((r) => setTimeout(r, o.sizeMax === 5 ? 6000 : 1000));
+    return { nodeCount: o.sizeMax, elementCount: 1, engineUsed: "gmsh" as const, quality: null, warnings: [`w${o.sizeMax}`] };
+  };
+  const sweep = async (cancelAt?: number) => {
+    vi.useFakeTimers();
+    try {
+      let cancelled = false;
+      if (cancelAt) setTimeout(() => (cancelled = true), cancelAt);
+      const warnings: string[] = [];
+      const finished: number[] = [];
+      const p = runMeshSweep([5, 4, 3, 2], DEFAULT_MESH_OPTIONS, async (o) => {
+        const r = await generate(o);
+        if (cancelled) throw new Error("cancelled");
+        return r;
+      }, { warnings, pipeline, lanes, isCancelled: () => cancelled, onRunDone: (_i, run) => finished.push(run.size) });
+      await vi.runAllTimersAsync();
+      return { ...(await p), warnings, finished };
+    } finally {
+      vi.useRealTimers();
+    }
+  };
+
+  it("keeps rows and warnings in size order when a coarse size finishes last", async () => {
+    const r = await sweep();
+    expect(r.finished).toEqual([4, 3, 2, 5]);
+    expect(r.runs.map((x) => x.size)).toEqual([5, 4, 3, 2]);
+    expect(r.warnings).toEqual(["w5", "w4", "w3", "w2"]);
+    expect(r.cancelled).toBe(false);
+  });
+
+  it("a cancel keeps the finished sizes, even when an earlier size was still running", async () => {
+    const r = await sweep(4200);
+    expect(r.runs.map((x) => x.size)).toEqual([4, 3]);
+    expect(r.cancelled).toBe(true);
   });
 });

@@ -9,6 +9,8 @@
 
 import type { MeshEngine, MeshOptions } from "./meshOptions";
 import type { QualitySummary } from "./meshQuality";
+import { runInLanes, type KernelLanes } from "./laneRunner";
+import type { Pipeline } from "./mcpTools";
 
 /** One swept size's outcome — an individual result, never a throw: a failed
  * run is a row with `status: "error"`, so one bad size can't discard the
@@ -99,7 +101,7 @@ export const MAX_SWEEP_RUNS = 8;
  * needs a solver run on the exported meshes, not just finer elements.
  */
 export const SWEEP_NOTE =
-  "Mesh-density/quality trends across swept sizes do NOT establish FE-solution convergence — that needs a solver run on the exported meshes, not just finer elements. Rows describe meshing cost (nodes/elements/time) and element shape quality (minSICN), not solution accuracy.";
+  "Mesh-density/quality trends across swept sizes do NOT establish FE-solution convergence — that needs a solver run on the exported meshes, not just finer elements. Runs may share the machine, so elapsed times compare only roughly. Rows describe meshing cost (nodes/elements/time) and element shape quality (minSICN), not solution accuracy.";
 
 /** Throws on a malformed size list (empty, over the cap, or a non-positive /
  * non-finite entry) — before any meshing work, so a bad sweep costs nothing. */
@@ -180,10 +182,14 @@ export interface MeshSweepOutcome {
 export async function runMeshSweep<R extends SweepGenerateResult>(
   sizes: readonly number[],
   baseOptions: MeshOptions,
-  generate: (options: MeshOptions) => Promise<R>,
+  generate: (options: MeshOptions, pipeline: Pipeline) => Promise<R>,
   hooks: {
     warnings: string[];
-    writeOutputs?: (size: number, options: MeshOptions, result: R) => Promise<string[]>;
+    /** The caller's kernel; `lanes` adds more processes when the sweep is worth it. */
+    pipeline: Pipeline;
+    lanes?: KernelLanes;
+    /** `rowWarnings` reach `warnings` in size order, whichever run finishes first. */
+    writeOutputs?: (size: number, options: MeshOptions, result: R, pipeline: Pipeline, rowWarnings: string[]) => Promise<string[]>;
     onRunStart?: (index: number, size: number) => void;
     onRunDone?: (index: number, run: MeshSweepRun) => void;
     isCancelled?: () => boolean;
@@ -194,16 +200,16 @@ export async function runMeshSweep<R extends SweepGenerateResult>(
       'A refinement sweep varies the target size, which the octree engines ignore (they are sized by octreeMaxLevel / octreeMeshMaxSize + octreeMeshLevels) — every row would be the same mesh. Switch the engine to "gmsh" or "ftetwild", or compare octreeMaxLevel values by generating each.'
     );
   }
-  const runs: MeshSweepRun[] = [];
-  for (let i = 0; i < sizes.length; i++) {
-    if (hooks.isCancelled?.()) return { runs, cancelled: true };
+  const rows: Array<MeshSweepRun | undefined> = sizes.map(() => undefined);
+  const warnings: string[][] = sizes.map(() => []);
+  await runInLanes(sizes.length, hooks.pipeline, hooks.lanes, async (i, pipeline) => {
     const size = sizes[i];
     const runOptions: MeshOptions = { ...baseOptions, sizeMin: size, sizeMax: size };
     hooks.onRunStart?.(i, size);
     const started = Date.now();
     let row: MeshSweepRun;
     try {
-      const result = await generate(runOptions);
+      const result = await generate(runOptions, pipeline);
       row = {
         size,
         status: "ok",
@@ -215,12 +221,12 @@ export async function runMeshSweep<R extends SweepGenerateResult>(
         outputPaths: [],
         error: null,
       };
-      if (hooks.writeOutputs) row.outputPaths = await hooks.writeOutputs(size, runOptions, result);
-      hooks.warnings.push(...result.warnings);
+      if (hooks.writeOutputs) row.outputPaths = await hooks.writeOutputs(size, runOptions, result, pipeline, warnings[i]);
+      warnings[i].push(...result.warnings);
     } catch (err) {
       // A cancel mid-generate is a stop, not a failed row: the run produced no
       // result, so it gets no row at all (see MeshSweepOutcome).
-      if (hooks.isCancelled?.()) return { runs, cancelled: true };
+      if (hooks.isCancelled?.()) return;
       row = {
         size,
         status: "error",
@@ -233,8 +239,11 @@ export async function runMeshSweep<R extends SweepGenerateResult>(
         error: (err as Error)?.message ?? String(err),
       };
     }
-    runs.push(row);
+    rows[i] = row;
     hooks.onRunDone?.(i, row);
-  }
-  return { runs, cancelled: false };
+  }, hooks.isCancelled);
+  hooks.warnings.push(...warnings.flat());
+  // Only a cancel leaves a size without a row.
+  const runs = rows.filter((r) => r !== undefined);
+  return { runs, cancelled: runs.length < sizes.length };
 }

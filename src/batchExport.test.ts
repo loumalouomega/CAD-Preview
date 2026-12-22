@@ -1,6 +1,11 @@
 import { describe, it, expect } from "vitest";
 import * as path from "path";
+import type { KernelLanes } from "./laneRunner";
+import type { Pipeline } from "./mcpTools";
 import { batchReportHtml, batchTsv, outputNameFor, resolveCollision, runBatch } from "./batchExport";
+
+/** Never called: the kernel work in these tests is a stub. */
+const pipeline = {} as Pipeline;
 
 describe("outputNameFor", () => {
   it("strips a compound extension and fills the pattern", () => {
@@ -20,7 +25,7 @@ describe("outputNameFor", () => {
 describe("runBatch with a configuration", () => {
   it("names the output by slug, tags the row, and the TSV gains a configuration column only then", async () => {
     const exportOne = async (_i: string, out: string) => ({ outputs: [out], editsBaked: 0, warnings: [] });
-    const base = { outDir: "/o", ext: "step", exists: () => false, exportOne };
+    const base = { outDir: "/o", ext: "step", pipeline, exists: () => false, exportOne };
     const withCfg = await runBatch(["/w/bolt.stp"], { ...base, naming: "{stem}-{config}.{ext}", configuration: { name: "M8 fine", slug: "M8_fine" } });
     expect(withCfg.rows[0]).toMatchObject({ status: "ok", configuration: "M8 fine" });
     expect(path.basename(withCfg.rows[0].outputs[0])).toBe("bolt-M8_fine.step");
@@ -59,6 +64,7 @@ describe("runBatch", () => {
       outDir: "/out",
       ext: "iges",
       exists: () => false,
+      pipeline,
       exportOne: async (input, out) => {
         if (input.includes("bad")) throw new Error("STEP ReadFile failed (code 2)\nstack…");
         written.push(out);
@@ -80,6 +86,7 @@ describe("runBatch", () => {
       outDir: "/out",
       ext: "brep",
       exists: () => false,
+      pipeline,
       exportOne: async (_input, out) => {
         calls++;
         if (calls === 1) throw new Error("OCCT crashed (memory access out of bounds) — the kernel has been reset; try the operation again.");
@@ -96,6 +103,7 @@ describe("runBatch", () => {
       outDir: "/out",
       ext: "brep",
       exists: () => false,
+      pipeline,
       exportOne: async () => {
         calls++;
         throw new Error("OCCT crashed (memory access out of bounds) — the kernel has been reset; try the operation again.");
@@ -111,6 +119,7 @@ describe("runBatch", () => {
       outDir: "/out",
       ext: "brep",
       exists: () => false,
+      pipeline,
       exportOne: async () => {
         calls++;
         throw new Error("STEP ReadFile failed (code 2)");
@@ -126,6 +135,7 @@ describe("runBatch", () => {
       outDir: "/out",
       ext: "brep",
       exists: () => false,
+      pipeline,
       exportOne: async (_input, out) => {
         calls++;
         // A partial file from the aborted attempt must not push the retry onto a
@@ -142,6 +152,7 @@ describe("runBatch", () => {
       outDir: "/out",
       ext: "brep",
       exists: () => false,
+      pipeline,
       exportOne: async (_i, out) => ({ outputs: [out], editsBaked: 0, warnings: [] }),
     });
     expect(r.rows.map((x) => x.status)).toEqual(["ok", "skipped"]);
@@ -153,6 +164,7 @@ describe("runBatch", () => {
       ext: "brep",
       exists: () => false,
       isCancelled: () => n >= 1,
+      pipeline,
       exportOne: async (_i, out) => {
         n++;
         return { outputs: [out], editsBaked: 0, warnings: [] };
@@ -180,4 +192,46 @@ describe("batchReportHtml", () => {
     expect(html).not.toMatch(/<script|https?:/);
     expect(html).toContain("0 ok · 1 failed");
   });
+});
+
+describe("runBatch over lanes", () => {
+  /** Extra lanes that open at once; each export takes the time its name says. */
+  const lanes = (max: number): KernelLanes => ({ limit: () => max, open: () => ({ pipeline, close: () => {} }) });
+  const slow = async (input: string, out: string) => {
+    await new Promise((r) => setTimeout(r, Number(/(\d+)ms/.exec(input)?.[1] ?? 0)));
+    return { outputs: [out], editsBaked: 0, warnings: [] };
+  };
+  const inputs = ["/x/p-2500ms.stp", "/y/p-2500ms.step", "/z/q-900ms.stp", "/z/r-600ms.stp", "/z/s-10ms.stp"];
+
+  it("keeps rows and suffixes in input order when files finish out of order", async () => {
+    const progress: number[] = [];
+    const finished: string[] = [];
+    const run = (l?: KernelLanes) =>
+      runBatch(inputs, {
+        outDir: "/out",
+        ext: "iges",
+        onCollision: "suffix",
+        exists: () => false,
+        pipeline,
+        lanes: l,
+        exportOne: async (input, out) => {
+          const r = await slow(input, out);
+          if (l) finished.push(path.basename(input));
+          return r;
+        },
+        onProgress: (done) => l && progress.push(done),
+      });
+    const [parallel, sequential] = await Promise.all([run(lanes(3)), run()]);
+    expect(parallel).toEqual(sequential);
+    expect(parallel.rows.map((r) => r.outputs[0])).toEqual(["/out/p-2500ms.iges", "/out/p-2500ms-2.iges", "/out/q-900ms.iges", "/out/r-600ms.iges", "/out/s-10ms.iges"]);
+    expect(progress).toEqual([1, 2, 3, 4, 5]);
+    expect(finished).not.toEqual(inputs.map((i) => path.basename(i)));
+  }, 20_000);
+
+  it("cancelled: running files finish, files not started are cancelled rows", async () => {
+    let cancelled = false;
+    setTimeout(() => (cancelled = true), 2300);
+    const r = await runBatch(inputs, { outDir: "/out", ext: "iges", onCollision: "suffix", exists: () => false, pipeline, lanes: lanes(2), exportOne: slow, isCancelled: () => cancelled });
+    expect(r.rows.map((x) => x.status)).toEqual(["ok", "ok", "cancelled", "cancelled", "cancelled"]);
+  }, 20_000);
 });
