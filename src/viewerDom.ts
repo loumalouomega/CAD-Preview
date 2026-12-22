@@ -474,6 +474,9 @@ export function viewerBodyHtml(): string {
               <option value="line">Line</option>
               <option value="circle">Circle</option>
               <option value="rectangle">Rectangle</option>
+              <option value="threePointArc">3-Pt Arc</option>
+              <option value="arc">Arc (C-S-E)</option>
+              <option value="spline">Spline</option>
             </select>
           </label>
           <label class="ui-field" title="Plane the click-to-place tool and reference underlay use: world XY or a saved construction plane">

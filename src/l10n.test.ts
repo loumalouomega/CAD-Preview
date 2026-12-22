@@ -43,38 +43,46 @@ function l10nKeys(): string[] {
 }
 
 describe("localisation catalogues", () => {
-  it("package.nls.json and package.nls.es.json cover every %wildcard% in package.json", () => {
+  it("package.nls.json and translated catalogues cover every %wildcard% in package.json", () => {
     const pkg = JSON.parse(readFileSync(path.join(ROOT, "package.json"), "utf8")) as unknown;
     const refs = wildcardKeys(pkg);
     const en = readJson("package.nls.json");
-    const es = readJson("package.nls.es.json");
     expect(refs.size).toBeGreaterThan(10);
     for (const key of refs) {
       expect(typeof en[key], `package.nls.json missing ${key}`).toBe("string");
       expect(en[key].length, `package.nls.json empty ${key}`).toBeGreaterThan(0);
-      expect(typeof es[key], `package.nls.es.json missing ${key}`).toBe("string");
-      expect(es[key].length, `package.nls.es.json empty ${key}`).toBeGreaterThan(0);
     }
-    expect(Object.keys(es).sort()).toEqual(Object.keys(en).sort());
+    for (const lang of ["es", "fr", "de"]) {
+      const tr = readJson(`package.nls.${lang}.json`);
+      for (const key of refs) {
+        expect(typeof tr[key], `package.nls.${lang}.json missing ${key}`).toBe("string");
+        expect(tr[key].length, `package.nls.${lang}.json empty ${key}`).toBeGreaterThan(0);
+      }
+      expect(Object.keys(tr).sort()).toEqual(Object.keys(en).sort());
+    }
   });
 
-  it("bundle.l10n{,.es}.json cover every vscode.l10n.t() literal and English stays the source key", () => {
+  it("bundle.l10n{,.es,.fr,.de}.json cover every vscode.l10n.t() literal and English stays the source key", () => {
     const keys = l10nKeys();
     const en = readJson("l10n/bundle.l10n.json");
-    const es = readJson("l10n/bundle.l10n.es.json");
     expect(keys.length).toBeGreaterThan(30);
     for (const key of keys) {
       expect(en[key], `bundle.l10n.json missing ${key}`).toBe(key);
-      expect(typeof es[key], `bundle.l10n.es.json missing ${key}`).toBe("string");
-      expect(es[key].length, `bundle.l10n.es.json empty ${key}`).toBeGreaterThan(0);
     }
     expect(Object.keys(en).sort()).toEqual([...keys].sort());
-    expect(Object.keys(es).sort()).toEqual([...keys].sort());
-    // Placeholders are preserved by every Spanish translation (translator safety).
-    for (const key of keys) {
-      const placeholders = [...key.matchAll(/\{\d+\}/g)].map((m) => m[0]).sort();
-      const translated = [...es[key].matchAll(/\{\d+\}/g)].map((m) => m[0]).sort();
-      expect(translated, `placeholders in ${key}`).toEqual(placeholders);
+    for (const lang of ["es", "fr", "de"]) {
+      const tr = readJson(`l10n/bundle.l10n.${lang}.json`);
+      for (const key of keys) {
+        expect(typeof tr[key], `bundle.l10n.${lang}.json missing ${key}`).toBe("string");
+        expect(tr[key].length, `bundle.l10n.${lang}.json empty ${key}`).toBeGreaterThan(0);
+      }
+      expect(Object.keys(tr).sort()).toEqual([...keys].sort());
+      // Placeholders are preserved by every translation (translator safety).
+      for (const key of keys) {
+        const placeholders = [...key.matchAll(/\{\d+\}/g)].map((m) => m[0]).sort();
+        const translated = [...tr[key].matchAll(/\{\d+\}/g)].map((m) => m[0]).sort();
+        expect(translated, `[${lang}] placeholders in ${key}`).toEqual(placeholders);
+      }
     }
   });
 });

@@ -58,6 +58,13 @@ import {
  */
 export const configurationScope = new AsyncLocalStorage<{ configuration: string }>();
 
+/**
+ * Read-only numeric variable overrides applied by `sweepVariablesTool` so each
+ * sweep evaluation point reuses every existing host pipeline without touching
+ * `<model>.edits.json`.
+ */
+export const variableOverridesScope = new AsyncLocalStorage<{ overrides: Record<string, number> }>();
+
 /** Indices at or past the watermark the effective configuration suppresses (empty when none). */
 function tailSuppressed(config: Configuration | null, bakedThrough: number): number[] {
   return (config?.suppressed ?? []).filter((i) => i >= bakedThrough);
@@ -78,7 +85,9 @@ async function readEditsResolved(modelPath: string): Promise<{ ops: EditOp[]; fu
   const configurations = parsed.configurations ?? [];
   const activeConfiguration = parsed.activeConfiguration ?? null;
   let parsedOps = parsed.ops;
+  let effectiveVars = parsed.variables;
   const requested = configurationScope.getStore()?.configuration;
+  const sweepOverrides = variableOverridesScope.getStore()?.overrides;
   // The configuration whose op suppression applies at replay: the requested one, else the stored active one.
   const effective = findConfiguration({ configurations, activeConfiguration }, requested !== undefined ? requested : activeConfiguration);
   if (requested !== undefined && requested !== activeConfiguration) {
@@ -90,6 +99,17 @@ async function readEditsResolved(modelPath: string): Promise<{ ops: EditOp[]; fu
     const { values } = evaluateEffective(parsed.variables, state, requested);
     parsedOps = resolveEditOps(parsed.ops, values).ops;
   }
+  if (sweepOverrides && Object.keys(sweepOverrides).length > 0) {
+    const baseState = { configurations, activeConfiguration };
+    const { values: baseValues } = evaluateEffective(parsed.variables, baseState, requested !== undefined ? requested : activeConfiguration);
+    const merged: Record<string, number> = { ...baseValues, ...sweepOverrides };
+    effectiveVars = parsed.variables.map((v) =>
+      Object.prototype.hasOwnProperty.call(sweepOverrides, v.name)
+        ? { ...v, expr: String(sweepOverrides[v.name]) }
+        : v
+    );
+    parsedOps = resolveEditOps(parsed.ops, merged).ops;
+  }
   try {
     const planes = await readPlanes(modelPath);
     const { ops: fullOps } = resolvePlaneRefs(parsedOps, planes);
@@ -99,12 +119,21 @@ async function readEditsResolved(modelPath: string): Promise<{ ops: EditOp[]; fu
     // pre-watermark documents behave byte-for-byte as before); `fullOps`
     // keeps display/index/persist semantics for history, stackLength,
     // outcome offsets and sidecar writes.
-    return { ops: replayTail(applySuppression(fullOps, effective), bakedThrough), fullOps, variables: parsed.variables, bakedThrough, configurations, activeConfiguration, configSuppressed: tailSuppressed(effective, bakedThrough), sketchConstraints: parsed.sketchConstraints ?? [] };
+    return { ops: replayTail(applySuppression(fullOps, effective), bakedThrough), fullOps, variables: effectiveVars, bakedThrough, configurations, activeConfiguration, configSuppressed: tailSuppressed(effective, bakedThrough), sketchConstraints: parsed.sketchConstraints ?? [] };
   } catch {
-    return { ops: replayTail(applySuppression(parsedOps, effective), bakedThrough), fullOps: parsedOps, variables: parsed.variables, bakedThrough, configurations, activeConfiguration, configSuppressed: tailSuppressed(effective, bakedThrough), sketchConstraints: parsed.sketchConstraints ?? [] };
+    return { ops: replayTail(applySuppression(parsedOps, effective), bakedThrough), fullOps: parsedOps, variables: effectiveVars, bakedThrough, configurations, activeConfiguration, configSuppressed: tailSuppressed(effective, bakedThrough), sketchConstraints: parsed.sketchConstraints ?? [] };
   }
 }
 import { AsyncLocalStorage } from "async_hooks";
+import {
+  buildSweepGrid,
+  normalizeSweepMetrics,
+  formatSweepTable,
+  type SweepAxisInput,
+  type SweepMetric,
+  type SweepRow,
+} from "./variableSweep";
+import { diffOverlayFromModelDiff, type DiffOverlayPlan } from "./modelDiffOverlay";
 import {
   findConfiguration,
   evaluateEffective,
@@ -3574,13 +3603,14 @@ export interface CompareSideFacts {
 
 export async function compareModelsTool(
   ctx: ToolContext,
-  params: { pathA: string; pathB: string; includeSnapshots?: boolean; tessellationQuality?: string }
+  params: { pathA: string; pathB: string; includeSnapshots?: boolean; tessellationQuality?: string; includeDiffOverlay?: boolean }
 ): Promise<{
   formatA: CadFormat;
   formatB: CadFormat;
   supported: boolean;
   warnings: string[];
   diff?: ModelDiff;
+  diffOverlay?: DiffOverlayPlan;
   /** Per side, what geometry the diff actually read. */
   sides?: { A: CompareSideFacts; B: CompareSideFacts };
   images?: RenderImage[];
@@ -3644,10 +3674,11 @@ export async function compareModelsTool(
     throw err;
   }
   const diff = await ctx.pipeline.compareModels(ctx.extensionPath, sourceA, sourceB);
+  const diffOverlay = params.includeDiffOverlay ? diffOverlayFromModelDiff(diff) : undefined;
   const sides = { A: sideA, B: sideB };
 
   if (!params.includeSnapshots) {
-    return { formatA: routeA.format, formatB: routeB.format, supported: true, warnings, diff, sides };
+    return { formatA: routeA.format, formatB: routeB.format, supported: true, warnings, diff, ...(diffOverlay ? { diffOverlay } : {}), sides };
   }
 
   const needsRender = sourceA.kind === "brep" || sourceB.kind === "brep";
@@ -11696,4 +11727,122 @@ export async function convertScadTool(
     if (err instanceof ScadUnavailableError) return { supported: false, applied: {}, warnings: [...warnings, err.reason] };
     throw err;
   }
+}
+
+// ---------------------------------------------------------------------------
+// sweep_variables (roadmap "Parametric variable sweep and sensitivity table")
+
+/**
+ * Read-only parametric sensitivity sweep over 1–2 numeric document variables
+ * (capped at 32 evaluation points). Never mutates any sidecar — each point
+ * runs inside `variableOverridesScope` so existing pipelines re-resolve the
+ * stored ops with temporary variable overrides.
+ */
+export async function sweepVariablesTool(
+  ctx: ToolContext,
+  params: {
+    path: string;
+    axes: SweepAxisInput[];
+    metrics?: SweepMetric[];
+    format?: "tsv" | "csv";
+    entityId?: string;
+    meshOptions?: Partial<MeshOptions>;
+  }
+): Promise<{
+  format: CadFormat;
+  supported: boolean;
+  varNames: string[];
+  metrics: SweepMetric[];
+  rows: SweepRow[];
+  table: string;
+  tableFormat: "tsv" | "csv";
+  warnings: string[];
+}> {
+  const modelPath = params.path;
+  const route = requireRoute(modelPath);
+  const tableFormat = params.format === "csv" ? "csv" : "tsv";
+  const warnings: string[] = [];
+
+  const parsed = await readEditsRaw(modelPath);
+  const knownVarNames = parsed.variables.map((v) => v.name);
+  const grid = buildSweepGrid(params.axes, knownVarNames);
+  if (!grid.ok) throw new Error(grid.error);
+  const norm = normalizeSweepMetrics(params.metrics);
+  if (!norm.ok) throw new Error(norm.error);
+
+  const varNames = grid.axes.map((a) => a.name);
+  const metrics = norm.metrics;
+  const wantMassOrVol = metrics.includes("volume") || metrics.includes("mass");
+  const wantBbox = metrics.includes("bbox");
+  const wantClearance = metrics.includes("minClearance");
+  const wantElements = metrics.includes("estimatedElements");
+
+  if (route.strategy !== "occt") {
+    return {
+      format: route.format,
+      supported: false,
+      varNames,
+      metrics,
+      rows: [],
+      table: "",
+      tableFormat,
+      warnings: [`Parametric variable sweeps require a B-rep source (got ${route.format}).`],
+    };
+  }
+
+  const rows: SweepRow[] = [];
+  for (const pt of grid.points) {
+    const row: SweepRow = { index: pt.index, overrides: pt.overrides };
+    try {
+      await variableOverridesScope.run({ overrides: pt.overrides }, async () => {
+        if (wantMassOrVol) {
+          const mp = await getMassProperties(ctx, { path: modelPath, entityId: params.entityId });
+          if (metrics.includes("volume")) row.volume = mp.volume ?? null;
+          if (metrics.includes("mass")) row.mass = mp.massGrams ?? null;
+        }
+        if (wantBbox) {
+          const loaded = await loadModel(ctx, { path: modelPath });
+          const bb = loaded.bbox;
+          row.bbox = bb
+            ? {
+                x: bb.max[0] - bb.min[0],
+                y: bb.max[1] - bb.min[1],
+                z: bb.max[2] - bb.min[2],
+              }
+            : null;
+        }
+        if (wantClearance) {
+          const inter = await checkInterferenceAllTool(ctx, { path: modelPath, minClearance: 100 });
+          let best: number | null = null;
+          for (const pair of inter.pairs ?? []) {
+            if (typeof pair.clearance === "number" && Number.isFinite(pair.clearance)) {
+              if (best === null || pair.clearance < best) best = pair.clearance;
+            } else if (pair.hasOverlap) {
+              best = 0;
+            }
+          }
+          row.minClearance = best;
+        }
+        if (wantElements) {
+          const budget = await estimateMeshBudgetTool(ctx, { path: modelPath, options: params.meshOptions });
+          row.estimatedElements = (budget as { estimatedElements?: number }).estimatedElements ?? null;
+        }
+      });
+    } catch (err) {
+      row.error = err instanceof Error ? err.message : String(err);
+    }
+    rows.push(row);
+  }
+
+  const table = formatSweepTable(varNames, metrics, rows, tableFormat);
+  return {
+    format: route.format,
+    supported: true,
+    varNames,
+    metrics,
+    rows,
+    table,
+    tableFormat,
+    warnings,
+  };
 }
