@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 
 ## [Unreleased]
 
+### Fixed
+
+- **2-D meshing no longer meshes a face's construction wires twice.** Importing free faces (for mid-surface sheets) also imported the loose curves of the shape, which Gmsh meshed on their own nodes: a Part over them produced boundary conditions attached to no element, and Kratos rejected the mesh. Curves and points that bound nothing are now dropped when the shape has surfaces.
+
 ## [4.9.0] - 2026-12-21
 
 ### Fixed
