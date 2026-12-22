@@ -69,6 +69,21 @@ export class WasmGroups {
 }
 
 /**
+ * `hiddenLineDrawing` result (`hiddenLineRemoval.ts`): flat `x0 y0 x1 y1` runs.
+ */
+export class WasmHiddenLines {
+    private constructor();
+    free(): void;
+    [Symbol.dispose](): void;
+    /**
+     * `[feature edges, interior edges, crease edges, skipped triangles]`.
+     */
+    counts(): Uint32Array;
+    hidden(): Float64Array;
+    visible(): Float64Array;
+}
+
+/**
  * `triangleMassProperties` result (`src/triangleMassProperties.ts`).
  */
 export class WasmMassProps {
@@ -181,6 +196,11 @@ export function crossedTetFaces(positions: Float32Array | number[], tet_indices:
 export function growRegion(indices: Uint32Array | number[], normals: Float32Array | number[], seed: number, cos_tol: number, max_triangles: number): WasmRegion;
 
 /**
+ * `hiddenLineDrawing`; `basis` is right, up, forward (nine numbers).
+ */
+export function hiddenLineDrawing(positions: Float32Array | number[], indices: Uint32Array | number[], triangle_face: Uint32Array | number[], has_face: boolean, basis: Float64Array | number[], crease_cos: number, tangent_cos: number, depth_epsilon?: number | null): WasmHiddenLines;
+
+/**
  * `triangleMassProperties` over a `Float32Array` soup; undefined for non-finite coordinates.
  */
 export function massPropertiesF32(soup: Float32Array | number[], inv: number): WasmMassProps | undefined;
@@ -269,6 +289,7 @@ export interface InitOutput {
     readonly __wbg_wasmcrinklesoup_free: (a: number, b: number) => void;
     readonly __wbg_wasmfacetmergeplan_free: (a: number, b: number) => void;
     readonly __wbg_wasmgroups_free: (a: number, b: number) => void;
+    readonly __wbg_wasmhiddenlines_free: (a: number, b: number) => void;
     readonly __wbg_wasmmassprops_free: (a: number, b: number) => void;
     readonly __wbg_wasmparsedmesh_free: (a: number, b: number) => void;
     readonly __wbg_wasmraygrid_free: (a: number, b: number) => void;
@@ -282,6 +303,7 @@ export interface InitOutput {
     readonly coplanarFacets: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number];
     readonly crossedTetFaces: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number) => number;
     readonly growRegion: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => number;
+    readonly hiddenLineDrawing: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number) => number;
     readonly massPropertiesF32: (a: number, b: number, c: number) => number;
     readonly massPropertiesF64: (a: number, b: number, c: number) => number;
     readonly massPropertiesIndexed: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => number;
@@ -319,6 +341,9 @@ export interface InitOutput {
     readonly wasmfacetmergeplan_singles: (a: number) => [number, number];
     readonly wasmgroups_offsets: (a: number) => [number, number];
     readonly wasmgroups_order: (a: number) => [number, number];
+    readonly wasmhiddenlines_counts: (a: number) => [number, number];
+    readonly wasmhiddenlines_hidden: (a: number) => [number, number];
+    readonly wasmhiddenlines_visible: (a: number) => [number, number];
     readonly wasmmassprops_area: (a: number) => number;
     readonly wasmmassprops_areaCentroid: (a: number) => [number, number];
     readonly wasmmassprops_volume: (a: number) => number;

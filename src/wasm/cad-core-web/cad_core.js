@@ -308,6 +308,57 @@ export class WasmGroups {
 if (Symbol.dispose) WasmGroups.prototype[Symbol.dispose] = WasmGroups.prototype.free;
 
 /**
+ * `hiddenLineDrawing` result (`hiddenLineRemoval.ts`): flat `x0 y0 x1 y1` runs.
+ */
+export class WasmHiddenLines {
+    static __wrap(ptr) {
+        const obj = Object.create(WasmHiddenLines.prototype);
+        obj.__wbg_ptr = ptr;
+        WasmHiddenLinesFinalization.register(obj, obj.__wbg_ptr, obj);
+        return obj;
+    }
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        WasmHiddenLinesFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_wasmhiddenlines_free(ptr, 0);
+    }
+    /**
+     * `[feature edges, interior edges, crease edges, skipped triangles]`.
+     * @returns {Uint32Array}
+     */
+    counts() {
+        const ret = wasm.wasmhiddenlines_counts(this.__wbg_ptr);
+        var v1 = getArrayU32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
+     * @returns {Float64Array}
+     */
+    hidden() {
+        const ret = wasm.wasmhiddenlines_hidden(this.__wbg_ptr);
+        var v1 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+        return v1;
+    }
+    /**
+     * @returns {Float64Array}
+     */
+    visible() {
+        const ret = wasm.wasmhiddenlines_visible(this.__wbg_ptr);
+        var v1 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+        return v1;
+    }
+}
+if (Symbol.dispose) WasmHiddenLines.prototype[Symbol.dispose] = WasmHiddenLines.prototype.free;
+
+/**
  * `triangleMassProperties` result (`src/triangleMassProperties.ts`).
  */
 export class WasmMassProps {
@@ -853,6 +904,44 @@ export function growRegion(indices, normals, seed, cos_tol, max_triangles) {
 }
 
 /**
+ * `hiddenLineDrawing`; `basis` is right, up, forward (nine numbers).
+ * @param {Float32Array | number[]} positions
+ * @param {Uint32Array | number[]} indices
+ * @param {Uint32Array | number[]} triangle_face
+ * @param {boolean} has_face
+ * @param {Float64Array | number[]} basis
+ * @param {number} crease_cos
+ * @param {number} tangent_cos
+ * @param {number | null} [depth_epsilon]
+ * @returns {WasmHiddenLines}
+ */
+export function hiddenLineDrawing(positions, indices, triangle_face, has_face, basis, crease_cos, tangent_cos, depth_epsilon) {
+    const val5 = +has_face;
+    const val6 = +crease_cos;
+    const val7 = +tangent_cos;
+    const val8 = +(isLikeNone(depth_epsilon) ? 0 : depth_epsilon);
+    let ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3;
+    try {
+        ptr0 = passArrayF32ToWasm0(positions, wasm.__wbindgen_malloc);
+        len0 = WASM_VECTOR_LEN;
+        ptr1 = passArray32ToWasm0(indices, wasm.__wbindgen_malloc);
+        len1 = WASM_VECTOR_LEN;
+        ptr2 = passArray32ToWasm0(triangle_face, wasm.__wbindgen_malloc);
+        len2 = WASM_VECTOR_LEN;
+        ptr3 = passArrayF64ToWasm0(basis, wasm.__wbindgen_malloc);
+        len3 = WASM_VECTOR_LEN;
+    } catch (e) {
+        if (ptr3) { wasm.__wbindgen_free(ptr3, len3 * 8, 8); }
+        if (ptr2) { wasm.__wbindgen_free(ptr2, len2 * 4, 4); }
+        if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 4, 4); }
+        if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 4, 4); }
+        throw e;
+    }
+    const ret = wasm.hiddenLineDrawing(ptr0, len0, ptr1, len1, ptr2, len2, val5, ptr3, len3, val6, val7, !isLikeNone(depth_epsilon), val8);
+    return WasmHiddenLines.__wrap(ret);
+}
+
+/**
  * `triangleMassProperties` over a `Float32Array` soup; undefined for non-finite coordinates.
  * @param {Float32Array | number[]} soup
  * @param {number} inv
@@ -1283,6 +1372,9 @@ const WasmFacetMergePlanFinalization = (typeof FinalizationRegistry === 'undefin
 const WasmGroupsFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_wasmgroups_free(ptr, 1));
+const WasmHiddenLinesFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_wasmhiddenlines_free(ptr, 1));
 const WasmMassPropsFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_wasmmassprops_free(ptr, 1));
@@ -1373,6 +1465,10 @@ function getUint8ArrayMemory0() {
         cachedUint8ArrayMemory0 = new Uint8Array(wasm.memory.buffer);
     }
     return cachedUint8ArrayMemory0;
+}
+
+function isLikeNone(x) {
+    return x === undefined || x === null;
 }
 
 function passArray32ToWasm0(arg, malloc) {

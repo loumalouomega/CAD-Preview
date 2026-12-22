@@ -13,6 +13,7 @@ pub mod crinkle;
 pub mod edges;
 pub mod facet_merge;
 pub mod fxhash;
+pub mod hidden_line;
 pub mod jsmath;
 pub mod jsnum;
 pub mod mass;
@@ -440,6 +441,46 @@ pub fn segment_facets(positions: &[f32], indices: &[u32], triangles: &[u32], cos
 #[wasm_bindgen(js_name = silhouetteEdges)]
 pub fn silhouette_edges(positions: &[f32], indices: &[u32], dx: f64, dy: f64, dz: f64) -> Vec<u32> {
     walks::silhouette_edges(positions, indices, [dx, dy, dz])
+}
+
+/// `hiddenLineDrawing` result (`hiddenLineRemoval.ts`): flat `x0 y0 x1 y1` runs.
+#[wasm_bindgen]
+pub struct WasmHiddenLines {
+    inner: hidden_line::HiddenLines,
+}
+
+#[wasm_bindgen]
+impl WasmHiddenLines {
+    pub fn visible(&mut self) -> Vec<f64> {
+        std::mem::take(&mut self.inner.visible)
+    }
+    pub fn hidden(&mut self) -> Vec<f64> {
+        std::mem::take(&mut self.inner.hidden)
+    }
+    /// `[feature edges, interior edges, crease edges, skipped triangles]`.
+    pub fn counts(&self) -> Vec<u32> {
+        self.inner.counts.to_vec()
+    }
+}
+
+/// `hiddenLineDrawing`; `basis` is right, up, forward (nine numbers).
+#[wasm_bindgen(js_name = hiddenLineDrawing)]
+#[allow(clippy::too_many_arguments)]
+pub fn hidden_line_drawing(
+    positions: &[f32],
+    indices: &[u32],
+    triangle_face: &[u32],
+    has_face: bool,
+    basis: &[f64],
+    crease_cos: f64,
+    tangent_cos: f64,
+    depth_epsilon: Option<f64>,
+) -> WasmHiddenLines {
+    let basis = hidden_line::Basis::from_flat(basis);
+    let faces = if has_face { Some(triangle_face) } else { None };
+    WasmHiddenLines {
+        inner: hidden_line::hidden_line_drawing(positions, indices, faces, &basis, crease_cos, tangent_cos, depth_epsilon),
+    }
 }
 
 /// The webview's `segmentCoplanarFacets`; `region` is empty when the caller has no `triangleRegion`.

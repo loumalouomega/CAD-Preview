@@ -232,7 +232,7 @@ describe.skipIf(!mod)("cad-core parity: measureDeviation", { timeout: 180_000 },
     const m = meshFixtures().find((f) => f.name.includes("sphere") && f.indices.length < 30_000) ?? surfaces()[0];
     const base: DeviationSurface = { positions: m.positions, indices: m.indices };
     for (const [scale, shift] of [[0.2, 0], [0.5, 1], [1, 4]] as const) {
-      const other: DeviationSurface = { positions: m.positions.map((v, i) => v * scale + (i % 3 === 1 ? shift : 0)), indices: m.indices };
+      const other: DeviationSurface = { positions: Float32Array.from(m.positions, (v, i) => v * scale + (i % 3 === 1 ? shift : 0)), indices: m.indices };
       const opts = { tolerance: 0.01, samples: 400, perCorner: true };
       expect(measureDeviationWasm(mod!, base, other, opts), `${scale}/${shift}`).toEqual(measureDeviationTs(base, other, opts));
     }

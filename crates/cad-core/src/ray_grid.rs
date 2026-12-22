@@ -3,7 +3,7 @@
 //! Builds the same grid bounds/dims/cell and per-cell triangle lists in the
 //! same insertion order, and the ray walk keeps the TS operation order.
 
-use crate::jsmath::round;
+use crate::jsmath::{js_max, js_min, round};
 use std::cell::{Cell, RefCell};
 const MAX_DIM: i32 = 64;
 
@@ -25,32 +25,6 @@ fn pos_at(positions: &[f32], idx: u64) -> f64 {
         positions[idx as usize] as f64
     } else {
         f64::NAN
-    }
-}
-
-#[inline]
-fn js_min(a: f64, b: f64) -> f64 {
-    if a.is_nan() || b.is_nan() {
-        f64::NAN
-    } else if a == 0.0 && b == 0.0 && (a.is_sign_negative() || b.is_sign_negative()) {
-        -0.0
-    } else if b < a {
-        b
-    } else {
-        a
-    }
-}
-
-#[inline]
-fn js_max(a: f64, b: f64) -> f64 {
-    if a.is_nan() || b.is_nan() {
-        f64::NAN
-    } else if a == 0.0 && b == 0.0 && (a.is_sign_positive() || b.is_sign_positive()) {
-        0.0
-    } else if b > a {
-        b
-    } else {
-        a
     }
 }
 

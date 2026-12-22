@@ -9,6 +9,7 @@ import { torusSoup, median } from "./fixtures";
 import { loadCadCore, type CadCoreModule } from "../../src/cadCoreWasm";
 import { weldTriangleSoup } from "../../src/meshComponents";
 import { triangleNormals } from "../../src/silhouetteEdges";
+import { hiddenLineDrawingTs, hiddenLineDrawingWasm } from "../../src/hiddenLineRemoval";
 import { measureDeviationTs, measureDeviationWasm } from "../../src/meshDeviation";
 
 const mod = loadCadCore() as Required<CadCoreModule>;
@@ -102,4 +103,18 @@ bench("WasmTriangleGrid build", () => new mod.WasmTriangleGrid(p64, ordered.indi
   bench("measureDeviation apart TS", () => { measureDeviationTs(a, b, { tolerance: 0.01 }); }, 3);
   bench("measureDeviation apart WASM", () => { measureDeviationWasm(mod, a, b, { tolerance: 0.01 }); }, 3);
   bench("measureDeviation 1M perCorner WASM", () => { measureDeviationWasm(mod, ordered, ordered, { tolerance: 0.01, perCorner: true }); }, 3);
+}
+
+{
+  // Isometric view; "wireframe" draws every edge, so the occlusion test dominates.
+  const s2 = Math.SQRT1_2, s3 = 1 / Math.sqrt(3), s6 = 1 / Math.sqrt(6);
+  const basis = { right: [s2, -s2, 0], up: [-s6, -s6, 2 * s6], forward: [s3, s3, s3] } as const;
+  for (const [n, m] of [[50, 50], [100, 100], [400, 200]] as const) {
+    const mesh = weldTriangleSoup(torusSoup(n, m));
+    for (const [name, options] of [["default", {}], ["wireframe", { creaseAngleDeg: 0 }]] as const) {
+      const label = `hiddenLineDrawing ${2 * n * m} ${name}`;
+      bench(`${label} TS`, () => { hiddenLineDrawingTs(mesh, basis, options); }, 3);
+      bench(`${label} WASM`, () => { hiddenLineDrawingWasm(mod, mesh, basis, options); }, 3);
+    }
+  }
 }

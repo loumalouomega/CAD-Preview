@@ -36,6 +36,7 @@ export interface CadCoreModule {
   growRegion?: (indices: Uint32Array, normals: Float32Array, seed: number, cosTol: number, maxTriangles: number) => WasmHandle & { triangles(): Uint32Array; capped(): boolean };
   segmentFacets?: (positions: Float32Array, indices: Uint32Array, triangles: Uint32Array, cosTol: number) => WasmHandle & { order(): Uint32Array; offsets(): Uint32Array };
   silhouetteEdges?: (positions: Float32Array, indices: Uint32Array, dx: number, dy: number, dz: number) => Uint32Array;
+  hiddenLineDrawing?: (positions: Float32Array, indices: Uint32Array, triangleFace: Uint32Array, hasFace: boolean, basis: Float64Array, creaseCos: number, tangentCos: number, depthEpsilon?: number) => WasmHandle & { visible(): Float64Array; hidden(): Float64Array; counts(): Uint32Array };
   canonFacets?: (pos: Float64Array, corners: Uint32Array, eps: number, cosTol: number, region: Float64Array) => Int32Array;
   massPropertiesF32?: (soup: Float32Array, inv: number) => (WasmHandle & { volume(): number; area(): number; volumeCentroid(): Float64Array; areaCentroid(): Float64Array; watertight(): boolean }) | undefined;
   massPropertiesF64?: (soup: Float64Array, inv: number) => (WasmHandle & { volume(): number; area(): number; volumeCentroid(): Float64Array; areaCentroid(): Float64Array; watertight(): boolean }) | undefined;

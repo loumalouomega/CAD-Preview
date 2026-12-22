@@ -54,7 +54,7 @@ pub fn coplanar_facets(indices: &[u32], normals: &[f64], valid: &[u8], cos_tol: 
 
 /// `normalCos` over float32 normals (`hiddenLineRemoval.ts`): NaN for a zero normal.
 #[inline]
-fn normal_cos(normals: &[f32], t0: usize, t1: usize) -> f64 {
+pub fn normal_cos(normals: &[f32], t0: usize, t1: usize) -> f64 {
     let (ax, ay, az) = (normals[t0 * 3] as f64, normals[t0 * 3 + 1] as f64, normals[t0 * 3 + 2] as f64);
     let (bx, by, bz) = (normals[t1 * 3] as f64, normals[t1 * 3 + 1] as f64, normals[t1 * 3 + 2] as f64);
     let la = hypot3(ax, ay, az);

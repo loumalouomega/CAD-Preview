@@ -69,6 +69,21 @@ export class WasmGroups {
 }
 
 /**
+ * `hiddenLineDrawing` result (`hiddenLineRemoval.ts`): flat `x0 y0 x1 y1` runs.
+ */
+export class WasmHiddenLines {
+    private constructor();
+    free(): void;
+    [Symbol.dispose](): void;
+    /**
+     * `[feature edges, interior edges, crease edges, skipped triangles]`.
+     */
+    counts(): Uint32Array;
+    hidden(): Float64Array;
+    visible(): Float64Array;
+}
+
+/**
  * `triangleMassProperties` result (`src/triangleMassProperties.ts`).
  */
 export class WasmMassProps {
@@ -179,6 +194,11 @@ export function coplanarFacets(indices: Uint32Array | number[], normals: Float64
 export function crossedTetFaces(positions: Float32Array | number[], tet_indices: Uint32Array | number[], tet_qualities: Float32Array | number[], has_qualities: boolean, px: number, py: number, pz: number, nx: number, ny: number, nz: number): WasmCrinkleSoup | undefined;
 
 export function growRegion(indices: Uint32Array | number[], normals: Float32Array | number[], seed: number, cos_tol: number, max_triangles: number): WasmRegion;
+
+/**
+ * `hiddenLineDrawing`; `basis` is right, up, forward (nine numbers).
+ */
+export function hiddenLineDrawing(positions: Float32Array | number[], indices: Uint32Array | number[], triangle_face: Uint32Array | number[], has_face: boolean, basis: Float64Array | number[], crease_cos: number, tangent_cos: number, depth_epsilon?: number | null): WasmHiddenLines;
 
 /**
  * `triangleMassProperties` over a `Float32Array` soup; undefined for non-finite coordinates.
