@@ -301,6 +301,13 @@ export interface FramePlanRecord {
   plan: FramePlan;
 }
 
+export interface FrameCutEndAnnotation {
+  end: "start" | "end";
+  type: "mitre" | "butt";
+  /** Bevel angle relative to a square cut (0° = square butt, 45° = 45° mitre). */
+  angleDeg: number;
+}
+
 export interface FrameCutRow {
   opIndex: number;
   edgeId: string;
@@ -309,6 +316,8 @@ export interface FrameCutRow {
   cutLengthMm: number;
   sectionAreaMm2: number;
   volumeMm3: number;
+  endCutCount: number;
+  endCuts: FrameCutEndAnnotation[];
 }
 
 export interface FrameCutList {
@@ -320,13 +329,28 @@ export interface FrameCutList {
 
 const cNum = (n: number): string => String(Number(n.toFixed(4)));
 
-/** Per-member cut list (length, centreline endpoints, area, volume) over every successful frame op plan. */
+function formatEndCuts(cuts: readonly FrameCutEndAnnotation[]): string {
+  if (cuts.length === 0) return "square";
+  return cuts.map((c) => `${c.end}:${c.type} ${cNum(c.angleDeg)}deg`).join("; ");
+}
+
+/** Per-member cut list (length, centreline endpoints, end-cut annotations, area, volume) over every successful frame op plan. */
 export function frameCutList(records: readonly FramePlanRecord[]): FrameCutList {
   const rows: FrameCutRow[] = [];
   for (const rec of records) {
     if (!rec.plan.ok) continue;
     const area = frameProfileSectionArea(rec.profile);
     for (const m of rec.plan.members) {
+      const axis = norm(sub(m.to, m.from));
+      const endCuts: FrameCutEndAnnotation[] = m.endCuts.map((c) => {
+        const dStart = vlen(sub(c.point, m.from));
+        const dEnd = vlen(sub(c.point, m.to));
+        const end: "start" | "end" = dStart <= dEnd ? "start" : "end";
+        const cn = norm(c.normal);
+        const absDot = Math.min(1, Math.abs(dot(axis, cn)));
+        const angleDeg = Number(((Math.acos(absDot) * 180) / Math.PI).toFixed(2));
+        return { end, type: rec.corner, angleDeg };
+      });
       rows.push({
         opIndex: rec.opIndex,
         edgeId: m.edgeId,
@@ -335,12 +359,14 @@ export function frameCutList(records: readonly FramePlanRecord[]): FrameCutList 
         cutLengthMm: m.cutLengthMm,
         sectionAreaMm2: area,
         volumeMm3: m.cutLengthMm * area,
+        endCutCount: endCuts.length,
+        endCuts,
       });
     }
   }
   const totalLengthMm = rows.reduce((s, r) => s + r.cutLengthMm, 0);
   const totalVolumeMm3 = rows.reduce((s, r) => s + r.volumeMm3, 0);
-  const header = ["Op", "Member", "CutLength_mm", "FromX", "FromY", "FromZ", "ToX", "ToY", "ToZ", "SectionArea_mm2", "Volume_mm3"];
+  const header = ["Op", "Member", "CutLength_mm", "FromX", "FromY", "FromZ", "ToX", "ToY", "ToZ", "SectionArea_mm2", "Volume_mm3", "EndCuts"];
   const lines = rows.map((r) =>
     [
       String(r.opIndex),
@@ -349,6 +375,7 @@ export function frameCutList(records: readonly FramePlanRecord[]): FrameCutList 
       cNum(r.from[0]), cNum(r.from[1]), cNum(r.from[2]),
       cNum(r.to[0]), cNum(r.to[1]), cNum(r.to[2]),
       cNum(r.sectionAreaMm2), cNum(r.volumeMm3),
+      formatEndCuts(r.endCuts),
     ].join("\t")
   );
   return {

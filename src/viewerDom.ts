@@ -512,6 +512,14 @@ export function viewerBodyHtml(): string {
           <input id="sketch-dim-variable" type="text" placeholder="variable (auto)" size="8" title="Document variable to create/update for this dimension; empty = next free D1, D2, …" aria-label="Dimension variable name" />
           <button id="sketch-dimension" title="Add a driving dimension over the selected sketch geometry, create/update its document variable and solve (one line = length, arc/circle = radius, two lines = angle)">Dimension</button>
         </div>
+        <div id="sketch-corner-row">
+          <select id="sketch-corner-mode" title="Corner treatment for the two selected adjacent sketch edges" aria-label="Corner fillet or chamfer mode">
+            <option value="fillet">Fillet</option>
+            <option value="chamfer">Chamfer</option>
+          </select>
+          <input id="sketch-corner-size" type="text" inputmode="decimal" placeholder="size mm" size="6" value="2" title="Fillet radius or chamfer distance in model mm" aria-label="Corner fillet radius or chamfer distance" />
+          <button id="sketch-corner-apply" title="Apply a fillet arc or chamfer bevel to the corner between the two selected adjacent sketch edges (Line mode)">Corner</button>
+        </div>
         <div id="sketch-body"></div>
       </div>
       <div id="sheet-panel" class="side-section" hidden>

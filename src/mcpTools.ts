@@ -10736,6 +10736,8 @@ export async function exportDrawingSheetTool(
      * instead of gaining a separate section view.
      */
     viewSections?: Record<string, { origin: [number, number, number]; normal: [number, number, number]; flip?: boolean }>;
+    /** Circular magnified detail callouts cropped from a parent view's projected 2D segments. */
+    detailViews?: Array<{ label: string; view: string; center: [number, number]; radius: number; magnification: number }>;
     /** Title-block date, `YYYY-MM-DD`. Default: today, or none when `deterministic`. */
     date?: string;
     /** Omit the export-day date from the title block (unless `date` is given) so repeat exports are byte-identical across days. */
@@ -10775,6 +10777,7 @@ export async function exportDrawingSheetTool(
   const result = await ctx.pipeline.exportDrawingSheet(ctx.extensionPath, source, {
     views: sheetViews,
     sections: settings.sections,
+    ...(params.detailViews && params.detailViews.length > 0 ? { detailViews: params.detailViews } : {}),
     quality: normalizeTessellationQuality(params.tessellationQuality ?? "fine"),
     format,
     annotations,
@@ -10802,6 +10805,7 @@ export async function exportDrawingSheetTool(
     scale: result.scaleLabel,
     views: result.views,
     sections: result.sections,
+    ...(result.detailViews && result.detailViews.length > 0 ? { detailViews: result.detailViews } : {}),
     triangleCount: result.triangleCount,
     ...(annotations.length > 0 ? { dimensionCount: drawnDimensions } : {}),
     ...(settings.holeCallouts ? { holeMarkCount: result.views.reduce((n, v) => n + (v.holeMarkCount ?? 0), 0) } : {}),
