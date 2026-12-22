@@ -42,6 +42,7 @@ import { hiddenLineDrawing } from "./hiddenLineRemoval";
 import { technicalDrawingSvg, viewBasis, dimensionDrawings, drawingBounds, sheetSvg } from "./svgSilhouette";
 import { technicalDrawingDxf, sheetDxf } from "./dxfSilhouette";
 import { resolveNamedView } from "./viewDirections";
+import { extractDetailView, type DetailCalloutSpec, type DetailSeg2D } from "./drawingDetail";
 import {
   assignDimensionsToViews,
   layoutSheet,
@@ -562,10 +563,17 @@ export interface DrawingSheetView {
   sectionPlane?: SectionPlane;
 }
 
+export interface SheetDetailSpec extends DetailCalloutSpec {
+  /** Parent view name whose projected segments are cropped and magnified. */
+  view: string;
+}
+
 export interface DrawingSheetOptions {
   views: DrawingSheetView[];
   /** Named section views, each cut from the same tessellation as its parent. */
   sections?: SectionSpec[];
+  /** Circular magnified detail callouts cropped from a parent view's projected segments. */
+  detailViews?: SheetDetailSpec[];
   quality?: TessellationQuality;
   format?: "svg" | "dxf";
   annotations?: DimensionSource[];
@@ -615,6 +623,8 @@ export interface DrawingSheetResult {
   }>;
   /** Every section in the sheet, its parent view and its cut-loop count. */
   sections: Array<{ id: string; label: string; parentView: string; loopCount: number; hatchLineCount: number }>;
+  /** Magnified detail views included on the sheet (present only when requested). */
+  detailViews?: Array<{ label: string; parentView: string; magnification: number; segmentCount: number }>;
   triangleCount: number;
   warnings: string[];
 }
@@ -982,6 +992,70 @@ export async function exportDrawingSheet(
     });
   }
 
+  // Circular magnified detail views cropped from a parent view's projected segments.
+  const detailSummaries: Array<{ label: string; parentView: string; magnification: number; segmentCount: number }> = [];
+  const rawDetails = options.detailViews ?? [];
+  const detailLabels = new Set<string>();
+  rawDetails.forEach((spec, i) => {
+    const where = `detailViews[${i}]`;
+    const label = typeof spec.label === "string" ? spec.label.trim() : "";
+    if (!label) {
+      warnings.push(`${where} needs a non-empty label — skipped.`);
+      return;
+    }
+    if (detailLabels.has(label)) {
+      warnings.push(`Detail view "${label}" is repeated — drawn once.`);
+      return;
+    }
+    const parentIndex = typeof spec.view === "string" ? matchParentIndex(spec.view) : -1;
+    if (parentIndex < 0) {
+      warnings.push(`Detail view "${label}" names view "${typeof spec.view === "string" ? spec.view : ""}" — valid: ${options.views.map((v) => v.name).join(", ")}. Skipped.`);
+      return;
+    }
+    const parent = options.views[parentIndex];
+    const parentInput = inputs[parentIndex];
+    const segs: DetailSeg2D[] = [];
+    for (const [a, b] of parentInput.visible) segs.push({ x1: a[0], y1: a[1], x2: b[0], y2: b[1] });
+    for (const [a, b] of parentInput.hidden) segs.push({ x1: a[0], y1: a[1], x2: b[0], y2: b[1], hidden: true });
+    let detail: ReturnType<typeof extractDetailView>;
+    try {
+      detail = extractDetailView(segs, {
+        label,
+        center: spec.center,
+        radius: spec.radius,
+        magnification: spec.magnification,
+      });
+    } catch (err) {
+      warnings.push(`Detail view "${label}" failed: ${err instanceof Error ? err.message : String(err)} — skipped.`);
+      return;
+    }
+    if (detail.clippedCount === 0) {
+      warnings.push(`Detail view "${label}" circle misses view "${parent.name}" — skipped.`);
+      return;
+    }
+    detailLabels.add(label);
+    const vis: Array<[[number, number], [number, number]]> = [];
+    const hid: Array<[[number, number], [number, number]]> = [];
+    for (const s of detail.segments) {
+      const seg: [[number, number], [number, number]] = [[s.x1, s.y1], [s.x2, s.y2]];
+      if (s.hidden) hid.push(seg);
+      else vis.push(seg);
+    }
+    inputs.push({
+      name: `detail-${detail.label}`,
+      labelText: detail.title,
+      direction: parent.direction,
+      visible: vis,
+      hidden: hid,
+    });
+    detailSummaries.push({
+      label: detail.label,
+      parentView: parent.name,
+      magnification: detail.magnification,
+      segmentCount: detail.clippedCount,
+    });
+  });
+
   const layout = layoutSheet(inputs, {
     paper: options.paper,
     projection: options.projection,
@@ -1029,6 +1103,7 @@ export async function exportDrawingSheet(
       ...(v.section ? { sectionLoopCount: v.section.loopCount } : {}),
     })),
     sections,
+    ...(detailSummaries.length > 0 ? { detailViews: detailSummaries } : {}),
     triangleCount,
     warnings,
   };

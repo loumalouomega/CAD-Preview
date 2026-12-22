@@ -3971,6 +3971,19 @@ const sketchPanel = new SketchPanel(document.getElementById("sketch-panel")!, {
   onTrim: (end) => requestSketchTrimExtend("trim", end),
   onExtend: (end) => requestSketchTrimExtend("extend", end),
   onDimension: (value, variable) => requestSketchDimension(value, variable),
+  onCorner: (mode, sizeRaw) => {
+    const edges = selection.list().filter((e) => e.entityType === "line").map((e) => e.entityId);
+    if (edges.length !== 2) { setStatus("Select exactly two adjacent segments (Line mode) of one sketch.", true); return; }
+    const guide = edges.find((e) => guideEntityIds.has(e));
+    if (guide) { setStatus(`${guide} is guide (construction) geometry — guides are excluded from profile fillets.`, true); return; }
+    const size = Number(sizeRaw.replace(",", "."));
+    if (!Number.isFinite(size) || !(size > 0)) { setStatus("Enter positive values.", true); return; }
+    const op: EditOp = mode === "chamfer"
+      ? { op: "filletProfile", edges: [edges[0], edges[1]], chamfer: size }
+      : { op: "filletProfile", edges: [edges[0], edges[1]], radius: size };
+    editsModel.push(op);
+    setStatus("");
+  },
   onDrawChange: (tool, _planeId) => {
     startSketchTool(tool);
     if (sketchUnderlayImage) applySketchUnderlay();

@@ -2028,6 +2028,48 @@ export class MeshingPanel {
     const adaptStrength = this.numberField(mmgForm, "Adapt strength", 6);
     adaptStrength.id = "meshing-remesh-adapt-strength";
     adaptStrength.min = "0.1";
+    const anisoLabel = document.createElement("label");
+    anisoLabel.className = "meshing-check";
+    const anisoEnabled = document.createElement("input");
+    anisoEnabled.type = "checkbox";
+    anisoEnabled.id = "meshing-remesh-aniso";
+    anisoLabel.appendChild(anisoEnabled);
+    anisoLabel.appendChild(document.createTextNode(" Anisotropic metric"));
+    anisoLabel.title = "Apply a uniform 3×3 anisotropic metric tensor along (dir1, dir2, dir1×dir2). Cannot be combined with Adapt to field.";
+    mmgForm.appendChild(anisoLabel);
+    const anisoBox = document.createElement("div");
+    anisoBox.id = "meshing-remesh-aniso-fields";
+    anisoBox.hidden = true;
+    const textRow = (id: string, label: string, def: string): HTMLInputElement => {
+      const row = document.createElement("label");
+      row.className = "meshing-field";
+      const sp = document.createElement("span");
+      sp.textContent = label;
+      const inp = document.createElement("input");
+      inp.id = id;
+      inp.type = "text";
+      inp.value = def;
+      row.append(sp, inp);
+      anisoBox.appendChild(row);
+      return inp;
+    };
+    const anisoDir1 = textRow("meshing-remesh-dir1", "Dir 1 (x,y,z)", "1,0,0");
+    const anisoDir2 = textRow("meshing-remesh-dir2", "Dir 2 (x,y,z)", "0,1,0");
+    const anisoH1 = this.numberField(anisoBox, "Target h1", 5);
+    anisoH1.id = "meshing-remesh-h1";
+    const anisoH2 = this.numberField(anisoBox, "Target h2", 1);
+    anisoH2.id = "meshing-remesh-h2";
+    const anisoH3 = this.numberField(anisoBox, "Target h3", 1);
+    anisoH3.id = "meshing-remesh-h3";
+    anisoEnabled.addEventListener("change", () => { anisoBox.hidden = !anisoEnabled.checked; });
+    mmgForm.appendChild(anisoBox);
+    const parseVec3 = (raw: string, name: string): [number, number, number] => {
+      const parts = raw.split(",").map((s) => Number(s.trim()));
+      if (parts.length !== 3 || !parts.every((n) => Number.isFinite(n))) {
+        throw new Error(`MMG anisotropic ${name} must be three comma-separated numbers.`);
+      }
+      return [parts[0], parts[1], parts[2]];
+    };
     this.remeshRun = document.createElement("button");
     this.remeshRun.id = "meshing-remesh-run";
     this.remeshRun.type = "button";
@@ -2035,9 +2077,19 @@ export class MeshingPanel {
     this.remeshRun.title = "Linear triangles/tetrahedra only; writes a new MED file with named regions. Fields are dropped. No quality-improvement guarantee.";
     this.remeshRun.addEventListener("click", () => {
       try {
+        const anisotropic = anisoEnabled.checked
+          ? {
+              dir1: parseVec3(anisoDir1.value, "dir1"),
+              dir2: parseVec3(anisoDir2.value, "dir2"),
+              h1: Number(anisoH1.value),
+              h2: Number(anisoH2.value),
+              h3: Number(anisoH3.value),
+            }
+          : undefined;
         const options = validateMmgOptions({ hausd: Number(hausd.value), hgrad: Number(hgrad.value),
           ...(hmin.value.trim() ? { hmin: Number(hmin.value) } : {}), ...(hmax.value.trim() ? { hmax: Number(hmax.value) } : {}),
-          ...(this.remeshAdaptField.value !== ADAPT_NONE ? { adaptField: this.remeshAdaptField.value, adaptStrength: Number(adaptStrength.value) } : {}) });
+          ...(this.remeshAdaptField.value !== ADAPT_NONE ? { adaptField: this.remeshAdaptField.value, adaptStrength: Number(adaptStrength.value) } : {}),
+          ...(anisotropic ? { anisotropic } : {}) });
         if (options.adaptField && this.remeshSource.value !== "file") throw new Error("Adapting to a field needs the original FE mesh file as input.");
         this.remeshRun.disabled = true;
         this.renderRemeshStatus("Remeshing… (Cancel in the FE toolbar)");

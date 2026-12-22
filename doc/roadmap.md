@@ -182,22 +182,22 @@ These are outcome groupings, not release numbers. Independent small items can sh
 *Area: Interface, Platform. Effort: S per locale.*
 
 - **Done so far (2026-12-21):** French (`fr`) and German (`de`) VS Code manifest and host l10n catalogues shipped (`package.nls.fr.json`, `package.nls.de.json`, `l10n/bundle.l10n.fr.json`, `l10n/bundle.l10n.de.json`) and are gated by `src/l10n.test.ts` (zero missing keys or placeholder mismatches across `en`, `es`, `fr`, `de`).
-- **What is left:** add `src/webviewStrings.fr.json` and `src/webviewStrings.de.json` (plus wire them into `src/webviewI18n.ts` and `src/webviewStrings.test.ts`) and a `test:webview` locale-switch clipping assertion.
+- **What is left:** add `src/webviewStrings.fr.json` and `src/webviewStrings.de.json` (2,539 keys each, plus wire them into `src/webviewI18n.ts` and `src/webviewStrings.test.ts`) and a `test:webview` locale-switch clipping assertion.
 - **Parity:** interactive VS Code manifest and host notifications/quick-picks are now localised in `es`/`fr`/`de`. MCP server tool messages and schemas stay English by contract.
 
 #### 2.3 Interactive sketch arc, spline and corner-fillet creation {#interactive-sketch-curves}
 
 *Area: Geometry, Interface. Effort: M.*
 
-- **Done so far (2026-12-21):** Extended `src/sketchCreate.ts` (`threePointArc`, `arc`, `spline` validation, creation, and preview), wired **3-Pt Arc**, **Arc (C-S-E)**, and **Spline** into `src/viewerDom.ts`'s `#sketch-draw-tool` select, `src/webview/sketchPanel.ts`, and `src/webview/main.ts` (hints, 3-click arc handling, multi-click spline with Enter-to-commit and Escape-to-cancel), added all 6 new strings to `src/webviewStrings.{en,es}.json`, and verified with `src/sketchCreate.test.ts` (10/10) + `src/webviewStrings.test.ts` (2/2).
-- **What is left:** add interactive **Corner Fillet / Chamfer** (pick two adjacent sketch edges → posts `filletProfile`), `test:webview` click-sequence/cancel assertions, `doc/getting-started.md` update, and regenerated panel screenshots.
+- **Done so far (2026-12-21):** Extended `src/sketchCreate.ts` (`threePointArc`, `arc`, `spline` validation, creation, and preview), wired **3-Pt Arc**, **Arc (C-S-E)**, and **Spline** into `src/viewerDom.ts`'s `#sketch-draw-tool` select, `src/webview/sketchPanel.ts`, and `src/webview/main.ts` (hints, 3-click arc handling, multi-click spline with Enter-to-commit and Escape-to-cancel). Added the **Corner Fillet / Chamfer** row (`#sketch-corner-row` — mode select, size input, apply button posting `filletProfile` for the two selected adjacent edges) in `src/viewerDom.ts`, `src/webview/sketchPanel.ts`, `src/webview/main.ts`, and `media/viewer.css`, with all strings synced in `src/webviewStrings.{en,es}.json` and verified by `src/sketchCreate.test.ts` + `src/webviewStrings.test.ts`.
+- **What is left:** `test:webview` click-sequence/cancel assertions, `doc/getting-started.md` update, and regenerated panel screenshots.
 
 #### 2.4 Drawing-sheet section views and detail callouts {#drawing-sheet-section-views}
 
 *Area: Drawings, Parity. Effort: M.*
 
-- **Done so far (2026-12-21):** Section views (`SectionCutInput` / `src/drawingSection.ts`) already ship, and circular detail-callout clipping & magnification (`src/drawingDetail.ts`: `clipSegmentToCircle`, `formatDetailTitle`, `extractDetailView`) shipped with analytic unit tests in `src/drawingDetail.test.ts`.
-- **What is left:** wire optional `detailViews` into `export_drawing_sheet`, the Export Drawing Sheet form, and `mcp:smoke` SVG/DXF assertions.
+- **Done so far (2026-12-21):** Section views (`SectionCutInput` / `src/drawingSection.ts`) already ship, and circular detail-callout clipping & magnification (`src/drawingDetail.ts`: `clipSegmentToCircle`, `formatDetailTitle`, `extractDetailView`) are now wired end-to-end into `exportDrawingSheet` (`src/svgSilhouetteHost.ts`), `exportDrawingSheetTool` (`src/mcpTools.ts`), and `export_drawing_sheet` (`src/mcpServer.ts`), with unit tests in `src/drawingDetail.test.ts` and `src/mcpTools.test.ts`.
+- **What is left:** add optional detail-callout controls to the interactive Export Drawing Sheet form and `mcp:smoke` SVG/DXF assertions.
 
 #### 2.5 Visual 3D model diff overlay {#visual-3d-model-diff}
 
@@ -258,8 +258,8 @@ Probes are grouped by area. Each group has its own order table. The order is the
 *Area: Geometry.*
 
 - **Probe result — PASS (2026-12-21, `scripts/probe/examples/frame-multiway.ts`):** Coping hollow 40×40×4 mm RHS tubes (`sectionArea = 576 mm²`) against the continuous through-member's outer solid with `BRepAlgoAPI_Cut_3` produced valid closed solids (`BRepCheck_Analyzer.IsValid_2() === true`) with exact analytic volumes on all three topologies: T-joint **74,880 mm³** (exact, 767 ms; through-member 230,400 mm³), 3D orthogonal corner **74,880 mm³** (exact, 547 ms), and 4-way truss node **74,880 mm³** (exact, 567 ms).
-- **Done so far (2026-12-21):** Lifted the degree-2 restriction in `planFrameMembers` (`src/frameMembers.ts`) for `corner: "butt"` (collinear through-pair first, else longest member; branches terminate at through-member outer side planes), while keeping `corner: "mitre"` refusing degree ≥ 3. Confirmed `resolveFrameMembersPlan` / `frameMembersShape` (`src/occtOperations.ts`) delegate directly to `planFrameMembers` with no extra degree-3 refusal. Covered by unit tests in `src/frameMembers.test.ts` (T-joint, 4-way cross, 3D orthogonal corner).
-- **What is left:** extend `frame_cut_list` and `generate_bom` with end-cut annotations and add `mcp:smoke` coverage.
+- **Done so far (2026-12-21):** Lifted the degree-2 restriction in `planFrameMembers` (`src/frameMembers.ts`) for `corner: "butt"` (collinear through-pair first, else longest member; branches terminate at through-member outer side planes), while keeping `corner: "mitre"` refusing degree ≥ 3. Extended `frameCutList` (`src/frameMembers.ts`) and `frame_cut_list` / `generate_bom` (`src/mcpServer.ts`) with per-member `endCutCount`, `endCuts` (`end`, `type`, `angleDeg`), and an `EndCuts` TSV column. Covered by unit tests in `src/frameMembers.test.ts`.
+- **What is left:** add `mcp:smoke` coverage.
 - **Out of scope:** weld-prep bevels, gusset-plate authoring, or finite-element joint stiffness modelling.
 
 #### 4. Meshing probes {#meshing-probes}
@@ -267,7 +267,7 @@ Probes are grouped by area. Each group has its own order table. The order is the
 | ID | Item | Status | Verdict |
 | --- | --- | --- | --- |
 | 4.1 | [Anisotropic metric remeshing with MMG](#mmg-anisotropic-remeshing) | Probed 2026-12-21 (`scripts/probe/examples/mmg-anisotropic.ts`) | **PARTIAL / PASS** — `mmgs` 2.96× PASS; `mmg3d` 1.83× |
-| 4.2 | [Mesh quality-driven local repair loop](#mesh-quality-repair-loop) | Probed 2026-12-21 (`scripts/probe/examples/quality-repair-loop.ts`) | **FAIL** — growth +98–151%, `boeing_part` minSICN dropped 0.27× |
+| 4.2 | [Mesh quality-driven local repair loop](#mesh-quality-repair-loop) | Probed 2026-12-21 (`scripts/probe/examples/quality-repair-loop.ts`) | **FAIL** — moved to [Rejected scope](#rejected-scope) |
 
 ##### 4.1 Anisotropic metric remeshing with MMG {#mmg-anisotropic-remeshing}
 
@@ -276,8 +276,8 @@ Probes are grouped by area. Each group has its own order table. The order is the
 - **Probe result — PARTIAL / PASS (2026-12-21, `scripts/probe/examples/mmg-anisotropic.ts`):** `@loumalouomega/mmg-wasm` 0.1.0 binds `setTensorSol` / `setTensorSols` with `MMG5_Tensor` on both `mmg3d` and `mmgs`. Both run with `rc: 0` and preserve Part integer references (`{1, 2}` on `mmg3d`, `{10, 20}` on `mmgs`) within `IPARAM_mem = 128` MiB:
   - **`mmgs` (5:1 curved cylinder):** isotropic 28,194 tris (863 ms, 233 MB RSS) → anisotropic **9,514 tris** (6,003 ms, 302 MB RSS), **2.96× reduction** (PASS ≥ 2× gate).
   - **`mmg3d` (5:1 stretched box):** isotropic 7,345 tets (468 ms, 115 MB RSS) → anisotropic **4,019 tets** (751 ms, 208 MB RSS), **1.83× reduction** (slightly under the 2× gate due to boundary gradation).
-- **Done so far (2026-12-21):** Shipped `MmgOptions.anisotropic` + `buildAnisotropicTensor` (`src/mmgOptions.ts`), `MMG5_Tensor`/`setTensorSols` wiring in `remeshMmg` (`src/mmgService.ts`), `remesh_mesh` MCP schema (`src/mcpServer.ts`), and unit tests (`src/mmgOptions.test.ts`).
-- **What is left:** add FE Mesh panel MMG anisotropic controls and `mcp:smoke` coverage.
+- **Done so far (2026-12-21):** Shipped `MmgOptions.anisotropic` + `buildAnisotropicTensor` (`src/mmgOptions.ts`), `MMG5_Tensor`/`setTensorSols` wiring in `remeshMmg` (`src/mmgService.ts`), `remesh_mesh` MCP schema (`src/mcpServer.ts`), FE Mesh panel **Anisotropic metric** controls (`src/webview/meshingPanel.ts`), and unit tests (`src/mmgOptions.test.ts`).
+- **What is left:** add `mcp:smoke` coverage.
 - **Out of scope:** solver-specific anisotropic error estimators beyond standard field Hessian recovery.
 
 ##### 4.2 Mesh quality-driven local repair loop {#mesh-quality-repair-loop}
@@ -295,7 +295,7 @@ Probes are grouped by area. Each group has its own order table. The order is the
 | --- | --- | --- | --- |
 | 5.1 | [Part rename and delete events for embedders](#part-rename-and-delete-events) | KKSS's check | This repo's half shipped; the carry-over check is KKSS's |
 | 5.2 | [One design layer shared with VSCode-MDPA-Preview and KKSS](#shared-design-layer) | Sibling PRs + icon polish | Token + 11-recipe generator landed here; adoption is cross-repo |
-| 5.3 | [Progressive tessellation for large assemblies](#progressive-large-assembly-loading) | Draft-first vs per-solid IPC probe | Must prove ≥ 2× faster time-to-first-frame without entity-ID drift or RSS spike |
+| 5.3 | [Progressive tessellation for large assemblies](#progressive-large-assembly-loading) | Probed 2026-12-21 (`scripts/probe/examples/progressive-tess.ts`) | **FAIL** — moved to [Rejected scope](#rejected-scope) |
 
 ##### 5.1 Part rename and delete events for embedders {#part-rename-and-delete-events}
 
@@ -524,3 +524,7 @@ Filing upstream Gmsh issues for rows 1–4 is the maintainer's call. **When a ne
 - **Hex-dominant (gmsh type 140) Kratos MDPA export.** *Routes around it:* swept hexahedral meshes shipped as `Part.meshSwept` for sweepable solids, and row 2 of the [gmsh-wasm checklist](#gmsh-wasm-upstream), triaged natively 2026-12-15 (throws there too). The entry as probed: Probed live (gmsh-wasm 0.3.0, 2026-10-17, `block.stp`, `Algorithm3D` 9 + `Recombine3DAll`, size 1): the mesh holds tet4 (26.22 volume), hex8 (33.31, all consistently oriented) and 4-node type-140 cells. The 140 cells' faces all mate with tet/140 faces and each hex quad is covered by exactly two of their triangles, so they look like tetrahedra — but no reading of them closes the volume to the model's 60: as tets with signed volume they sum to +1.20 (60.73 total), by absolute value 3.85 (63.4 total), and their orientations are mixed (2.52 positive, 1.33 negative). A conformal export (140 as tets, hexes cut into 12 tets about a centroid, quads split along the neighbours' diagonal) was built and measured at volume 63.48 with 384 faces shared by three or more cells, so it was reverted. `getElementProperties(140)` still throws, so the node layout cannot be confirmed. The explicit refusal in `collectCells` stays. **Revive only** with documented type-140 geometry (a newer Gmsh, or the element's node layout from upstream) that closes the volume. Re-checked 2026-10-19 on gmsh-wasm 0.4.0 (same Gmsh commit) and 2026-12-15 natively: `getElementProperties(140)` still throws.
 
 - **Area-only small-detail edge suppression** — rejected as the criterion (the straight-only, extent-guarded narrowing shipped as View ▸ **Hide detail edges**; see `CHANGELOG.md` and `AGENTS.md`). Probed 2026-12-14 (`occt-detail-edges.ts`): hiding every edge whose smaller adjacent face is under a τ·diag² threshold also hides drilled-hole rims (4pinplug 13, as1_pe 84, gear 32 circular edges at τ=1e-2) and edges of large-extent faces (bull.stp 53, gear 72), on every fixture where it removes anything. **Revive only** with a criterion that provably excludes both classes on spline-bodied models too, with fixture evidence at the gate's thresholds.
+
+- **One-pass Ball-field mesh quality-driven local repair loop** — rejected after probe (`scripts/probe/examples/quality-repair-loop.ts`, 2026-12-21): refining around the 10 worst `minSICN` element centroids (`Radius = 1.25 * baseSize`, `VIn = 0.35 * baseSize`) inflated elements by +150.8% on `bull.stp` (1,368 → 3,431) and +98.4% on `boeing_part.stp` (4,419 → 8,767) while making `boeing_part.stp` worst-element `minSICN` *worse* (0.039363 → 0.010433, 0.27×). **Revive only** with an alternative strategy that holds element growth under 30% and raises worst-element `minSICN` on `boeing_part.stp`.
+
+- **Two-pass progressive tessellation for large assemblies (`draft` → `standard`)** — rejected after probe (`scripts/probe/examples/progressive-tess.ts`, 2026-12-21): OCCT's `STEPControl_Reader` is whole-file and dominates open latency (90.5% on `boeing_part.stp`, 67.3% on 40-solid `rear.stp`), yielding only 0.95× / 1.09× TTFF speedup while raising worker RSS by +50.1% / +44.4%. **Revive only** if a streaming STEP parser replaces `STEPControl_Reader`.

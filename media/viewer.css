@@ -2024,12 +2024,14 @@ body:not(:has(#side.visible)) #status {
   padding: 4px 8px 0;
 }
 #sketch-dim-row[hidden],
+#sketch-corner-row[hidden],
 #sketch-draw-row[hidden],
 #sketch-underlay-row[hidden],
 #sketch-underlay-status[hidden] {
   display: none;
 }
 #sketch-draw-row select,
+#sketch-corner-row select,
 #sketch-underlay-row input[type="text"] {
   font: inherit;
   font-size: var(--ui-fs-sm);
@@ -2050,14 +2052,16 @@ body:not(:has(#side.visible)) #status {
   font-size: var(--ui-fs-sm);
   color: var(--vscode-descriptionForeground, #999);
 }
-#sketch-dim-row {
+#sketch-dim-row,
+#sketch-corner-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px;
   padding: 4px 8px 0;
 }
-#sketch-dim-row input {
+#sketch-dim-row input,
+#sketch-corner-row input {
   font: inherit;
   font-size: var(--ui-fs-sm);
   min-width: 0;
@@ -2067,12 +2071,14 @@ body:not(:has(#side.visible)) #status {
   border-radius: var(--ui-r-xs);
   padding: 1px 3px;
 }
-#sketch-dim-row input:focus {
+#sketch-dim-row input:focus,
+#sketch-corner-row input:focus {
   outline: none;
   border-color: var(--vscode-focusBorder, #007fd4);
 }
 #sketch-dim-value { flex: 1 1 72px; }
 #sketch-dim-variable { flex: 1 1 64px; }
+#sketch-corner-size { flex: 1 1 56px; }
 
 .part-item { user-select: none; }
 

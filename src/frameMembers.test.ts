@@ -61,7 +61,11 @@ describe("frame profiles", () => {
     expect(cut.totalLengthMm).toBe(320);
     expect(cut.totalVolumeMm3).toBeCloseTo(320 * 144, 9);
     expect(cut.tsv.split("\n")[0]).toContain("CutLength_mm");
+    expect(cut.tsv.split("\n")[0]).toContain("EndCuts");
     expect(cut.tsv.split("\n")[1]).toMatch(/^2\tedge-0\t100\t/);
+    expect(cut.tsv.split("\n")[1]).toContain("mitre 45deg");
+    expect(cut.rows[0].endCutCount).toBe(2);
+    expect(cut.rows[0].endCuts.map((c) => c.angleDeg)).toEqual([45, 45]);
     expect(cut.rows[0].volumeMm3).toBeCloseTo(14400, 9);
     const dxf = frameCentrelineDxf(records);
     expect(dxf).toContain("CENTERLINE");
@@ -191,6 +195,11 @@ describe("planFrameMembers", () => {
       expect(byId.get("thru-b")?.endCuts).toHaveLength(0);
       expect(byId.get("branch")?.endCuts).toHaveLength(1);
       expect(byId.get("branch")?.cutLengthMm).toBeCloseTo(40, 6);
+      const cut = frameCutList([{ opIndex: 0, edgeIds: ["thru-a", "thru-b", "branch"], profile: tube, angleDeg: 0, corner: "butt", plan: rTee }]);
+      expect(cut.rows.find((r) => r.edgeId === "thru-a")?.endCutCount).toBe(0);
+      expect(cut.rows.find((r) => r.edgeId === "branch")?.endCuts).toEqual([{ end: "start", type: "butt", angleDeg: 0 }]);
+      expect(cut.tsv).toContain("square");
+      expect(cut.tsv).toContain("start:butt 0deg");
     }
 
     // 4-way cross node

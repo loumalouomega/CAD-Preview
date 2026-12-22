@@ -719,7 +719,7 @@ server.registerTool(
   "frame_cut_list",
   {
     description:
-      "Resolve one `frameMembers` op's skeleton edges against the exact pre-op shape and return the per-member manufacture cut list (edgeId, final centreline from/to, cutLengthMm, sectionAreaMm2, volumeMm3) with totals, a ready-to-paste TSV `table`, and the exact analytic profile `sectionTable` (area, centroid, principal Imin/Imax, principal angle). `opIndex` selects a frameMembers op by 0-based sidecar index (default: last one). Optional `outputPath` writes a 3-D DXF of the member centrelines on a CENTERLINE layer (refuses an existing file and never writes the CAD source). Read-only; B-rep sources only.",
+      "Resolve one `frameMembers` op's skeleton edges against the exact pre-op shape and return the per-member manufacture cut list (edgeId, final centreline from/to, cutLengthMm, sectionAreaMm2, volumeMm3, endCutCount, endCuts with end/type/angleDeg) with totals, a ready-to-paste TSV `table` (including an EndCuts column), and the exact analytic profile `sectionTable` (area, centroid, principal Imin/Imax, principal angle). `opIndex` selects a frameMembers op by 0-based sidecar index (default: last one). Optional `outputPath` writes a 3-D DXF of the member centrelines on a CENTERLINE layer (refuses an existing file and never writes the CAD source). Read-only; B-rep sources only.",
     inputSchema: {
       path: modelPath,
       opIndex: z.number().int().optional().describe("0-based index into the FULL edit history; must name a frameMembers op (default: the last one)"),
@@ -2134,6 +2134,18 @@ server.registerTool(
       layers: z.array(z.string()).optional().describe("Layer names/ids to restrict every view to (one group per layer in each view). Absent = every layer. B-rep sources only."),
       sections: z.array(sheetSectionSchema).optional(),
       viewSections: z.record(z.string(), sheetViewSectionSchema).optional(),
+      detailViews: z
+        .array(
+          z.object({
+            label: z.string().min(1).describe('Short detail label (e.g. "B")'),
+            view: z.string().min(1).describe('Parent view name whose projected 2D segments are cropped (e.g. "front")'),
+            center: z.tuple([z.number(), z.number()]).describe("Crop circle center [cx, cy] in parent-view 2D coordinates"),
+            radius: z.number().positive().describe("Crop circle radius (> 0) in parent-view 2D coordinates"),
+            magnification: z.number().positive().describe("Detail magnification factor (> 0, e.g. 2 for 2:1)"),
+          })
+        )
+        .optional()
+        .describe("Optional circular magnified detail callouts cropped from a parent view's projected segments."),
       date: z.string().optional().describe("Title-block date (YYYY-MM-DD). Default: today's date, or none when `deterministic`."),
       deterministic: z
         .boolean()
@@ -2161,6 +2173,7 @@ server.registerTool(
       layers?: string[];
       sections?: Array<{ id: string; label?: string; view: string; origin: [number, number, number]; normal: [number, number, number]; flip?: boolean }>;
       viewSections?: Record<string, { origin: [number, number, number]; normal: [number, number, number]; flip?: boolean }>;
+      detailViews?: Array<{ label: string; view: string; center: [number, number]; radius: number; magnification: number }>;
       date?: string;
       deterministic?: boolean;
     }) => exportDrawingSheetTool(ctx, args)

@@ -27,6 +27,8 @@ export interface SketchPanelCallbacks {
   onExtend: (end: "start" | "end") => void;
   /** Dimension tool: value/expression plus optional variable name from the panel fields. */
   onDimension: (value: string, variable: string) => void;
+  /** Corner fillet/chamfer button: mode and raw size string from the panel fields. */
+  onCorner?: (mode: "fillet" | "chamfer", sizeRaw: string) => void;
   /** Click-to-place/drag tool or plane selection changed. */
   onDrawChange?: (tool: SketchDrawTool, planeId: string) => void;
   /** Reference-image underlay actions. */
@@ -63,6 +65,9 @@ export class SketchPanel {
   private readonly underlayOpacity: HTMLInputElement | null;
   private readonly underlayStatus: HTMLElement | null;
   private readonly dimRow: HTMLElement | null;
+  private readonly cornerMode: HTMLSelectElement | null;
+  private readonly cornerSize: HTMLInputElement | null;
+  private readonly cornerButton: HTMLButtonElement | null;
   private busy = false;
   private hasConstraints = false;
   private hasCurves = false;
@@ -90,6 +95,9 @@ export class SketchPanel {
     this.underlayOpacity = panel.querySelector("#sketch-underlay-opacity");
     this.underlayStatus = panel.querySelector("#sketch-underlay-status");
     this.dimRow = panel.querySelector("#sketch-dim-row");
+    this.cornerMode = panel.querySelector("#sketch-corner-mode");
+    this.cornerSize = panel.querySelector("#sketch-corner-size");
+    this.cornerButton = panel.querySelector("#sketch-corner-apply");
     this.solveButton?.addEventListener("click", () => cb.onSolve());
     this.drawToolSelect?.addEventListener("change", () => cb.onDrawChange?.(this.drawTool(), this.planeId()));
     this.planeSelect?.addEventListener("change", () => cb.onDrawChange?.(this.drawTool(), this.planeId()));
@@ -112,6 +120,14 @@ export class SketchPanel {
         e.stopPropagation();
       });
     }
+    this.cornerButton?.addEventListener("click", () => {
+      const mode: "fillet" | "chamfer" = this.cornerMode?.value === "chamfer" ? "chamfer" : "fillet";
+      cb.onCorner?.(mode, this.cornerSize?.value.trim() ?? "");
+    });
+    this.cornerSize?.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") this.cornerButton?.click();
+      e.stopPropagation();
+    });
     this.syncButtons();
   }
 
@@ -121,6 +137,9 @@ export class SketchPanel {
     if (this.extendButton) this.extendButton.disabled = this.busy || !this.hasCurves;
     if (this.dimensionButton) this.dimensionButton.disabled = this.busy || !this.hasCurves;
     if (this.endSelect) this.endSelect.disabled = this.busy || !this.hasCurves;
+    if (this.cornerMode) this.cornerMode.disabled = this.busy || !this.hasCurves;
+    if (this.cornerSize) this.cornerSize.disabled = this.busy || !this.hasCurves;
+    if (this.cornerButton) this.cornerButton.disabled = this.busy || !this.hasCurves;
     if (this.underlayClear) this.underlayClear.disabled = this.busy || !this.underlayLoaded;
   }
 

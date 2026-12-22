@@ -8011,6 +8011,18 @@ describe("export_drawing_sheet", () => {
     expect(call.sections).toEqual([]);
     expect(r.warnings.join(" ")).toMatch(/Section "A-A" names view "top"/);
   });
+
+  it("forwards detailViews to the pipeline", async () => {
+    const c = ctx();
+    await exportDrawingSheetTool(c, {
+      path: stpModel,
+      outputPath: path.join(dir, "detail.svg"),
+      views: ["front"],
+      detailViews: [{ label: "B", view: "front", center: [5, 5], radius: 10, magnification: 2 }],
+    });
+    const call = (c.pipeline.exportDrawingSheet as ReturnType<typeof vi.fn>).mock.calls[0][2];
+    expect(call.detailViews).toEqual([{ label: "B", view: "front", center: [5, 5], radius: 10, magnification: 2 }]);
+  });
 });
 
 describe("OpenSCAD Customizer tools", () => {
