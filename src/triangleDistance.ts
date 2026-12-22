@@ -200,13 +200,15 @@ export function nearestOnGrid(grid: TriangleGrid, p: Vec3): NearestHit | null {
       }
       if (bound === Infinity || Math.sqrt(bestD2) <= bound) break;
     }
-    for (let i = ci[0] - r; i <= ci[0] + r; i++) {
-      if (i < 0 || i >= dims[0]) continue;
-      for (let j = ci[1] - r; j <= ci[1] + r; j++) {
-        if (j < 0 || j >= dims[1]) continue;
-        for (let k = ci[2] - r; k <= ci[2] + r; k++) {
+    // Only the shell cells at Chebyshev radius r, in ascending (i, j, k): a row on
+    // an i or j face of the box is walked whole, any other row holds just its two
+    // end cells (`step` jumps from one to the other).
+    for (let i = Math.max(0, ci[0] - r), iEnd = Math.min(dims[0] - 1, ci[0] + r); i <= iEnd; i++) {
+      const onI = Math.abs(i - ci[0]) === r;
+      for (let j = Math.max(0, ci[1] - r), jEnd = Math.min(dims[1] - 1, ci[1] + r); j <= jEnd; j++) {
+        const step = onI || Math.abs(j - ci[1]) === r ? 1 : 2 * r;
+        for (let k = ci[2] - r; k <= ci[2] + r; k += step) {
           if (k < 0 || k >= dims[2]) continue;
-          if (Math.max(Math.abs(i - ci[0]), Math.abs(j - ci[1]), Math.abs(k - ci[2])) !== r) continue;
           const c = (i * dims[1] + j) * dims[2] + k;
           for (let s = cellStart[c]; s < cellStart[c + 1]; s++) {
             const t = cellTris[s];

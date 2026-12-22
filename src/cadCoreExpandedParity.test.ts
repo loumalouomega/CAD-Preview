@@ -576,6 +576,21 @@ describe.skipIf(!mod)("cad-core parity: triangleRay grid and castRay", { timeout
     }
   });
 
+  it("builds, without trapping, a grid whose y axis is entirely NaN", () => {
+    const n = 40;
+    const positions = new Float32Array(n * 9).map((_, i) => (i % 3 === 1 ? NaN : (i * 7) % 11));
+    const indices = Uint32Array.from({ length: n * 3 }, (_, i) => i);
+    const ts = buildTriangleGridTs(positions, indices);
+    const handle = new mod!.WasmRayGrid!(positions, indices);
+    try {
+      expect([...handle.dims()]).toEqual(ts.dims);
+      const got = handle.castRay(5, 0, -10, 0, 0, 1);
+      expect(Number.isNaN(got) ? null : got).toEqual(castRayTs(ts, [5, 0, -10], [0, 0, 1]));
+    } finally {
+      handle.free();
+    }
+  });
+
   it("matches on fuzzed meshes/rays, including axis-aligned and miss cases, and public TS grids", () => {
     const r = rng(45);
     for (let n = 0; n < 40; n++) {

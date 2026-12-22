@@ -68,6 +68,12 @@ export interface CadCoreModule {
  * else down the TypeScript path.
  */
 export function allBelow(ids: ArrayLike<number>, bound: number, length = ids.length): boolean {
+  if (ids instanceof Uint32Array && length <= ids.length) {
+    // Always non-negative integers: only the maximum matters.
+    let max = -1;
+    for (let i = 0; i < length; i++) if (ids[i] > max) max = ids[i];
+    return max < bound;
+  }
   for (let i = 0; i < length; i++) {
     const v = ids[i];
     if (!(Number.isInteger(v) && v >= 0 && v < bound)) return false;

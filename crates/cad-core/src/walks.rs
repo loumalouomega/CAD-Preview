@@ -8,7 +8,7 @@
 //! caller or recomputed here with the TS operation order; wasm has no implicit
 //! FMA, so every dot product matches bit for bit.
 
-use crate::edges::EdgeTable;
+use crate::edges::{EdgeIds, EdgeTable};
 use crate::fxhash::FxMixHashMap;
 use crate::jsmath::{hypot3, round};
 
@@ -171,8 +171,7 @@ pub fn silhouette_edges(positions: &[f32], indices: &[u32], dir: [f64; 3]) -> Ve
         front[t] = (nx * dir[0] + ny * dir[1] + nz * dir[2] > 0.0) as u8;
     }
     // buildEdgeAdjacency skips a degenerate side (a === b) before keying, so the table must too.
-    let mut ids: FxMixHashMap<u64, u32> = FxMixHashMap::default();
-    ids.reserve(n * 3 / 2 + 16);
+    let mut ids = EdgeIds::new(EdgeIds::max_vertex(indices, 0..n), n * 3);
     let mut ends: Vec<(u32, u32)> = Vec::new();
     let mut first: Vec<u32> = Vec::new();
     let mut count: Vec<u32> = Vec::new();
@@ -184,7 +183,7 @@ pub fn silhouette_edges(positions: &[f32], indices: &[u32], dir: [f64; 3]) -> Ve
                 continue;
             }
             let next = ends.len() as u32;
-            let e = *ids.entry(crate::edges::key(a, b)) .or_insert(next);
+            let e = ids.id(a, b);
             if e == next {
                 ends.push((a, b));
                 first.push(t as u32);

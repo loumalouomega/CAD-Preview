@@ -1,12 +1,113 @@
 //! Edge adjacency over a welded triangle mesh: `connectedComponents`
 //! (`src/meshComponents.ts`) and the edge census of `analyzeMeshTopology`
-//! (`src/meshTopology.ts`). Edges are keyed by the sorted vertex pair packed
-//! into a u64; the TS's `edgeKey` is injective on the same pair, so the edge
+//! (`src/meshTopology.ts`). Edges are interned by sorted vertex pair
+//! (`EdgeIds`); the TS's `edgeKey` is injective on the same pair, so the edge
 //! sets agree. Per-edge triangle lists are built in triangle order, so the
 //! depth-first walk visits neighbours in exactly the TS order and every
 //! component lists its triangles in the same order.
 
-use crate::fxhash::FxHashMap;
+use crate::fxhash::FxMixHashMap;
+
+const NONE: u32 = u32::MAX;
+/// `head` marker of a vertex whose edges live in the hash map.
+const HASHED: u32 = u32::MAX - 1;
+/// Longest chain before a vertex moves to the hash map (an ordinary vertex has ~3).
+const MAX_CHAIN: u32 = 32;
+
+#[derive(Clone, Copy)]
+struct EdgeNode {
+    hi: u32,
+    /// Next edge with the same lower vertex.
+    next: u32,
+}
+
+/// Interns undirected vertex pairs as edge ids in first-seen order, exactly the
+/// numbering a `Map<edgeKey, id>` gives.
+///
+/// Edges are chained per lower vertex, so a lookup is one array read plus a walk
+/// of ~3 nodes on an ordinary mesh, with no hashing. Two inputs would break that
+/// and use a hash map instead: a vertex of very high valence (a fan or a pole
+/// makes the walks quadratic) moves there once its chain is `MAX_CHAIN` long,
+/// and vertex ids far beyond the triangle count (which would size `head` by a
+/// stray id) go there from the start.
+pub struct EdgeIds {
+    nodes: Vec<EdgeNode>,
+    head: Vec<u32>,
+    map: FxMixHashMap<u64, u32>,
+}
+
+impl EdgeIds {
+    /// `max_vertex` is the largest id that will be passed; `sides` the number of lookups to expect.
+    pub fn new(max_vertex: u32, sides: usize) -> EdgeIds {
+        let nodes = Vec::with_capacity(sides / 2 + 16);
+        let mut map: FxMixHashMap<u64, u32> = FxMixHashMap::default();
+        let mut head = Vec::new();
+        if max_vertex as u64 > sides as u64 * 4 + 1024 {
+            map.reserve(sides / 2 + 16);
+        } else {
+            head = vec![NONE; max_vertex as usize + 1];
+        }
+        EdgeIds { nodes, head, map }
+    }
+
+    /// The largest vertex id of the listed triangles (0 for none).
+    pub fn max_vertex(indices: &[u32], tris: impl Iterator<Item = usize>) -> u32 {
+        let mut m = 0;
+        for t in tris {
+            m = m.max(indices[t * 3]).max(indices[t * 3 + 1]).max(indices[t * 3 + 2]);
+        }
+        m
+    }
+
+    #[inline]
+    pub fn id(&mut self, a: u32, b: u32) -> u32 {
+        let (lo, hi) = if a < b { (a, b) } else { (b, a) };
+        let first = self.head.get(lo as usize).copied().unwrap_or(HASHED);
+        if first == HASHED {
+            return self.id_hashed(lo, hi);
+        }
+        let mut e = first;
+        let mut steps = 0u32;
+        while e != NONE {
+            let node = self.nodes[e as usize];
+            if node.hi == hi {
+                return e;
+            }
+            e = node.next;
+            steps += 1;
+        }
+        if steps >= MAX_CHAIN {
+            self.move_to_hash(lo);
+            return self.id_hashed(lo, hi);
+        }
+        let new = self.nodes.len() as u32;
+        self.nodes.push(EdgeNode { hi, next: first });
+        self.head[lo as usize] = new;
+        new
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn move_to_hash(&mut self, lo: u32) {
+        let mut e = self.head[lo as usize];
+        while e != NONE {
+            let node = self.nodes[e as usize];
+            self.map.insert(key(lo, node.hi), e);
+            e = node.next;
+        }
+        self.head[lo as usize] = HASHED;
+    }
+
+    #[inline(never)]
+    fn id_hashed(&mut self, lo: u32, hi: u32) -> u32 {
+        let new = self.nodes.len() as u32;
+        let e = *self.map.entry(key(lo, hi)).or_insert(new);
+        if e == new {
+            self.nodes.push(EdgeNode { hi, next: NONE });
+        }
+        e
+    }
+}
 
 #[inline]
 pub fn key(a: u32, b: u32) -> u64 {
@@ -35,18 +136,14 @@ pub struct EdgeTable {
     pub start: Vec<u32>,
     /// Triangle ids (not slots), in insertion order per edge.
     pub tris: Vec<u32>,
-    /// First-seen endpoints per edge (a, b), in the orientation of the first side.
-    pub ends: Vec<(u32, u32)>,
 }
 
 impl EdgeTable {
     pub fn build(indices: &[u32], tri_ids: Vec<u32>) -> EdgeTable {
         let n = tri_ids.len();
         let mut side_edge: Vec<u32> = Vec::with_capacity(n * 3);
-        let mut ids: FxHashMap<u64, u32> = FxHashMap::default();
-        ids.reserve(n * 3 / 2 + 16);
+        let mut ids = EdgeIds::new(EdgeIds::max_vertex(indices, tri_ids.iter().map(|&t| t as usize)), n * 3);
         let mut count: Vec<u32> = Vec::with_capacity(n * 3 / 2 + 16);
-        let mut ends: Vec<(u32, u32)> = Vec::with_capacity(n * 3 / 2 + 16);
         for &t in &tri_ids {
             let t = t as usize;
             let i0 = indices[t * 3];
@@ -54,10 +151,9 @@ impl EdgeTable {
             let i2 = indices[t * 3 + 2];
             for (a, b) in [(i0, i1), (i1, i2), (i2, i0)] {
                 let next = count.len() as u32;
-                let e = *ids.entry(key(a, b)).or_insert(next);
+                let e = ids.id(a, b);
                 if e == next {
                     count.push(0);
-                    ends.push((a, b));
                 }
                 count[e as usize] += 1;
                 side_edge.push(e);
@@ -79,7 +175,7 @@ impl EdgeTable {
             tris[*f as usize] = tri_ids[s / 3];
             *f += 1;
         }
-        EdgeTable { tri_ids, side_edge, start, tris, ends }
+        EdgeTable { tri_ids, side_edge, start, tris }
     }
 
     /// The table over every triangle of `indices`.
@@ -122,57 +218,38 @@ pub fn components(indices: &[u32]) -> Components {
     Components { order, offsets }
 }
 
-/// `[free, manifold, nonManifold]` edge counts over the listed triangles.
-pub fn edge_census(indices: &[u32], triangles: &[u32]) -> [u32; 3] {
-    let mut counts: FxHashMap<u64, u32> = FxHashMap::default();
-    counts.reserve(triangles.len() * 3 / 2 + 16);
-    for &t in triangles {
-        let t = t as usize;
-        let i0 = indices[t * 3];
-        let i1 = indices[t * 3 + 1];
-        let i2 = indices[t * 3 + 2];
-        for k in [key(i0, i1), key(i1, i2), key(i2, i0)] {
-            *counts.entry(k).or_insert(0) += 1;
+/// `[free, manifold, nonManifold]` edge counts over the triangles `tris` yields.
+fn census(indices: &[u32], tris: impl Iterator<Item = usize> + Clone, n: usize) -> [u32; 3] {
+    let mut ids = EdgeIds::new(EdgeIds::max_vertex(indices, tris.clone()), n * 3);
+    let mut counts: Vec<u32> = Vec::with_capacity(n * 3 / 2 + 16);
+    for t in tris {
+        let (i0, i1, i2) = (indices[t * 3], indices[t * 3 + 1], indices[t * 3 + 2]);
+        for (a, b) in [(i0, i1), (i1, i2), (i2, i0)] {
+            let e = ids.id(a, b) as usize;
+            if e == counts.len() {
+                counts.push(1);
+            } else {
+                counts[e] += 1;
+            }
         }
     }
     let mut out = [0u32; 3];
-    for &c in counts.values() {
-        if c == 1 {
-            out[0] += 1;
-        } else if c == 2 {
-            out[1] += 1;
-        } else {
-            out[2] += 1;
-        }
+    for c in counts {
+        out[(c.min(3) - 1) as usize] += 1;
     }
     out
 }
 
-/// `edge_census` over every triangle of `indices` (used by the mass properties
+/// The census over the listed triangles.
+pub fn edge_census(indices: &[u32], triangles: &[u32]) -> [u32; 3] {
+    census(indices, triangles.iter().map(|&t| t as usize), triangles.len())
+}
+
+/// The census over every triangle of `indices` (used by the mass properties
 /// watertight check, which does not materialize an all-triangle id list).
 pub fn edge_census_all(indices: &[u32]) -> [u32; 3] {
     let n = indices.len() / 3;
-    let mut counts: FxHashMap<u64, u32> = FxHashMap::default();
-    counts.reserve(n * 3 / 2 + 16);
-    for t in 0..n {
-        let i0 = indices[t * 3];
-        let i1 = indices[t * 3 + 1];
-        let i2 = indices[t * 3 + 2];
-        for k in [key(i0, i1), key(i1, i2), key(i2, i0)] {
-            *counts.entry(k).or_insert(0) += 1;
-        }
-    }
-    let mut out = [0u32; 3];
-    for &c in counts.values() {
-        if c == 1 {
-            out[0] += 1;
-        } else if c == 2 {
-            out[1] += 1;
-        } else {
-            out[2] += 1;
-        }
-    }
-    out
+    census(indices, 0..n, n)
 }
 
 /// `[free, manifold, nonManifold, degenerate]` for `analyzeMeshTopology`
@@ -181,17 +258,13 @@ pub fn edge_census_all(indices: &[u32]) -> [u32; 3] {
 /// NaN, matching JS's `undefined` arithmetic, so malformed vertex ids count
 /// as non-degenerate rather than trapping.
 pub fn topology_counts(positions: &[f32], indices: &[u32], triangles: &[u32]) -> [u32; 4] {
-    let mut counts: FxHashMap<u64, u32> = FxHashMap::default();
-    counts.reserve(triangles.len() * 3 / 2 + 16);
+    let [free, manifold, non_manifold] = edge_census(indices, triangles);
     let mut degenerate = 0u32;
     for &t in triangles {
         let t = t as usize;
         let i0 = indices[t * 3];
         let i1 = indices[t * 3 + 1];
         let i2 = indices[t * 3 + 2];
-        for k in [key(i0, i1), key(i1, i2), key(i2, i0)] {
-            *counts.entry(k).or_insert(0) += 1;
-        }
         let pos = |id: u32, axis: u32| -> f64 {
             let idx = id as u64 * 3 + axis as u64;
             if idx < positions.len() as u64 {
@@ -223,16 +296,5 @@ pub fn topology_counts(positions: &[f32], indices: &[u32], triangles: &[u32]) ->
             degenerate += 1;
         }
     }
-    let mut out = [0u32; 4];
-    for &c in counts.values() {
-        if c == 1 {
-            out[0] += 1;
-        } else if c == 2 {
-            out[1] += 1;
-        } else {
-            out[2] += 1;
-        }
-    }
-    out[3] = degenerate;
-    out
+    [free, manifold, non_manifold, degenerate]
 }

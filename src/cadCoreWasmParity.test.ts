@@ -20,6 +20,7 @@ import {
 } from "./meshComponents";
 import { analyzeMeshTopologyTs, analyzeMeshTopologyWasm } from "./meshTopology";
 import { measureDeviation, measureDeviationTs, measureDeviationWasm, type DeviationSurface } from "./meshDeviation";
+import { silhouetteEdgesTs, silhouetteEdgesWasm } from "./silhouetteEdges";
 import { parseObj } from "./objParser";
 import { parsePly } from "./plyParser";
 
@@ -181,6 +182,29 @@ describe.skipIf(!mod)("cad-core parity: connectedComponents and the topology cen
     }
   });
 
+  it("matches across the switch from per-vertex edge chains to the hash map (high-valence hubs)", () => {
+    const r = rng(77);
+    // The chain limit is 32; the hub sits at the low, middle and high end of the id range.
+    for (const spokes of [30, 31, 32, 33, 34, 65, 400])
+      for (const hub of [0, spokes >> 1, spokes]) {
+        const rim = Array.from({ length: spokes + 1 }, (_, i) => i).filter((v) => v !== hub);
+        const tris: number[][] = rim.map((v, i) => [hub, v, rim[(i + 1) % spokes]]);
+        // Repeats, reversals and a second fan on the same hub edges: hits after the switch, non-manifold edges.
+        for (let k = 0; k < spokes; k++) {
+          const t = tris[Math.floor(r() * spokes)];
+          tris.push(r() < 0.5 ? [t[1], t[0], t[2]] : [hub, t[1], rim[Math.floor(r() * spokes)]]);
+        }
+        tris.sort(() => r() - 0.5);
+        const indices = new Uint32Array(tris.flat());
+        const positions = new Float32Array((spokes + 1) * 3).map(() => r());
+        const comps = connectedComponentsTs(indices);
+        const label = `${spokes} spokes, hub ${hub}`;
+        expect(connectedComponentsWasm(mod!, indices), label).toEqual(comps);
+        expect(analyzeMeshTopologyWasm(mod!, positions, indices, comps.flat()), label).toEqual(analyzeMeshTopologyTs(positions, indices, comps.flat()));
+        expect(silhouetteEdgesWasm(mod!, positions, indices, [0.2, 0.3, 0.9]), label).toEqual(silhouetteEdgesTs(positions, indices, [0.2, 0.3, 0.9]));
+      }
+  });
+
   it("keeps vertex ids past the packed-key range distinct (string-key fallback)", () => {
     const big = 2 ** 26;
     // Triangles 1 and 2 share the edge (big, big+1), both ids past 2^26.
@@ -202,6 +226,16 @@ describe.skipIf(!mod)("cad-core parity: measureDeviation", { timeout: 180_000 },
         const opts = { tolerance: 0.01, samples: 500, perCorner: true };
         expect(measureDeviationWasm(mod!, s[i], s[j], opts), `${i} vs ${j}`).toEqual(measureDeviationTs(s[i], s[j], opts));
       }
+  });
+
+  it("matches when the surfaces are far apart, so the search walks many grid shells", () => {
+    const m = meshFixtures().find((f) => f.name.includes("sphere") && f.indices.length < 30_000) ?? surfaces()[0];
+    const base: DeviationSurface = { positions: m.positions, indices: m.indices };
+    for (const [scale, shift] of [[0.2, 0], [0.5, 1], [1, 4]] as const) {
+      const other: DeviationSurface = { positions: m.positions.map((v, i) => v * scale + (i % 3 === 1 ? shift : 0)), indices: m.indices };
+      const opts = { tolerance: 0.01, samples: 400, perCorner: true };
+      expect(measureDeviationWasm(mod!, base, other, opts), `${scale}/${shift}`).toEqual(measureDeviationTs(base, other, opts));
+    }
   });
 
   it("matches on jittered surfaces with regions, number[] positions and degenerate triangles", () => {

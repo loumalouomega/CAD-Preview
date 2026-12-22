@@ -192,8 +192,13 @@ function tsIndex(s: DeviationSurface): DistanceIndex {
   };
 }
 
+/** The coordinates as doubles, without the per-element iterator `Float64Array.from` runs on a typed array. */
+function asFloat64(values: ArrayLike<number>): Float64Array {
+  return values instanceof Float64Array ? values : new Float64Array(values);
+}
+
 function wasmIndex(mod: CadCoreModule, s: DeviationSurface): DistanceIndex {
-  const grid = new mod.WasmTriangleGrid!(Float64Array.from(s.positions), Uint32Array.from(s.indices), 2_000_000);
+  const grid = new mod.WasmTriangleGrid!(asFloat64(s.positions), s.indices instanceof Uint32Array ? s.indices : Uint32Array.from(s.indices), 2_000_000);
   return {
     triangleCount: grid.triangleCount(),
     distances: (points) => {
@@ -202,7 +207,9 @@ function wasmIndex(mod: CadCoreModule, s: DeviationSurface): DistanceIndex {
       return Array.from(grid.nearestDistances(flat));
     },
     vertexDistances: (positions, n) => {
-      const d = grid.nearestDistances(Float64Array.from({ length: n * 3 }, (_, i) => positions[i]));
+      const flat = new Float64Array(n * 3);
+      for (let i = 0; i < flat.length; i++) flat[i] = positions[i];
+      const d = grid.nearestDistances(flat);
       return grid.triangleCount() === 0 ? new Float64Array(n) : d;
     },
     dispose: () => freeQuietly(grid as WasmHandle),
