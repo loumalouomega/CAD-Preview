@@ -3083,6 +3083,7 @@ export async function renderSnapshotTool(
     focus?: string[];
     hide?: string[];
     displayMode?: string;
+    heatmap?: "draft" | "thickness";
     clip?: SnapshotClipInput;
     view?: SnapshotView;
     composite?: boolean;
@@ -3150,6 +3151,7 @@ export async function renderSnapshotTool(
     hide: params.hide,
     wireframe: display.wireframe,
     displayMode: display.displayMode,
+    ...(params.heatmap !== undefined ? { heatmap: params.heatmap } : {}),
     clip: display.clip,
     // Left UNDEFINED when no view was asked for, so the default packet and
     // every existing caller are unchanged. `mcpTools.test.ts`'s exact-opts
@@ -10761,7 +10763,7 @@ export async function exportDrawingSheetTool(
   }
   // One resolver for this tool AND the extension's Export Drawing Sheet form.
   const settings = resolveSheetSettings(
-    { views: params.views, format: params.format, paper: params.paper, projection: params.projection, scale: params.scale, title: params.title, fields: params.fields, layers: params.layers, sections: params.sections, viewSections: params.viewSections, holeCallouts: params.holeCallouts },
+    { views: params.views, format: params.format, paper: params.paper, projection: params.projection, scale: params.scale, title: params.title, fields: params.fields, layers: params.layers, sections: params.sections, viewSections: params.viewSections, detailViews: params.detailViews, holeCallouts: params.holeCallouts },
     template,
     { title: path.basename(modelPath) }
   );
@@ -10777,7 +10779,7 @@ export async function exportDrawingSheetTool(
   const result = await ctx.pipeline.exportDrawingSheet(ctx.extensionPath, source, {
     views: sheetViews,
     sections: settings.sections,
-    ...(params.detailViews && params.detailViews.length > 0 ? { detailViews: params.detailViews } : {}),
+    ...(settings.detailViews.length > 0 ? { detailViews: settings.detailViews } : {}),
     quality: normalizeTessellationQuality(params.tessellationQuality ?? "fine"),
     format,
     annotations,

@@ -574,7 +574,7 @@ type HostToWebview =
   | { type: 'colorFieldError'; requestId: string; message: string }
   | { type: 'linkedCamera'; camera: LinkedCameraState }
   | { type: 'camerasLinked'; enabled: boolean }
-  | { type: 'renderViewRequest'; requestId: string; direction: [number, number, number]; up?: [number, number, number]; label: string; focus?: Array<{ entityType: EntityType; entityId: string }>; hide?: Array<{ entityType: EntityType; entityId: string }>; wireframe?: boolean; displayMode?: DisplayMode; clip?: ClipPlaneState; frameBox?: { min: [number, number, number]; max: [number, number, number] } }
+  | { type: 'renderViewRequest'; requestId: string; direction: [number, number, number]; up?: [number, number, number]; label: string; focus?: Array<{ entityType: EntityType; entityId: string }>; hide?: Array<{ entityType: EntityType; entityId: string }>; wireframe?: boolean; displayMode?: DisplayMode; heatmap?: 'draft' | 'thickness'; clip?: ClipPlaneState; frameBox?: { min: [number, number, number]; max: [number, number, number] } }
 ```
 
 ### `geometry`
@@ -1961,4 +1961,11 @@ Additive messages for embedders hosting the viewer alongside other panels:
 - `selectionChanged { counts, parts, sample }` (debounced 80 ms): entity counts by `EntityType`, owning Part names, and up to 16 `{ entityType, entityId }` entries.
 - `panelFocused { panelId }`: emitted when an expanded sidebar `.side-section` receives focus or a click (stable ids listed in `doc/webview-api.md`).
 - `cameraChanged { camera }` (debounced 100 ms) and `setCamera { camera }` (`{ position, target, up, orthographic }` in model units).
+
+## Parametric Variable Sweep
+
+Messages backing the Variables panel's read-only **Sweep** runner (never mutates sidecars):
+
+- Webview → Host: `variableSweepRequest { requestId, axisName, points }` and `variableSweepCancel { requestId }`.
+- Host → Webview: `variableSweepResult { requestId, axisName, cancelled, rows }` and `variableSweepError { requestId, message }`.
 

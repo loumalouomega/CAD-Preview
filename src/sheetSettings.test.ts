@@ -73,6 +73,25 @@ describe("resolveSheetSettings", () => {
     expect(s.viewSections).toEqual([{ view: "top", origin: [0, 0, 0], normal: [0, 0, 1], flip: false }]);
     expect(s.warnings.join(" ")).toMatch(/repeated.*names view "right".*non-empty id.*3-number origin.*non-zero normal.*matches no sheet view/s);
   });
+  it("resolves detailViews against the sheet's own views and skips the bad ones with warnings", () => {
+    const s = resolveSheetSettings(
+      {
+        views: ["front", "top"],
+        detailViews: [
+          { label: "B", view: "FRONT", center: [1, 2], radius: 5, magnification: 2 },
+          { label: "B", view: "front", center: [0, 0], radius: 5, magnification: 2 },
+          { label: "C", view: "right", center: [0, 0], radius: 5, magnification: 2 },
+          { label: "", view: "front", center: [0, 0], radius: 5, magnification: 2 },
+          { label: "D", view: "front", center: [0, 0], radius: -1, magnification: 2 },
+          { label: "E", view: "front", center: [0, 0], radius: 5, magnification: 0 },
+        ],
+      },
+      undefined,
+      { title: "x" }
+    );
+    expect(s.detailViews).toEqual([{ label: "B", view: "front", center: [1, 2], radius: 5, magnification: 2 }]);
+    expect(s.warnings.join(" ")).toMatch(/repeated.*names view "right".*non-empty label.*radius must be positive.*magnification must be positive/s);
+  });
 });
 
 describe("sheet templates", () => {

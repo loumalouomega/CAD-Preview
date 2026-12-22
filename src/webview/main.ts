@@ -23,6 +23,7 @@ import { holeTableTsv } from "../holeTable";
 import { exportModel } from "./meshExporters";
 import { buildGroupFromEncoded, buildFEMesh, buildWorstElementsHighlight, buildColorFieldOverlay, buildConstraintLinks, buildFileConstraintLinks } from "./geometryBuilder";
 import { crossedTetFaces } from "../crinkleCut";
+import { computeDraftHeatmap, computeThicknessHeatmap } from "../analysisHeatmap";
 import { viridisCssGradientStops } from "./colorMap";
 import { splitMeshesIntoFacets } from "./meshFacets";
 import { prepareCadCoreWeb, CAD_CORE_MIN_WORK } from "../cadCoreWasm";
@@ -1139,6 +1140,7 @@ function browserActivate(rowId: string): void {
   }
 }
 
+let variableSweepRequestId: string | null = null;
 const variablesPanel = new VariablesPanel(document.getElementById("variables-section")!, {
   onAdd: () => variablesModel.add(),
   onRename: (index, name) => {
@@ -1188,6 +1190,21 @@ const variablesPanel = new VariablesPanel(document.getElementById("variables-sec
   onRevert: () => {
     variablesModel.revert();
     renderEditsUi();
+  },
+  onRunSweep: (req) => {
+    const requestId = `vs-${Date.now()}-${Math.random()}`;
+    variableSweepRequestId = requestId;
+    post({
+      type: "variableSweepRequest",
+      requestId,
+      axisName: req.name,
+      points: req.points,
+    });
+  },
+  onCancelSweep: () => {
+    if (!variableSweepRequestId) return;
+    post({ type: "variableSweepCancel", requestId: variableSweepRequestId });
+    variableSweepRequestId = null;
   },
   onEditField: (opIndex, path, value) => {
     if (opIndex < editsModel.savePoint) return void setStatus(SAVE_POINT_REFUSAL, true);
@@ -3547,6 +3564,37 @@ const smallFeaturesPanel = new SmallFeaturesPanel(document.getElementById("small
 let printabilityRequestId: string | null = null;
 let printabilityOverlayShown = false;
 let printabilityPanelEligible = false;
+let lastPrintabilityData: { positions: Float32Array; values: Float32Array } | null = null;
+function applyPrintabilityHeatmap(enabled: boolean): void {
+  if (!lastPrintabilityData) {
+    printabilityPanel.setHeatmapRange(0, 0, false);
+    return;
+  }
+  const { positions, values } = lastPrintabilityData;
+  if (!enabled) {
+    printabilityPanel.setHeatmapRange(0, 0, false);
+    viewer.setColorFieldOverlay(buildColorFieldOverlay(positions, values, 0, 1));
+    printabilityOverlayShown = true;
+    return;
+  }
+  const vertCount = Math.floor(positions.length / 3);
+  const indices = new Uint32Array(vertCount);
+  for (let i = 0; i < vertCount; i++) indices[i] = i;
+  const res = computeThicknessHeatmap(positions, indices);
+  const perVert = new Float32Array(vertCount);
+  for (let t = 0; t < res.triangleCount; t++) {
+    const d = Number.isFinite(res.thicknessMm[t]) ? res.thicknessMm[t] : res.minMm;
+    perVert[t * 3] = d;
+    perVert[t * 3 + 1] = d;
+    perVert[t * 3 + 2] = d;
+  }
+  viewer.setColorFieldOverlay(buildColorFieldOverlay(positions, perVert, res.minMm, Math.max(res.maxMm, res.minMm + 1e-6)));
+  printabilityPanel.setHeatmapRange(res.minMm, res.maxMm, true);
+  printabilityOverlayShown = true;
+  draftOverlayShown = false;
+  deviationOverlayShown = false;
+  curvatureOverlayShown = false;
+}
 const printabilityPanel = new PrintabilityPanel(document.getElementById("printability-panel")!, {
   onCheck: async (params) => {
     const requestId = `${Date.now()}-${Math.random()}`;
@@ -3567,6 +3615,7 @@ const printabilityPanel = new PrintabilityPanel(document.getElementById("printab
     if (printabilityOverlayShown) viewer.setColorFieldOverlay(null);
     printabilityOverlayShown = false;
   },
+  onHeatmapToggle: (enabled) => applyPrintabilityHeatmap(enabled),
 });
 
 // Draft panel (roadmap "Draft and undercut analysis"): facts-only host report;
@@ -3575,6 +3624,37 @@ const printabilityPanel = new PrintabilityPanel(document.getElementById("printab
 let draftRequestId: string | null = null;
 let draftOverlayShown = false;
 let draftPanelEligible = false;
+let lastDraftData: { positions: Float32Array; values: Float32Array; pull: [number, number, number] } | null = null;
+function applyDraftHeatmap(enabled: boolean): void {
+  if (!lastDraftData) {
+    draftPanel.setHeatmapRange(0, 0, false);
+    return;
+  }
+  const { positions, values, pull } = lastDraftData;
+  if (!enabled) {
+    draftPanel.setHeatmapRange(0, 0, false);
+    viewer.setColorFieldOverlay(buildColorFieldOverlay(positions, values, -15, 15));
+    draftOverlayShown = true;
+    return;
+  }
+  const vertCount = Math.floor(positions.length / 3);
+  const indices = new Uint32Array(vertCount);
+  for (let i = 0; i < vertCount; i++) indices[i] = i;
+  const res = computeDraftHeatmap(positions, indices, pull);
+  const perVert = new Float32Array(vertCount);
+  for (let t = 0; t < res.triangleCount; t++) {
+    const a = Number.isFinite(res.anglesDeg[t]) ? res.anglesDeg[t] : 0;
+    perVert[t * 3] = a;
+    perVert[t * 3 + 1] = a;
+    perVert[t * 3 + 2] = a;
+  }
+  viewer.setColorFieldOverlay(buildColorFieldOverlay(positions, perVert, -90, 90));
+  draftPanel.setHeatmapRange(res.minDeg, res.maxDeg, true);
+  draftOverlayShown = true;
+  printabilityOverlayShown = false;
+  deviationOverlayShown = false;
+  curvatureOverlayShown = false;
+}
 const draftPanel = new DraftPanel(document.getElementById("draft-panel")!, {
   onCheck: async (params) => {
     const requestId = `${Date.now()}-${Math.random()}`;
@@ -3598,6 +3678,7 @@ const draftPanel = new DraftPanel(document.getElementById("draft-panel")!, {
     if (faceId) viewer.renderSelection([{ entityType: "surface" as const, entityId: faceId }]);
     else renderHighlight();
   },
+  onHeatmapToggle: (enabled) => applyDraftHeatmap(enabled),
 });
 
 // Curvature panel (roadmap "Curvature, minimum radius and isocurve
@@ -9485,6 +9566,31 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
         if (msg.roleGlyphs !== undefined) {
           setRoleGlyphsEnabled(msg.roleGlyphs === true, false);
         }
+        if (msg.heatmap === "draft" || msg.heatmap === "thickness") {
+          const triPos = viewer.getModelTrianglePositions();
+          if (triPos) {
+            const vertCount = Math.floor(triPos.length / 3);
+            const indices = new Uint32Array(vertCount);
+            for (let i = 0; i < vertCount; i++) indices[i] = i;
+            if (msg.heatmap === "draft") {
+              const res = computeDraftHeatmap(triPos, indices, [0, 0, 1]);
+              const perVert = new Float32Array(vertCount);
+              for (let t = 0; t < res.triangleCount; t++) {
+                const a = Number.isFinite(res.anglesDeg[t]) ? res.anglesDeg[t] : 0;
+                perVert[t * 3] = a; perVert[t * 3 + 1] = a; perVert[t * 3 + 2] = a;
+              }
+              viewer.setColorFieldOverlay(buildColorFieldOverlay(triPos, perVert, -90, 90));
+            } else {
+              const res = computeThicknessHeatmap(triPos, indices);
+              const perVert = new Float32Array(vertCount);
+              for (let t = 0; t < res.triangleCount; t++) {
+                const d = Number.isFinite(res.thicknessMm[t]) ? res.thicknessMm[t] : res.minMm;
+                perVert[t * 3] = d; perVert[t * 3 + 1] = d; perVert[t * 3 + 2] = d;
+              }
+              viewer.setColorFieldOverlay(buildColorFieldOverlay(triPos, perVert, res.minMm, Math.max(res.maxMm, res.minMm + 1e-6)));
+            }
+          }
+        }
         viewer.render();
         if (msg.entityLabels) {
           const labelMode = typeof msg.entityLabels === "string" ? msg.entityLabels : "surface";
@@ -9919,9 +10025,17 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
       printabilityRequestId = null;
       printabilityPanel.setBusy(false);
       printabilityPanel.render(msg.report, msg.up);
-      // Overhang flags per corner (0/1) on the viridis ramp: yellow = needs support.
-      viewer.setColorFieldOverlay(buildColorFieldOverlay(decodeF32Local(msg.positions), msg.values, 0, 1));
-      printabilityOverlayShown = true;
+      const printPositions = decodeF32Local(msg.positions);
+      const printValues = decodeF32Local(msg.values);
+      lastPrintabilityData = { positions: printPositions, values: printValues };
+      if ((document.getElementById("printability-heatmap") as HTMLInputElement | null)?.checked) {
+        applyPrintabilityHeatmap(true);
+      } else {
+        // Overhang flags per corner (0/1) on the viridis ramp: yellow = needs support.
+        viewer.setColorFieldOverlay(buildColorFieldOverlay(printPositions, printValues, 0, 1));
+        printabilityPanel.setHeatmapRange(0, 0, false);
+        printabilityOverlayShown = true;
+      }
       deviationOverlayShown = false; // the colour-field slot now belongs to this overlay
       draftOverlayShown = false;
       curvatureOverlayShown = false;
@@ -9932,9 +10046,21 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
       draftRequestId = null;
       draftPanel.setBusy(false);
       draftPanel.render(msg.report);
-      // Draft angle per corner (degrees) on the viridis ramp, clamped to ±15°: 0° (no draft) is the middle.
-      viewer.setColorFieldOverlay(buildColorFieldOverlay(decodeF32Local(msg.positions), msg.values, -15, 15));
-      draftOverlayShown = true;
+      const draftPositions = decodeF32Local(msg.positions);
+      const draftValues = decodeF32Local(msg.values);
+      lastDraftData = {
+        positions: draftPositions,
+        values: draftValues,
+        pull: [msg.report.pull[0], msg.report.pull[1], msg.report.pull[2]],
+      };
+      if ((document.getElementById("draft-heatmap") as HTMLInputElement | null)?.checked) {
+        applyDraftHeatmap(true);
+      } else {
+        // Draft angle per corner (degrees) on the viridis ramp, clamped to ±15°: 0° (no draft) is the middle.
+        viewer.setColorFieldOverlay(buildColorFieldOverlay(draftPositions, draftValues, -15, 15));
+        draftPanel.setHeatmapRange(0, 0, false);
+        draftOverlayShown = true;
+      }
       deviationOverlayShown = false;
       printabilityOverlayShown = false; // the colour-field slot now belongs to this overlay
       curvatureOverlayShown = false;
@@ -9945,6 +10071,19 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
       draftRequestId = null;
       draftPanel.setBusy(false);
       draftPanel.renderMessage(msg.message, true);
+      break;
+    case "variableSweepResult":
+      if (msg.requestId !== variableSweepRequestId) break;
+      variableSweepRequestId = null;
+      variablesPanel.setSweepBusy(false);
+      variablesPanel.renderSweepRows(msg.axisName, msg.rows);
+      if (msg.cancelled) setStatus(`Variable sweep cancelled after ${msg.rows.length} point(s).`, false);
+      break;
+    case "variableSweepError":
+      if (msg.requestId !== variableSweepRequestId) break;
+      variableSweepRequestId = null;
+      variablesPanel.setSweepBusy(false);
+      setStatus(msg.message, true);
       break;
     case "curvatureResult": {
       if (msg.requestId !== curvatureRequestId) break; // stale — a newer check/load superseded it

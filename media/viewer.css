@@ -7047,3 +7047,16 @@ body:has(.panel-compact) { --side-width: 40px !important; }
 #side [data-fade="bottom"] { mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent); }
 #side [data-fade="top"] { mask-image: linear-gradient(to top, #000 calc(100% - 28px), transparent); }
 #side [data-fade="both"] { mask-image: linear-gradient(to bottom, transparent, #000 28px, #000 calc(100% - 28px), transparent); }
+
+/* Parametric variable sweep runner (Variables panel) */
+#variables-sweep { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--vscode-widget-border, rgba(128, 128, 128, 0.25)); }
+#variables-sweep-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: var(--ui-fs-sm); }
+#variables-sweep-title { font-weight: 600; opacity: 0.85; }
+#variables-sweep-actions { display: flex; gap: 4px; margin-top: 4px; }
+.variables-sweep-table { width: 100%; border-collapse: collapse; margin-top: 4px; font-size: var(--ui-fs-sm); }
+.variables-sweep-table th, .variables-sweep-table td { text-align: left; padding: 2px 4px; border-bottom: 1px solid rgba(128, 128, 128, 0.2); }
+
+/* 3D draft / wall-thickness heatmap legend bars */
+.heatmap-legend { display: flex; align-items: center; gap: 6px; padding: 2px 8px 4px; font-size: var(--ui-fs-sm); }
+.heatmap-legend-bar { flex: 1; height: 8px; border-radius: var(--ui-r-xs); background: linear-gradient(to right, rgb(0, 0, 220), rgb(0, 200, 220), rgb(0, 220, 0), rgb(245, 180, 0), rgb(245, 0, 0)); }
+.heatmap-legend-range { white-space: nowrap; opacity: 0.85; }

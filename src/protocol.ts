@@ -1008,6 +1008,22 @@ export type HostToWebview =
    * triangle; values, 3 per triangle). */
   | { type: "draftResult"; requestId: string; report: DraftReport; positions: string; values: string }
   | { type: "draftError"; requestId: string; message: string }
+  /** Parametric variable sweep (Variables panel): evaluated rows for a 1-D sweep grid. */
+  | {
+      type: "variableSweepResult";
+      requestId: string;
+      axisName: string;
+      cancelled: boolean;
+      rows: Array<{
+        index: number;
+        overrides: Record<string, number>;
+        volume?: number | null;
+        mass?: number | null;
+        bbox?: { x: number; y: number; z: number } | null;
+        error?: string;
+      }>;
+    }
+  | { type: "variableSweepError"; requestId: string; message: string }
   /** Curvature (roadmap "Curvature, minimum radius and isocurve overlays"):
    * per-face minimum-radius facts plus the overlay payload (base64 Float32
    * soup positions and per-corner gaussian/mean/max/min fields; undefined
@@ -1166,6 +1182,8 @@ export type HostToWebview =
        *  interactive Display group uses, so every mode renders exactly as it
        *  does there. Takes precedence over `wireframe` when both are present. */
       displayMode?: DisplayMode;
+      /** Optional per-triangle analysis heatmap overlay ("draft" or "thickness"). */
+      heatmap?: "draft" | "thickness";
       /** Section plane for this view (`render_snapshot`'s `clip`), the same
        *  `ClipPlaneState` `.view.json` persists, applied through the clip
        *  controls' own `applyState` (stencil cap included). Sticky for the
@@ -1466,6 +1484,14 @@ export type WebviewToHost =
   /** Symmetry panel check: principal-plane reflection ratios host-side (B-rep only). */
   | { type: "symmetryRequest"; requestId: string }
   | { type: "printabilityRequest"; requestId: string; process?: string; plate?: string; up: Axis; overhangLimitDeg?: number; stl?: string }
+  /** Parametric variable sweep (Variables panel): evaluate volume/bbox across 1-D overrides without mutating sidecars. */
+  | {
+      type: "variableSweepRequest";
+      requestId: string;
+      axisName: string;
+      points: Array<{ index: number; overrides: Record<string, number> }>;
+    }
+  | { type: "variableSweepCancel"; requestId: string }
   /** FE Mesh ▸ Quality gate: gate the last generated mesh (the host keeps its
    * MSH text per document) against `require`. The host answers with
    * `qualityGateError` when no mesh has been generated, or for a malformed
