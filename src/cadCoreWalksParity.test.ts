@@ -12,7 +12,7 @@ import { weldTriangleSoupTs } from "./meshComponents";
 import { parseStlTs } from "./stlParser";
 import { parseObj } from "./objParser";
 import { parsePly } from "./plyParser";
-import { coplanarFacetsTs, coplanarFacetsWasm } from "./draftAnalysis";
+import { coplanarFacetsTs, coplanarFacetsWasm, type FacetNormals } from "./draftAnalysis";
 import { growRegionTs, growRegionWasm } from "./meshRegionGrow";
 import { segmentFacetsTs, segmentFacetsWasm, triangleNormals } from "./meshFacetMerge";
 import { silhouetteEdgesTs, silhouetteEdgesWasm } from "./silhouetteEdges";
@@ -76,20 +76,31 @@ function planarish(r: () => number): Mesh {
   return { name: "planarish", positions: new Float32Array(positions), indices: new Uint32Array(indices) };
 }
 
+/** One normal per triangle as columns; null is a degenerate triangle. */
+function columns(normals: Array<[number, number, number] | null>): FacetNormals {
+  const out = { valid: new Uint8Array(normals.length), n: new Float64Array(normals.length * 3) };
+  normals.forEach((v, t) => {
+    if (!v) return;
+    out.valid[t] = 1;
+    out.n.set(v, t * 3);
+  });
+  return out;
+}
+
 describe.skipIf(!mod)("cad-core parity: edge walks", { timeout: 180_000 }, () => {
   it("coplanarFacets matches on fixtures and fuzz, with null normals and NaN normals", () => {
     const r = rng(1);
     const cases = [...fixtureMeshes(), ...Array.from({ length: 150 }, () => (r() < 0.5 ? fuzzMesh(r) : planarish(r)))];
     for (const m of cases) {
       const nTri = m.indices.length / 3;
-      const normals: Array<[number, number, number] | null> = Array.from({ length: nTri }, (_, t) => {
+      const normals = columns(Array.from({ length: nTri }, (): [number, number, number] | null => {
         const x = r();
         if (x < 0.1) return null;
         if (x < 0.13) return [NaN, 0, 1];
         const a = Math.floor(r() * 4) * 0.1;
         const v: [number, number, number] = [Math.sin(a), 0, Math.cos(a)];
         return v;
-      });
+      }));
       expect(coplanarFacetsWasm(mod!, m, normals), m.name).toEqual(coplanarFacetsTs(m, normals));
     }
   });
@@ -100,10 +111,10 @@ describe.skipIf(!mod)("cad-core parity: edge walks", { timeout: 180_000 }, () =>
     const mesh = { positions: new Float32Array(12), indices: new Uint32Array([0, 1, 2, 0, 2, 3]) };
     for (const deg of [0.5, 1, 2, 3]) {
       const a = deg * RAD;
-      const normals: Array<[number, number, number] | null> = [[0, 0, 1], [Math.sin(a), 0, Math.cos(a)]];
+      const normals = columns([[0, 0, 1], [Math.sin(a), 0, Math.cos(a)]]);
       expect(coplanarFacetsWasm(mod!, mesh, normals), `${deg} deg`).toEqual(coplanarFacetsTs(mesh, normals));
     }
-    const tie: Array<[number, number, number] | null> = [[0, 0, 1], [Math.sin(RAD), 0, Math.cos(RAD)]];
+    const tie = columns([[0, 0, 1], [Math.sin(RAD), 0, Math.cos(RAD)]]);
     expect(coplanarFacetsTs(mesh, tie)).toEqual(["facet-0", "facet-0"]); // pins that this input really is a tie that passes
   });
 

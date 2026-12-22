@@ -16,6 +16,7 @@
  * the same mechanism every other export in this codebase uses.
  */
 
+import { Vec3Interner } from "./vec3Interner";
 import { computeDistanceGlyph } from "./webview/dimensionGlyph";
 import { annotatedLabelText, type AnnotatedTolerance } from "./toleranceBand";
 import { resolveNamedView } from "./viewDirections";
@@ -711,71 +712,62 @@ export function silhouetteSvg(
  */
 export function segmentsToPolylines(segments: Array<[[number, number], [number, number]]>): Array<{ points: Array<[number, number]>; closed: boolean }> {
   if (segments.length === 0) return [];
-  const key = (p: [number, number]): string => `${p[0]},${p[1]}`;
-  // Map point key -> segment indices incident at that point (either endpoint)
-  const pointToSegs = new Map<string, number[]>();
+  // Number the endpoints, then list each point's incident segments in input
+  // order (a segment touching a point twice is listed twice).
+  const points = new Vec3Interner(segments.length);
+  const ends = new Uint32Array(segments.length * 2);
   for (let i = 0; i < segments.length; i++) {
-    for (const p of segments[i] as [number, number][]) {
-      const k = key(p);
-      const arr = pointToSegs.get(k);
-      if (arr) arr.push(i);
-      else pointToSegs.set(k, [i]);
-    }
+    const [p, q] = segments[i];
+    ends[i * 2] = points.id(p[0], p[1], 0);
+    ends[i * 2 + 1] = points.id(q[0], q[1], 0);
   }
-  const used = new Array<boolean>(segments.length).fill(false);
-  const chains: Array<{ points: Array<[number, number]>; closed: boolean }> = [];
+  const start = new Uint32Array(points.size + 1);
+  for (const id of ends) start[id + 1]++;
+  for (let id = 0; id < points.size; id++) start[id + 1] += start[id];
+  const fill = start.slice(0, points.size);
+  const incident = new Uint32Array(ends.length);
+  for (let e = 0; e < ends.length; e++) incident[fill[ends[e]]++] = e >> 1;
 
+  const used = new Uint8Array(segments.length);
+  const chains: Array<{ points: Array<[number, number]>; closed: boolean }> = [];
   const pointEqual = (a: [number, number], b: [number, number]): boolean => a[0] === b[0] && a[1] === b[1];
+
+  /**
+   * Walks unused segments from `tip` until none is left, appending each new
+   * point to `out`. `side` is the endpoint tried first against the tip; it only
+   * matters for a zero-length segment.
+   */
+  const walk = (tip: [number, number], tipId: number, side: 0 | 1, out: Array<[number, number]>): void => {
+    for (;;) {
+      let next = -1;
+      for (let k = start[tipId]; k < start[tipId + 1]; k++) {
+        const idx = incident[k];
+        if (used[idx]) continue;
+        const other = pointEqual(segments[idx][side], tip) ? 1 - side : pointEqual(segments[idx][1 - side], tip) ? side : -1;
+        if (other < 0) continue; // a NaN point shares its number but equals nothing
+        used[idx] = 1;
+        tip = segments[idx][other];
+        next = ends[idx * 2 + other];
+        break;
+      }
+      if (next < 0) return;
+      out.push(tip);
+      tipId = next;
+    }
+  };
 
   for (let s = 0; s < segments.length; s++) {
     if (used[s]) continue;
     const seg = segments[s];
-    used[s] = true;
-    const chain: Array<[number, number]> = [seg[0], seg[1]];
-
-    const extend = (): boolean => {
-      let extended = false;
-      // Extend tail
-      const tail = chain[chain.length - 1];
-      const tailKey = key(tail);
-      const candidates = pointToSegs.get(tailKey) ?? [];
-      for (const idx of candidates) {
-        if (used[idx]) continue;
-        const cand = segments[idx];
-        if (pointEqual(cand[0], tail)) {
-          chain.push(cand[1]);
-          used[idx] = true;
-          extended = true;
-          break;
-        } else if (pointEqual(cand[1], tail)) {
-          chain.push(cand[0]);
-          used[idx] = true;
-          extended = true;
-          break;
-        }
-      }
-      if (extended) return true;
-      // Extend head
-      const head = chain[0];
-      const headKey = key(head);
-      const headCandidates = pointToSegs.get(headKey) ?? [];
-      for (const idx of headCandidates) {
-        if (used[idx]) continue;
-        const cand = segments[idx];
-        if (pointEqual(cand[1], head)) {
-          chain.unshift(cand[0]);
-          used[idx] = true;
-          return true;
-        } else if (pointEqual(cand[0], head)) {
-          chain.unshift(cand[1]);
-          used[idx] = true;
-          return true;
-        }
-      }
-      return false;
-    };
-
-    while (extend()) {}
+    used[s] = 1;
+    // The tail runs dry before the head is tried, and never revives: extending
+    // the head only uses up more segments. The head side is collected outwards
+    // and reversed once — prepending point by point is quadratic.
+    const tail: Array<[number, number]> = [seg[0], seg[1]];
+    walk(seg[1], ends[s * 2 + 1], 0, tail);
+    const head: Array<[number, number]> = [];
+    walk(seg[0], ends[s * 2], 1, head);
+    const chain = head.length > 0 ? head.reverse().concat(tail) : tail;
     // Detect closure: first point equals last point => closed loop, remove duplicate tail
     const isClosed = chain.length > 2 && pointEqual(chain[0], chain[chain.length - 1]);
     if (isClosed) chain.pop();

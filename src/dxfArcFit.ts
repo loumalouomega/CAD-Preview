@@ -50,6 +50,22 @@ export interface FittedCircle {
 
 /** Kåsa least-squares circle through `pts`; null for fewer than 3 points or a collinear set. */
 export function fitCircle(pts: ReadonlyArray<Pt>, from = 0, to = pts.length): FittedCircle | null {
+  const c = leastSquaresCircle(pts, from, to);
+  if (!c) return null;
+  let maxError = 0;
+  for (let i = from; i < to; i++) {
+    maxError = Math.max(maxError, radialError(pts[i], c));
+  }
+  return { ...c, maxError };
+}
+
+type Circle = Omit<FittedCircle, "maxError">;
+
+function radialError(p: Pt, c: Circle): number {
+  return Math.abs(Math.hypot(p[0] - c.cx, p[1] - c.cy) - c.r);
+}
+
+function leastSquaresCircle(pts: ReadonlyArray<Pt>, from: number, to: number): Circle | null {
   const n = to - from;
   if (n < 3) return null;
   let mx = 0;
@@ -83,12 +99,7 @@ export function fitCircle(pts: ReadonlyArray<Pt>, from = 0, to = pts.length): Fi
   if (!(r2 > 0)) return null;
   const cx = mx + uc;
   const cy = my + vc;
-  const r = Math.sqrt(r2);
-  let maxError = 0;
-  for (let i = from; i < to; i++) {
-    maxError = Math.max(maxError, Math.abs(Math.hypot(pts[i][0] - cx, pts[i][1] - cy) - r));
-  }
-  return { cx, cy, r, maxError };
+  return { cx, cy, r: Math.sqrt(r2) };
 }
 
 function wrapPi(a: number): number {
@@ -97,37 +108,70 @@ function wrapPi(a: number): number {
   return a;
 }
 
-/**
- * Signed total sweep around the circle's centre over `pts[from..to)`, or null
- * when the angular steps are not all the same sign and under {@link MAX_STEP_RAD}
- * (a run that doubles back, or a coarse polygon, is not one arc).
- */
-function sweepOf(pts: ReadonlyArray<Pt>, from: number, to: number, c: FittedCircle): number | null {
+/** Signed angle from `p` to `q` around the circle's centre. */
+function stepAngle(p: Pt, q: Pt, c: Circle): number {
+  return wrapPi(Math.atan2(q[1] - c.cy, q[0] - c.cx) - Math.atan2(p[1] - c.cy, p[0] - c.cx));
+}
+
+/** Signed total sweep around the circle's centre over an accepted run. */
+function sweepOf(pts: ReadonlyArray<Pt>, from: number, to: number, c: Circle): number {
   let total = 0;
-  let sign = 0;
-  for (let i = from + 1; i < to; i++) {
-    const a0 = Math.atan2(pts[i - 1][1] - c.cy, pts[i - 1][0] - c.cx);
-    const a1 = Math.atan2(pts[i][1] - c.cy, pts[i][0] - c.cx);
-    const d = wrapPi(a1 - a0);
-    if (d === 0 || Math.abs(d) > MAX_STEP_RAD) return null;
-    const s = d > 0 ? 1 : -1;
-    if (sign === 0) sign = s;
-    else if (s !== sign) return null;
-    total += d;
-  }
+  for (let i = from + 1; i < to; i++) total += stepAngle(pts[i - 1], pts[i], c);
   return total;
 }
 
-function toleranceFor(c: FittedCircle, absolute: number | undefined): number {
+function toleranceFor(c: Circle, absolute: number | undefined): number {
   return absolute !== undefined && absolute > 0 ? absolute : DEFAULT_RELATIVE_TOLERANCE * c.r;
 }
 
-function acceptRun(pts: ReadonlyArray<Pt>, from: number, to: number, absolute: number | undefined): { c: FittedCircle; sweep: number } | null {
-  const c = fitCircle(pts, from, to);
-  if (!c || c.maxError > toleranceFor(c, absolute)) return null;
-  const sweep = sweepOf(pts, from, to, c);
-  if (sweep === null) return null;
-  return { c, sweep };
+/** Relative margin of the cheap tests in `acceptRun`, far above their rounding error. */
+const SCREEN_MARGIN = 1e-9;
+const SCREEN_MAX_STEP_TAN = Math.tan(MAX_STEP_RAD) * (1 - SCREEN_MARGIN);
+
+/**
+ * The circle through `pts[from..to)`, or null when a point is out of tolerance
+ * or the angular steps are not all the same sign and under {@link MAX_STEP_RAD}
+ * (a run that doubles back, or a coarse polygon, is not one arc).
+ *
+ * This runs once per point a run grows by, over the whole run, so squared
+ * distances and cross products settle the clear cases; only a value within
+ * rounding of a limit is decided by the `hypot` / `atan2` definition.
+ */
+function acceptRun(pts: ReadonlyArray<Pt>, from: number, to: number, absolute: number | undefined): Circle | null {
+  const c = leastSquaresCircle(pts, from, to);
+  if (!c) return null;
+  const { cx, cy, r } = c;
+  const tol = toleranceFor(c, absolute);
+  const slack = tol - SCREEN_MARGIN * (r + tol);
+  const inner = Math.max(r - slack, 0) ** 2;
+  const outer = slack > 0 ? (r + slack) ** 2 : -1;
+  for (let i = from; i < to; i++) {
+    const x = pts[i][0] - cx;
+    const y = pts[i][1] - cy;
+    const d2 = x * x + y * y;
+    if (!(d2 > inner && d2 < outer) && radialError(pts[i], c) > tol) return null;
+  }
+  let sign = 0;
+  let px = pts[from][0] - cx;
+  let py = pts[from][1] - cy;
+  for (let i = from + 1; i < to; i++) {
+    const x = pts[i][0] - cx;
+    const y = pts[i][1] - cy;
+    const cross = px * y - py * x;
+    const dot = px * x + py * y;
+    const size = Math.abs(cross);
+    let s = cross > 0 ? 1 : -1;
+    if (!(size > SCREEN_MARGIN * dot && size < SCREEN_MAX_STEP_TAN * dot)) {
+      const d = stepAngle(pts[i - 1], pts[i], c);
+      if (d === 0 || Math.abs(d) > MAX_STEP_RAD) return null;
+      s = d > 0 ? 1 : -1;
+    }
+    if (sign === 0) sign = s;
+    else if (s !== sign) return null;
+    px = x;
+    py = y;
+  }
+  return c;
 }
 
 /**
@@ -142,9 +186,10 @@ export function fitArcsInChain(chain: ArcChain, absoluteTolerance?: number): Arc
 
   // A closed loop that is one circle.
   if (chain.closed && n >= 8) {
-    const whole = acceptRun([...pts, pts[0]], 0, n + 1, absoluteTolerance);
-    if (whole && Math.abs(Math.abs(whole.sweep) - 2 * Math.PI) < 1e-6 + 0.02) {
-      return { points: pts, closed: true, circle: { cx: whole.c.cx, cy: whole.c.cy, r: whole.c.r } };
+    const loop = [...pts, pts[0]];
+    const whole = acceptRun(loop, 0, n + 1, absoluteTolerance);
+    if (whole && Math.abs(Math.abs(sweepOf(loop, 0, n + 1, whole)) - 2 * Math.PI) < 1e-6 + 0.02) {
+      return { points: pts, closed: true, circle: whole };
     }
   }
 
@@ -154,7 +199,7 @@ export function fitArcsInChain(chain: ArcChain, absoluteTolerance?: number): Arc
   let i = 0;
   while (i < n) {
     let bestEnd = -1;
-    let best: { c: FittedCircle; sweep: number } | null = null;
+    let best: Circle | null = null;
     if (i + MIN_ARC_POINTS <= n) {
       // Grow the run while it still fits; keep the longest accepted end.
       for (let j = i + MIN_ARC_POINTS; j <= Math.min(n, i + MAX_RUN); j++) {
@@ -164,9 +209,10 @@ export function fitArcsInChain(chain: ArcChain, absoluteTolerance?: number): Arc
         bestEnd = j;
       }
     }
-    if (best && Math.abs(best.sweep) >= MIN_SWEEP_RAD && Math.abs(best.sweep) < 2 * Math.PI - 1e-3) {
+    const sweep = best ? sweepOf(pts, i, bestEnd, best) : 0;
+    if (Math.abs(sweep) >= MIN_SWEEP_RAD && Math.abs(sweep) < 2 * Math.PI - 1e-3) {
       outPts.push(pts[i]);
-      bulges.push(Math.tan(best.sweep / 4));
+      bulges.push(Math.tan(sweep / 4));
       any = true;
       // The run's last vertex starts the next piece (shared endpoint).
       i = bestEnd - 1;

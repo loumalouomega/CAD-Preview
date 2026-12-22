@@ -9,6 +9,8 @@ import { torusSoup, median } from "./fixtures";
 import { loadCadCore, type CadCoreModule } from "../../src/cadCoreWasm";
 import { weldTriangleSoup } from "../../src/meshComponents";
 import { triangleNormals } from "../../src/silhouetteEdges";
+import { fitArcsInChain } from "../../src/dxfArcFit";
+import { segmentsToPolylines } from "../../src/svgSilhouette";
 import { hiddenLineDrawingTs, hiddenLineDrawingWasm } from "../../src/hiddenLineRemoval";
 import { measureDeviationTs, measureDeviationWasm } from "../../src/meshDeviation";
 
@@ -117,4 +119,12 @@ bench("WasmTriangleGrid build", () => new mod.WasmTriangleGrid(p64, ordered.indi
       bench(`${label} WASM`, () => { hiddenLineDrawingWasm(mod, mesh, basis, options); }, 3);
     }
   }
+}
+
+// TypeScript-only drawing loops: a chain grown from its head, and one long run of shallow arcs.
+{
+  const chain = Array.from({ length: 100_000 }, (_, i): [[number, number], [number, number]] => [[i, i % 7], [i + 1, (i + 1) % 7]]).reverse();
+  bench("segmentsToPolylines 100k head-grown", () => { segmentsToPolylines(chain); }, 5);
+  const points = Array.from({ length: 4000 }, (_, i): [number, number] => [1000 * Math.cos(i * 7.5e-4), 1000 * Math.sin(i * 7.5e-4) + (i % 400 === 0 ? 20 : 0)]);
+  bench("fitArcsInChain 4k shallow", () => { fitArcsInChain({ points, closed: false }); }, 3);
 }

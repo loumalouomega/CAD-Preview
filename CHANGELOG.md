@@ -6,9 +6,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 
 ## [Unreleased]
 
+### Performance
+
+- **Technical drawings and sheets are much faster on detailed models.** Hidden-line removal now has a Rust/WASM twin (2.4–12× over the TypeScript, bit-identical, used from 5,000 triangles), and DXF arc fitting and segment chaining lost their quadratic hot spots. A four-view SVG sheet of the `as1_pe` assembly went from 14.1 s to 2.4 s; the files are byte-identical.
+- **Existing Rust/WASM kernels sped up.** Edges are found without hashing on ordinary meshes: on 1M triangles `analyzeMeshTopology` is 4.7× faster than before, `silhouetteEdges` 4.2×, `connectedComponents` 2.5×, and `growRegion`, `planFacetMerge` and `segmentFacets` 2.1–2.3×. Results are copied out of WASM once instead of twice, and distance queries between far-apart surfaces skip cells they already visited.
+- **Faster TypeScript loops** in hanging-node detection (1.5–2.2×), the skin check of the meshio++ volume engine (4.1×), mesh booleans (1.3×) and draft analysis (1.2–1.5×), all with unchanged results.
+
 ### Fixed
 
 - **2-D meshing no longer meshes a face's construction wires twice.** Importing free faces (for mid-surface sheets) also imported the loose curves of the shape, which Gmsh meshed on their own nodes: a Part over them produced boundary conditions attached to no element, and Kratos rejected the mesh. Curves and points that bound nothing are now dropped when the shape has surfaces.
+- **A mesh whose vertices are all NaN on one axis no longer disables the Rust core.** The ray grid trapped on it, which sent every later call in the process to the slower TypeScript.
 
 ## [4.9.0] - 2026-12-21
 

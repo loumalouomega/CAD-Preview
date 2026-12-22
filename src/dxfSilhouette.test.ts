@@ -4,6 +4,19 @@ import { parseDxfRawEntities } from "./dxfImport";
 import { parseDxf } from "./dxfImport";
 
 describe("segmentsToPolylines", () => {
+  it("grows a chain from both ends in order, in linear time", () => {
+    // Start in the middle of a 60k-segment path: half of it is prepended. Point-by-point
+    // `unshift` took seconds here.
+    const n = 60_000, mid = n / 2;
+    const at = (i: number): [number, number] => [i, i % 7];
+    const order = [mid, ...Array.from({ length: n }, (_, i) => i).filter((i) => i !== mid)];
+    const chains = segmentsToPolylines(order.map((i) => (i % 3 ? [at(i), at(i + 1)] : [at(i + 1), at(i)])));
+    expect(chains).toHaveLength(1);
+    expect(chains[0].closed).toBe(false);
+    const xs = chains[0].points.map((p) => p[0]);
+    expect(xs).toEqual(xs[0] === 0 ? Array.from({ length: n + 1 }, (_, i) => i) : Array.from({ length: n + 1 }, (_, i) => n - i));
+  });
+
   it("chains two connected segments into one polyline", () => {
     const segs: Array<[[number, number],[number, number]]> = [[[0,0],[1,0]], [[1,0],[1,1]]];
     const chains = segmentsToPolylines(segs);

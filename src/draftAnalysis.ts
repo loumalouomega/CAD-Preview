@@ -22,7 +22,7 @@
  */
 import { connectedComponents, edgeKey, type EdgeKey } from "./meshComponents";
 import { cadCoreFor, wasmOrFallback, type CadCoreModule } from "./cadCoreWasm";
-import { bodyFlips, triangleFacts, UP_VECTORS, type Axis } from "./printability";
+import { bodyFlips, triangleFactColumnsTs, UP_VECTORS, type Axis, type FactColumns } from "./printability";
 import { buildTriangleGrid, castRay, disposeTriangleGrid } from "./triangleRay";
 
 export interface DraftMesh {
@@ -98,22 +98,20 @@ export function resolvePull(pull: DraftOptions["pull"]): [number, number, number
   return [v[0] / len, v[1] / len, v[2] / len];
 }
 
+/** Unit normals as columns: three doubles per triangle, `valid[t] = 0` for a degenerate one. */
+export type FacetNormals = Pick<FactColumns, "valid" | "n">;
+
 /** Coplanar facets: edge-adjacent triangles whose unit normals agree within ~1°. */
-function coplanarFacets(mesh: DraftMesh, normals: Array<[number, number, number] | null>): string[] {
+function coplanarFacets(mesh: DraftMesh, normals: FacetNormals): string[] {
   const mod = cadCoreFor(Math.floor(mesh.indices.length / 3));
   if (mod?.coplanarFacets) return wasmOrFallback(() => coplanarFacetsWasm(mod, mesh, normals), () => coplanarFacetsTs(mesh, normals));
   return coplanarFacetsTs(mesh, normals);
 }
 
 /** `coplanarFacets` through `cad-core` (roadmap 6.5): the walk runs in Rust, the `facet-N` names are built here. */
-export function coplanarFacetsWasm(mod: CadCoreModule, mesh: DraftMesh, normals: Array<[number, number, number] | null>): string[] {
+export function coplanarFacetsWasm(mod: CadCoreModule, mesh: DraftMesh, { valid, n }: FacetNormals): string[] {
   const nTri = Math.floor(mesh.indices.length / 3);
-  const flat = new Float64Array(nTri * 3), valid = new Uint8Array(nTri);
-  for (let t = 0; t < nTri; t++) {
-    const n = normals[t];
-    if (n) { valid[t] = 1; flat[t * 3] = n[0]; flat[t * 3 + 1] = n[1]; flat[t * 3 + 2] = n[2]; }
-  }
-  const ids = mod.coplanarFacets!(mesh.indices, flat, valid, Math.cos(RAD));
+  const ids = mod.coplanarFacets!(mesh.indices, n, valid, Math.cos(RAD));
   const names: string[] = [];
   const out = new Array<string>(nTri);
   for (let t = 0; t < nTri; t++) {
@@ -124,7 +122,7 @@ export function coplanarFacetsWasm(mod: CadCoreModule, mesh: DraftMesh, normals:
 }
 
 /** The TypeScript walk: the oracle and the fallback for `coplanarFacetsWasm`. */
-export function coplanarFacetsTs(mesh: DraftMesh, normals: Array<[number, number, number] | null>): string[] {
+export function coplanarFacetsTs(mesh: DraftMesh, { valid, n }: FacetNormals): string[] {
   const nTri = Math.floor(mesh.indices.length / 3);
   const edgeTris = new Map<EdgeKey, number[]>();
   for (let t = 0; t < nTri; t++)
@@ -138,18 +136,16 @@ export function coplanarFacetsTs(mesh: DraftMesh, normals: Array<[number, number
   let next = 0;
   const cosTol = Math.cos(RAD);
   for (let s = 0; s < nTri; s++) {
-    if (ids[s] || !normals[s]) continue;
+    if (ids[s] || !valid[s]) continue;
     const id = `facet-${next++}`;
     const stack = [s];
     ids[s] = id;
     while (stack.length) {
       const t = stack.pop()!;
-      const nt = normals[t]!;
       for (let k = 0; k < 3; k++) {
         for (const o of edgeTris.get(edgeKey(mesh.indices[t * 3 + k], mesh.indices[t * 3 + ((k + 1) % 3)])) ?? []) {
-          const no = normals[o];
-          if (ids[o] || !no) continue;
-          if (nt[0] * no[0] + nt[1] * no[1] + nt[2] * no[2] >= cosTol) {
+          if (ids[o] || !valid[o]) continue;
+          if (n[t * 3] * n[o * 3] + n[t * 3 + 1] * n[o * 3 + 1] + n[t * 3 + 2] * n[o * 3 + 2] >= cosTol) {
             ids[o] = id;
             stack.push(o);
           }
@@ -176,11 +172,14 @@ export function analyzeDraft(mesh: DraftMesh, options: DraftOptions = {}): Draft
 
   const bodies = connectedComponents(mesh.indices);
   const flips = bodyFlips(mesh, bodies);
-  const tris = new Array<ReturnType<typeof triangleFacts>>(nTri).fill(null);
+  const flip = new Uint8Array(nTri);
   bodies.forEach((body, bi) => {
-    for (const t of body) tris[t] = triangleFacts(mesh, t, flips[bi]);
+    if (flips[bi]) for (const t of body) flip[t] = 1;
   });
-  const ids = options.faceIds ?? coplanarFacets(mesh, tris.map((f) => (f ? f.n : null)));
+  const { valid, n: normal, area } = triangleFactColumnsTs(mesh, flip);
+  /** `normal[t] · pull`. */
+  const alongPull = (t: number) => normal[t * 3] * pull[0] + normal[t * 3 + 1] * pull[1] + normal[t * 3 + 2] * pull[2];
+  const ids = options.faceIds ?? coplanarFacets(mesh, { valid, n: normal });
 
   // Per-triangle draft and cap classification.
   const sinCap = Math.cos(capTol * RAD); // |n·pull| above this is a cap
@@ -188,10 +187,9 @@ export function analyzeDraft(mesh: DraftMesh, options: DraftOptions = {}): Draft
   const isCap = new Uint8Array(nTri);
   let projectedArea = 0;
   for (let t = 0; t < nTri; t++) {
-    const f = tris[t];
-    if (!f) continue;
-    const s = Math.max(-1, Math.min(1, f.n[0] * pull[0] + f.n[1] * pull[1] + f.n[2] * pull[2]));
-    projectedArea += (Math.abs(s) * f.area) / 2;
+    if (!valid[t]) continue;
+    const s = Math.max(-1, Math.min(1, alongPull(t)));
+    projectedArea += (Math.abs(s) * area[t]) / 2;
     draft[t] = Math.asin(twoSided ? Math.abs(s) : s) / RAD;
     if (Math.abs(s) >= sinCap) isCap[t] = 1;
   }
@@ -201,11 +199,10 @@ export function analyzeDraft(mesh: DraftMesh, options: DraftOptions = {}): Draft
   let total = 0;
   const cum: number[] = [];
   for (let t = 0; t < nTri; t++) {
-    const f = tris[t];
-    if (!f || isCap[t]) continue;
+    if (!valid[t] || isCap[t]) continue;
     if (!twoSided && draft[t] < 0) continue; // already a negative-draft fact; its release side is the other half
     wall.push(t);
-    total += f.area;
+    total += area[t];
     cum.push(total);
   }
   const shadowed = new Map<string, { hit: number; n: number }>();
@@ -233,7 +230,6 @@ export function analyzeDraft(mesh: DraftMesh, options: DraftOptions = {}): Draft
           else hi = mid;
         }
         const t = wall[lo];
-        const f = tris[t]!;
         let r1 = halton(s, 2), r2 = halton(s, 3);
         if (r1 + r2 > 1) {
           r1 = 1 - r1;
@@ -242,10 +238,10 @@ export function analyzeDraft(mesh: DraftMesh, options: DraftOptions = {}): Draft
         const a = mesh.indices[t * 3] * 3, b = mesh.indices[t * 3 + 1] * 3, c = mesh.indices[t * 3 + 2] * 3;
         const w0 = 1 - r1 - r2;
         const p = [0, 1, 2].map((k) => w0 * mesh.positions[a + k] + r1 * mesh.positions[b + k] + r2 * mesh.positions[c + k]);
-        const sign = twoSided && f.n[0] * pull[0] + f.n[1] * pull[1] + f.n[2] * pull[2] < 0 ? -1 : 1;
+        const sign = twoSided && alongPull(t) < 0 ? -1 : 1;
         const dir = [pull[0] * sign, pull[1] * sign, pull[2] * sign];
         // Start just off the surface (outward), so a vertical wall's own plane is not the first hit.
-        const origin = [p[0] + f.n[0] * eps, p[1] + f.n[1] * eps, p[2] + f.n[2] * eps];
+        const origin = [p[0] + normal[t * 3] * eps, p[1] + normal[t * 3 + 1] * eps, p[2] + normal[t * 3 + 2] * eps];
         const d = castRay(grid, origin, dir);
         const rec = shadowed.get(ids[t]) ?? { hit: 0, n: 0 };
         rec.n++;
@@ -261,12 +257,11 @@ export function analyzeDraft(mesh: DraftMesh, options: DraftOptions = {}): Draft
   interface Acc { triangles: number; area: number; min: number; max: number; wall: boolean }
   const acc = new Map<string, Acc>();
   for (let t = 0; t < nTri; t++) {
-    const f = tris[t];
-    if (!f) continue;
+    if (!valid[t]) continue;
     const id = ids[t];
     const a = acc.get(id) ?? { triangles: 0, area: 0, min: Infinity, max: -Infinity, wall: false };
     a.triangles++;
-    a.area += f.area;
+    a.area += area[t];
     a.min = Math.min(a.min, draft[t]);
     a.max = Math.max(a.max, draft[t]);
     if (!isCap[t]) a.wall = true;
