@@ -339,6 +339,29 @@ export interface WorstElementsOverlay {
 }
 
 /**
+ * `highestDimOnly=false` (2-D, to keep free faces) also imports the loose
+ * curves and points of the shape — e.g. the construction wires a planar face
+ * was built from. Gmsh meshes those on their own nodes, duplicating the face
+ * boundary, so drop them as the default import would: free wireframe is
+ * recreated by gmshEmbed.ts. A shape with no surfaces is left alone.
+ */
+export function removeLooseWireframe(gmsh: any): void {
+  const surfaces = gmsh.model.getEntities(2).dimTags as number[];
+  if (surfaces.length === 0) return;
+  for (const dim of [1, 0]) {
+    const tags = gmsh.model.getEntities(dim).dimTags as number[];
+    const loose: number[] = [];
+    for (let n = 1; n < tags.length; n += 2) {
+      if (gmsh.model.getAdjacencies(dim, tags[n]).upward.length === 0) loose.push(dim, tags[n]);
+    }
+    if (loose.length > 0) {
+      gmsh.model.occ.remove(loose);
+      gmsh.model.occ.synchronize();
+    }
+  }
+}
+
+/**
  * Resets model state (`clear()` + fresh `model.add(...)`, never a second
  * `gmsh.initialize()`), writes `input`'s bytes to MEMFS, and builds the GMSH
  * geometry + applies `options` — shared by `generateMesh` and
@@ -391,6 +414,7 @@ async function loadGeometryAndApplyOptions(
     // meshing; free wireframe curves/points are created by gmshEmbed.ts.
     gmsh.model.occ.importShapes(tmpPath, options.dimension === 2 ? false : true);
     gmsh.model.occ.synchronize();
+    if (options.dimension === 2) removeLooseWireframe(gmsh);
     // Conformal multi-body meshing: fragment the imported bodies against each
     // other so touching bodies share interface nodes. Probed live (gmsh-wasm
     // 0.3.0): two touching boxes go from 44 duplicate interface nodes to 0
