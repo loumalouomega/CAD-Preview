@@ -17,6 +17,7 @@ export interface PrintabilityRequestParams {
 export interface PrintabilityPanelCallbacks {
   onCheck: (params: PrintabilityRequestParams) => void;
   onClear: () => void;
+  onHeatmapToggle?: (enabled: boolean) => void;
 }
 
 const fmt = (n: number) => String(Number(n.toPrecision(3)));
@@ -29,6 +30,9 @@ export class PrintabilityPanel {
   private readonly plateSelect: HTMLSelectElement | null;
   private readonly upSelect: HTMLSelectElement | null;
   private readonly limitInput: HTMLInputElement | null;
+  private readonly heatmapBox: HTMLInputElement | null;
+  private readonly heatmapLegend: HTMLElement | null;
+  private readonly heatmapRange: HTMLElement | null;
 
   constructor(private readonly panel: HTMLElement, private readonly cb: PrintabilityPanelCallbacks) {
     this.body = panel.querySelector("#printability-body")!;
@@ -38,6 +42,9 @@ export class PrintabilityPanel {
     this.plateSelect = panel.querySelector("#printability-plate");
     this.upSelect = panel.querySelector("#printability-up");
     this.limitInput = panel.querySelector("#printability-limit");
+    this.heatmapBox = panel.querySelector("#printability-heatmap");
+    this.heatmapLegend = panel.querySelector("#printability-heatmap-legend");
+    this.heatmapRange = panel.querySelector("#printability-heatmap-range");
     this.checkButton?.addEventListener("click", () => {
       const raw = (this.limitInput?.value ?? "").trim();
       let limit: number | undefined;
@@ -55,7 +62,17 @@ export class PrintabilityPanel {
         overhangLimitDeg: limit,
       });
     });
-    this.clearButton?.addEventListener("click", () => cb.onClear());
+    this.clearButton?.addEventListener("click", () => {
+      if (this.heatmapBox) this.heatmapBox.checked = false;
+      this.setHeatmapRange(0, 0, false);
+      cb.onClear();
+    });
+    this.heatmapBox?.addEventListener("change", () => cb.onHeatmapToggle?.(this.heatmapBox!.checked));
+  }
+
+  setHeatmapRange(minMm: number, maxMm: number, visible: boolean): void {
+    if (this.heatmapLegend) this.heatmapLegend.hidden = !visible;
+    if (this.heatmapRange && visible) this.heatmapRange.textContent = `${fmt(minMm)} – ${fmt(maxMm)} mm`;
   }
 
   /** Any source with triangles can be measured (a B-rep through its fine tessellation). */

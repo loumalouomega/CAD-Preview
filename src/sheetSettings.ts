@@ -39,6 +39,14 @@ export interface SheetViewSectionInput {
   flip?: boolean;
 }
 
+export interface SheetDetailViewInput {
+  label: string;
+  view: string;
+  center: [number, number];
+  radius: number;
+  magnification: number;
+}
+
 export interface SheetSettingsInput {
   views?: string[];
   format?: string;
@@ -62,6 +70,8 @@ export interface SheetSettingsInput {
    * half-space instead of gaining a separate section view.
    */
   viewSections?: Record<string, SheetViewSectionInput>;
+  /** Circular magnified detail callouts cropped from a parent view's projected 2D segments. */
+  detailViews?: SheetDetailViewInput[];
   /** Centre marks + leader callouts for holes (B-rep sources only). Absent = off. */
   holeCallouts?: boolean;
 }
@@ -81,6 +91,8 @@ export interface ResolvedSheetSettings {
   holeCallouts: boolean;
   /** Validated in-place cuts, keyed by canonical view name. */
   viewSections: Array<{ view: string; origin: [number, number, number]; normal: [number, number, number]; flip: boolean }>;
+  /** Validated circular detail callouts; ones referencing missing views are skipped with a warning. */
+  detailViews: SheetDetailViewInput[];
   warnings: string[];
 }
 
@@ -167,10 +179,11 @@ export function resolveSheetSettings(
   }
   const sections = resolveSections(pick("sections"), views, warnings);
   const viewSections = resolveViewSections(pick("viewSections"), views, warnings);
+  const detailViews = resolveDetailViews(pick("detailViews"), views, warnings);
   const rawHoles = pick("holeCallouts");
   if (rawHoles !== undefined && typeof rawHoles !== "boolean") warnings.push("holeCallouts must be true or false — drawing no hole callouts.");
   const holeCallouts = rawHoles === true;
-  return { views, format, paper, projection, scale, title, fields, layers, sections, viewSections, holeCallouts, warnings };
+  return { views, format, paper, projection, scale, title, fields, layers, sections, viewSections, detailViews, holeCallouts, warnings };
 }
 
 function resolveSections(
@@ -265,5 +278,65 @@ function resolveViewSections(
     }
     out.push({ view: match.name, origin, normal, flip: (entry as { flip?: unknown }).flip === true });
   }
+  return out;
+}
+
+function resolveDetailViews(
+  raw: SheetDetailViewInput[] | undefined,
+  views: ResolvedSheetSettings["views"],
+  warnings: string[]
+): SheetDetailViewInput[] {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) {
+    warnings.push("detailViews must be an array of { label, view, center, radius, magnification } — drawing no detail views.");
+    return [];
+  }
+  const seen = new Set<string>();
+  const out: SheetDetailViewInput[] = [];
+  raw.forEach((entry, i) => {
+    const where = `detailViews[${i}]`;
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+      warnings.push(`${where} is not a detail view object — skipped.`);
+      return;
+    }
+    const label = typeof entry.label === "string" ? entry.label.trim().slice(0, 40) : "";
+    if (!label) {
+      warnings.push(`${where} needs a non-empty label — skipped.`);
+      return;
+    }
+    if (seen.has(label)) {
+      warnings.push(`Detail view "${label}" is repeated — drawn once.`);
+      return;
+    }
+    const named = typeof entry.view === "string" ? resolveNamedView(entry.view) : undefined;
+    const parent = named ? views.find((v) => v.name === named.canonical) : undefined;
+    if (!parent) {
+      warnings.push(`Detail view "${label}" names view "${typeof entry.view === "string" ? entry.view : ""}" — valid: ${views.map((v) => v.name).join(", ")}. Skipped.`);
+      return;
+    }
+    const centerRaw = (entry as { center?: unknown }).center;
+    if (!Array.isArray(centerRaw) || centerRaw.length !== 2) {
+      warnings.push(`Detail view "${label}" needs a 2-number center [x, y] — skipped.`);
+      return;
+    }
+    const cx = Number(centerRaw[0]);
+    const cy = Number(centerRaw[1]);
+    const radius = Number((entry as { radius?: unknown }).radius);
+    const magnification = Number((entry as { magnification?: unknown }).magnification);
+    if (!Number.isFinite(cx) || !Number.isFinite(cy)) {
+      warnings.push(`Detail view "${label}" center coordinates must be finite — skipped.`);
+      return;
+    }
+    if (!(Number.isFinite(radius) && radius > 0)) {
+      warnings.push(`Detail view "${label}" radius must be positive — skipped.`);
+      return;
+    }
+    if (!(Number.isFinite(magnification) && magnification > 0)) {
+      warnings.push(`Detail view "${label}" magnification must be positive — skipped.`);
+      return;
+    }
+    seen.add(label);
+    out.push({ label, view: parent.name, center: [cx, cy], radius, magnification });
+  });
   return out;
 }

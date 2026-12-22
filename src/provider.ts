@@ -135,7 +135,7 @@ import {
 import { FIT_TO_CAD_LEVELS } from "./fitToCadLevels";
 import { emitPrimitiveOps } from "./primitiveEmit";
 import { compileParametricScript } from "./parametricScript";
-import { evaluateVariables } from "./editVariables";
+import { evaluateVariables, resolveEditOps } from "./editVariables";
 import { effectiveVariables, applySuppression, findConfiguration, validateConfigurationState, type Configuration, type ConfigurationState } from "./configurations";
 import { fetchThumbnail, ThumbCache } from "./standardPartsThumbs";
 import * as path from "path";
@@ -444,6 +444,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
 
   /** The last drawing-sheet settings used this session (pre-fills the form). */
   private lastSheetSettings: SheetSettingsInput | undefined;
+  private readonly cancelledVariableSweeps = new Set<string>();
 
   /** Per-document owner-scoped views of `pipeline`, keyed by `uri.toString()`. */
   private readonly scopedPipelines = new Map<string, ScopedPipeline>();
@@ -3338,6 +3339,72 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
           post({ type: "massPropertiesResult", requestId: msg.requestId, properties });
         } catch (err) {
           post({ type: "massPropertiesError", requestId: msg.requestId, message: (err as Error).message });
+        }
+        return;
+      }
+
+      if (msg.type === "variableSweepCancel") {
+        this.cancelledVariableSweeps.add(msg.requestId);
+        return;
+      }
+
+      if (msg.type === "variableSweepRequest") {
+        try {
+          if (!route || route.strategy !== "occt") {
+            throw new Error("Parametric variable sweeps require a B-rep source.");
+          }
+          const scadWarnings: string[] = [];
+          const src = await this.readOcctSource(document.uri, route.format, scadWarnings);
+          const baseVars = effectiveVariables(currentVariables, configState()).variables;
+          const baseOps = replayTail(currentEdits, currentBakedThrough);
+          const rows: Array<{
+            index: number;
+            overrides: Record<string, number>;
+            volume?: number | null;
+            mass?: number | null;
+            bbox?: { x: number; y: number; z: number } | null;
+            error?: string;
+          }> = [];
+          let cancelled = false;
+          for (const pt of msg.points.slice(0, 32)) {
+            if (this.cancelledVariableSweeps.has(msg.requestId)) {
+              cancelled = true;
+              break;
+            }
+            const row: (typeof rows)[number] = { index: pt.index, overrides: pt.overrides };
+            try {
+              const overridden = baseVars.map((v) =>
+                Object.prototype.hasOwnProperty.call(pt.overrides, v.name)
+                  ? { ...v, expr: String(pt.overrides[v.name]) }
+                  : v
+              );
+              const { values } = evaluateVariables(overridden);
+              const resolved = resolveEditOps(baseOps, values).ops;
+              const props = await docPipeline.computeMassProperties(
+                this.context.extensionPath,
+                src.bytes,
+                src.format as Extract<CadFormat, "step" | "iges" | "brep" | "csg">,
+                resolved,
+                null
+              );
+              row.volume = props.volume ?? null;
+              row.bbox = null;
+            } catch (err) {
+              row.error = (err as Error).message;
+            }
+            rows.push(row);
+          }
+          this.cancelledVariableSweeps.delete(msg.requestId);
+          post({
+            type: "variableSweepResult",
+            requestId: msg.requestId,
+            axisName: msg.axisName,
+            cancelled,
+            rows,
+          });
+        } catch (err) {
+          this.cancelledVariableSweeps.delete(msg.requestId);
+          post({ type: "variableSweepError", requestId: msg.requestId, message: (err as Error).message });
         }
         return;
       }
@@ -6569,6 +6636,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
             return cut ? { ...view, sectionPlane: { origin: cut.origin, normal: cut.normal, flip: cut.flip } } : view;
           }),
           sections: settings.sections,
+          ...(settings.detailViews.length > 0 ? { detailViews: settings.detailViews } : {}),
           format,
           paper: settings.paper,
           projection: settings.projection,

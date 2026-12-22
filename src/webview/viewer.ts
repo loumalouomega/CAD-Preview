@@ -1027,6 +1027,37 @@ export class Viewer {
   }
 
   /**
+   * Returns a flat non-indexed world-space triangle soup of all visible
+   * meshes in `this.model` (or `null` when no model is loaded). Used by
+   * `render_snapshot` heatmap overlays and interactive analysis toggles.
+   */
+  getModelTrianglePositions(): Float32Array | null {
+    if (!this.model) return null;
+    this.model.updateWorldMatrix(true, true);
+    const out: number[] = [];
+    const v = new THREE.Vector3();
+    this.model.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh) || !obj.visible) return;
+      const pos = obj.geometry?.getAttribute("position");
+      if (!pos) return;
+      const idx = obj.geometry.getIndex();
+      const mat = obj.matrixWorld;
+      const pushVert = (i: number) => {
+        v.fromBufferAttribute(pos, i).applyMatrix4(mat);
+        out.push(v.x, v.y, v.z);
+      };
+      if (idx) {
+        const count = idx.count - (idx.count % 3);
+        for (let i = 0; i < count; i++) pushVert(idx.getX(i));
+      } else {
+        const count = pos.count - (pos.count % 3);
+        for (let i = 0; i < count; i++) pushVert(i);
+      }
+    });
+    return out.length >= 9 ? new Float32Array(out) : null;
+  }
+
+  /**
    * Replaces the worst-quality-elements highlight overlay — disposes the
    * previous one's geometry/material and removes it from the scene (a
    * sibling of `model`/`meshOverlay`, never a child), same dispose/replace

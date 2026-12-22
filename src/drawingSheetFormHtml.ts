@@ -70,10 +70,11 @@ ${formLayers.length > 0 ? `<fieldset><legend>Layers</legend><div class="views">
   <span>Revision</span><input id="revision" type="text" value="${esc(f.revision ?? "")}" />
   <span>Material</span><input id="material" type="text" value="${esc(f.material ?? "")}" />
 </div></fieldset>
-<fieldset><legend>Sections (optional, JSON)</legend>
+<fieldset><legend>Sections &amp; details (optional, JSON)</legend>
   <div class="grid">
-  <span>Named sections</span><textarea id="sections" rows="4" cols="40" placeholder='[{"id":"A-A","view":"front","origin":[0,0,0],"normal":[0,1,0]}]'>${esc(initial.sections !== undefined ? JSON.stringify(initial.sections) : "")}</textarea>
-  <span>In-place cuts</span><textarea id="viewSections" rows="3" cols="40" placeholder='{"front":{"origin":[0,0,0],"normal":[0,1,0]}}'>${esc(initial.viewSections !== undefined ? JSON.stringify(initial.viewSections) : "")}</textarea>
+  <span>Named sections</span><textarea id="sections" rows="3" cols="40" placeholder='[{"id":"A-A","view":"front","origin":[0,0,0],"normal":[0,1,0]}]'>${esc(initial.sections !== undefined ? JSON.stringify(initial.sections) : "")}</textarea>
+  <span>In-place cuts</span><textarea id="viewSections" rows="2" cols="40" placeholder='{"front":{"origin":[0,0,0],"normal":[0,1,0]}}'>${esc(initial.viewSections !== undefined ? JSON.stringify(initial.viewSections) : "")}</textarea>
+  <span>Detail callouts</span><textarea id="detailViews" rows="2" cols="40" placeholder='[{"label":"B","view":"front","center":[0,0],"radius":5,"magnification":2}]'>${esc(initial.detailViews !== undefined ? JSON.stringify(initial.detailViews) : "")}</textarea>
   </div>
 </fieldset>
 <div id="warn"></div>
@@ -108,7 +109,9 @@ ${formLayers.length > 0 ? `<fieldset><legend>Layers</legend><div class="views">
     if (sections === null) return undefined;
     const viewSections = parseJson("viewSections", "In-place cuts");
     if (viewSections === null) return undefined;
-    return { views, projection: $("projection").value, paper: $("paper").value, scale, format: $("format").value, title: $("title").value.trim(), fields, layers, sections, viewSections, ...($("holeCallouts").checked ? { holeCallouts: true } : {}) };
+    const detailViews = parseJson("detailViews", "Detail callouts");
+    if (detailViews === null) return undefined;
+    return { views, projection: $("projection").value, paper: $("paper").value, scale, format: $("format").value, title: $("title").value.trim(), fields, layers, sections, viewSections, detailViews, ...($("holeCallouts").checked ? { holeCallouts: true } : {}) };
   }
   function apply(t) {
     if (t.views) for (const c of document.querySelectorAll(".view")) c.checked = t.views.includes(c.value);
@@ -126,6 +129,7 @@ ${formLayers.length > 0 ? `<fieldset><legend>Layers</legend><div class="views">
     for (const k of ["author", "drawingNumber", "revision", "material"]) if (t.fields && t.fields[k] !== undefined) $(k).value = t.fields[k];
     if (t.sections !== undefined) $("sections").value = typeof t.sections === "string" ? t.sections : JSON.stringify(t.sections);
     if (t.viewSections !== undefined) $("viewSections").value = typeof t.viewSections === "string" ? t.viewSections : JSON.stringify(t.viewSections);
+    if (t.detailViews !== undefined) $("detailViews").value = typeof t.detailViews === "string" ? t.detailViews : JSON.stringify(t.detailViews);
   }
   $("template").addEventListener("change", () => { const t = templates.find((x) => x.name === $("template").value); if (t) apply(t); });
   $("export").addEventListener("click", () => {

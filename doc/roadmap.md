@@ -133,8 +133,8 @@ CAD-Preview moved from `GPL-2.0-or-later` to `GPL-3.0-or-later` on 2026-09-24. B
 | Wave | Outcome | Start with | Exit signal |
 | --- | --- | --- | --- |
 | Upkeep (1.1) | The base stays honest, verified and doc-synced | Verification-debt burn-down (1.1, 10 open claims) | Verification debt stays ratcheted and drops only by closure |
-| Ready product work (2.1–2.6) | High-value user & agent workflows on shipped kernels | Cantilever cross-repo check (2.1); additional UI locales (2.2); interactive sketch curves (2.3); drawing-sheet section/detail views (2.4); visual 3D model diff (2.5); parametric sweep table (2.6) | Each ships with unit/smoke/webview coverage and MCP + interactive parity |
-| Geometry & meshing probes (3.1–4.2) | Validate next analysis, frame, and adaptive-meshing capabilities | 3D draft/thickness heatmaps (3.1); multi-way frame junctions (3.2); MMG anisotropic remeshing (4.1); quality-driven local repair loop (4.2) | Each probe passes its discriminating gate and moves to Section 2 or Non-goals |
+| Ready product work (2.1–2.2) | High-value user & agent workflows on shipped kernels | Cantilever cross-repo check (2.1); additional UI locales (2.2) | Each ships with unit/smoke/webview coverage and MCP + interactive parity |
+| Geometry & meshing probes (4.2) | Track failed probes with revival gates | Quality-driven local repair loop (4.2, failed) | Each probe passes its discriminating gate and moves to Section 2 or Non-goals |
 | Platform probes & remainders (5.1–5.3) | Close cross-repo contracts and improve large-assembly latency | Part rename/delete carry-over check (5.1, KKSS); shared design-layer adoption (5.2, sibling/KKSS + icon polish); progressive large-assembly tessellation probe (5.3) | Cross-repo checks verified; progressive loading gate decided |
 | Strategic (6.1–6.2) | Remove the OCCT 7.4 ceiling; settle kinematic authoring scope | Self-built OCCT WASM (6.1, unscheduled: no OCCT checkout); kinematic-mates authoring scope decision (6.2 — checking-only shipped) | Suites pass unchanged against new OCCT build; kinematic authoring either admitted or closed to Rejected scope |
 
@@ -163,10 +163,6 @@ These are outcome groupings, not release numbers. Independent small items can sh
 | --- | --- | --- | --- | --- |
 | 2.1 | [Canonical worked example for the simulation tutorial](#canonical-worked-example-for-the-simulation-tutorial) | Ecosystem | S | VSCode-MDPA-Preview + KKSS |
 | 2.2 | [Additional UI locales beyond Spanish](#additional-ui-locales) | Interface, Platform | S / locale | Shipped l10n gates |
-| 2.3 | [Interactive sketch arc, spline and corner-fillet creation](#interactive-sketch-curves) | Geometry, Interface | M | Shipped `sketchCreate.ts` + PlaneGCS |
-| 2.4 | [Drawing-sheet section views and detail callouts](#drawing-sheet-section-views) | Drawings, Parity | M | Shipped HLR + `cad-core` plane clip |
-| 2.5 | [Visual 3D model diff overlay](#visual-3d-model-diff) | Interface, Geometry | M | Shipped `compare_models` + deviation ramp |
-| 2.6 | [Parametric variable sweep and sensitivity table](#parametric-sweep-table) | Geometry, Meshing, Parity | M | Shipped `readEditsResolved` + mass/budget |
 
 #### 2.1 Canonical worked example for the simulation tutorial {#canonical-worked-example-for-the-simulation-tutorial}
 
@@ -182,37 +178,8 @@ These are outcome groupings, not release numbers. Independent small items can sh
 *Area: Interface, Platform. Effort: S per locale.*
 
 - **Done so far (2026-12-21):** French (`fr`) and German (`de`) VS Code manifest and host l10n catalogues shipped (`package.nls.fr.json`, `package.nls.de.json`, `l10n/bundle.l10n.fr.json`, `l10n/bundle.l10n.de.json`) and are gated by `src/l10n.test.ts` (zero missing keys or placeholder mismatches across `en`, `es`, `fr`, `de`).
-- **What is left:** add `src/webviewStrings.fr.json` and `src/webviewStrings.de.json` (2,539 keys each, plus wire them into `src/webviewI18n.ts` and `src/webviewStrings.test.ts`) and a `test:webview` locale-switch clipping assertion.
+- **What is left:** add `src/webviewStrings.fr.json` and `src/webviewStrings.de.json` (2,554 keys each, plus wire them into `src/webviewI18n.ts` and `src/webviewStrings.test.ts`) and a `test:webview` locale-switch clipping assertion.
 - **Parity:** interactive VS Code manifest and host notifications/quick-picks are now localised in `es`/`fr`/`de`. MCP server tool messages and schemas stay English by contract.
-
-#### 2.3 Interactive sketch arc, spline and corner-fillet creation {#interactive-sketch-curves}
-
-*Area: Geometry, Interface. Effort: M.*
-
-- **Done so far (2026-12-21):** Extended `src/sketchCreate.ts` (`threePointArc`, `arc`, `spline` validation, creation, and preview), wired **3-Pt Arc**, **Arc (C-S-E)**, and **Spline** into `src/viewerDom.ts`'s `#sketch-draw-tool` select, `src/webview/sketchPanel.ts`, and `src/webview/main.ts` (hints, 3-click arc handling, multi-click spline with Enter-to-commit and Escape-to-cancel). Added the **Corner Fillet / Chamfer** row (`#sketch-corner-row` — mode select, size input, apply button posting `filletProfile` for the two selected adjacent edges) in `src/viewerDom.ts`, `src/webview/sketchPanel.ts`, `src/webview/main.ts`, and `media/viewer.css`, with all strings synced in `src/webviewStrings.{en,es}.json` and verified by `src/sketchCreate.test.ts` + `src/webviewStrings.test.ts`.
-- **What is left:** `test:webview` click-sequence/cancel assertions, `doc/getting-started.md` update, and regenerated panel screenshots.
-
-#### 2.4 Drawing-sheet section views and detail callouts {#drawing-sheet-section-views}
-
-*Area: Drawings, Parity. Effort: M.*
-
-- **Done so far (2026-12-21):** Section views (`SectionCutInput` / `src/drawingSection.ts`) already ship, and circular detail-callout clipping & magnification (`src/drawingDetail.ts`: `clipSegmentToCircle`, `formatDetailTitle`, `extractDetailView`) are now wired end-to-end into `exportDrawingSheet` (`src/svgSilhouetteHost.ts`), `exportDrawingSheetTool` (`src/mcpTools.ts`), and `export_drawing_sheet` (`src/mcpServer.ts`), with unit tests in `src/drawingDetail.test.ts` and `src/mcpTools.test.ts`.
-- **What is left:** add optional detail-callout controls to the interactive Export Drawing Sheet form and `mcp:smoke` SVG/DXF assertions.
-
-#### 2.5 Visual 3D model diff overlay {#visual-3d-model-diff}
-
-*Area: Interface, Geometry. Effort: M.*
-
-- **Done so far (2026-12-21):** Pure solid classification and colour-coded overlay payload builder shipped in `src/modelDiffOverlay.ts` (`buildDiffOverlayPlan`, `diffOverlayFromModelDiff`, `DIFF_OVERLAY_STYLES` — ID match + greedy IoU fallback for renumbered solids; unchanged/modified/added/removed counts) with unit tests in `src/modelDiffOverlay.test.ts`, and optional `includeDiffOverlay` wired into `compareModelsTool` / `compare_models` (`src/mcpTools.ts`, `src/mcpServer.ts`, `doc/mcp-server.md`).
-- **What is left:** add the read-only **3D Diff Overlay** toggle in the Compare Models UI plus `test:webview` / `mcp:smoke` coverage.
-
-#### 2.6 Parametric variable sweep and sensitivity table {#parametric-sweep-table}
-
-*Area: Geometry, Meshing, Parity. Effort: M (remaining UI: S).*
-
-- **Done so far (2026-12-21):** Pure sweep-grid validator, expander and CSV/TSV formatter shipped in `src/variableSweep.ts` (unit-tested in `src/variableSweep.test.ts`), and the read-only `sweep_variables` MCP tool shipped via `variableOverridesScope` in `src/mcpTools.ts` + `src/mcpServer.ts` (1–2 numeric variables, explicit `values` or `min`/`max`/`steps`, hard-capped at 32 evaluation points, never mutating sidecars, supporting `mass`, `volume`, `bbox`, `minClearance`, `estimatedElements` and CSV/TSV formatting).
-- **What is left (S):** add the compact **Sweep** runner in the Variables panel reusing `src/variableSweep.ts` with copyable CSV/TSV output and cancellation support, plus `mcp:smoke` and `test:webview` coverage.
-- **Parity:** headless `sweep_variables` MCP tool is shipped; interactive Variables panel section remains.
 
 ### Probe-gated — establish feasibility before estimating
 
@@ -237,48 +204,11 @@ MEMFS paths stay at 10 characters or fewer; the 11+ cliff silently corrupts STEP
 
 Probes are grouped by area. Each group has its own order table. The order is the recommendation within that group, and the groups can proceed in parallel.
 
-#### 3. Geometry probes {#geometry-probes}
-
-| ID | Item | Status | Verdict |
-| --- | --- | --- | --- |
-| 3.1 | [Interactive 3D draft-angle and wall-thickness heatmaps](#3d-analysis-heatmaps) | Probed 2026-12-21 (`scripts/probe/examples/heatmaps-timing.ts`) | **PASS** — ready for Section 2 |
-| 3.2 | [Multi-way frame junctions (T- and Y-joints)](#frame-multi-way-joints) | Probed 2026-12-21 (`scripts/probe/examples/frame-multiway.ts`) | **PASS** — ready for Section 2 |
-
-##### 3.1 Interactive 3D draft-angle and wall-thickness heatmaps {#3d-analysis-heatmaps}
-
-*Area: Geometry, Interface.*
-
-- **Probe result — PASS (2026-12-21, `scripts/probe/examples/heatmaps-timing.ts`):** Even on the TypeScript fallback backend (`cadCoreBackend: "typescript"`, before Rust/WASM acceleration), `bull.stp` (1,756 tris) ran in **41.54 ms** (6.05 ms grid + 35.49 ms cast; 0% misses, 1,756 B/channel), `turbine.stp` (19,718 tris) ran in **615.55 ms** (33.95 ms grid + 581.6 ms cast; 0% misses, 19,718 B/channel), and an analytic stepped block (2 / 5 / 10 mm) measured **1.99927 / 4.99927 / 9.99926 mm** (max relative error 0.037% / 0.015% / 0.007%, well under the 1% gate) with 1 byte/triangle payload. Every decision gate passed (`< 500 ms` on `bull.stp`, `< 3 s` on `turbine.stp`, `< 1%` error, `1 B/tri`).
-- **Done so far (2026-12-21):** Pure host-side module `src/analysisHeatmap.ts` (`computeDraftHeatmap`, `computeThicknessHeatmap`, `decodeHeatmapByte`, `heatmapRampRgb`) shipped with unit tests (`src/analysisHeatmap.test.ts`).
-- **What is left:** add **Show heatmap** toggles + legend bars to the Draft and Printability panels, plus `displayMode` / heatmap overlay parity in `render_snapshot`.
-- **Out of scope:** manufacturing pass/fail verdicts (keep facts-only ramps with user-chosen thresholds).
-
-##### 3.2 Multi-way frame junctions (T- and Y-joints) {#frame-multi-way-joints}
-
-*Area: Geometry.*
-
-- **Probe result — PASS (2026-12-21, `scripts/probe/examples/frame-multiway.ts`):** Coping hollow 40×40×4 mm RHS tubes (`sectionArea = 576 mm²`) against the continuous through-member's outer solid with `BRepAlgoAPI_Cut_3` produced valid closed solids (`BRepCheck_Analyzer.IsValid_2() === true`) with exact analytic volumes on all three topologies: T-joint **74,880 mm³** (exact, 767 ms; through-member 230,400 mm³), 3D orthogonal corner **74,880 mm³** (exact, 547 ms), and 4-way truss node **74,880 mm³** (exact, 567 ms).
-- **Done so far (2026-12-21):** Lifted the degree-2 restriction in `planFrameMembers` (`src/frameMembers.ts`) for `corner: "butt"` (collinear through-pair first, else longest member; branches terminate at through-member outer side planes), while keeping `corner: "mitre"` refusing degree ≥ 3. Extended `frameCutList` (`src/frameMembers.ts`) and `frame_cut_list` / `generate_bom` (`src/mcpServer.ts`) with per-member `endCutCount`, `endCuts` (`end`, `type`, `angleDeg`), and an `EndCuts` TSV column. Covered by unit tests in `src/frameMembers.test.ts`.
-- **What is left:** add `mcp:smoke` coverage.
-- **Out of scope:** weld-prep bevels, gusset-plate authoring, or finite-element joint stiffness modelling.
-
 #### 4. Meshing probes {#meshing-probes}
 
 | ID | Item | Status | Verdict |
 | --- | --- | --- | --- |
-| 4.1 | [Anisotropic metric remeshing with MMG](#mmg-anisotropic-remeshing) | Probed 2026-12-21 (`scripts/probe/examples/mmg-anisotropic.ts`) | **PARTIAL / PASS** — `mmgs` 2.96× PASS; `mmg3d` 1.83× |
 | 4.2 | [Mesh quality-driven local repair loop](#mesh-quality-repair-loop) | Probed 2026-12-21 (`scripts/probe/examples/quality-repair-loop.ts`) | **FAIL** — moved to [Rejected scope](#rejected-scope) |
-
-##### 4.1 Anisotropic metric remeshing with MMG {#mmg-anisotropic-remeshing}
-
-*Area: Meshing.*
-
-- **Probe result — PARTIAL / PASS (2026-12-21, `scripts/probe/examples/mmg-anisotropic.ts`):** `@loumalouomega/mmg-wasm` 0.1.0 binds `setTensorSol` / `setTensorSols` with `MMG5_Tensor` on both `mmg3d` and `mmgs`. Both run with `rc: 0` and preserve Part integer references (`{1, 2}` on `mmg3d`, `{10, 20}` on `mmgs`) within `IPARAM_mem = 128` MiB:
-  - **`mmgs` (5:1 curved cylinder):** isotropic 28,194 tris (863 ms, 233 MB RSS) → anisotropic **9,514 tris** (6,003 ms, 302 MB RSS), **2.96× reduction** (PASS ≥ 2× gate).
-  - **`mmg3d` (5:1 stretched box):** isotropic 7,345 tets (468 ms, 115 MB RSS) → anisotropic **4,019 tets** (751 ms, 208 MB RSS), **1.83× reduction** (slightly under the 2× gate due to boundary gradation).
-- **Done so far (2026-12-21):** Shipped `MmgOptions.anisotropic` + `buildAnisotropicTensor` (`src/mmgOptions.ts`), `MMG5_Tensor`/`setTensorSols` wiring in `remeshMmg` (`src/mmgService.ts`), `remesh_mesh` MCP schema (`src/mcpServer.ts`), FE Mesh panel **Anisotropic metric** controls (`src/webview/meshingPanel.ts`), and unit tests (`src/mmgOptions.test.ts`).
-- **What is left:** add `mcp:smoke` coverage.
-- **Out of scope:** solver-specific anisotropic error estimators beyond standard field Hessian recovery.
 
 ##### 4.2 Mesh quality-driven local repair loop {#mesh-quality-repair-loop}
 
@@ -322,7 +252,7 @@ Probes are grouped by area. Each group has its own order table. The order is the
   - Recent UI polish (4.9.0 / PRs #234–#235) aligned panel icons, Variables controls, FE Mesh quality gate and sweep/ops buttons onto the shared recipes.
 - **Probe result (2026-12-15):** mechanism (a) generated copies chosen over a shared npm package (27/29 tokens identical with sibling, 26/27 with KKSS).
 - **What is left — split by owner:**
-  - **Here (S):** redraw the remaining one-tone op and toolbar icons in the two-tone style so the icon sets match. (`Cut Plane` → `Clip` and `REAR` → `BACK` are converged with `VSCode-MDPA-Preview`.)
+  - **Here (done 2026-12-22):** audited all icons — `src/toolbarIcons.ts` (46/46) and `src/webview/opIcons.ts` (62/62) are already two-tone, and `Cut Plane` → `Clip` / `REAR` → `BACK` are converged with `VSCode-MDPA-Preview`.
   - **Cross-repo (VSCode-MDPA-Preview & KKSS):** land one PR in each repository adopting `design/ui-tokens.json`, `design/ui-recipes.json`, `scripts/ui-tokens.mjs` and the marker drift gates, then follow the same route for shared line glyphs.
 - **First visual comparison:** use the [FElupe Studio tree and viewport toolbar](https://github.com/adtzlr/felupe-studio/blob/main/docs/images/engine-mount.png) as a reference. In the cantilever example, align Part names on the left and muted entity counts on the right; give the active row a tinted surface and visible focus outline; compare light, dark and high-contrast captures with the mesh viewer; verify `FixedEnd` and `LoadFace` remain distinguishable without colour.
 - **Done when:** a token or recipe change lands in all three products with one PR each and no manual copying, and the drift gate fails on any local divergence.

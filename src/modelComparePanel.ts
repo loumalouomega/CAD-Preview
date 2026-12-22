@@ -7,6 +7,7 @@ import { readEdits } from "./editsStore";
 import { replayTail } from "./editsSidecar";
 import type { CompareSource } from "./modelDiffHost";
 import type { ModelDiff, SolidSignature } from "./modelDiff";
+import { diffOverlayFromModelDiff, DIFF_OVERLAY_STYLES } from "./modelDiffOverlay";
 import type { BRepFormat } from "./massProperties";
 import { DEFAULT_VIEWS, type RenderImage } from "./renderService";
 import type { KernelClient } from "./kernelClient";
@@ -291,6 +292,42 @@ function snapshotSection(imagesA: RenderImage[], imagesB: RenderImage[]): string
 `;
 }
 
+function diffOverlaySection(diff: ModelDiff): string {
+  const plan = diffOverlayFromModelDiff(diff);
+  const swatch = (status: keyof typeof DIFF_OVERLAY_STYLES, label: string, count: number) => {
+    const s = DIFF_OVERLAY_STYLES[status];
+    return `<span class="md-swatch"><i style="background:${s.color};opacity:${s.opacity}"></i>${label} (${count})</span>`;
+  };
+  const rows = plan.entries
+    .map((e) => {
+      const s = e.style;
+      const delta = e.volumeDelta !== undefined ? fmt(e.volumeDelta) : "—";
+      const match = e.matchedId ? `${e.matchedId} → ${e.id}` : `${e.source}:${e.id}`;
+      return `<tr><td><span class="md-badge"><i style="background:${s.color};opacity:${s.opacity}"></i>${e.status}</span></td><td>${match}</td><td>${delta}</td></tr>`;
+    })
+    .join("\n");
+  return `
+  <div class="md-overlay-wrap">
+    <label class="md-overlay-toggle">
+      <input id="md-diff-overlay-toggle" type="checkbox" />
+      <span>3D Diff Overlay (read-only classification)</span>
+    </label>
+    <div class="md-overlay-panel">
+      <div class="md-legend">
+        ${swatch("unchanged", "Unchanged", plan.counts.unchanged)}
+        ${swatch("modified", "Modified", plan.counts.modified)}
+        ${swatch("added", "Added", plan.counts.added)}
+        ${swatch("removed", "Removed", plan.counts.removed)}
+      </div>
+      <table>
+        <thead><tr><th>Status</th><th>Solid</th><th>Volume Δ</th></tr></thead>
+        <tbody>${rows || `<tr><td colspan="3" class="md-empty">No solids.</td></tr>`}</tbody>
+      </table>
+    </div>
+  </div>
+`;
+}
+
 function showModelDiffPanel(
   uriA: vscode.Uri,
   uriB: vscode.Uri,
@@ -364,6 +401,13 @@ function showModelDiffPanel(
     }
     .md-snapshots td { vertical-align: top; }
     .md-snapshots img { max-width: 260px; width: 100%; height: auto; border: 1px solid var(--vscode-widget-border, #3c3c3c); border-radius: 3px; background: #1e1e1e; }
+    .md-overlay-wrap { margin: 12px 0 18px; padding: 10px 12px; border: 1px solid var(--vscode-widget-border, #3c3c3c); border-radius: 4px; }
+    .md-overlay-toggle { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-weight: 600; }
+    .md-overlay-panel { display: none; margin-top: 10px; }
+    .md-overlay-toggle:has(#md-diff-overlay-toggle:checked) + .md-overlay-panel { display: block; }
+    .md-legend { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 8px; font-size: 0.85em; }
+    .md-swatch, .md-badge { display: inline-flex; align-items: center; gap: 6px; }
+    .md-swatch i, .md-badge i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
   </style>
 </head>
 <body>
@@ -375,6 +419,7 @@ function showModelDiffPanel(
     <div class="md-stat"><b>${diff.removed.length}</b>Removed</div>
     <div class="md-stat"><b>${diff.matched.length}</b>Matched</div>
   </div>
+  ${diffOverlaySection(diff)}
   ${snapshotSection(imagesA, imagesB)}
   <h2>Matched solids</h2>
   <table>

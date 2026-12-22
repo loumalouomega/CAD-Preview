@@ -6572,9 +6572,19 @@ test("printability: Check posts the typed options; the reply renders facts + not
   assert(/Build \+Z .*overhang 200 mm² .*fits the plate/.test(text), "the chosen direction's overhang and plate fit render");
   assert(/Not checked: bridge span/.test(text), "an unmeasured rule is listed as not checked, not passed");
   assert(/sampled/.test(view.head) && /fdm/.test(view.head), "the header labels the wall figures as sampled and names the process");
+  // Show heatmap toggle reveals the wall-thickness legend bar and Clear hides it.
+  await page.click("#printability-heatmap");
+  await sleep(100);
+  const heatOn = await page.evaluate(() => ({
+    checked: document.getElementById("printability-heatmap")?.checked === true,
+    legendVisible: document.getElementById("printability-heatmap-legend")?.hidden === false,
+    rangeText: document.getElementById("printability-heatmap-range")?.textContent ?? "",
+  }));
+  assert(heatOn.checked && heatOn.legendVisible && /mm/.test(heatOn.rangeText), `Printability heatmap toggle shows legend (got ${JSON.stringify(heatOn)})`);
   // The overlay took the colour-field slot; Clear releases it (a later stale reply must not re-arm it).
   await page.click("#printability-clear");
   await sleep(150);
+  assert(await page.evaluate(() => document.getElementById("printability-heatmap-legend")?.hidden === true && !document.getElementById("printability-heatmap")?.checked), "Clear hides the printability heatmap legend and unchecks the toggle");
   assert(!(await page.evaluate(() => window.__sent.some((m) => m.type === "error"))), "Clear raises no error");
 });
 
@@ -6625,8 +6635,17 @@ test("draft: Check posts the typed options; the reply renders fact rows and colo
   assert(/face-2-3° · 12 mm²/.test(text) && /face-3.*50% of samples shadowed/.test(text), "listed faces carry their draft and shadowed fraction");
   assert(view.rows.find((r) => /^face-2/.test(r.text))?.warn === true, "a face lacking draft is flagged");
   assert(/sampled/.test(view.head) && /one-sided|two-sided/.test(view.head), "the header labels undercuts as sampled");
+  await page.click("#draft-heatmap");
+  await sleep(100);
+  const heatOn = await page.evaluate(() => ({
+    checked: document.getElementById("draft-heatmap")?.checked === true,
+    legendVisible: document.getElementById("draft-heatmap-legend")?.hidden === false,
+    rangeText: document.getElementById("draft-heatmap-range")?.textContent ?? "",
+  }));
+  assert(heatOn.checked && heatOn.legendVisible && /°/.test(heatOn.rangeText), `Draft heatmap toggle shows legend (got ${JSON.stringify(heatOn)})`);
   await page.click("#draft-clear");
   await sleep(150);
+  assert(await page.evaluate(() => document.getElementById("draft-heatmap-legend")?.hidden === true && !document.getElementById("draft-heatmap")?.checked), "Clear hides the draft heatmap legend and unchecks the toggle");
   assert(!(await page.evaluate(() => window.__sent.some((m) => m.type === "error"))), "Clear raises no error");
 });
 
@@ -8278,6 +8297,47 @@ test("variable used-by: the disclosure lists referencing ops and variables, its 
   // A variable nobody uses has no toggle and the plain tooltip.
   const unused = await page.evaluate(`(() => { const r = ${row("zed")}; return { toggle: r.querySelector(".variable-used") !== null, del: r.querySelector(".part-btn").title }; })()`);
   assert(!unused.toggle && unused.del === "Delete variable", `an unused variable has no toggle (got ${JSON.stringify(unused)})`);
+});
+
+test("variable sweep: Run posts variableSweepRequest, Cancel posts variableSweepCancel, and reply renders table + CSV/TSV actions", async (page) => {
+  await populate(page);
+  await post(page, { type: "edits", ops: [{ op: "addBox", center: [0, 0, 0], size: [10, 10, 10], exprs: { "size[0]": "L" } }], variables: [{ name: "L", expr: "10" }], bakedThrough: 0 });
+  await sleep(150);
+  await page.fill("#variables-sweep-min", "10");
+  await page.fill("#variables-sweep-max", "30");
+  await page.fill("#variables-sweep-steps", "3");
+  await page.evaluate(() => (window.__sent.length = 0));
+  await page.click("#variables-sweep-run");
+  await sleep(100);
+  const reqs = await sentOf(page, "variableSweepRequest");
+  assert(reqs.length === 1 && reqs[0].axisName === "L" && reqs[0].points.length === 3, `Run posts variableSweepRequest with 3 points (got ${JSON.stringify(reqs)})`);
+  const rid = reqs[0].requestId;
+  assert(await page.evaluate(() => document.getElementById("variables-sweep-cancel")?.hidden === false), "Cancel button shows while sweep is running");
+  await post(page, {
+    type: "variableSweepResult",
+    requestId: rid,
+    axisName: "L",
+    cancelled: false,
+    rows: [
+      { index: 0, overrides: { L: 10 }, volume: 1000 },
+      { index: 1, overrides: { L: 20 }, volume: 2000 },
+      { index: 2, overrides: { L: 30 }, volume: 3000 },
+    ],
+  });
+  await sleep(100);
+  const rendered = await page.evaluate(() => ({
+    cancelHidden: document.getElementById("variables-sweep-cancel")?.hidden === true,
+    actionsVisible: document.getElementById("variables-sweep-actions")?.hidden === false,
+    tableText: document.querySelector(".variables-sweep-table")?.textContent ?? "",
+  }));
+  assert(rendered.cancelHidden && rendered.actionsVisible && /1000/.test(rendered.tableText) && /3000/.test(rendered.tableText), `variableSweepResult renders table and CSV/TSV buttons (got ${JSON.stringify(rendered)})`);
+  await page.evaluate(() => (window.__sent.length = 0));
+  await page.click("#variables-sweep-run");
+  await sleep(50);
+  await page.click("#variables-sweep-cancel");
+  await sleep(50);
+  const cancels = await sentOf(page, "variableSweepCancel");
+  assert(cancels.length === 1, `Cancel posts variableSweepCancel (got ${JSON.stringify(cancels)})`);
 });
 
 async function openFilletForm(page) {
@@ -11185,6 +11245,14 @@ test("render snapshot R1: renderViewRequest applies a section clip and a display
   const active = await page.evaluate(() => document.querySelector(".display-mode-btn.active")?.dataset.mode);
   assert(active === "xray", `the Display group reflects the requested mode (got ${active})`);
 
+  // Heatmap overlays: draft and thickness render distinct colour overlays on renderViewRequest.
+  await renderView("r1-draft-heatmap", { displayMode: "shaded", heatmap: "draft" });
+  const draftHeat = await frameSignature(page);
+  assert(draftHeat.hash !== shaded.hash, "heatmap: draft renders differently from shaded");
+  await renderView("r1-thickness-heatmap", { displayMode: "shaded", heatmap: "thickness" });
+  const thickHeat = await frameSignature(page);
+  assert(thickHeat.hash !== shaded.hash, "heatmap: thickness renders differently from shaded");
+
   await page.evaluate(() => document.body.style.removeProperty("--cad-face"));
   await setPanelHidden(page, false);
 });
@@ -13017,6 +13085,56 @@ test("sketch draw: click-to-place posts plane-projected requests with inferred-s
   await sleep(100);
   assert(/Sketch gesture cancelled/.test(await status()), `Escape cancels the pending rectangle gesture (got ${JSON.stringify(await status())})`);
   assert((await requests()).length === beforeEsc, "the cancelled gesture posts no create request");
+
+  // 3-Pt Arc posts three clicks as one sketchCreateRequest.
+  await page.selectOption("#sketch-draw-tool", "threePointArc");
+  await page.mouse.click(cx - 40, cy);
+  await page.mouse.click(cx, cy - 30);
+  await page.mouse.click(cx + 40, cy);
+  await page.waitForFunction((n) => (window.__sent ?? []).filter((m) => m.type === "sketchCreateRequest").length >= n, reqs.length + 1);
+  reqs = await requests();
+  req = reqs.at(-1)?.request;
+  assert(req?.tool === "threePointArc" && req.points?.length === 3, `3-Pt Arc posts three points (got ${JSON.stringify(req)})`);
+
+  // Arc (C-S-E) posts three clicks (center, start, end).
+  await page.selectOption("#sketch-draw-tool", "arc");
+  await page.mouse.click(cx, cy);
+  await page.mouse.click(cx + 40, cy);
+  await page.mouse.click(cx, cy - 40);
+  await page.waitForFunction((n) => (window.__sent ?? []).filter((m) => m.type === "sketchCreateRequest").length >= n, reqs.length + 1);
+  reqs = await requests();
+  req = reqs.at(-1)?.request;
+  assert(req?.tool === "arc" && req.points?.length === 3, `Arc (C-S-E) posts three points (got ${JSON.stringify(req)})`);
+
+  // Spline collects multiple clicks and commits on Enter.
+  await page.selectOption("#sketch-draw-tool", "spline");
+  await page.mouse.click(cx - 40, cy);
+  await page.mouse.click(cx, cy - 25);
+  await page.mouse.click(cx + 40, cy + 10);
+  await page.keyboard.press("Enter");
+  await page.waitForFunction((n) => (window.__sent ?? []).filter((m) => m.type === "sketchCreateRequest").length >= n, reqs.length + 1);
+  reqs = await requests();
+  req = reqs.at(-1)?.request;
+  assert(req?.tool === "spline" && req.points?.length === 3, `Spline commits three points on Enter (got ${JSON.stringify(req)})`);
+
+  // Escape cancels a pending spline gesture without posting.
+  const beforeSplineEsc = reqs.length;
+  await page.mouse.click(cx - 20, cy);
+  await page.mouse.click(cx + 20, cy);
+  await page.keyboard.press("Escape");
+  await sleep(100);
+  assert(/Sketch gesture cancelled/.test(await status()), `Escape cancels the pending spline gesture (got ${JSON.stringify(await status())})`);
+  assert((await requests()).length === beforeSplineEsc, "cancelled spline posts no create request");
+
+  // Corner fillet/chamfer row is present with mode, size, and apply controls.
+  const cornerRow = await page.evaluate(() => ({
+    row: !!document.getElementById("sketch-corner-row"),
+    mode: !!document.getElementById("sketch-corner-mode"),
+    size: !!document.getElementById("sketch-corner-size"),
+    apply: !!document.getElementById("sketch-corner-apply"),
+  }));
+  assert(cornerRow.row && cornerRow.mode && cornerRow.size && cornerRow.apply, `Corner fillet/chamfer controls are rendered (got ${JSON.stringify(cornerRow)})`);
+
   await page.selectOption("#sketch-draw-tool", "none");
   await sleep(100);
 });

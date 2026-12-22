@@ -1046,6 +1046,7 @@ server.registerTool(
       focus: z.array(z.string()).optional().describe("Entity ids — isolate the view to only these"),
       hide: z.array(z.string()).optional().describe("Entity ids — force-hide these"),
       displayMode: snapshotDisplayMode,
+      heatmap: z.enum(["draft", "thickness"]).optional().describe("Overlay a per-triangle analysis heatmap: 'draft' (signed angle vs +Z) or 'thickness' (inward ray-cast wall thickness)."),
       clip: snapshotClip,
       view: z
         .discriminatedUnion("kind", [
@@ -1085,6 +1086,7 @@ server.registerTool(
       focus?: string[];
       hide?: string[];
       displayMode?: string;
+      heatmap?: "draft" | "thickness";
       clip?: SnapshotClipInput;
       view?: SnapshotView;
       composite?: boolean;

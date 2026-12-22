@@ -18,6 +18,7 @@ export interface DraftPanelCallbacks {
   onClear: () => void;
   /** Hover a listed face to highlight it (null = restore). */
   onHighlight: (faceId: string | null) => void;
+  onHeatmapToggle?: (enabled: boolean) => void;
 }
 
 const fmt = (n: number) => String(Number(n.toPrecision(3)));
@@ -28,6 +29,9 @@ export class DraftPanel {
   private readonly pullSelect: HTMLSelectElement | null;
   private readonly minInput: HTMLInputElement | null;
   private readonly twoSidedBox: HTMLInputElement | null;
+  private readonly heatmapBox: HTMLInputElement | null;
+  private readonly heatmapLegend: HTMLElement | null;
+  private readonly heatmapRange: HTMLElement | null;
 
   constructor(private readonly panel: HTMLElement, private readonly cb: DraftPanelCallbacks) {
     this.body = panel.querySelector("#draft-body")!;
@@ -35,6 +39,9 @@ export class DraftPanel {
     this.pullSelect = panel.querySelector("#draft-pull");
     this.minInput = panel.querySelector("#draft-min");
     this.twoSidedBox = panel.querySelector("#draft-two-sided");
+    this.heatmapBox = panel.querySelector("#draft-heatmap");
+    this.heatmapLegend = panel.querySelector("#draft-heatmap-legend");
+    this.heatmapRange = panel.querySelector("#draft-heatmap-range");
     this.checkButton?.addEventListener("click", () => {
       const raw = (this.minInput?.value ?? "").trim();
       let min: number | undefined;
@@ -47,7 +54,17 @@ export class DraftPanel {
       }
       cb.onCheck({ pull: this.pullSelect?.value || "+Z", minDraftDeg: min, twoSided: this.twoSidedBox?.checked === true });
     });
-    panel.querySelector("#draft-clear")?.addEventListener("click", () => cb.onClear());
+    panel.querySelector("#draft-clear")?.addEventListener("click", () => {
+      if (this.heatmapBox) this.heatmapBox.checked = false;
+      this.setHeatmapRange(0, 0, false);
+      cb.onClear();
+    });
+    this.heatmapBox?.addEventListener("change", () => cb.onHeatmapToggle?.(this.heatmapBox!.checked));
+  }
+
+  setHeatmapRange(minDeg: number, maxDeg: number, visible: boolean): void {
+    if (this.heatmapLegend) this.heatmapLegend.hidden = !visible;
+    if (this.heatmapRange && visible) this.heatmapRange.textContent = `${fmt(minDeg)}° – ${fmt(maxDeg)}°`;
   }
 
   /** Any source with host-measurable triangles can be measured. */

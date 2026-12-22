@@ -254,6 +254,8 @@ export async function renderSnapshot(
     wireframe?: boolean;
     /** Whole-model display mode for every view; wins over `wireframe`. */
     displayMode?: DisplayMode;
+    /** Optional per-triangle analysis heatmap overlay ("draft" or "thickness"). */
+    heatmap?: "draft" | "thickness";
     /** Section plane for every view (see `renderViewRequest.clip`). */
     clip?: ClipPlaneState;
     views?: RenderView[];
@@ -382,6 +384,7 @@ export async function renderSnapshot(
         hide: hide.length > 0 ? hide : undefined,
         wireframe: opts.wireframe ?? view.wireframe,
         displayMode: opts.displayMode,
+        ...(opts.heatmap !== undefined ? { heatmap: opts.heatmap } : {}),
         clip: opts.clip,
         frameBox: view.frameBox,
         ...(opts.entityLabels !== undefined ? { entityLabels: opts.entityLabels } : {}),

@@ -2,6 +2,7 @@ import { enumerateNumericFields, exprUnit, withExprUnit, type ParamVariable } fr
 import type { EditOp } from "../editOps";
 import { TOOLBAR_ICONS } from "../toolbarIcons";
 import { deleteTooltip, EMPTY_USAGE, usageSummary, type VariableUsage } from "../variableUsage";
+import { buildSweepGrid, formatSweepTable, type SweepRow } from "../variableSweep";
 import { attachExpressionAutocomplete } from "./expressionAutocomplete";
 
 export interface VariablesPanelCallbacks {
@@ -26,6 +27,9 @@ export interface VariablesPanelCallbacks {
   onSelectOp: (opIndex: number) => void;
   /** Re-render after a purely presentational change (Used-by open/closed). */
   onRefresh: () => void;
+  /** Optional host-backed parametric variable sweep runner. */
+  onRunSweep?: (req: { name: string; min: number; max: number; steps: number; points: Array<{ index: number; overrides: Record<string, number> }> }) => void;
+  onCancelSweep?: () => void;
   report: (text: string, isError: boolean) => void;
 }
 
@@ -42,6 +46,17 @@ export class VariablesPanel {
   private readonly modelBody: HTMLElement;
   private readonly filter: HTMLInputElement;
   private readonly deferActions: HTMLElement;
+  private readonly sweepVarSelect: HTMLSelectElement | null;
+  private readonly sweepMinInput: HTMLInputElement | null;
+  private readonly sweepMaxInput: HTMLInputElement | null;
+  private readonly sweepStepsInput: HTMLInputElement | null;
+  private readonly sweepRunBtn: HTMLButtonElement | null;
+  private readonly sweepCancelBtn: HTMLButtonElement | null;
+  private readonly sweepActions: HTMLElement | null;
+  private readonly sweepOutput: HTMLElement | null;
+  private lastSweepRows: SweepRow[] = [];
+  private lastSweepAxisName = "";
+  private knownVarNames: string[] = [];
   /** Variables whose Used-by disclosure is open (survives the full re-render). */
   private readonly openUsedBy = new Set<string>();
 
@@ -50,6 +65,14 @@ export class VariablesPanel {
     this.modelBody = section.querySelector("#model-params-body")!;
     this.filter = section.querySelector("#variables-filter")!;
     this.deferActions = section.querySelector("#variables-defer-actions")!;
+    this.sweepVarSelect = section.querySelector("#variables-sweep-var");
+    this.sweepMinInput = section.querySelector("#variables-sweep-min");
+    this.sweepMaxInput = section.querySelector("#variables-sweep-max");
+    this.sweepStepsInput = section.querySelector("#variables-sweep-steps");
+    this.sweepRunBtn = section.querySelector("#variables-sweep-run");
+    this.sweepCancelBtn = section.querySelector("#variables-sweep-cancel");
+    this.sweepActions = section.querySelector("#variables-sweep-actions");
+    this.sweepOutput = section.querySelector("#variables-sweep-output");
     section.querySelector("#variables-add")!.addEventListener("click", () => this.cb.onAdd());
     this.filter.addEventListener("input", () => this.applyFilter());
     const file = section.querySelector<HTMLInputElement>("#variables-import-file")!;
@@ -65,6 +88,81 @@ export class VariablesPanel {
     section.querySelector<HTMLInputElement>("#variables-live")!.addEventListener("change", (e) => this.cb.onLiveChange((e.target as HTMLInputElement).checked));
     section.querySelector("#variables-apply")!.addEventListener("click", () => this.cb.onApply());
     section.querySelector("#variables-revert")!.addEventListener("click", () => this.cb.onRevert());
+
+    this.sweepRunBtn?.addEventListener("click", () => this.startSweep());
+    this.sweepCancelBtn?.addEventListener("click", () => {
+      this.setSweepBusy(false);
+      this.cb.onCancelSweep?.();
+      this.cb.report("Variable sweep cancelled.", false);
+    });
+    section.querySelector("#variables-sweep-csv")?.addEventListener("click", () => this.copySweep("csv"));
+    section.querySelector("#variables-sweep-tsv")?.addEventListener("click", () => this.copySweep("tsv"));
+  }
+
+  private startSweep(): void {
+    const name = (this.sweepVarSelect?.value ?? "").trim();
+    const min = Number((this.sweepMinInput?.value ?? "").trim());
+    const max = Number((this.sweepMaxInput?.value ?? "").trim());
+    const steps = Number((this.sweepStepsInput?.value ?? "").trim());
+    const grid = buildSweepGrid([{ name, min, max, steps }], this.knownVarNames);
+    if (!grid.ok) {
+      this.cb.report(grid.error, true);
+      return;
+    }
+    this.lastSweepAxisName = name;
+    this.setSweepBusy(true);
+    if (this.cb.onRunSweep) {
+      this.cb.onRunSweep({ name, min, max, steps, points: grid.points });
+      return;
+    }
+    const rows: SweepRow[] = grid.points.map((p) => ({ index: p.index, overrides: p.overrides }));
+    this.renderSweepRows(name, rows);
+    this.setSweepBusy(false);
+  }
+
+  private copySweep(format: "csv" | "tsv"): void {
+    if (!this.lastSweepRows.length || !this.lastSweepAxisName) return;
+    const text = formatSweepTable([this.lastSweepAxisName], ["volume", "bbox", "mass"], this.lastSweepRows, format);
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(text).then(
+        () => this.cb.report(`Copied ${format.toUpperCase()} sweep table (${this.lastSweepRows.length} rows).`, false),
+        () => this.cb.report(text, false)
+      );
+    } else {
+      this.cb.report(`Prepared ${format.toUpperCase()} sweep table (${this.lastSweepRows.length} rows).`, false);
+    }
+  }
+
+  setSweepBusy(busy: boolean): void {
+    if (this.sweepRunBtn) this.sweepRunBtn.disabled = busy;
+    if (this.sweepCancelBtn) this.sweepCancelBtn.hidden = !busy;
+  }
+
+  renderSweepRows(axisName: string, rows: SweepRow[]): void {
+    this.lastSweepAxisName = axisName;
+    this.lastSweepRows = rows;
+    if (this.sweepActions) this.sweepActions.hidden = rows.length === 0;
+    if (!this.sweepOutput) return;
+    this.sweepOutput.innerHTML = "";
+    if (rows.length === 0) return;
+    const table = document.createElement("table");
+    table.className = "variables-sweep-table";
+    const thead = document.createElement("thead");
+    thead.innerHTML = `<tr><th>${axisName}</th><th>Volume</th><th>Status</th></tr>`;
+    const tbody = document.createElement("tbody");
+    for (const r of rows) {
+      const tr = document.createElement("tr");
+      const vCell = document.createElement("td");
+      vCell.textContent = String(r.overrides[axisName] ?? "");
+      const volCell = document.createElement("td");
+      volCell.textContent = r.volume != null && Number.isFinite(r.volume) ? String(Math.round(r.volume * 1e4) / 1e4) : "—";
+      const sCell = document.createElement("td");
+      sCell.textContent = r.error ? r.error : "ok";
+      tr.append(vCell, volCell, sCell);
+      tbody.appendChild(tr);
+    }
+    table.append(thead, tbody);
+    this.sweepOutput.appendChild(table);
   }
 
   /** Show the Apply/Revert pair only while changes are deferred. */
@@ -153,6 +251,18 @@ export class VariablesPanel {
     errors: Map<string, string>,
     usage: Map<string, VariableUsage>
   ): void {
+    this.knownVarNames = vars.map((v) => v.name);
+    if (this.sweepVarSelect) {
+      const prev = this.sweepVarSelect.value;
+      this.sweepVarSelect.innerHTML = "";
+      for (const v of vars) {
+        const opt = document.createElement("option");
+        opt.value = v.name;
+        opt.textContent = v.name;
+        this.sweepVarSelect.appendChild(opt);
+      }
+      if (prev && this.knownVarNames.includes(prev)) this.sweepVarSelect.value = prev;
+    }
     this.body.innerHTML = "";
     // Favourites are pinned in the VIEW only; `index` stays the evaluation-order index.
     const order = vars.map((v, index) => ({ v, index }));

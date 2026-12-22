@@ -176,6 +176,22 @@ export function viewerBodyHtml(): string {
               </span>
             </div>
             <div id="variables-body"></div>
+            <div id="variables-sweep">
+              <div id="variables-sweep-row">
+                <span id="variables-sweep-title">Sweep</span>
+                <select id="variables-sweep-var" aria-label="Sweep variable"></select>
+                <input id="variables-sweep-min" type="text" inputmode="decimal" size="4" placeholder="min" aria-label="Sweep min" />
+                <input id="variables-sweep-max" type="text" inputmode="decimal" size="4" placeholder="max" aria-label="Sweep max" />
+                <input id="variables-sweep-steps" type="text" inputmode="numeric" size="3" value="5" placeholder="steps" aria-label="Sweep steps" />
+                <button id="variables-sweep-run" title="Run parametric variable sweep">Run</button>
+                <button id="variables-sweep-cancel" title="Cancel running sweep" hidden>Cancel</button>
+              </div>
+              <div id="variables-sweep-actions" hidden>
+                <button id="variables-sweep-csv" title="Copy sweep table as CSV">CSV</button>
+                <button id="variables-sweep-tsv" title="Copy sweep table as TSV">TSV</button>
+              </div>
+              <div id="variables-sweep-output"></div>
+            </div>
             <div id="model-params-title">Model parameters</div>
             <div id="model-params-body"></div>
           </div>
@@ -413,6 +429,11 @@ export function viewerBodyHtml(): string {
           <label title="Largest overhang angle from vertical (degrees); blank uses the process limit, else 45">limit° <input id="printability-limit" type="text" inputmode="decimal" size="3" placeholder="45" /></label>
           <label title="Bundled starter limits (a typical design-guide figure, not a standard); each row names its source">process <select id="printability-process"><option value="">none</option><option value="fdm">FDM</option><option value="sla">SLA</option><option value="sls">SLS</option><option value="mjf">MJF</option></select></label>
           <label title="Bundled build plate sizes">plate <select id="printability-plate"><option value="">none</option><option value="ender-3">Ender-3</option><option value="prusa-mk4">Prusa MK4</option><option value="bambu-x1">Bambu X1</option><option value="form-3">Form 3</option></select></label>
+          <label title="Colour triangles by inward ray-cast wall thickness"><input id="printability-heatmap" type="checkbox" /> Show heatmap</label>
+        </div>
+        <div id="printability-heatmap-legend" class="heatmap-legend" hidden>
+          <span class="heatmap-legend-bar"></span>
+          <span id="printability-heatmap-range" class="heatmap-legend-range"></span>
         </div>
         <div id="printability-body"></div>
       </div>
@@ -430,6 +451,11 @@ export function viewerBodyHtml(): string {
           <label title="Pull direction: the way the tool leaves the part. The colouring shows draft along this direction">pull <select id="draft-pull"><option>+Z</option><option>-Z</option><option>+Y</option><option>-Y</option><option>+X</option><option>-X</option></select></label>
           <label title="A wall with less draft than this (degrees) is listed; blank uses 1">min° <input id="draft-min" type="text" inputmode="decimal" size="3" placeholder="1" /></label>
           <label title="Judge each face against its own release side (+pull or -pull), as for a mould parted at the silhouette"><input id="draft-two-sided" type="checkbox" /> two-sided</label>
+          <label title="Colour triangles by signed draft angle"><input id="draft-heatmap" type="checkbox" /> Show heatmap</label>
+        </div>
+        <div id="draft-heatmap-legend" class="heatmap-legend" hidden>
+          <span class="heatmap-legend-bar"></span>
+          <span id="draft-heatmap-range" class="heatmap-legend-range"></span>
         </div>
         <div id="draft-body"></div>
       </div>

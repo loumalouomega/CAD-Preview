@@ -4224,6 +4224,19 @@ try {
   const rawDiffWithSnapshots = await callRaw("compare_models", { pathA: model, pathB: originalCopy, includeSnapshots: true });
   const diffWithSnapshots = JSON.parse(rawDiffWithSnapshots.content[0].text);
   assert(diffWithSnapshots.supported === true, "compare_models with includeSnapshots:true still reports the numeric diff");
+
+  // compare_models includeDiffOverlay: true (roadmap "Visual 3D model diff overlay").
+  const diffWithOverlay = await call("compare_models", { pathA: model, pathB: originalCopy, includeDiffOverlay: true });
+  assert(
+    diffWithOverlay.supported === true &&
+      diffWithOverlay.diffOverlay &&
+      diffWithOverlay.diffOverlay.counts?.unchanged === 1 &&
+      diffWithOverlay.diffOverlay.counts?.removed === 1 &&
+      diffWithOverlay.diffOverlay.counts?.added === 0 &&
+      Array.isArray(diffWithOverlay.diffOverlay.entries) &&
+      diffWithOverlay.diffOverlay.entries.length === 2,
+    `compare_models(includeDiffOverlay: true) classifies 1 unchanged + 1 removed (got ${JSON.stringify(diffWithOverlay.diffOverlay)})`
+  );
   if (render.supported) {
     // Both sides are the same B-rep format (model vs. originalCopy) — 2 × 4 = 8 images.
     assert(diffWithSnapshots.images.length === 8, `compare_models includeSnapshots:true returns 8 images, 4 per side (got ${diffWithSnapshots.images.length})`);
@@ -6084,6 +6097,27 @@ try {
   const adaptGenerated = await request("tools/call", { name: "remesh_mesh", arguments: { path: mmgCad, source: "generated", outputPath: path.join(dir, "adapted-gen.med"), options: { adaptField: "f" } } });
   assert(adaptGenerated.isError && /source: file/.test(adaptGenerated.content?.[0]?.text ?? ""), "adaptField on a generated mesh is refused (no result fields)");
 
+  // Anisotropic metric tensor remeshing (roadmap "Anisotropic metric remeshing with MMG").
+  const anisoOut = path.join(dir, "anisotropic.med");
+  const anisoResult = await call("remesh_mesh", {
+    path: medFixture,
+    outputPath: anisoOut,
+    options: { anisotropic: { dir1: [1, 0, 0], dir2: [0, 1, 0], h1: 1.2, h2: 0.4, h3: 0.4 } },
+  });
+  assert(
+    anisoResult.report.module === "mmg3d" && anisoResult.report.outputCells > 0,
+    `remesh_mesh accepts an anisotropic metric tensor (got ${JSON.stringify(anisoResult.report)})`
+  );
+  const anisoConflict = await request("tools/call", {
+    name: "remesh_mesh",
+    arguments: {
+      path: adaptVtk,
+      outputPath: path.join(dir, "aniso-conflict.med"),
+      options: { adaptField: "f", anisotropic: { dir1: [1, 0, 0], dir2: [0, 1, 0], h1: 1.2, h2: 0.4, h3: 0.4 } },
+    },
+  });
+  assert(anisoConflict.isError && /cannot be combined with adaptField/.test(anisoConflict.content?.[0]?.text ?? ""), "anisotropic + adaptField is refused");
+
   // Still geometry-only for anything beyond regions (point/cell/field data
   // arrays) — the region→Parts correlation above is additive, not a
   // replacement for the existing STL-boundary mesh path.
@@ -7010,6 +7044,33 @@ try {
     assert(
       fs.readFileSync(path.join(dir, "sheet-plain-a.svg"), "utf8") === fs.readFileSync(path.join(dir, "sheet-plain-b.svg"), "utf8"),
       "a no-section sheet is byte-identical across exports"
+    );
+
+    // Circular magnified detail callout (roadmap "Drawing-sheet section views and detail callouts").
+    const detailSvgPath = path.join(dir, "sheet-detail.svg");
+    const detailSvg = await call("export_drawing_sheet", {
+      path: sheetModel,
+      outputPath: detailSvgPath,
+      views: ["front"],
+      detailViews: [{ label: "B", view: "front", center: [0, 0], radius: 5, magnification: 2 }],
+    });
+    const detailSvgText = fs.readFileSync(detailSvgPath, "utf8");
+    assert(
+      detailSvg.views.length >= 2 && /Detail B/i.test(detailSvgText),
+      `export_drawing_sheet renders a Detail B SVG callout (got views=${detailSvg.views.length}, hasTitle=${/Detail B/i.test(detailSvgText)})`
+    );
+    const detailDxfPath = path.join(dir, "sheet-detail.dxf");
+    const detailDxf = await call("export_drawing_sheet", {
+      path: sheetModel,
+      outputPath: detailDxfPath,
+      format: "dxf",
+      views: ["front"],
+      detailViews: [{ label: "B", view: "front", center: [0, 0], radius: 5, magnification: 2 }],
+    });
+    const detailDxfText = fs.readFileSync(detailDxfPath, "utf8");
+    assert(
+      detailDxf.views.length >= 2 && /DETAIL B/i.test(detailDxfText),
+      `export_drawing_sheet renders a Detail B DXF callout (got views=${detailDxf.views.length}, hasTitle=${/DETAIL B/i.test(detailDxfText)})`
     );
 
     // An unknown view is skipped with a warning, not a hard failure; an
@@ -10438,6 +10499,21 @@ try {
       ops: [{ op: "frameMembers", edgeIds: ["edge-0", "edge-1", "edge-2"], profile: { section: "tube", widthMm: 20, heightMm: 20, wallMm: 2 }, corner: "mitre" }],
     });
     assert(tee.applied === 0 && /joins 3 members|three-member/.test(tee.report?.[0]?.diagnostic ?? ""), `three-member joint refuses by name (got ${JSON.stringify(tee).slice(0, 240)})`);
+
+    // Three-member butt T-joint succeeds and reports endCuts in frame_cut_list (roadmap "Multi-way frame junctions").
+    const teeButt = await callWithCleanRetry("apply_edit_ops", {
+      path: frameModel,
+      ops: [{ op: "frameMembers", edgeIds: ["edge-0", "edge-1", "edge-2"], profile: { section: "tube", widthMm: 20, heightMm: 20, wallMm: 2 }, corner: "butt" }],
+    }, resetFrame);
+    assert(teeButt.applied === 1 && teeButt.rejected === 0, `three-member butt T-joint applies (got ${JSON.stringify(teeButt).slice(0, 240)})`);
+    const teeCut = await call("frame_cut_list", { path: frameModel });
+    assert(
+      teeCut.supported === true &&
+        teeCut.rows?.length === 3 &&
+        teeCut.rows.some((r) => r.endCutCount > 0 && Array.isArray(r.endCuts) && r.endCuts.length > 0) &&
+        /EndCuts/.test(teeCut.table ?? ""),
+      `frame_cut_list reports endCuts and EndCuts TSV column on T-joint (got ${JSON.stringify({ rows: teeCut.rows?.map((r) => ({ id: r.edgeId, endCutCount: r.endCutCount })), hasCol: /EndCuts/.test(teeCut.table ?? "") })})`
+    );
   }
 
   // --- Queued follow-up extensions (roadmap 3.27 L3/L4/L5) ------------------
