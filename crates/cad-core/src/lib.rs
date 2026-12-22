@@ -463,7 +463,8 @@ impl WasmHiddenLines {
     }
 }
 
-/// `hiddenLineDrawing`; `basis` is right, up, forward (nine numbers).
+/// `hiddenLineDrawing`; `basis` is right, up, forward (nine numbers). Draws only
+/// slice `part` of `parts` of the feature edges; the counts cover all of them.
 #[wasm_bindgen(js_name = hiddenLineDrawing)]
 #[allow(clippy::too_many_arguments)]
 pub fn hidden_line_drawing(
@@ -475,11 +476,13 @@ pub fn hidden_line_drawing(
     crease_cos: f64,
     tangent_cos: f64,
     depth_epsilon: Option<f64>,
+    part: u32,
+    parts: u32,
 ) -> WasmHiddenLines {
     let basis = hidden_line::Basis::from_flat(basis);
     let faces = if has_face { Some(triangle_face) } else { None };
     WasmHiddenLines {
-        inner: hidden_line::hidden_line_drawing(positions, indices, faces, &basis, crease_cos, tangent_cos, depth_epsilon),
+        inner: hidden_line::hidden_line_drawing(positions, indices, faces, &basis, crease_cos, tangent_cos, depth_epsilon, (part, parts)),
     }
 }
 

@@ -904,7 +904,8 @@ export function growRegion(indices, normals, seed, cos_tol, max_triangles) {
 }
 
 /**
- * `hiddenLineDrawing`; `basis` is right, up, forward (nine numbers).
+ * `hiddenLineDrawing`; `basis` is right, up, forward (nine numbers). Draws only
+ * slice `part` of `parts` of the feature edges; the counts cover all of them.
  * @param {Float32Array | number[]} positions
  * @param {Uint32Array | number[]} indices
  * @param {Uint32Array | number[]} triangle_face
@@ -912,14 +913,18 @@ export function growRegion(indices, normals, seed, cos_tol, max_triangles) {
  * @param {Float64Array | number[]} basis
  * @param {number} crease_cos
  * @param {number} tangent_cos
- * @param {number | null} [depth_epsilon]
+ * @param {number | null | undefined} depth_epsilon
+ * @param {number} part
+ * @param {number} parts
  * @returns {WasmHiddenLines}
  */
-export function hiddenLineDrawing(positions, indices, triangle_face, has_face, basis, crease_cos, tangent_cos, depth_epsilon) {
+export function hiddenLineDrawing(positions, indices, triangle_face, has_face, basis, crease_cos, tangent_cos, depth_epsilon, part, parts) {
     const val5 = +has_face;
     const val6 = +crease_cos;
     const val7 = +tangent_cos;
     const val8 = +(isLikeNone(depth_epsilon) ? 0 : depth_epsilon);
+    const val9 = +part;
+    const val10 = +parts;
     let ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3;
     try {
         ptr0 = passArrayF32ToWasm0(positions, wasm.__wbindgen_malloc);
@@ -937,7 +942,7 @@ export function hiddenLineDrawing(positions, indices, triangle_face, has_face, b
         if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 4, 4); }
         throw e;
     }
-    const ret = wasm.hiddenLineDrawing(ptr0, len0, ptr1, len1, ptr2, len2, val5, ptr3, len3, val6, val7, !isLikeNone(depth_epsilon), val8);
+    const ret = wasm.hiddenLineDrawing(ptr0, len0, ptr1, len1, ptr2, len2, val5, ptr3, len3, val6, val7, !isLikeNone(depth_epsilon), val8, val9, val10);
     return WasmHiddenLines.__wrap(ret);
 }
 

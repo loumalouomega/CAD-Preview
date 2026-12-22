@@ -199,6 +199,8 @@ describe.skipIf(!mod)("cad-core parity: hiddenLineDrawing", { timeout: 180_000 }
     const mesh = { positions: m.positions, indices: m.indices, triangleFace };
     const ts = hiddenLineDrawingTs(mesh, basis, options);
     expect(hiddenLineDrawingWasm(mod!, mesh, basis, options), label).toEqual(ts);
+    const slice = { ...options, slice: { part: 1, parts: 3 } };
+    expect(hiddenLineDrawingWasm(mod!, mesh, basis, slice), `${label}, slice`).toEqual(hiddenLineDrawingTs(mesh, basis, slice));
     return ts;
   };
 

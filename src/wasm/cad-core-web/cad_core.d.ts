@@ -196,9 +196,10 @@ export function crossedTetFaces(positions: Float32Array | number[], tet_indices:
 export function growRegion(indices: Uint32Array | number[], normals: Float32Array | number[], seed: number, cos_tol: number, max_triangles: number): WasmRegion;
 
 /**
- * `hiddenLineDrawing`; `basis` is right, up, forward (nine numbers).
+ * `hiddenLineDrawing`; `basis` is right, up, forward (nine numbers). Draws only
+ * slice `part` of `parts` of the feature edges; the counts cover all of them.
  */
-export function hiddenLineDrawing(positions: Float32Array | number[], indices: Uint32Array | number[], triangle_face: Uint32Array | number[], has_face: boolean, basis: Float64Array | number[], crease_cos: number, tangent_cos: number, depth_epsilon?: number | null): WasmHiddenLines;
+export function hiddenLineDrawing(positions: Float32Array | number[], indices: Uint32Array | number[], triangle_face: Uint32Array | number[], has_face: boolean, basis: Float64Array | number[], crease_cos: number, tangent_cos: number, depth_epsilon: number | null | undefined, part: number, parts: number): WasmHiddenLines;
 
 /**
  * `triangleMassProperties` over a `Float32Array` soup; undefined for non-finite coordinates.
@@ -303,7 +304,7 @@ export interface InitOutput {
     readonly coplanarFacets: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number];
     readonly crossedTetFaces: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number) => number;
     readonly growRegion: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => number;
-    readonly hiddenLineDrawing: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number) => number;
+    readonly hiddenLineDrawing: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number) => number;
     readonly massPropertiesF32: (a: number, b: number, c: number) => number;
     readonly massPropertiesF64: (a: number, b: number, c: number) => number;
     readonly massPropertiesIndexed: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => number;

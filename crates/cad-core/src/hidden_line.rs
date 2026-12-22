@@ -416,6 +416,7 @@ pub fn hidden_line_drawing(
     crease_cos: f64,
     tangent_cos: f64,
     depth_epsilon: Option<f64>,
+    (part, parts): (u32, u32),
 ) -> HiddenLines {
     let projected = project(positions, basis);
     let points = &projected.points;
@@ -432,7 +433,9 @@ pub fn hidden_line_drawing(
     let mut hidden: Vec<f64> = Vec::new();
     let mut seen = vec![0u32; indices.len() / 3];
     let mut intervals: Vec<(f64, f64)> = Vec::new();
-    for (i, &(ia, ib)) in feature.ends.iter().enumerate() {
+    // `edgeSlice`: contiguous slices, so joining them in order gives the whole drawing.
+    let bound = |k: u32| (feature.ends.len() as u64 * k as u64 / parts as u64) as usize;
+    for (i, &(ia, ib)) in feature.ends[bound(part)..bound(part + 1)].iter().enumerate() {
         let (a, b) = (points[ia as usize], points[ib as usize]);
         let length = hypot2(b[0] - a[0], b[1] - a[1]);
         if length <= degenerate_tol || !(a[0].is_finite() && a[1].is_finite() && b[0].is_finite() && b[1].is_finite()) {

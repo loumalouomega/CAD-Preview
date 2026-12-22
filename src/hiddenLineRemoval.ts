@@ -70,6 +70,12 @@ export interface HiddenLineOptions {
   tangentAngleDeg?: number;
   /** Overrides the derived depth epsilon; see {@link hiddenLineDrawing}. */
   depthEpsilon?: number;
+  /**
+   * Draw only this contiguous slice of the feature edges. Joining the slices'
+   * runs in order gives exactly the whole drawing (`joinHiddenLineSlices`);
+   * `featureEdgeCount` and the warnings describe the whole mesh in every slice.
+   */
+  slice?: { part: number; parts: number };
 }
 
 export interface HiddenLineResult {
@@ -173,7 +179,9 @@ export function hiddenLineDrawingWasm(
     Float64Array.of(...basis.right, ...basis.up, ...basis.forward),
     creaseCosine(options),
     tangentCosine(options),
-    options.depthEpsilon
+    options.depthEpsilon,
+    options.slice?.part ?? 0,
+    options.slice?.parts ?? 1
   );
   try {
     const [featureEdgeCount, interiorCount, creaseCount, skipped] = handle.counts();
@@ -184,6 +192,12 @@ export function hiddenLineDrawingWasm(
   } finally {
     freeQuietly(handle);
   }
+}
+
+/** The whole drawing from its slices, in slice order. */
+export function joinHiddenLineSlices(slices: readonly HiddenLineResult[]): HiddenLineResult {
+  if (slices.length === 1) return slices[0];
+  return { ...slices[0], visible: slices.flatMap((s) => s.visible), hidden: slices.flatMap((s) => s.hidden) };
 }
 
 function toSegments(flat: Float64Array): Segment2[] {
@@ -223,7 +237,9 @@ export function hiddenLineDrawingTs(
   const visible: Segment2[] = [];
   const hidden: Segment2[] = [];
 
-  for (const edge of feature) {
+  const { part, parts } = options.slice ?? { part: 0, parts: 1 };
+  const bound = (k: number) => Math.floor((feature.length * k) / parts);
+  for (const edge of feature.slice(bound(part), bound(part + 1))) {
     const ax = x[edge.a];
     const ay = y[edge.a];
     const bx = x[edge.b];
