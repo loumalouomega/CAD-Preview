@@ -9,7 +9,7 @@ Many high-value features are cheap precisely because that infrastructure exists.
 
 This page is aspirational, not a release commitment — items may be re-ordered, re-scoped, or dropped. Effort is a rough order of magnitude including implementation, documentation and focused verification: **S** (a day or two), **M** (roughly a week), **L** (multi-week). Estimates assume the stated dependencies hold; a short wiring change can still require substantial verification.
 
-**Planning review: 2026-12-21.** Every open item was re-checked against the tree at 4.9.0 (after constrained 2D sketches, multilingual UI, MCP App inline preview, physics-calibrated size presets, B-rep repair by refit, checking-only kinematic poses/joints/sweeps, meshio++ 21.3 scan/repair/deformation ops, meshio++/3MF boundary parity, and expanded `cad-core` Rust/WASM kernels all shipped). Remaining items were clarified against current code, historical verification-debt narratives were condensed into a grouped status summary, section numbering gaps left by closed probes were renumbered gaplessly, and new candidate items were admitted across sections 1–5. Heading anchors are unchanged, so name-based links survive the renumbering. Previous full reviews: 2026-12-16 (4.1.0) and 2026-09-24. **Added 2026-12-23:** the [FreeCAD review](#freecad-review) admitted 2.3–2.13 and reopened section 3 (3.1–3.4), and its second pass admitted 2.14–2.23. The [SALOME review](#salome-review) of the same day admitted 2.24–2.31 and 3.5–3.6, and its second pass admitted 2.32–2.33 and 3.7–3.8. No existing ID changed.
+**Planning review: 2026-12-21.** Every open item was re-checked against the tree at 4.9.0 (after constrained 2D sketches, multilingual UI, MCP App inline preview, physics-calibrated size presets, B-rep repair by refit, checking-only kinematic poses/joints/sweeps, meshio++ 21.3 scan/repair/deformation ops, meshio++/3MF boundary parity, and expanded `cad-core` Rust/WASM kernels all shipped). Remaining items were clarified against current code, historical verification-debt narratives were condensed into a grouped status summary, section numbering gaps left by closed probes were renumbered gaplessly, and new candidate items were admitted across sections 1–5. Heading anchors are unchanged, so name-based links survive the renumbering. Previous full reviews: 2026-12-16 (4.1.0) and 2026-09-24. **Added 2026-12-23:** the [FreeCAD review](#freecad-review) admitted 2.3–2.13 and reopened section 3 (3.1–3.4), and its second pass admitted 2.14–2.23. The [SALOME review](#salome-review) of the same day admitted 2.24–2.31 and 3.5–3.6, and its second pass admitted 2.32–2.33 and 3.7–3.8. [Ideas of our own](#own-ideas-review) admitted 2.34–2.36. No existing ID changed.
 
 ## How this file works
 
@@ -189,6 +189,16 @@ Read the public [SALOME](https://github.com/SalomePlatform) modules for geometry
 
 Wrapping a profile onto a cylinder already ships. **Also set aside:** reducing a study to the objects a result needs (the edit history already warns which later edits mention what is being removed), and all-quadrilateral meshing along a face's centre line.
 
+### Own ideas — 2026-12-23 {#own-ideas-review}
+
+These came from reading the existing tools together with the KKSS and Mesh roadmaps, not from another program. No probe was run. The common gap is that many checks answer once and are then forgotten.
+
+| Gap found here | Item |
+| --- | --- |
+| Checks are not saved with the model, and pinned values are frozen | [Design rules that stay with the model](#saved-design-rules) (2.34) |
+| A sweep row does not say when an operation was skipped | [Find how far a variable can go](#variable-range) (2.35) |
+| A failed fillet does not say which size or edge is the problem | [Offer a fillet or chamfer size that works](#working-fillet-size) (2.36) |
+
 ### What the GPL-3.0 relicense unlocks {#relicense-unlocks}
 
 CAD-Preview moved from `GPL-2.0-or-later` to `GPL-3.0-or-later` on 2026-09-24. Besides the OpenSCAD port it was made for, this admits Apache-2.0 dependencies: `manifold-3d` shipped for mesh booleans/holes (`three-bvh-csg` remains the fallback), and `draco3d` shipped with compressed glTF. It does **not** admit AGPL code, so TetGen stays rejected. Every new bundled dependency still gets the licence check the Definition of done asks for.
@@ -200,7 +210,7 @@ CAD-Preview moved from `GPL-2.0-or-later` to `GPL-3.0-or-later` on 2026-09-24. B
 | Wave | Outcome | Start with | Exit signal |
 | --- | --- | --- | --- |
 | Upkeep (1.1) | The base stays honest, verified and doc-synced | Verification-debt burn-down (1.1, 10 open claims) | Verification debt stays ratcheted and drops only by closure |
-| Ready product work (2.1–2.33) | High-value user & agent workflows on shipped kernels | Cantilever cross-repo check (2.1); additional UI locales (2.2); open FreeCAD documents (2.3), then its dependents (2.10, 2.12); drawing-sheet items (2.4–2.7, 2.19–2.23) in any order; extrude both ways (2.14) and picked-point patterns (2.17) as short modelling wins; frame joints (2.18) with standard sections (2.9); hex-readiness check (2.24), then the shapes it verifies (2.25, 2.26); Parts on a revised file (2.28); chart of feature sizes (2.33) as a short win; swept stacks (2.32) after 2.24 | Each ships with unit/smoke/webview coverage and MCP + interactive parity |
+| Ready product work (2.1–2.36) | High-value user & agent workflows on shipped kernels | Cantilever cross-repo check (2.1); additional UI locales (2.2); open FreeCAD documents (2.3), then its dependents (2.10, 2.12); drawing-sheet items (2.4–2.7, 2.19–2.23) in any order; extrude both ways (2.14) and picked-point patterns (2.17) as short modelling wins; frame joints (2.18) with standard sections (2.9); hex-readiness check (2.24), then the shapes it verifies (2.25, 2.26); Parts on a revised file (2.28); chart of feature sizes (2.33) as a short win; swept stacks (2.32) after 2.24; variable range (2.35), then a working fillet size (2.36), which can reuse its search; saved design rules (2.34) | Each ships with unit/smoke/webview coverage and MCP + interactive parity |
 | Geometry & meshing probes (3.1–3.8, 4.2) | Decide the FreeCAD-review and SALOME-review hypotheses; track failed probes with revival gates | History-derived references (3.2), because every stored reference benefits; FreeCAD FEM set-ups (3.1) after 2.3; XAO (3.5), because KKSS needs it to bring in SALOME studies; matching an existing mesh (3.7) before fitted blocks (3.8), which is the larger bet; quality-driven local repair loop (4.2, failed) | Each probe passes its discriminating gate and moves to Section 2 or Non-goals |
 | Platform probes & remainders (5.1–5.3) | Close cross-repo contracts and improve large-assembly latency | Part rename/delete carry-over check (5.1, KKSS); shared design-layer adoption (5.2, sibling/KKSS + icon polish); progressive large-assembly tessellation probe (5.3) | Cross-repo checks verified; progressive loading gate decided |
 | Strategic (6.1–6.2) | Remove the OCCT 7.4 ceiling; settle kinematic authoring scope | Self-built OCCT WASM (6.1, unscheduled: no OCCT checkout); kinematic-mates authoring scope decision (6.2 — checking-only shipped) | Suites pass unchanged against new OCCT build; kinematic authoring either admitted or closed to Rejected scope |
@@ -261,6 +271,9 @@ These are outcome groupings, not release numbers. Independent small items can sh
 | 2.31 | [Select by solid and by opposite edge](#select-by-solid) | Interface | S–M | Shipped selector rules |
 | 2.32 | [Swept hexahedra through a stack of solids](#stacked-sweeps) | Meshing | M | 2.24 to find the stacks |
 | 2.33 | [Chart of feature sizes](#size-chart) | Interface, Meshing | S | Shipped small-feature report |
+| 2.34 | [Design rules that stay with the model](#saved-design-rules) | Interface, MCP | M | Shipped measurement checks |
+| 2.35 | [Find how far a variable can go](#variable-range) | Modeling, MCP | S–M | Shipped variable sweep |
+| 2.36 | [Offer a fillet or chamfer size that works](#working-fillet-size) | Modeling | S–M | Easier after 2.35 |
 
 #### 2.1 Canonical worked example for the simulation tutorial {#canonical-worked-example-for-the-simulation-tutorial}
 
@@ -656,6 +669,42 @@ These are outcome groupings, not release numbers. Independent small items can sh
 - **Failure case:** entities with no measurable size are counted beside the chart, never placed in the lowest bar. The bar totals always add up to the entity count.
 - **Parity:** one read-only tool returns the intervals, counts and entity IDs.
 - **Done when:** the counts match the model on the compat files, and a Part made from a bar holds exactly the highlighted entities.
+
+#### 2.34 Design rules that stay with the model {#saved-design-rules}
+
+*Area: Interface, MCP. Effort: M.*
+
+- **Outcome:** write down what the part must satisfy, such as a wall of at least 3 mm, a mass under 2 kg or a 1 mm gap between two Parts, and see at once when an edit breaks it.
+- **Evidence today:** `check_tolerance`, `check_printability`, `check_interference_all` and mass properties each answer once and forget the question. A pinned measurement can store a tolerance band, but its measured value is frozen when it is pinned.
+- **First increment:** a list of rules saved in a sidecar, each naming one existing measurement, a limit and a unit. Start with mass, volume, exact distance and Part clearance, checked again after every edit. Slower checks such as wall thickness run on request and show the revision they belong to.
+- **First test:** a 10 × 20 × 30 mm steel box passes "mass below 50 g" at about 47 g. Making it 40 mm long takes it to about 63 g, and the rule turns red. Undo turns it green again.
+- **Failure case:** a rule whose face or Part no longer exists reads "cannot be checked" with its name, never "passed". A value from before the last edit is marked as out of date.
+- **Parity:** one tool lists the rules with their current values and one edits them, so an agent can check its own work against the same list. The rules travel with the handoff to KKSS.
+- **Done when:** rules survive close and reopen, follow their entities through the edits that annotations already follow, and give the same values in the panel and through MCP.
+
+#### 2.35 Find how far a variable can go {#variable-range}
+
+*Area: Modeling, MCP. Effort: S–M.*
+
+- **Outcome:** learn that `r` works from 1 to 9.9 mm before a sweep or an optimiser finds out the hard way.
+- **Evidence today:** `sweep_variables` evaluates up to 32 chosen points. A row records an error only when the evaluation throws. An operation that is skipped at some value leaves a warning that the row does not carry, so the row can look normal.
+- **First increment:** first add skipped operations to the sweep rows. Then search outward from the current value of one variable, and narrow down to the first value where an operation is skipped, the number of solids changes, or a Part loses all its entities. Report both ends of the range and the reason for each.
+- **First test:** on a 10 × 20 × 30 box with a fillet of radius `r` on one 30 mm edge, the upper end is found just below 10 mm, and the reason names the fillet.
+- **Failure case:** the search finds the nearest limit only, so the report says that values further out were not tried. It never writes the variable, and stops at a fixed number of rebuilds with the range found so far.
+- **Parity:** one read-only tool, and a button beside the variable that calls it.
+- **Done when:** a KKSS geometry sweep can be warned about rows outside the range before it creates any studies.
+
+#### 2.36 Offer a fillet or chamfer size that works {#working-fillet-size}
+
+*Area: Modeling. Effort: S–M.*
+
+- **Outcome:** when a 5 mm fillet fails, see "3.8 mm works here" and accept it with one click.
+- **Evidence today:** the message says that the radius is likely too large and suggests a smaller value or fewer edges. The user has to guess which. Two-radius fillets already compare each radius with the size of the neighbouring faces.
+- **First increment:** after a failure, try smaller sizes on a copy, within a few seconds, and report the largest that worked. If several edges were picked, test them one at a time and name the ones that cause the failure.
+- **First test:** on the 10 × 20 × 30 box, a 12 mm fillet on one 30 mm edge fails and the offered size is just under 10 mm. With a second, easily rounded edge selected as well, only the first is named.
+- **Failure case:** some oversized radii crash the geometry engine instead of returning an error. Trials therefore run where a crash costs only the trial, never the open model. If nothing works within the time limit, say so and offer no number.
+- **Parity:** the per-operation report that agents already receive gains the suggested size and the failing edges.
+- **Done when:** the suggested size builds on every compat model where a smaller fillet is possible, and nothing is applied without the user's click.
 
 ### Probe-gated — establish feasibility before estimating
 
