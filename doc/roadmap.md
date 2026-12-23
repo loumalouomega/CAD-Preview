@@ -9,7 +9,7 @@ Many high-value features are cheap precisely because that infrastructure exists.
 
 This page is aspirational, not a release commitment — items may be re-ordered, re-scoped, or dropped. Effort is a rough order of magnitude including implementation, documentation and focused verification: **S** (a day or two), **M** (roughly a week), **L** (multi-week). Estimates assume the stated dependencies hold; a short wiring change can still require substantial verification.
 
-**Planning review: 2026-12-21.** Every open item was re-checked against the tree at 4.9.0 (after constrained 2D sketches, multilingual UI, MCP App inline preview, physics-calibrated size presets, B-rep repair by refit, checking-only kinematic poses/joints/sweeps, meshio++ 21.3 scan/repair/deformation ops, meshio++/3MF boundary parity, and expanded `cad-core` Rust/WASM kernels all shipped). Remaining items were clarified against current code, historical verification-debt narratives were condensed into a grouped status summary, section numbering gaps left by closed probes were renumbered gaplessly, and new candidate items were admitted across sections 1–5. Heading anchors are unchanged, so name-based links survive the renumbering. Previous full reviews: 2026-12-16 (4.1.0) and 2026-09-24.
+**Planning review: 2026-12-21.** Every open item was re-checked against the tree at 4.9.0 (after constrained 2D sketches, multilingual UI, MCP App inline preview, physics-calibrated size presets, B-rep repair by refit, checking-only kinematic poses/joints/sweeps, meshio++ 21.3 scan/repair/deformation ops, meshio++/3MF boundary parity, and expanded `cad-core` Rust/WASM kernels all shipped). Remaining items were clarified against current code, historical verification-debt narratives were condensed into a grouped status summary, section numbering gaps left by closed probes were renumbered gaplessly, and new candidate items were admitted across sections 1–5. Heading anchors are unchanged, so name-based links survive the renumbering. Previous full reviews: 2026-12-16 (4.1.0) and 2026-09-24. **Added 2026-12-23:** the [FreeCAD review](#freecad-review) admitted 2.3–2.13 and reopened section 3 (3.1–3.4); no existing ID changed.
 
 ## How this file works
 
@@ -122,6 +122,30 @@ Read [PrePoMax](https://github.com/PrePoMax/PrePoMax) and the Open Mechanical Si
 
 Read SimWB's worked examples for KKSS's tier of self-checking tutorials. Closed: NACA four-digit sections and lofted wings (`naca_section` / `wing_from_sections`), the wake refinement region behind a Part (`create_wake_region`), flow-volume extraction (box/C-shape/internal cavity), and the symmetry grazing-plane guard — all shipped 2026-12-12…14, numbers in `CHANGELOG.md` and `AGENTS.md`.
 
+### FreeCAD review — 2026-12-23 {#freecad-review}
+
+Read [FreeCAD](https://github.com/FreeCAD/FreeCAD) at `85822bc` (LGPL-2.1-or-later) and the community [FreeCAD-library](https://github.com/FreeCAD/FreeCAD-library) at `abe9eaf`, module by module, against this repository at 4.9.0. FreeCAD was not built or run. One probe was run: `opencascade.js` 1.1.1, outside the repository, on the shapes stored in the library's documents. Ideas and file formats transfer; no FreeCAD code is proposed for copying.
+
+| Source evidence | Opportunity here |
+| --- | --- |
+| A `.FCStd` file is a zip holding `Document.xml` and one `.brp` per shape | [Open FreeCAD documents](#open-freecad-documents) (2.3) |
+| `TechDraw/TechDrawTools/TaskHoleShaftFit.py` | [ISO 286 fits](#iso-286-fits) (2.4) |
+| `TechDraw/App/DrawViewBalloon.h`, `DrawBrokenView.h`, `DrawWeldSymbol.h`; `TechDraw/Gui/TaskSurfaceFinishSymbols.cpp` | [Balloons and parts list](#sheet-balloons) (2.5), [broken views](#broken-views) (2.6), [weld and surface-finish symbols](#sheet-symbols) (2.7) |
+| `Sketcher/App/SketchAnalysis.h` | [Sketch check for missing constraints](#sketch-missing-constraints) (2.8) |
+| `BIM/Presets/profiles.csv`: 1,268 named sections | [Standard steel sections](#standard-steel-sections) (2.9) |
+| `Spreadsheet` and `App::VarSet` objects drive dimensions; 568 library documents carry a spreadsheet | [Import variables](#import-variables) (2.10) |
+| `Draft/draftobjects/patharray.py` | [Pattern along a path](#pattern-along-a-path) (2.11) |
+| FreeCAD-library: 3,237 documents plus about 2,900 STEP files | [FreeCAD parts library](#freecad-parts-library) (2.12) and [author and licence per Part](#part-provenance) (2.13) |
+| `Fem::FemAnalysis` stores each support as a face reference | [FreeCAD FEM set-ups](#freecad-fem-setups) (3.1) |
+| `App/ElementMap.cpp`, `App/MappedName.cpp`: element names derived from modelling history | [History-derived references](#history-derived-references) (3.2) |
+| `BIM/importers/importIFC.py`, `BIM/nativeifc/` | [Open IFC](#open-ifc) (3.3) |
+| `Surface/App/Blending/BlendCurve.cpp` | [Curvature-continuous blend curves](#blend-curves) (3.4) |
+| `Assembly/JointObject.py`: thirteen joint types over a constraint solver | Evidence for the open scope decision in [Kinematic mates](#kinematic-mates-and-pose-sweeps) (6.2); no new item |
+
+**Probe result (2026-12-23).** All 3,237 library documents opened as zips. Taking the largest shape from each, 3,219 of 3,219 loaded through `BRepTools.Read_2`, the call the `.brep` route already uses, across FreeCAD versions 0.14 to 1.1. Eight documents store only empty shapes and ten were skipped because the shape exceeded 6 MB. Every non-empty shape is headed `CASCADE Topology V1`.
+
+**Already covered here, so not proposed:** scan deviation, mesh segmentation and primitive fitting, defeaturing, box/cylinder refinement regions, transfinite meshing, section and detail views, sheet-metal unfolding, configurations and constraint solving (which already uses FreeCAD's PlaneGCS). **Considered and not adopted:** CAM toolpaths and robot simulation (manufacturing execution, see [Rejected scope](#rejected-scope)), and re-running FreeCAD's own feature history (it needs FreeCAD itself).
+
 ### What the GPL-3.0 relicense unlocks {#relicense-unlocks}
 
 CAD-Preview moved from `GPL-2.0-or-later` to `GPL-3.0-or-later` on 2026-09-24. Besides the OpenSCAD port it was made for, this admits Apache-2.0 dependencies: `manifold-3d` shipped for mesh booleans/holes (`three-bvh-csg` remains the fallback), and `draco3d` shipped with compressed glTF. It does **not** admit AGPL code, so TetGen stays rejected. Every new bundled dependency still gets the licence check the Definition of done asks for.
@@ -133,8 +157,8 @@ CAD-Preview moved from `GPL-2.0-or-later` to `GPL-3.0-or-later` on 2026-09-24. B
 | Wave | Outcome | Start with | Exit signal |
 | --- | --- | --- | --- |
 | Upkeep (1.1) | The base stays honest, verified and doc-synced | Verification-debt burn-down (1.1, 10 open claims) | Verification debt stays ratcheted and drops only by closure |
-| Ready product work (2.1–2.2) | High-value user & agent workflows on shipped kernels | Cantilever cross-repo check (2.1); additional UI locales (2.2) | Each ships with unit/smoke/webview coverage and MCP + interactive parity |
-| Geometry & meshing probes (4.2) | Track failed probes with revival gates | Quality-driven local repair loop (4.2, failed) | Each probe passes its discriminating gate and moves to Section 2 or Non-goals |
+| Ready product work (2.1–2.13) | High-value user & agent workflows on shipped kernels | Cantilever cross-repo check (2.1); additional UI locales (2.2); open FreeCAD documents (2.3), then its dependents (2.10, 2.12); drawing-sheet items (2.4–2.7) in any order | Each ships with unit/smoke/webview coverage and MCP + interactive parity |
+| Geometry & meshing probes (3.1–3.4, 4.2) | Decide the FreeCAD-review hypotheses; track failed probes with revival gates | History-derived references (3.2), because every stored reference benefits; FreeCAD FEM set-ups (3.1) after 2.3; quality-driven local repair loop (4.2, failed) | Each probe passes its discriminating gate and moves to Section 2 or Non-goals |
 | Platform probes & remainders (5.1–5.3) | Close cross-repo contracts and improve large-assembly latency | Part rename/delete carry-over check (5.1, KKSS); shared design-layer adoption (5.2, sibling/KKSS + icon polish); progressive large-assembly tessellation probe (5.3) | Cross-repo checks verified; progressive loading gate decided |
 | Strategic (6.1–6.2) | Remove the OCCT 7.4 ceiling; settle kinematic authoring scope | Self-built OCCT WASM (6.1, unscheduled: no OCCT checkout); kinematic-mates authoring scope decision (6.2 — checking-only shipped) | Suites pass unchanged against new OCCT build; kinematic authoring either admitted or closed to Rejected scope |
 
@@ -163,6 +187,17 @@ These are outcome groupings, not release numbers. Independent small items can sh
 | --- | --- | --- | --- | --- |
 | 2.1 | [Canonical worked example for the simulation tutorial](#canonical-worked-example-for-the-simulation-tutorial) | Ecosystem | S | VSCode-MDPA-Preview + KKSS |
 | 2.2 | [Additional UI locales beyond Spanish](#additional-ui-locales) | Interface, Platform | S / locale | Shipped l10n gates |
+| 2.3 | [Open FreeCAD documents](#open-freecad-documents) | Formats | M | Shipped `.brep` route |
+| 2.4 | [ISO 286 hole and shaft fits](#iso-286-fits) | Drawings | S | — |
+| 2.5 | [Balloons and parts list on drawing sheets](#sheet-balloons) | Drawings | S–M | Shipped BOM |
+| 2.6 | [Broken views for long parts](#broken-views) | Drawings | M | — |
+| 2.7 | [Weld and surface-finish symbols](#sheet-symbols) | Drawings | M | — |
+| 2.8 | [Sketch check for missing constraints](#sketch-missing-constraints) | Geometry | S | Shipped sketch constraints |
+| 2.9 | [Standard steel sections for frames](#standard-steel-sections) | Geometry | M | Shipped `frameMembers` |
+| 2.10 | [Import variables from a table](#import-variables) | Interface | S | 2.3 for the FreeCAD half |
+| 2.11 | [Pattern along a path](#pattern-along-a-path) | Geometry | S | — |
+| 2.12 | [FreeCAD parts library as a second source](#freecad-parts-library) | Ecosystem | M | 2.13; 2.3 for documents without STEP |
+| 2.13 | [Author and licence per Part](#part-provenance) | Ecosystem | S | — |
 
 #### 2.1 Canonical worked example for the simulation tutorial {#canonical-worked-example-for-the-simulation-tutorial}
 
@@ -180,6 +215,140 @@ These are outcome groupings, not release numbers. Independent small items can sh
 - **Done so far (2026-12-21):** French (`fr`) and German (`de`) VS Code manifest and host l10n catalogues shipped (`package.nls.fr.json`, `package.nls.de.json`, `l10n/bundle.l10n.fr.json`, `l10n/bundle.l10n.de.json`) and are gated by `src/l10n.test.ts` (zero missing keys or placeholder mismatches across `en`, `es`, `fr`, `de`).
 - **What is left:** add `src/webviewStrings.fr.json` and `src/webviewStrings.de.json` (2,554 keys each, plus wire them into `src/webviewI18n.ts` and `src/webviewStrings.test.ts`) and a `test:webview` locale-switch clipping assertion.
 - **Parity:** interactive VS Code manifest and host notifications/quick-picks are now localised in `es`/`fr`/`de`. MCP server tool messages and schemas stay English by contract.
+
+#### 2.3 Open FreeCAD documents {#open-freecad-documents}
+
+*Area: Formats. Effort: M.*
+
+- **Outcome:** open a `.FCStd` file directly and see the parts its author left visible, with their names and colours, without installing FreeCAD.
+- **Evidence today:** `fileRouter.ts` has no `fcstd` entry. The kernel question is settled: the [FreeCAD review](#freecad-review) loaded 3,219 of 3,219 stored shapes through the shipped `.brep` call. `fflate` and the zip-bomb limits in `preprocessArchive.ts` already exist.
+- **First increment:** read `Document.xml` and `GuiDocument.xml`; show only visible, top-level results (a Body's final shape, not each Pad and Pocket under it); compose `App::Part` and `App::Link` placements; map `Label` to the tree name and `ShapeAppearance` (1.x) or `ShapeColor`/`DiffuseColor` (older) to colours.
+- **Traps:** each feature stores its own shape, so loading every `.brp` would stack intermediate solids on top of the result. Length is always millimetres. Object names are unique, labels are not.
+- **First test:** `data/examples/AssemblyExample.FCStd` from FreeCAD: thirteen source shapes, with all thirteen linked instances at its assembled position. Compare total volume with the STEP export of the same assembly.
+- **Failure case:** a document with no stored shapes (eight in the library) says so by name. A linked external document that is missing is listed, never silently skipped. State plainly that feature history is not imported and cannot be edited.
+- **Parity:** `load_model`, `list_workspace_models` and every B-rep tool inherit the route; `describe_capabilities` lists it. Read-only: `.FCStd` is never an export target.
+- **Done when:** `npm run compat` opens a FreeCAD document from 0.15, 0.18 and 1.x, and edits persist to sidecars exactly as for STEP.
+
+#### 2.4 ISO 286 hole and shaft fits {#iso-286-fits}
+
+*Area: Drawings. Effort: S.*
+
+- **Outcome:** type `H7` or `g6` instead of working out ± limits by hand.
+- **Evidence today:** `check_tolerance`, pinned measurements and sheet dimensions accept a numeric band only (`toleranceBand.ts`); there is no fit table. FreeCAD's `TaskHoleShaftFit.py` shows the workflow: choose a pairing, read whether it is loose, snug or press.
+- **First increment:** a pure table for the common classes, giving `plus` and `minus` from nominal size and class, plus the minimum and maximum clearance of a hole/shaft pair. Extend `ToleranceBand` so it can hold signed limits: `g6` lies entirely below nominal, and both fields must be ≥ 0 today.
+- **First test:** Ø20 H7/g6 gives a hole of +0.021/0 and a shaft of −0.007/−0.020, so clearance runs from 0.007 to 0.041 mm.
+- **Failure case:** an unknown class, or a size outside the table, is refused by name rather than rounded to a neighbour.
+- **Parity:** `check_tolerance` and `pin_annotation` gain an optional `fit`; the sheet prints class and limits together.
+- **Done when:** limits match the published standard for every admitted class at both ends of each size range.
+
+#### 2.5 Balloons and parts list on drawing sheets {#sheet-balloons}
+
+*Area: Drawings. Effort: S–M.*
+
+- **Outcome:** an assembly sheet whose numbered balloons match its parts list.
+- **Evidence today:** `generate_bom` produces one row per Part and `export_drawing_sheet` produces the views, but nothing connects them. FreeCAD has `DrawViewBalloon`.
+- **First increment:** an optional parts-list block numbered in BOM order, and one leader per Part in one chosen view, placed with the existing hole-callout layout.
+- **First test:** a three-Part assembly: balloon numbers equal BOM rows, no leaders cross, and SVG and DXF agree.
+- **Failure case:** a Part hidden in the chosen view is reported and stays in the list without a balloon. A sheet with no Parts explains why there is no list.
+- **Parity:** options on `export_drawing_sheet` and the sheet form.
+- **Done when:** adding or renaming a Part and exporting again updates the list and balloons together.
+
+#### 2.6 Broken views for long parts {#broken-views}
+
+*Area: Drawings. Effort: M.*
+
+- **Outcome:** draw a 6 m beam legibly by leaving out its uniform middle.
+- **Evidence today:** sheets offer section and detail views (`drawingSection.ts`, `drawingDetail.ts`) but no break. FreeCAD has `DrawBrokenView`.
+- **First increment:** one or more breaks along a view's horizontal or vertical axis, applied to the projected segments the way detail views already crop them, with break lines drawn at the gap.
+- **First test:** a dimension across the break prints the true length, and the view takes the shortened width in the layout.
+- **Failure case:** a break that crosses a hole or another feature warns and names it. Breaks that overlap, or remove the whole view, are refused.
+- **Parity:** a per-view option on `export_drawing_sheet` and the sheet form.
+- **Done when:** true dimensions hold in SVG and DXF, with one and two breaks.
+
+#### 2.7 Weld and surface-finish symbols {#sheet-symbols}
+
+*Area: Drawings. Effort: M.*
+
+- **Outcome:** put a fillet-weld or Ra 3.2 symbol on a drawing where it applies.
+- **Evidence today:** neither symbol exists here. FreeCAD offers both (`DrawWeldSymbol`, `TaskSurfaceFinishSymbols`).
+- **First increment:** a small symbol set (fillet, square and V-groove welds; the basic, machined and as-is finish marks) anchored to an edge or face and stored as a new annotation kind.
+- **First test:** a symbol keeps its anchor and text through save, reopen, SVG and DXF.
+- **Failure case:** when an edit removes the anchor, the symbol is flagged as detached and left off the sheet with a warning, never moved to a nearby edge.
+- **Parity:** `pin_annotation` gains the two kinds. The symbols are notes only: they do not affect mass, meshing or a solver case.
+- **Done when:** the admitted symbols match ISO 2553 and ISO 21920-1 drawings side by side.
+
+#### 2.8 Sketch check for missing constraints {#sketch-missing-constraints}
+
+*Area: Geometry. Effort: S.*
+
+- **Outcome:** find out why a profile that looks closed will not extrude.
+- **Evidence today:** click-to-place sketching infers constraints for new entities, and `solve_sketch` reports degrees of freedom and conflicts. Nothing examines existing or imported geometry. FreeCAD's `SketchAnalysis` detects missing coincident, horizontal/vertical and equal constraints, plus degenerate geometry.
+- **First increment:** a read-only report within a given tolerance: endpoint pairs that nearly touch, lines nearly on an axis, nearly equal lengths and radii, and zero-length curves. Each row offers the constraint that would fix it.
+- **First test:** an imported DXF outline with one 0.01 mm gap reports exactly that pair; accepting the row closes it and the surface builds.
+- **Failure case:** suggestions are never applied automatically, and one that would conflict with an existing constraint is marked as such.
+- **Parity:** a dry-run mode on `solve_sketch` and a list in the Sketch panel.
+- **Done when:** the gap, axis, equality and degenerate cases each have a fixture.
+
+#### 2.9 Standard steel sections for frames {#standard-steel-sections}
+
+*Area: Geometry. Effort: M.*
+
+- **Outcome:** build a frame from IPE, HEA, UPN or round tube by name.
+- **Evidence today:** `FrameSectionKind` is `tube`, `bar` or `angle`, so an I-beam cannot be described even in a caller's own library. FreeCAD's `profiles.csv` lists 1,268 sections, of which 493 are I/H, 168 round tube and 61 U.
+- **First increment:** add the `i`, `u` and `round-tube` kinds to `frameMembers`, with their section properties, cut lists and handoff `sections`. Then import a CSV in FreeCAD's column layout as a profile library.
+- **First test:** IPE 100 area and both second moments match published tables. State the difference caused by leaving out root fillets instead of hiding it.
+- **Failure case:** a row with an unsupported class (T, slotted) is listed as skipped.
+- **Parity:** `list_frame_profiles`, `frame_cut_list` and the Frame form read the same kinds. Bundling the table needs the LGPL notice; importing the user's copy does not.
+- **Done when:** one frame using each new kind builds, meshes as beams and carries correct properties in the handoff manifest.
+
+#### 2.10 Import variables from a table {#import-variables}
+
+*Area: Interface. Effort: S.*
+
+- **Outcome:** bring dimensions from a spreadsheet into the Variables panel.
+- **Evidence today:** the panel exports CSV and JSON but imports neither. In the FreeCAD library, 568 of 3,237 documents carry a spreadsheet and 32 a `VarSet`.
+- **First increment:** read `name, value, unit` rows from CSV with a preview of what is added, changed or left alone. Once 2.3 lands, offer a FreeCAD document's spreadsheet aliases and `VarSet` properties in the same preview.
+- **First test:** `width, 2, in` becomes 50.8 mm, and an existing `width` shows its old and new values before anything is written.
+- **Failure case:** reserved names, duplicates and formulas this evaluator cannot read are listed row by row. Imported values do not drive a FreeCAD shape, because its history is not re-run, and the preview says so.
+- **Parity:** a headless import with the same preview, approval-gated like `set_variables`.
+- **Done when:** export followed by import reproduces the same variables.
+
+#### 2.11 Pattern along a path {#pattern-along-a-path}
+
+*Area: Geometry. Effort: S.*
+
+- **Outcome:** space bolts, ribs or posts evenly along a curve.
+- **Evidence today:** `patternLinear` and `patternCircular` ship; FreeCAD's `patharray.py` adds a path.
+- **First increment:** `patternPath`, taking target solids, connected path edges, a count or spacing, and whether copies turn with the path.
+- **First test:** eleven copies along a quarter circle sit at equal arc length, checked against the exact positions.
+- **Failure case:** disconnected edges, or a spacing longer than the path, are refused. Turning copies on a path with a sharp corner names the corner.
+- **Parity:** a new `EditOp`, so MCP, macros and undo inherit it; it needs its `OP_PARAM_DOCS` entry.
+- **Done when:** aligned and unaligned copies pass on a line, an arc and a spline.
+
+#### 2.12 FreeCAD parts library as a second source {#freecad-parts-library}
+
+*Area: Ecosystem. Effort: M.*
+
+- **Outcome:** search motors, bearings, electronics and architectural parts alongside step.parts.
+- **Evidence today:** Standard Parts searches step.parts only. FreeCAD-library is one public Git repository of about 2.9 GB with STEP beside many documents, in folders by family.
+- **First increment:** a small generated index pinned to a library commit (path, family, size, SHA-256, author, licence), browsed in the existing panel, with single-file downloads that are checked against the index.
+- **Licences:** the repository states CC-BY 3.0 for its content, yet 1,778 of 3,237 documents carry "All rights reserved" in their own metadata and twelve a non-commercial licence. Show both statements and warn when they disagree. Bundle no parts.
+- **First test:** insert one STEP part offline from cache, with its author and licence recorded by 2.13.
+- **Failure case:** a changed or missing file fails its checksum by name. No network reads as "could not check", never as "no matching parts".
+- **Parity:** `search_standard_parts` and `download_standard_part` gain a `source`.
+- **Done when:** both sources share one results list, and the index can be regenerated from a script.
+
+#### 2.13 Author and licence per Part {#part-provenance}
+
+*Area: Ecosystem. Effort: S.*
+
+- **Outcome:** know who made each bought-in or downloaded part, and what you may do with it.
+- **Evidence today:** Parts store geometry, role, material and density but no source. A downloaded part loses its origin on insertion.
+- **First increment:** optional `source`, `author` and `licence` on a Part, filled in by Standard Parts and by STEP or FreeCAD headers, kept through rename and copy, and added to `generate_bom`, the preparation report and the handoff manifest.
+- **First test:** insert a library part, rename it and export the BOM: its author and licence are still there.
+- **Failure case:** missing data reads "unknown", never a default licence. Two sources that disagree are both shown.
+- **Parity:** `set_part`, `get_state` and `generate_bom`. The extension reports what files state and gives no legal verdict.
+- **Done when:** an older sidecar without the fields loads unchanged.
 
 ### Probe-gated — establish feasibility before estimating
 
@@ -203,6 +372,62 @@ MEMFS paths stay at 10 characters or fewer; the 11+ cliff silently corrupts STEP
 - **Partial:** the item stays here, narrowed to the surviving hypothesis, with the negative half recorded under Non-goals.
 
 Probes are grouped by area. Each group has its own order table. The order is the recommendation within that group, and the groups can proceed in parallel.
+
+#### 3. Geometry probes {#geometry-probes}
+
+| ID | Item | Provisional effort if admitted | Why here |
+| --- | --- | --- | --- |
+| 3.1 | [FreeCAD FEM set-ups as Parts, roles and materials](#freecad-fem-setups) | M | Face numbering agrees on a box only; needs harder shapes |
+| 3.2 | [Entity references from modelling history](#history-derived-references) | L | Needs live proof that this OCCT build reports history |
+| 3.3 | [Open IFC and turn members into frame parts](#open-ifc) | L | New WASM dependency with unknown memory cost |
+| 3.4 | [Curvature-continuous blend curves](#blend-curves) | S | The result has to be measured, not assumed |
+
+##### 3.1 FreeCAD FEM set-ups as Parts, roles and materials {#freecad-fem-setups}
+
+*Area: Formats, Ecosystem.*
+
+- **Hypothesis:** a FreeCAD analysis can open here as named Parts with roles and materials, because each constraint stores plain references such as `Box` / `Face1`.
+- **Evidence today:** in FreeCAD's `FEMExample.FCStd`, `ConstraintFixed` refers to `Face1` of `Box` with normal (−1, 0, 0). Reading that shape with this repository's OCCT build and first-visit face order puts face 1 at x = 0, which agrees. The file also stores the material card and a `.unv` mesh. One box does not prove the numbering in general.
+- **Probe (S), after 2.3:** compare face and edge numbering on shapes with seams, shared faces and compounds, using each constraint's stored `Normals` and `Points` as an independent check.
+- **Gate:** every reference in at least three real analyses resolves to a face whose position and normal match the stored values.
+- **If admitted (M):** create Parts named after the constraints; map fixed supports to `fixed`, forces and pressures to `loaded`, and contact pairs to the contact roles; read density from the card; keep load values as facts in the handoff manifest.
+- **Failure case:** a reference whose stored normal disagrees is reported and left unassigned. Constraint kinds with no matching role are listed by name.
+- **Out of scope:** writing a load or solver setting here. The sibling extension and KKSS own that meaning.
+
+##### 3.2 Entity references from modelling history {#history-derived-references}
+
+*Area: Geometry.*
+
+- **Hypothesis:** asking each operation which faces it modified, generated or deleted gives steadier references than matching by position and size.
+- **Evidence today:** `entityRebind.ts` pairs entities by centroid distance, then size, so two similar faces that trade places can swap. FreeCAD derives names from history (`App/ElementMap.cpp`) and saves the map next to each shape. No call to `Modified`, `Generated` or `IsDeleted` exists in this repository.
+- **Probe (S):** call the three history methods on live boolean, fillet, extrude and draft operations. Fixture: a plate with two identical bosses, where an edit moves each one near the other's old position.
+- **Gate:** history identifies both bosses correctly where the current matcher swaps or drops one, and adds under 20% to replay time on the largest compat fixture.
+- **If admitted (L):** use history first and the current matcher as a labelled fallback, one operation at a time. Report which method resolved each reference.
+- **Failure case:** an entity that splits into several is reported as split, with all candidates; it is never assigned to one of them silently.
+- **Out of scope:** changing the `face-N` identifiers or the sidecar format.
+
+##### 3.3 Open IFC and turn members into frame parts {#open-ifc}
+
+*Area: Formats.*
+
+- **Hypothesis:** `web-ifc` can read a building model in the kernel worker, and beams and columns can become `frameMembers` with a real section and axis instead of triangles.
+- **Evidence today:** there is no IFC route here. FreeCAD supports IFC through `BIM/importers/` and `BIM/nativeifc/`. `web-ifc` 0.0.81 is MPL-2.0, compatible with this project's GPL-3.0-or-later, and unpacks to about 26 MB.
+- **Probe (S):** load a small and a large public IFC4 file. Record package size, worker memory and time, and how many beams and columns expose a standard profile and a straight axis.
+- **Gate:** worker memory grows by less than 500 MB on the large file, and at least 90% of straight members in the small file give a usable section and axis.
+- **If admitted (L):** first a read-only view with the building tree, names and layers; then a separate, reviewed step that creates frame members using 2.9's sections.
+- **Failure case:** curved or tapered members, and profiles outside 2.9, are listed and shown as geometry only.
+- **Out of scope:** IFC export, building-data editing, and walls or slabs as analysis parts.
+
+##### 3.4 Curvature-continuous blend curves {#blend-curves}
+
+*Area: Geometry.*
+
+- **Hypothesis:** a pure-maths curve can join two edges with matching position, tangent and curvature, and pass through the shipped spline operation unchanged.
+- **Evidence today:** `addSpline` and `addBezier` have no end conditions. FreeCAD's `BlendCurve` builds a Bézier curve from the derivatives at both ends. Loft takeoff conditions stay [kernel-blocked](#kernel-blocked); this does not revive them.
+- **Probe (S):** compute the control points for position (G0), tangent (G1) and curvature (G2) joins, build the curve, and measure it with the existing curvature analysis.
+- **Gate:** at both ends the angle error is below 0.01° and relative curvature error below 0.1% on line–arc and spline–spline joins.
+- **If admitted (S):** an operation taking two edge ends, a continuity level and a tension for each side.
+- **Failure case:** edges that already touch, or an end with undefined curvature, are refused.
 
 #### 4. Meshing probes {#meshing-probes}
 
@@ -310,6 +535,7 @@ Probes are grouped by area. Each group has its own order table. The order is the
 - **Evidence today:**
   - Static assembly tools (`mate`, `explode`) and `check_interference_all` / `minClearance` were already in place; the gap was evaluating Parts across a motion range without mutating the edit history.
   - SolidCraft and text-to-cad both separate checking (named poses, single-joint limit sweeps) from full assembly authoring (interactive mate builders, multi-joint couplings, contact sets, motion studies).
+  - FreeCAD shows the cost of the full version ([FreeCAD review](#freecad-review)): thirteen joint types (fixed, revolute, cylindrical, slider, ball, distance, parallel, perpendicular, angle, rack and pinion, screw, gears, belt) and a dedicated constraint solver. This informs the decision below without making it.
 - **Shipped 2026-12-19 (checking-only scope — complete end to end):**
   - **Storage (decided):** additive top-level `poses` and `joints` lists in `<model>.parts.json` (no eighth sidecar; omitted when empty; tolerant parse; preserved across Part writes). Both resolve Parts by stable `Part.id` first so Part renames survive; joints store authoritative `axisPoint`/`axisDir` vectors with optional provenance-only `axisFace` so topology renumbering cannot move an axis.
   - **Headless MCP:** `set_named_pose` / `delete_named_pose`, `set_joint` / `delete_joint`, optional `pose`/`namedPose` on `check_interference`/`check_interference_all`, and `check_pose_sweep` (2–64 inclusive steps, backed by single-parse `Pipeline.checkInterferenceAllOverPoses`; `rear.stp` 40-solid 20-pose sweep runs in 89.9 s, well under the 300 s watchdog).
