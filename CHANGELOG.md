@@ -6,15 +6,33 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 
 ## [Unreleased]
 
+## [4.10.0] - 2026-12-23
+
+### Added
+
+- **`sweep_variables` MCP tool and a Variables panel Sweep (142 registered tools).** The tool evaluates a grid over one or two document variables (at most 32 points) and reports `volume`, `bbox`, `mass`, `minClearance` or `estimatedElements` as rows plus TSV/CSV text; no sidecar is written. The panel's **Sweep** row covers one variable on B-rep models, shows volume, and copies the table as CSV or TSV.
+- **Draft and wall-thickness heatmaps.** **Show heatmap** in the Draft and Printability panels colours the model by signed draft angle or sampled wall thickness, with a legend; `render_snapshot` takes `heatmap: "draft" | "thickness"`.
+- **More sketch tools.** Click-to-place **3-Pt Arc**, **Arc (C-S-E)** and **Spline**, and a **Corner** button that fillets or chamfers two selected adjacent sketch segments.
+- **Detail callouts on drawing sheets.** `export_drawing_sheet` takes `detailViews` (label, parent view, centre, radius, magnification), and the sheet form has a matching JSON field.
+- **T, cross and three-way frame joints.** `frameMembers` with `corner: "butt"` now accepts vertices joining three or more members (`mitre` still refuses them), and the cut list from `frame_cut_list` and `generate_bom` records each member's end cuts, with an `EndCuts` TSV column.
+- **Anisotropic MMG remeshing.** Two directions and three target sizes, in the FE Mesh panel's **Anisotropic metric** fields and in `remesh_mesh`. At 5:1 the probe measured about 3× fewer triangles on surfaces and 1.8× fewer tetrahedra in volumes than isotropic remeshing.
+- **Solid classification in Compare Models.** A colour-coded list of unchanged, modified, added and removed solids (it is a table, not a 3D view); `compare_models` returns the same plan with `includeDiffOverlay`.
+- **Panel tabs.** **Use panel tabs** in the sidebar gives a compact icon rail that keeps several sections open and closes the oldest when space runs out. See `doc/getting-started.md`.
+- **Ribbon search and Customize.** With the ribbon on, the panel rail's magnifying glass finds any command, and **Customize** hides or reorders sections.
+- **French and German** command titles, settings and host notifications. The viewer's own panels remain English and Spanish.
+
 ### Changed
 
 - **A shorter ribbon.** Each section shows its everyday commands; click the section's name to open the rest. The Model tab goes from over 60 buttons in 14 groups to 18 in 6. No command was removed, and command search finds all of them. **Customize** or the new setting `cadPreview.ribbonCommands` (`essential` or `full`) puts every command back on the bar.
-- **Pins replace stars.** Pin a command from its section's list to keep it on the bar. Starred commands become pins.
+- **Pins.** Pin a command from its section's list to keep it on the bar.
 - **One bar at a time.** While the ribbon is shown, the floating toolbar steps aside; saved views, selection filters, pinned measurements, PMI and markup colour move into the ribbon's lists. **Select** stays beside the tabs. The toolbar returns when the ribbon is hidden.
 - **The View menu folds into groups**: Navigate, Show, Layout and Capture. The viewer remembers which are open.
 - **Buttons keep their outline in VS Code's current dark themes,** where many looked like plain text.
 - **Remesh (MMG) starts closed in the FE Mesh panel,** like Advanced settings, so the everyday path is Generate, size and Export.
 - **Every operation icon has the accent colour.** Sweep, Loft, Rib and 42 others were plain grey beside the two-tone ones. Icon lines now keep the same width at every size.
+- **A new orientation cube** with bevelled faces and corners, turn and roll arrows, and a camera that eases to the chosen view instead of jumping.
+- **Refreshed panels:** section headers are no longer upper-case, and the view dock's **Cut Plane** is now called **Clip**.
+- **Dependencies:** `three` 0.187.0 → 0.188.0 and `@modelcontextprotocol/sdk` 1.32.2 → 1.32.3.
 
 ### Performance
 
@@ -33,6 +51,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 - The selection label sat a ribbon's height too low while the ribbon was shown.
 - **2-D meshing no longer meshes a face's construction wires twice.** Importing free faces (for mid-surface sheets) also imported the loose curves of the shape, which Gmsh meshed on their own nodes: a Part over them produced boundary conditions attached to no element, and Kratos rejected the mesh. Curves and points that bound nothing are now dropped when the shape has surfaces.
 - **A mesh whose vertices are all NaN on one axis no longer disables the Rust core.** The ray grid trapped on it, which sent every later call in the process to the slower TypeScript.
+- **The mesh quality gate catches inverted quadratic elements.** It read corner nodes only, so an element folded by a mid-side node could pass.
+- **Short windows keep every sidebar section reachable.** Below 600 px of height the sidebar scrolls instead of collapsing the Edits and variable controls.
 
 ## [4.9.0] - 2026-12-21
 
@@ -1490,7 +1510,8 @@ This release republishes v1.9.0's full changelog (below) unchanged; v1.9.0 itsel
 
 - Initial release: read-only 3D preview for CAD and mesh files (STEP, IGES, BREP, STL, OBJ, PLY, glTF) inside a VS Code custom editor, using OpenCascade.js (OCCT WASM) in the extension host for B-rep formats and Three.js in the webview for rendering.
 
-[Unreleased]: https://github.com/loumalouomega/CAD-Preview/compare/v4.9.0...HEAD
+[Unreleased]: https://github.com/loumalouomega/CAD-Preview/compare/v4.10.0...HEAD
+[4.10.0]: https://github.com/loumalouomega/CAD-Preview/compare/v4.9.0...v4.10.0
 [4.9.0]: https://github.com/loumalouomega/CAD-Preview/compare/v4.8.0...v4.9.0
 [4.8.0]: https://github.com/loumalouomega/CAD-Preview/compare/v4.7.0...v4.8.0
 [4.7.0]: https://github.com/loumalouomega/CAD-Preview/compare/v4.6.0...v4.7.0
