@@ -350,8 +350,12 @@ export function setupRibbon(host: RibbonHost): RibbonHandle | null {
       b.setAttribute("aria-selected", String(on));
       b.tabIndex = on ? 0 : -1;
     }
-    document.body.classList.toggle("ribbon-compact", state.compact);
-    document.body.classList.toggle("ribbon-hidden", state.hidden);
+    const body = document.body.classList;
+    const resized = body.contains("ribbon-compact") !== state.compact || body.contains("ribbon-hidden") !== state.hidden;
+    body.toggle("ribbon-compact", state.compact);
+    body.toggle("ribbon-hidden", state.hidden);
+    // The strip's height gives or takes room from the 3D view, which follows window resizes only.
+    if (resized) window.dispatchEvent(new Event("resize"));
     replaceToolbar(!state.hidden);
     hideBtn?.setAttribute("aria-pressed", String(!state.hidden));
     if (hideBtn) hideBtn.title = state.hidden ? "Show the command ribbon" : "Hide the command ribbon (Edits panel and Ctrl+K still reach every command)";

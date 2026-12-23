@@ -25,6 +25,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 
 ### Fixed
 
+- **Hiding or compacting the ribbon resizes the 3D view.** The model used to stay at its old size, with the orientation cube cut off.
 - **Buttons and fields that ignored the theme.** The Variables **Sweep** row, model parameters, clash, meshing regions, region fit, surface tools, sketch actions and others showed the browser's white and grey boxes. All controls now follow the VS Code theme.
 - **The Sphere, Subtract and Intersect icons lost their accent** when several icons were on screen, because their drawings shared internal names.
 - The sweep's **CSV** and **TSV** buttons no longer show before there are results.

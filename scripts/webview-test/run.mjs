@@ -7878,6 +7878,7 @@ test("ribbon: the menubar Ribbon button hides the strip, the toolbar takes over,
     toolbarShown: document.getElementById("toolbar").getClientRects().length > 0,
     pressed: document.getElementById("ribbon-toggle").getAttribute("aria-pressed"),
     btnShown: document.getElementById("ribbon-toggle").getClientRects().length > 0,
+    viewGap: Math.abs(document.querySelector("#app canvas:not([id])").height / devicePixelRatio - document.getElementById("app").clientHeight),
   }));
   const shown = await geo();
   assert(shown.ribbonShown && shown.pressed === "true" && shown.btnShown, `control: the ribbon is shown when viewerDefaults carries no ribbon field (harness fallback, not the product default) (got ${JSON.stringify(shown)})`);
@@ -7886,6 +7887,7 @@ test("ribbon: the menubar Ribbon button hides the strip, the toolbar takes over,
   await sleep(300);
   const hidden = await geo();
   assert(!hidden.ribbonShown && hidden.pressed === "false" && hidden.btnShown, `clicking hides the strip (rendered) and the button stays reachable (got ${JSON.stringify(hidden)})`);
+  assert(shown.viewGap <= 1 && hidden.viewGap <= 1, `the 3D view takes the room the strip gave up (off by ${shown.viewGap} → ${hidden.viewGap} px)`);
   assert(!shown.toolbarShown && hidden.toolbarShown, `the floating toolbar is off while the strip shows and on when it does not (${shown.toolbarShown} → ${hidden.toolbarShown})`);
   await sleep(900);
   const saved = await page.evaluate(() => (window.__sent ?? []).filter((m) => m.type === "viewChanged").at(-1)?.view ?? null);
