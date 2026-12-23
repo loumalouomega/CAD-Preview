@@ -12,6 +12,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 - **Pins replace stars.** Pin a command from its section's list to keep it on the bar. Starred commands become pins.
 - **One bar at a time.** While the ribbon is shown, the floating toolbar steps aside; saved views, selection filters, pinned measurements, PMI and markup colour move into the ribbon's lists. **Select** stays beside the tabs. The toolbar returns when the ribbon is hidden.
 - **The View menu folds into groups**: Navigate, Show, Layout and Capture. The viewer remembers which are open.
+- **Buttons keep their outline in VS Code's current dark themes,** where many looked like plain text.
 - **Every operation icon has the accent colour.** Sweep, Loft, Rib and 42 others were plain grey beside the two-tone ones. Icon lines now keep the same width at every size.
 
 ### Performance

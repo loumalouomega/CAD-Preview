@@ -16,6 +16,8 @@
  *
  * The theme class lives on <body>, so these must be readable from body. */
 :root {
+  /* VS Code's own dark themes leave secondary buttons see-through and draw an edge instead. */
+  --cad-secondary-edge: 1px solid var(--vscode-button-secondaryBorder, var(--vscode-button-border, transparent));
   --cad-face: #c0c4cc;
   --cad-edge: #303338;
   --cad-point: #ffcc00;
@@ -1572,7 +1574,7 @@ body:not(:has(#side.visible)) #view-controls {
   padding: 3px 8px;
   color: var(--vscode-button-foreground, #fff);
   background: var(--vscode-button-secondaryBackground, #3a3d41);
-  border: none;
+  border: var(--cad-secondary-edge);
   border-radius: var(--ui-r-xs);
   cursor: pointer;
 }
@@ -1962,6 +1964,7 @@ body:not(:has(#side.visible)) #status {
 #parts-copy-bom,
 #parts-copy-holes {
   background: var(--vscode-button-secondaryBackground, #3a3d41);
+  border: var(--cad-secondary-edge);
 }
 #parts-isolate.active {
   background: var(--vscode-inputValidation-infoBackground, #063b49);
@@ -3461,7 +3464,7 @@ input[type="range"].meshing-slider:focus {
   padding: 1px 6px;
   color: var(--vscode-button-secondaryForeground, #ccc);
   background: var(--vscode-button-secondaryBackground, #3a3d41);
-  border: none;
+  border: var(--cad-secondary-edge);
   border-radius: var(--ui-r-xs);
   cursor: pointer;
 }
@@ -3610,7 +3613,7 @@ input[type="range"].meshing-slider:focus {
   font-size: var(--ui-fs-sm);
   background: var(--vscode-button-secondaryBackground, #3a3d41);
   color: var(--vscode-button-secondaryForeground, #ccc);
-  border: none;
+  border: var(--cad-secondary-edge);
   border-radius: var(--ui-r-xs);
   padding: 2px 8px;
   cursor: pointer;
@@ -4060,6 +4063,7 @@ label.mass-marker-toggle { justify-content: flex-start; align-items: center; gap
 .param-handle-confirm .param-confirm-cancel {
   color: var(--vscode-button-secondaryForeground, #fff);
   background: var(--vscode-button-secondaryBackground, #3a3d41);
+  border: var(--cad-secondary-edge);
 }
 .param-handle-confirm .param-confirm-cancel:hover {
   background: var(--vscode-button-secondaryHoverBackground, #45494e);
@@ -4132,7 +4136,7 @@ label.mass-marker-toggle { justify-content: flex-start; align-items: center; gap
   font: inherit;
   color: var(--vscode-foreground, #ccc);
   background: var(--vscode-button-secondaryBackground, #3a3d41);
-  border: 1px solid transparent;
+  border: var(--cad-secondary-edge);
   border-radius: var(--ui-r-xs);
   cursor: pointer;
 }
@@ -4183,7 +4187,7 @@ label.mass-marker-toggle { justify-content: flex-start; align-items: center; gap
   padding: 1px 5px;
   color: var(--vscode-foreground, #ccc);
   background: var(--vscode-button-secondaryBackground, #3a3d41);
-  border: none;
+  border: var(--cad-secondary-edge);
   border-radius: var(--ui-r-xs);
   cursor: pointer;
 }
@@ -4195,7 +4199,7 @@ label.mass-marker-toggle { justify-content: flex-start; align-items: center; gap
 .point-ref-use {
   background: var(--vscode-button-secondaryBackground, #3a3d41);
   color: var(--vscode-button-secondaryForeground, #ccc);
-  border: 1px solid var(--vscode-button-border, transparent);
+  border: var(--cad-secondary-edge);
   border-radius: var(--ui-r-sm, 3px);
   padding: 2px 8px;
   cursor: pointer;
@@ -4747,7 +4751,7 @@ button.edit-report:hover { text-decoration: underline; }
   font-size: var(--ui-fs-sm);
   color: var(--vscode-button-secondaryForeground, #ccc);
   background: var(--vscode-button-secondaryBackground, #3a3d41);
-  border: none;
+  border: var(--cad-secondary-edge);
   border-radius: var(--ui-r-xs);
   padding: 1px 6px;
   cursor: pointer;
@@ -5743,7 +5747,7 @@ body:has(#side.visible) #kernel-status {
   padding: 2px 8px;
   color: var(--vscode-button-secondaryForeground, var(--vscode-foreground, #ccc));
   background: var(--vscode-button-secondaryBackground, #3a3d41);
-  border: 1px solid transparent;
+  border: var(--cad-secondary-edge);
   border-radius: var(--ui-r-xs);
   cursor: pointer;
 }
