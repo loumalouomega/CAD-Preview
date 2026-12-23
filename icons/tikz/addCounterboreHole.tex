@@ -8,8 +8,9 @@
   % counterbore step share an edge, so two separate rectangle subpaths would
   % double-cancel where they overlap) — see addHole.tex for why this replaces
   % a `\fill[white]` punch.
-  \fill[gray!15, even odd rule] (-10,-8) rectangle (10,8)
+  \fill[gray!65, even odd rule] (-10,-8) rectangle (10,8)
     (-3,-8) -- (3,-8) -- (3,3) -- (6,3) -- (6,8) -- (-6,8) -- (-6,3) -- (-3,3) -- cycle;
+  \fill[blue] (-3,-8) -- (3,-8) -- (3,3) -- (6,3) -- (6,8) -- (-6,8) -- (-6,3) -- (-3,3) -- cycle;
   \draw[thick] (-10,-8) rectangle (10,8);
   \draw[dashed] (-3,-8) -- (-3,3);
   \draw[dashed] (3,-8) -- (3,3);

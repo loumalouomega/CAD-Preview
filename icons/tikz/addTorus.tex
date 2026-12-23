@@ -6,7 +6,9 @@
 \usetikzlibrary{arrows.meta,calc,shapes.geometric}
 \begin{document}
 \begin{tikzpicture}[line width=1.3pt, line cap=round, line join=round, >=Stealth, x=1mm,y=1mm]
-  \fill[gray!20, even odd rule] (0,0) ellipse (10 and 5) (0,0) ellipse (4 and 2);
+  \fill[gray!65, even odd rule] (0,0) ellipse (10 and 5) (0,0) ellipse (4 and 2);
+  % Accent on the far half of the ring, like the cap of addSphere.
+  \fill[blue] (-10,0) arc (180:0:10 and 5) -- (4,0) arc (0:180:4 and 2) -- cycle;
   \draw[thick] (0,0) ellipse (10 and 5);
   \draw[thick] (0,0) ellipse (4 and 2);
 \end{tikzpicture}

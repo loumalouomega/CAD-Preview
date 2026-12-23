@@ -6,6 +6,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 
 ## [Unreleased]
 
+### Changed
+
+- **A shorter ribbon.** Each section shows its everyday commands; click the section's name to open the rest. The Model tab goes from over 60 buttons in 14 groups to 18 in 6. No command was removed, and command search finds all of them. **Customize** or the new setting `cadPreview.ribbonCommands` (`essential` or `full`) puts every command back on the bar.
+- **Pins replace stars.** Pin a command from its section's list to keep it on the bar. Starred commands become pins.
+- **One bar at a time.** While the ribbon is shown, the floating toolbar steps aside; saved views, selection filters, pinned measurements, PMI and markup colour move into the ribbon's lists. **Select** stays beside the tabs. The toolbar returns when the ribbon is hidden.
+- **The View menu folds into groups**: Navigate, Show, Layout and Capture. The viewer remembers which are open.
+- **Buttons keep their outline in VS Code's current dark themes,** where many looked like plain text.
+- **Remesh (MMG) starts closed in the FE Mesh panel,** like Advanced settings, so the everyday path is Generate, size and Export.
+- **Every operation icon has the accent colour.** Sweep, Loft, Rib and 42 others were plain grey beside the two-tone ones. Icon lines now keep the same width at every size.
+
 ### Performance
 
 - **Batch exports, refinement sweeps and variable sweeps run in parallel.** A run long enough to pay for it uses up to four kernel processes at once, limited by CPU cores and free memory, and closes the extra ones when it ends. On 4 cores: 26 drawing sheets 25.9 s → 14.7 s, a 20-point variable sweep 19.4 s → 9.8 s, a four-size mesh sweep 14.9 s → about 10 s. Results, row order and file names are unchanged. The new setting `cadPreview.parallelJobs` (`CAD_PREVIEW_PARALLEL_JOBS` for the MCP server) limits it; `1` turns it off. The extra processes use more memory while they run (about 2.2 GB in total instead of 0.9 GB for that batch).
@@ -16,6 +26,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 
 ### Fixed
 
+- **Hiding or compacting the ribbon resizes the 3D view.** The model used to stay at its old size, with the orientation cube cut off.
+- **Buttons and fields that ignored the theme.** The Variables **Sweep** row, model parameters, clash, meshing regions, region fit, surface tools, sketch actions and others showed the browser's white and grey boxes. All controls now follow the VS Code theme.
+- **The Sphere, Subtract and Intersect icons lost their accent** when several icons were on screen, because their drawings shared internal names.
+- The sweep's **CSV** and **TSV** buttons no longer show before there are results.
+- The selection label sat a ribbon's height too low while the ribbon was shown.
 - **2-D meshing no longer meshes a face's construction wires twice.** Importing free faces (for mid-surface sheets) also imported the loose curves of the shape, which Gmsh meshed on their own nodes: a Part over them produced boundary conditions attached to no element, and Kratos rejected the mesh. Curves and points that bound nothing are now dropped when the shape has surfaces.
 - **A mesh whose vertices are all NaN on one axis no longer disables the Rust core.** The ray grid trapped on it, which sent every later call in the process to the slower TypeScript.
 

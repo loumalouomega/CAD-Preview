@@ -6,6 +6,13 @@ Generates the per-feature screenshots embedded in the docs (`doc/public/screensh
 npm run docs:screenshots   # build → fixtures → capture
 ```
 
+Retake only some shots, then rebuild the README animation from them:
+
+```bash
+node scripts/screenshots/capture.mjs viewer-main mesh-overlay
+npm run docs:workflow-gif   # needs ffmpeg
+```
+
 First run only, install the headless browser:
 
 ```bash
@@ -22,6 +29,7 @@ These screenshots are **generated, not hand-captured**, so they never drift from
 | `fixtures-entry.ts` | The generator logic (imports `src/` host modules; `vscode`-free). Also tessellates the tutorials' cumulative op-prefixes from `block.stp` (`tutorial-*-geometry/tree.json`) plus one `exportBRep`-baked bracket mesh (`tutorial-fea-meshingResult.json`) for the per-step shots. |
 | `harness.mjs` | **The shared Playwright harness**: the static server, the `/__harness` page (the shared `viewerBodyHtml()` + an `acquireVsCodeApi` stub + `media/viewer.{js,css}`), the SwiftShader Chromium flags, and `populate()` — whose message ordering is load-bearing. Imported by `capture.mjs` **and** by `scripts/webview-test/run.mjs`. |
 | `capture.mjs` | Drives that harness for screenshots: posts the fixtures so the UI shows genuine geometry, walks each panel, and writes one PNG per feature. |
+| `workflow-gif.mjs` | Joins ten of those screenshots into the captioned README animation, `images/workflow.gif`. |
 
 The webview DOM is the single source of truth in `src/viewerDom.ts` (`viewerBodyHtml()`), imported by both `provider.ts` (the real extension) and the harness here.
 

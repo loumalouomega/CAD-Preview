@@ -1275,6 +1275,9 @@ test("MMG remesh: validated options, source eligibility, guarded replies and own
   await populate(page);
   const fileDisabled = () => page.locator('#meshing-remesh-source option[value="file"]').evaluate(el => el.disabled);
   assert(await fileDisabled(), "MMG raw-file mode is disabled for CAD; generated mode is available");
+  assert(!(await page.locator("#meshing-remesh-run").isVisible()), "MMG is an expert tool: its section starts closed");
+  await page.click("#meshing-remesh .meshing-section-header");
+  assert(await page.locator("#meshing-remesh-run").isVisible() && (await page.getAttribute("#meshing-remesh .meshing-section-header", "aria-expanded")) === "true", "…and one click opens it");
   const runStyle = await page.locator("#meshing-remesh-run").evaluate(el => {
     const style = getComputedStyle(el);
     return { color: style.color, background: style.backgroundColor, font: style.fontFamily };
@@ -2480,11 +2483,11 @@ test("dropdowns: clicking an open trigger's inner icon closes it", async (page) 
  * Clip-drift guards for the two FIXED-clip documentation screenshots.
  *
  * `scripts/screenshots/capture.mjs` shoots the File menu with a hardcoded
- * `clip {x:0, y:0, width:320, height:508}` and the four toolbar dropdowns with a
- * shared `clip {x:750, y:119, width:610, height:560}`. A dropdown that grows, or
+ * `clip {x:0, y:0, width:320, height:530}` and the four toolbar dropdowns with a
+ * shared `clip {x:750, y:30, width:610, height:660}`. A dropdown that grows, or
  * a toolbar that moves, silently CUTS the last entry off — the run still exits
  * 0 and still prints `✓ file-menu.png`. That failure has been realised three
- * times already (250 → 285 → 342 → 371 → 410 → 439 → 474 → 508, and 830 → 770 → 750 / 300 → 500 → 560).
+ * times already (250 → 285 → 342 → 371 → 410 → 439 → 474 → 508 → 530, and 830 → 770 → 750 / 300 → 500 → 560 → 660).
  *
  * These mirror those two rectangles exactly, so any change that would mis-crop
  * a PNG now fails a test instead. Each assertion message prints the MEASURED
@@ -2492,8 +2495,8 @@ test("dropdowns: clicking an open trigger's inner icon closes it", async (page) 
  * failure text rather than a guess. If one of these fails: measure, then update
  * BOTH this test and the clip in `capture.mjs` together.
  */
-const FILE_MENU_CLIP = { x: 0, y: 0, width: 320, height: 508 };
-const TOOLBAR_MENU_CLIP = { x: 750, y: 119, width: 610, height: 560 };
+const FILE_MENU_CLIP = { x: 0, y: 0, width: 320, height: 530 };
+const TOOLBAR_MENU_CLIP = { x: 750, y: 30, width: 610, height: 660 };
 
 const panelBox = (page, id) =>
   page.evaluate((i) => {
@@ -3134,10 +3137,11 @@ async function dominantColors(page, topN = 6) {
   );
 }
 
-/** Sets the body theme class the way VS Code does, and lets the observer run. */
+/** Swaps the body's theme class the way VS Code does (the page's own classes stay), and lets the observer run. */
 async function setTheme(page, cls) {
   await page.evaluate((c) => {
-    document.body.className = c;
+    document.body.classList.remove("vscode-light", "vscode-dark", "vscode-high-contrast", "vscode-high-contrast-light");
+    document.body.classList.add(...c.split(" "));
     document.body.setAttribute("data-vscode-theme-kind", c);
   }, cls);
   await sleep(400);
@@ -3220,6 +3224,56 @@ test("theme: changing the default face colour cannot repaint Part-assigned faces
     document.body.style.removeProperty("--cad-background");
   });
   await setTheme(page, "vscode-dark");
+});
+
+test("ribbon: the selection label sits right under the bar", async (page) => {
+  const gap = (upper) => page.evaluate((id) => {
+    const card = document.getElementById("inspector-card");
+    const hidden = card.classList.contains("hidden");
+    card.classList.remove("hidden");
+    const top = card.getBoundingClientRect().top;
+    card.classList.toggle("hidden", hidden);
+    return top - document.getElementById(id).getBoundingClientRect().bottom;
+  }, upper);
+  await openHarness(page, new URL(page.url()).origin, { ribbon: false });
+  await populate(page);
+  const besideToolbar = await gap("toolbar");
+  assert(besideToolbar > 0 && besideToolbar < 60, `under the floating toolbar (gap ${besideToolbar}px)`);
+  await openHarness(page, new URL(page.url()).origin);
+  await populate(page);
+  const besideRibbon = await gap("ribbon");
+  assert(besideRibbon > 0 && besideRibbon < 60, `under the ribbon when it replaces the toolbar (gap ${besideRibbon}px)`);
+});
+
+test("theme: no control falls back to the browser's own colours", async (page) => {
+  await populate(page);
+  for (const theme of ["vscode-dark", "vscode-light", "vscode-high-contrast"]) {
+    await setTheme(page, theme);
+    const unstyled = await page.evaluate(() => {
+      const selector = "button, select, textarea, input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not([type=file])";
+      const natural = new Map();
+      const browserDefault = (el) => {
+        const key = `${el.tagName}:${el.type}:${el.disabled}`;
+        if (!natural.has(key)) {
+          const probe = document.createElement(el.tagName);
+          if (el.tagName === "INPUT") probe.type = el.type;
+          probe.disabled = el.disabled;
+          probe.style.all = "revert";
+          document.body.append(probe);
+          natural.set(key, getComputedStyle(probe).backgroundColor);
+          probe.remove();
+        }
+        return natural.get(key);
+      };
+      const all = [...document.querySelectorAll(selector)];
+      const bad = all.filter((el) => {
+        const bg = getComputedStyle(el).backgroundColor;
+        return bg !== "rgba(0, 0, 0, 0)" && bg === browserDefault(el);
+      });
+      return { count: all.length, bad: bad.map((el) => el.id || el.className || el.textContent.trim()).slice(0, 10) };
+    });
+    assert(unstyled.count > 200 && unstyled.bad.length === 0, `[${theme}] all ${unstyled.count} controls take their colours from the theme (browser defaults: ${unstyled.bad.join(", ") || "none"})`);
+  }
 });
 
 test("theme: the default entity colour itself tracks the palette", async (page) => {
@@ -5761,10 +5815,11 @@ test("collapse: state is saved to and restored from view state", async (page) =>
 // `display` rule that would silently beat the UA's `[hidden]`.
 
 const RIBBON_GROUPS = {
-  view: ["Navigate", "Display", "Show", "Layout", "Pick & mark"],
+  view: ["Navigate", "Display", "Show", "Layout", "Markup", "Capture"],
+  model: ["Primitives", "Sketch", "Features", "Modify", "Combine", "Arrange"],
   inspect: ["Measure", "Analysis"],
   mesh: ["FE mesh", "Repair & fit", "Surface"],
-  export: ["Model", "Drawings", "Bundle", "Mesh"],
+  export: ["Model", "Drawings", "Mesh"],
 };
 
 /** What is on screen in the ribbon right now: per-group and per-button rendered state, the More menu, geometry. */
@@ -5779,7 +5834,7 @@ const ribbonSnapshot = (page) => page.evaluate(() => {
     buttons: g.querySelectorAll(".ribbon-btn").length,
   }));
   const strip = [...document.querySelectorAll("#ribbon-groups .ribbon-btn")];
-  const menuRows = [...document.querySelectorAll("#ribbon-more-dropdown .ribbon-more-item")];
+  const menuRows = [...document.querySelectorAll("#ribbon-more-dropdown .ribbon-more-item:not(.ribbon-more-section)")];
   return {
     tab: document.querySelector("#ribbon-tabs .ribbon-tab.active")?.dataset.tab ?? null,
     selected: [...document.querySelectorAll("#ribbon-tabs .ribbon-tab")].filter((b) => b.getAttribute("aria-selected") === "true").map((b) => b.dataset.tab),
@@ -5808,7 +5863,7 @@ test("ribbon: every tab's groups are rendered at a wide width, and the More menu
   assert(first.tab === "model" && eq(first.selected, ["model"]), `the strip opens on Model with exactly one tab selected (got ${JSON.stringify(first.selected)})`);
   assert(first.height === 89, `the strip is a fixed 89px tall with labels (got ${first.height})`);
 
-  // Wide: the four non-Model tabs fit completely — every group on screen, no More button.
+  // Wide: every tab fits completely — every group on screen, no More button.
   for (const [tab, titles] of Object.entries(RIBBON_GROUPS)) {
     await openRibbonTab(page, tab);
     const s = await ribbonSnapshot(page);
@@ -5820,14 +5875,12 @@ test("ribbon: every tab's groups are rendered at a wide width, and the More menu
     assert(s.labelsRendered, `${tab}: buttons show their labels`);
   }
 
-  // Model has ~60 buttons: even 1900px overflows. The first group is on screen, More carries the rest.
+  // The short bar: Model carries its everyday ops only, and fits an ordinary window.
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await sleep(250);
   await openRibbonTab(page, "model");
   const model = await ribbonSnapshot(page);
-  assert(model.groups[0]?.title === "Primitives" && model.groups[0].visible && model.groups[0].visibleButtons === model.groups[0].buttons, "model: the Primitives group leads and is fully rendered");
-  assert(model.moreRendered && model.menuItems.length > 0, `model: the overflow ▸ menu is rendered and carries the rest (${model.menuItems.length} items)`);
-  assert(model.stripVisible.length + model.menuItems.length === model.stripTotal, `model: every button is in the strip XOR the menu (${model.stripVisible.length} + ${model.menuItems.length} vs ${model.stripTotal})`);
-  assert(model.clipped.length === 0, "model: nothing is half-clipped");
-  assert(!model.groups.some((g) => g.visible && g.visibleButtons === 0), "model: a group with no rendered button is itself hidden");
+  assert(model.stripTotal === 18 && !model.moreRendered, `model: 18 everyday ops fit at 1280px (got ${model.stripTotal}, More ${model.moreRendered})`);
 
   // Narrow: every tab overflows (Mesh needs ~400px) and the partition invariant holds on each.
   await page.setViewportSize({ width: 360, height: 900 });
@@ -5835,12 +5888,21 @@ test("ribbon: every tab's groups are rendered at a wide width, and the More menu
   for (const tab of ["view", "model", "inspect", "mesh", "export"]) {
     await openRibbonTab(page, tab);
     const s = await ribbonSnapshot(page);
+    if (tab === "mesh" || tab === "export") { assert(!s.clipped.length && s.stripVisible.length + s.menuItems.length === s.stripTotal, `${tab} @360px: the short bar needs little or no More menu`); continue; }
     assert(s.moreRendered, `${tab} @360px: the More ▸ button is rendered`);
     assert(s.menuItems.length > 0 && s.stripVisible.length + s.menuItems.length === s.stripTotal, `${tab} @360px: every button is in the strip XOR the menu (${s.stripVisible.length} + ${s.menuItems.length} vs ${s.stripTotal})`);
     assert(s.clipped.length === 0, `${tab} @360px: nothing is half-clipped (got ${JSON.stringify(s.clipped)})`);
     assert(!s.ribbonOverflowX, `${tab} @360px: nothing in the strip runs past the window edge`);
     assert(!s.groups.some((g) => g.visible && g.visibleButtons === 0), `${tab} @360px: no empty group is left on the strip`);
   }
+
+  const covered = await page.evaluate(() => ["ribbon-tab-view", "ribbon-tab-model", "ribbon-tab-inspect", "ribbon-tab-mesh", "ribbon-tab-export", "select-menu", "ribbon-compact"].filter((id) => {
+    const el = document.getElementById(id);
+    el.scrollIntoView({ inline: "nearest" });
+    const r = el.getBoundingClientRect();
+    return !el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+  }));
+  assert(covered.length === 0, `@360px: nothing in the tab row covers anything else (covered: ${covered.join(", ")})`);
 
   // The menu itself: opens visibly, lists the overflowed items under group headings, Escape closes and returns focus.
   await openRibbonTab(page, "inspect");
@@ -5867,12 +5929,13 @@ test("ribbon: every catalog op is reachable from the strip and opens its form; t
   await sleep(250);
 
   // Reachability: the Edits panel's own button grid is the independent oracle for "every op".
+  // Each op is on the bar or in a section list; the Model tab's lists exist from its first drawing.
   const gridLabels = await page.evaluate(() => [...document.querySelectorAll(".op-btn .op-name")].map((n) => n.textContent).sort());
-  const ribbonLabels = await page.evaluate(() => [...document.querySelectorAll('#ribbon [data-item^="op:"]')].map((b) => b.getAttribute("aria-label")).sort());
-  // Strip + menu rows both carry the item: each op appears twice only if rendered twice, so dedupe through the id.
-  const ribbonIds = await page.evaluate(() => [...new Set([...document.querySelectorAll('#ribbon [data-item^="op:"]')].map((b) => b.dataset.item))]);
-  assert(gridLabels.length > 50 && ribbonIds.length === gridLabels.length, `the strip names as many ops as the catalog grid (${ribbonIds.length} vs ${gridLabels.length})`);
+  const ribbonOps = await page.evaluate(() => [...document.querySelectorAll('#ribbon [data-item^="op:"]')].map((b) => [b.dataset.item, b.getAttribute("aria-label") ?? b.querySelector(".ribbon-section-label").textContent]));
+  const ribbonIds = [...new Set(ribbonOps.map(([id]) => id))];
+  assert(gridLabels.length > 50 && ribbonIds.length === gridLabels.length && ribbonOps.length === ribbonIds.length, `the strip and its lists name each catalog op once (${ribbonOps.length}, ${ribbonIds.length} vs ${gridLabels.length})`);
   const uniq = (a) => [...new Set(a)].sort();
+  const ribbonLabels = ribbonOps.map(([, label]) => label);
   assert(eq(uniq(ribbonLabels), uniq(gridLabels)), `…with the same labels (diff ${JSON.stringify(uniq(gridLabels).filter((l) => !ribbonLabels.includes(l)))})`);
 
   // A wide strip button opens the form without applying anything.
@@ -5884,14 +5947,24 @@ test("ribbon: every catalog op is reachable from the strip and opens its form; t
   assert(await page.evaluate(() => document.querySelector('#ribbon [data-item="op:addBox"]').classList.contains("active") && document.querySelector('#ribbon [data-item="op:addBox"]').getAttribute("aria-pressed") === "true"), "…and the strip button shows pressed");
   assert((await sentCount(page, "editsChanged")) === before, "…without pushing an op");
 
-  // An overflowed op: open More, click Fillet.
-  const inMenu = await page.evaluate(() => !!document.querySelector('#ribbon-more-dropdown [data-item="op:addTrapezoidProfile"]') && !document.querySelector('#ribbon-groups [data-item="op:addTrapezoidProfile"]:not([hidden])'));
-  assert(inMenu, "Trapezoid (the Sketch tools close the Model tab) is carried by the More menu and not the strip at this width");
-  await page.click("#ribbon-more");
-  await page.click('#ribbon-more-dropdown [data-item="op:addTrapezoidProfile"]');
+  // An op behind a section's arrow.
+  await page.click('.ribbon-section[data-section="model/Sketch"]');
+  await page.click('.ribbon-section-menu:not(.hidden) [data-item="op:addTrapezoidProfile"]');
   await sleep(200);
-  assert((await activeOpName(page)) === "Trapezoid", `an overflowed op opens its form too (got ${await activeOpName(page)})`);
-  assert(await page.evaluate(() => document.getElementById("ribbon-more-dropdown").classList.contains("hidden")), "…and choosing a row closes the menu");
+  assert((await activeOpName(page)) === "Trapezoid", `an op from a section's list opens its form too (got ${await activeOpName(page)})`);
+  assert(await page.evaluate(() => document.querySelector(".ribbon-section-menu:not(.hidden)") === null), "…and choosing a row closes the list");
+
+  // A section too narrow for the strip: More opens that section's own list.
+  await page.setViewportSize({ width: 360, height: 900 });
+  await sleep(300);
+  await page.click("#ribbon-more");
+  await page.click('#ribbon-more-dropdown .ribbon-more-section[data-section="Modify"]');
+  await sleep(150);
+  const fromMore = await page.evaluate(() => { const m = document.querySelector(".ribbon-section-menu:not(.hidden)"); const r = m?.getBoundingClientRect(); return { section: m?.dataset.section, inside: !!r && r.left >= 0 && r.right <= window.innerWidth && r.bottom <= window.innerHeight, focus: m?.contains(document.activeElement) }; });
+  assert(fromMore.section === "model/Modify" && fromMore.inside && fromMore.focus, `More leads to a hidden section's list, on screen and focused (got ${JSON.stringify(fromMore)})`);
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({ width: 1900, height: 900 });
+  await sleep(250);
 
   // The grid: collapsed by default (no tab row, no grids), toggle shows it, toggle hides it.
   const gridState = () => page.evaluate(() => {
@@ -5910,7 +5983,7 @@ test("ribbon: every catalog op is reachable from the strip and opens its form; t
   assert(!g.tabs && !g.grid && g.pressed === "false", `…and hides them again (got ${JSON.stringify(g)})`);
 });
 
-test("ribbon: a toggle button mirrors and drives its target; the floating toolbar clears the strip", async (page) => {
+test("ribbon: a toggle button mirrors and drives its target; the canvas clears the strip", async (page) => {
   await populate(page);
   await openRibbonTab(page, "view");
   const gridPressed = () => page.evaluate(() => ({
@@ -5935,14 +6008,12 @@ test("ribbon: a toggle button mirrors and drives its target; the floating toolba
   const modes = await page.evaluate(() => ["shaded", "wireframe"].map((m) => document.querySelector(`#ribbon [data-item="click:mode-${m}"]`).getAttribute("aria-pressed")));
   assert(eq(modes, ["false", "true"]), `Wire is pressed and Shaded is not after choosing Wire (got ${JSON.stringify(modes)})`);
 
-  // The absolutely-positioned toolbar and measure readout sit below the strip, not under it.
-  const boxes = await page.evaluate(() => ({ ribbon: document.getElementById("ribbon").getBoundingClientRect().bottom, toolbar: document.getElementById("toolbar").getBoundingClientRect().top, menubar: document.getElementById("menubar").getBoundingClientRect().bottom, ribbonTop: document.getElementById("ribbon").getBoundingClientRect().top, appTop: document.getElementById("app").getBoundingClientRect().top }));
+  const boxes = await page.evaluate(() => ({ ribbon: document.getElementById("ribbon").getBoundingClientRect().bottom, menubar: document.getElementById("menubar").getBoundingClientRect().bottom, ribbonTop: document.getElementById("ribbon").getBoundingClientRect().top, appTop: document.getElementById("app").getBoundingClientRect().top }));
   assert(Math.abs(boxes.ribbonTop - boxes.menubar) <= 1, `the strip sits directly under the menu bar (${boxes.ribbonTop} vs ${boxes.menubar})`);
-  assert(boxes.toolbar >= boxes.ribbon, `the floating toolbar starts below the strip (toolbar ${boxes.toolbar} vs strip bottom ${boxes.ribbon})`);
   assert(Math.abs(boxes.appTop - boxes.ribbon) <= 1, `the canvas starts at the strip's bottom edge (${boxes.appTop} vs ${boxes.ribbon})`);
 
   // A target that is unavailable greys its button: the Tree toggle is hidden outside assemblies.
-  const tree = await page.evaluate(() => { const t = document.getElementById("tree-toggle"); return { targetHidden: t.style.display === "none" || t.offsetParent === null, disabled: document.querySelector('#ribbon [data-item="click:tree-toggle"]').disabled }; });
+  const tree = await page.evaluate(() => { const t = document.getElementById("tree-toggle"); return { targetHidden: t.style.display === "none", disabled: document.querySelector('#ribbon [data-item="click:tree-toggle"]').disabled }; });
   assert(!tree.targetHidden || tree.disabled, "a button whose target is hidden is disabled");
 });
 
@@ -5962,11 +6033,11 @@ test("ribbon: tab, compact and the Edits grid persist additively in view state a
 
   // Compact is real: labels and group titles are not rendered, the strip is shorter, the toolbar moved up with it.
   const compact = await ribbonSnapshot(page);
-  const titles = await page.evaluate(() => [...document.querySelectorAll("#ribbon-groups .ribbon-group-title")].filter((t) => t.offsetParent !== null && t.getBoundingClientRect().height > 0).length);
+  const titles = await page.evaluate(() => [...document.querySelectorAll("#ribbon-groups .ribbon-group-title:not(.ribbon-section), #ribbon-groups .ribbon-section span")].filter((t) => t.offsetParent !== null && t.getBoundingClientRect().height > 0).length);
   assert(!compact.labelsRendered && titles === 0, "compact: button labels and group titles are not rendered");
   assert(compact.height === 63, `compact: the strip is 63px tall (got ${compact.height})`);
   assert(await page.evaluate(() => document.querySelector("#ribbon-groups .ribbon-btn").getAttribute("aria-label")?.length > 0 && document.querySelector("#ribbon-groups .ribbon-btn").title.length > 0), "compact: buttons keep an accessible name and a tooltip");
-  assert(await page.evaluate(() => document.getElementById("toolbar").getBoundingClientRect().top >= document.getElementById("ribbon").getBoundingClientRect().bottom), "compact: the toolbar still clears the strip");
+  assert(await page.evaluate(() => [...document.querySelectorAll("#ribbon-groups .ribbon-section")].every((t) => t.getBoundingClientRect().width > 8)), "compact: each section keeps its arrow");
 
   // The default tab writes nothing: back to Model, compact and grid off.
   await openRibbonTab(page, "model");
@@ -7803,13 +7874,14 @@ test("form ergonomics: the form header collapses the fields and keeps every type
   assert(kept === "37.5", `the typed value survives collapse and expand (got ${JSON.stringify(kept)}, field ${field})`);
 });
 
-test("ribbon: the menubar Ribbon button hides the strip, the toolbar slides up, state persists and restores", async (page) => {
+test("ribbon: the menubar Ribbon button hides the strip, the toolbar takes over, state persists and restores", async (page) => {
   await populate(page);
   const geo = () => page.evaluate(() => ({
     ribbonShown: document.getElementById("ribbon").getClientRects().length > 0,
-    toolbarTop: document.getElementById("toolbar").getBoundingClientRect().top,
+    toolbarShown: document.getElementById("toolbar").getClientRects().length > 0,
     pressed: document.getElementById("ribbon-toggle").getAttribute("aria-pressed"),
     btnShown: document.getElementById("ribbon-toggle").getClientRects().length > 0,
+    viewGap: Math.abs(document.querySelector("#app canvas:not([id])").height / devicePixelRatio - document.getElementById("app").clientHeight),
   }));
   const shown = await geo();
   assert(shown.ribbonShown && shown.pressed === "true" && shown.btnShown, `control: the ribbon is shown when viewerDefaults carries no ribbon field (harness fallback, not the product default) (got ${JSON.stringify(shown)})`);
@@ -7818,14 +7890,15 @@ test("ribbon: the menubar Ribbon button hides the strip, the toolbar slides up, 
   await sleep(300);
   const hidden = await geo();
   assert(!hidden.ribbonShown && hidden.pressed === "false" && hidden.btnShown, `clicking hides the strip (rendered) and the button stays reachable (got ${JSON.stringify(hidden)})`);
-  assert(shown.toolbarTop - hidden.toolbarTop >= 60, `the floating toolbar slides up by the strip's height (${shown.toolbarTop} → ${hidden.toolbarTop})`);
+  assert(shown.viewGap <= 1 && hidden.viewGap <= 1, `the 3D view takes the room the strip gave up (off by ${shown.viewGap} → ${hidden.viewGap} px)`);
+  assert(!shown.toolbarShown && hidden.toolbarShown, `the floating toolbar is off while the strip shows and on when it does not (${shown.toolbarShown} → ${hidden.toolbarShown})`);
   await sleep(900);
   const saved = await page.evaluate(() => (window.__sent ?? []).filter((m) => m.type === "viewChanged").at(-1)?.view ?? null);
   assert(saved?.ribbonHidden === true, `hiding is persisted (got ${JSON.stringify(saved?.ribbonHidden)})`);
   await page.click("#ribbon-toggle");
   await sleep(400);
   const back = await geo();
-  assert(back.ribbonShown && back.toolbarTop === shown.toolbarTop, `clicking again restores the strip and the toolbar position (got ${JSON.stringify(back)})`);
+  assert(back.ribbonShown && !back.toolbarShown, `clicking again restores the strip and hides the toolbar (got ${JSON.stringify(back)})`);
   const buttons = await page.evaluate(() => [...document.querySelectorAll("#ribbon-groups .ribbon-btn")].filter((b) => b.getClientRects().length > 0).length);
   assert(buttons > 5, `the strip's buttons lay out again after being shown (got ${buttons} rendered)`);
   await sleep(900);
@@ -7838,6 +7911,127 @@ test("ribbon: the menubar Ribbon button hides the strip, the toolbar slides up, 
   await post(page, { type: "viewState", view: baseView });
   await sleep(500);
   assert((await geo()).ribbonShown, "…and a sidecar without it shows it again");
+});
+
+// Controls that are more than a button (saved views, markup tools, pinned
+// measurements, the Select menu) are MOVED into the ribbon and back, so each
+// must work from there, exist once, and return to its own toolbar menu.
+test("ribbon: the toolbar's richer controls work from the ribbon and go back when it is hidden", async (page) => {
+  await populate(page);
+  const homes = () => page.evaluate(() => Object.fromEntries(
+    ["select-menu", "bookmark-group", "markup-tool", "markup-color-field", "annotations-list", "step-pmi-section"].map((id) => {
+      const all = document.querySelectorAll(`[id="${id}"]`);
+      return [id, all.length === 1 ? (all[0].closest("#toolbar") ? "toolbar" : all[0].closest("#ribbon") ? "ribbon" : "?") : `x${all.length}`];
+    })));
+  const order = () => page.evaluate(() => [...document.querySelectorAll("#toolbar [id]")].map((e) => e.id).join());
+  assert(Object.values(await homes()).every((h) => h === "ribbon"), `all sit in the ribbon, once each (got ${JSON.stringify(await homes())})`);
+
+  // Select works on the Model tab: what a click picks changes in the middle of modelling.
+  await openRibbonTab(page, "model");
+  await page.click("#select-menu");
+  await page.click("#sel-toggle");
+  await page.click('.sel-mode[data-mode="line"]');
+  await page.click("#select-menu");
+  assert(await page.evaluate(() => document.getElementById("sel-toggle").getAttribute("aria-checked") === "true" && document.querySelector('.sel-mode[data-mode="line"]').classList.contains("active")), "Select picks edges from the Model tab");
+
+  // Save a view, then restore it from the Navigate list.
+  await openRibbonTab(page, "view");
+  await page.click('.ribbon-section[data-section="view/Navigate"]');
+  await page.click("#bookmark-save");
+  await page.fill("#bookmark-name-input", "Front left");
+  await page.click("#bookmark-name-ok");
+  await sleep(150);
+  assert(await page.evaluate(() => document.getElementById("bookmark-list").textContent.includes("Front left") && document.getElementById("bookmark-list").getClientRects().length > 0), "a saved view is listed under Navigate");
+  await page.keyboard.press("Escape");
+
+  // Draw with a chosen markup tool.
+  await page.click('#ribbon [data-item="click:markup-toggle"]');
+  await page.click('.ribbon-section[data-section="view/Markup"]');
+  await page.click('.markup-tool-btn[data-tool="arrow"]');
+  assert(await page.evaluate(() => document.querySelector('.markup-tool-btn[data-tool="arrow"]').classList.contains("active")), "a markup tool is chosen from the Markup list");
+  await page.keyboard.press("Escape");
+  await page.click('#ribbon [data-item="click:markup-toggle"]');
+
+  await page.click("#ribbon-toggle");
+  await sleep(200);
+  const home = await homes();
+  assert(Object.values(home).every((h) => h === "toolbar"), `hiding the ribbon sends them back (got ${JSON.stringify(home)})`);
+  const before = await order();
+  await page.click("#ribbon-toggle"); await page.click("#ribbon-toggle");
+  await sleep(150);
+  assert((await order()) === before, "…each to its own place in its menu");
+  await page.click("#view-menu");
+  assert(await page.evaluate(() => document.getElementById("bookmark-list").getClientRects().length > 0 && document.getElementById("bookmark-list").textContent.includes("Front left")), "…where the saved view is still listed");
+});
+
+test("ribbon: pinning puts a command on the bar and keeps it; Full shows everything; earlier choices carry over", async (page) => {
+  const reload = async (seed) => {
+    if (seed) await page.evaluate((v) => { localStorage.clear(); for (const [k, x] of Object.entries(v)) localStorage.setItem(`viewer.ribbon.cad${k}`, JSON.stringify(x)); }, seed);
+    await page.reload({ waitUntil: "load" });
+    await page.waitForFunction(() => window.__sent?.some((m) => m.type === "ready"));
+    await populate(page);
+    await page.setViewportSize({ width: 1360, height: 900 });
+    await sleep(200);
+  };
+  const onBar = (id) => page.evaluate((i) => !!document.querySelector(`#ribbon-groups [data-item="${i}"]`), id);
+  const titles = () => page.evaluate(() => [...document.querySelectorAll("#ribbon-groups .ribbon-group")].map((g) => g.dataset.group));
+  await reload({});
+  assert(!(await onBar("op:loft")), "Loft starts off the bar");
+  // Keyboard only: open the list, walk to Loft's pin, press it.
+  await page.focus('.ribbon-section[data-section="model/Features"]');
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("ArrowDown");
+  assert(await page.evaluate(() => document.activeElement?.dataset.item === "op:sweep"), "Enter opens a section's list and ArrowDown enters it");
+  for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowDown");
+  assert(await page.evaluate(() => document.activeElement?.getAttribute("aria-labelledby")?.split(" ").map((i) => document.getElementById(i)).map((e) => e.getAttribute("aria-label") ?? e.textContent).join() === "Pin to the bar,Loft"), "arrows reach each row's pin");
+  await page.keyboard.press("Enter");
+  await sleep(120);
+  const pinned = await page.evaluate(() => ({ open: !!document.querySelector(".ribbon-section-menu:not(.hidden)"), title: document.activeElement?.title }));
+  assert((await onBar("op:loft")) && pinned.open && pinned.title === "Unpin from the bar", `pinning adds it to the bar, with the list open and the focus kept (got ${JSON.stringify(pinned)})`);
+  await page.keyboard.press("Escape");
+  assert(await page.evaluate(() => document.activeElement?.dataset.section === "model/Features"), "Escape returns to the section's name");
+  await reload();
+  assert(await onBar("op:loft"), "the pin survives a reload");
+
+  // The setting, and Customize over it.
+  const defaults = (ribbonCommands) => post(page, { type: "viewerDefaults", background: "#1e1e1e", meshSizePreset: "medium", showGridAndAxes: true, upAxis: "y", ribbon: true, ribbonCommands });
+  await defaults("full");
+  await sleep(150);
+  assert((await onBar("op:rib")) || (await page.evaluate(() => !!document.querySelector('#ribbon-more-dropdown [data-item="op:rib"]'))), "ribbonCommands: full puts every command on the bar");
+  await page.evaluate(() => document.dispatchEvent(new Event("find-ribbon-command")));
+  await page.fill(".ribbon-settings input", "rib");
+  assert(await page.evaluate(() => [...document.querySelectorAll(".ribbon-results button")].some((b) => b.textContent === "Rib")), "search finds a command");
+  await page.click('.ribbon-settings button[title="Toggle ribbon customization"]');
+  await page.click('.ribbon-bar-choice button:has-text("Essential")');
+  await page.click('.ribbon-settings button[title="Close"]');
+  assert(!(await onBar("op:rib")) && (await onBar("op:loft")), "choosing Essential in Customize wins over the setting, pins kept");
+
+  // Stored by the version with 14 Model groups: stars are pins, hidden groups stay off the bar.
+  await reload({ ".favorites": ["op:addHelix"], ".hidden": ["model/Curves", "model/Boolean", "model/Refine"], ".order": ["model/Features", "model/Primitives"] });
+  assert(await onBar("op:addHelix"), "an earlier favorite is a pin");
+  const t = await titles();
+  assert(t[0] === "Features" && t[1] === "Primitives" && !t.includes("Combine"), `order kept, and a section whose sources were all hidden stays hidden (got ${JSON.stringify(t)})`);
+  assert(!(await onBar("op:fillet")) && (await onBar("op:shell")), "a partly hidden section keeps that part off the bar");
+  assert(await page.evaluate(() => !!document.querySelector('.ribbon-section-menu[data-section="model/Modify"] [data-item="op:fillet"]')), "…but still lists it");
+  await reload({ ".favorites": "broken", ".hidden": { a: 1 }, ".order": [3, "nope"] });
+  assert(eq(await titles(), RIBBON_GROUPS.model), "damaged stored values fall back to the default bar");
+  await page.evaluate(() => localStorage.clear());
+});
+
+test("ribbon: Ctrl+K still finds what the toolbar held, and Spanish covers the new texts", async (page) => {
+  await populate(page);
+  for (const [query, label] of [["save current view", "Save current view"], ["turntable", "turntable"], ["selection mode", "Selection mode"]]) {
+    await page.keyboard.press("Control+k");
+    await page.keyboard.type(query);
+    await sleep(120);
+    const top = await page.evaluate(() => document.querySelector("#command-palette, .command-palette, [role=dialog]")?.textContent ?? document.body.innerText);
+    assert(top.toLowerCase().includes(label.toLowerCase()), `Ctrl+K lists "${label}" with the ribbon on`);
+    await page.keyboard.press("Escape");
+  }
+  await post(page, { type: "viewerDefaults", background: "#1e1e1e", meshSizePreset: "medium", showGridAndAxes: true, upAxis: "y", ribbon: true, uiLocale: "es" });
+  await sleep(200);
+  const es = await page.evaluate(() => { const b = document.querySelector('.ribbon-section[data-section="model/Features"]'); return { title: b.title, pin: document.querySelector('.ribbon-section-menu[data-section="model/Features"] .ribbon-pin').title }; });
+  assert(!/^More /.test(es.title) && !/^Pin /.test(es.pin), `section and pin texts are translated (got ${JSON.stringify(es)})`);
 });
 
 test("form ergonomics: the docked placement moves the one form over the viewport, keeps values, Apply and the cube clear", async (page) => {
@@ -12484,6 +12678,29 @@ test("sidebar: #view-controls never covers the sidebar's clickable panels", asyn
   );
 });
 
+test("menus: the View menu folds into named groups, arrow keys skip what is folded, and the state is remembered", async (page) => {
+  await page.evaluate(() => localStorage.clear());
+  await page.reload({ waitUntil: "load" });
+  await page.waitForFunction(() => window.__sent?.some((m) => m.type === "ready"));
+  await post(page, { type: "viewerDefaults", background: "#1e1e1e", meshSizePreset: "medium", showGridAndAxes: true, upAxis: "y", ribbon: false });
+  await populate(page);
+  const folds = () => page.evaluate(() => Object.fromEntries([...document.querySelectorAll("#view-dropdown details")].map((d) => [d.querySelector("summary").textContent, d.open])));
+  assert(eq(await folds(), { Navigate: false, Show: true, Layout: false, Capture: false }), `only Show starts open (got ${JSON.stringify(await folds())})`);
+  await page.click("#view-menu");
+  const walk = [];
+  for (let i = 0; i < 12; i++) { await page.keyboard.press("ArrowDown"); walk.push(await page.evaluate(() => document.activeElement.id || document.activeElement.textContent.trim())); }
+  assert(eq(walk, ["Navigate", "Show", "grid", "edges", "hide-smooth-edges", "hide-detail-edges", "role-glyphs", "snap-grid", "snap-points", "Layout", "Capture", "Navigate"]), `arrows visit group names and open groups only (got ${JSON.stringify(walk)})`);
+  await page.keyboard.press("ArrowUp"); // Capture
+  await page.keyboard.press("Enter");
+  await sleep(100);
+  await page.keyboard.press("ArrowDown");
+  assert(await page.evaluate(() => document.activeElement.id === "screenshot"), "Enter unfolds a group and ArrowDown enters it");
+  await page.reload({ waitUntil: "load" });
+  await page.waitForFunction(() => window.__sent?.some((m) => m.type === "ready"));
+  assert((await folds()).Capture === true, "a group left open is open next time");
+  await page.evaluate(() => localStorage.clear());
+});
+
 test("keyboard: dropdown arrows move focus along menu items; Escape closes and restores focus to the trigger", async (page) => {
   await populate(page);
   const trigger = await page.locator("#view-menu");
@@ -13513,9 +13730,7 @@ test("selection: a selected Part-coloured face keeps its hue family, with a visi
 test("selection: the Part-coloured face tint keeps its hue family in light and high-contrast themes too", async (page) => {
   for (const theme of ["vscode-light", "vscode-high-contrast"]) {
     if (theme !== "vscode-light") {
-      await page.goto(page.url());
-      await page.waitForFunction(() => window.__sent && window.__sent.some((m) => m.type === "ready"), null, { timeout: 20000 });
-      await page.waitForSelector("#app canvas", { timeout: 20000 });
+      await openHarness(page, new URL(page.url()).origin, { ribbon: false });
     }
     await populate(page);
     await setTheme(page, theme);
@@ -15066,7 +15281,10 @@ async function runCaseList(browser, base, list, dpr) {
         console.error(`  ✗ uncaught page error: ${err.message}`);
       });
       try {
-        await openHarness(page, base);
+        // Every other case drives the floating toolbar, which the ribbon replaces.
+        await openHarness(page, base, { ribbon: c.name.startsWith("ribbon:") });
+        // Menu items are what these cases drive; "menus:" cases cover the folding.
+        if (!c.name.startsWith("menus:")) await page.evaluate(() => { for (const f of document.querySelectorAll("details.tb-fold")) f.open = true; });
         await c.run(page);
       } catch (err) {
         failures++;

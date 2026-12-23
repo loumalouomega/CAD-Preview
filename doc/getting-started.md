@@ -12,7 +12,7 @@ When space runs out, the oldest section closes first. The most recently opened s
 
 Drag the divider to set a width. Double-click it to resume automatic sizing. **Stack panels** returns to the original layout. Select **Use panel tabs** to switch back.
 
-The ribbon opens by default in KKSS. The VS Code extension starts with the ribbon off. With the ribbon enabled, use the magnifying glass in the panel rail to find a command. Star a command to put it first in search results. **Customize** lets you hide or reorder groups within a tab. Hidden commands remain searchable.
+The ribbon opens by default in KKSS. The VS Code extension starts with the ribbon off. With the ribbon enabled, use the magnifying glass in the panel rail to find a command. **Customize** lets you choose between the everyday commands and every command, and hide or reorder sections. Search finds every command, on the bar or not.
 
 ## Installation
 
@@ -56,6 +56,7 @@ CAD Preview contributes a few cross-document defaults under **CAD Preview** in V
 | `cadPreview.upAxis` | `y` | Default up-axis for newly opened models — set to `z` for Z-up source conventions |
 | `cadPreview.navigationPreset` | `default` | Mouse navigation: `default` (left-drag orbits, middle-drag zooms, right-drag pans) `fusion` (middle-drag pans, Shift+middle-drag orbits, the left button is free for selection) or `touchpad` (left-drag orbits; a two-finger scroll pans and a pinch zooms — a physical mouse wheel sends the same plain scroll events, so it pans too). The wheel zooms under the other presets; applied when a viewer opens |
 | `cadPreview.ribbon` | `false` | Shows the ribbon when a viewer opens. Hidden by default — turn it on to start with the ribbon shown (the menubar Ribbon button shows it any time). A choice made in a document is saved in its `.view.json` and wins; read when a viewer opens |
+| `cadPreview.ribbonCommands` | `essential` | What the ribbon shows on its bar: `essential`, the everyday commands with the rest behind the arrow beside each section's name, or `full`, every command. The **Customize** window has the same choice, kept on this machine, and it wins; read when a viewer opens |
 | `cadPreview.singleKeyCommands` | `false` | Turns on the single-letter [command keys](#command-search-and-single-key-commands) (E Extrude, R Revolve, F Fillet, C Chamfer, H Hole, M Move, S Shell, P Linear Pattern, Q Measure mode) and Shift+R to repeat the last command. Off by default because single keys collide with typing habits; read when a viewer opens |
 | `cadPreview.keymap` | `{}` | Optional overrides for the single-letter command keys, mapping a command id (for example `extrude`, `fillet`, `measure-toggle`) to a single character or `""` to unbind. Unknown ids and duplicate keys are shown at the top of the `?` **Keyboard shortcuts** sheet; read when a viewer opens |
 
@@ -227,28 +228,36 @@ The first time you open a CAD file (or run any `CAD Preview: …` command) after
 
 ![The ribbon command strip under the menu bar: five tabs and, on the Model tab, large icon-over-label buttons in labelled groups.](/screenshots/ribbon.png)
 
-Under the menu bar, a **ribbon** gathers the commands that otherwise live in the Edits panel's button grid, the toolbar menus and the collapsed Advanced group, so what the tool can do is visible without opening a panel first. It has five tabs; the choice is remembered per document. A button opens the existing form, menu action or panel; the ribbon adds no features of its own. The strip starts hidden — show it with the **Ribbon** button in the menu bar (next to File), or turn on `cadPreview.ribbon` to show it on every open.
+Under the menu bar, a **ribbon** gathers the commands that otherwise live in the Edits panel's button grid and the toolbar menus. It has five tabs; the choice is remembered per document. A button opens the existing form, menu action or panel; the ribbon adds no features of its own. The strip starts hidden. Show it with the **Ribbon** button in the menu bar (next to File), or turn on `cadPreview.ribbon` to show it on every open.
 
-| Tab | Groups | Buttons |
+The bar shows the everyday commands of each section. **Click a section's name (the one with a small arrow) to open the rest.**
+
+![The Features section's list open under the bar, with Sweep, Loft, Rib, Wrap, Frame and the counterbore and countersink holes, each with a pin.](/screenshots/ribbon-section.png)
+
+| Tab | On the bar | Behind the section names |
 | --- | --- | --- |
-| **View** | Navigate, Display, Show, Layout, Pick & mark | Fit, Reset, Zoom to selection, Tree; the six display modes; Grid, Edges, Projection; the four split layouts; Select, Markup, Screenshot |
-| **Model** | One group per Edits-panel category: Primitives, Holes, Features, Refine, Boolean, Modify, Transform, Assembly, Build (3D), Wireframe, Curves, Sketch, Build (2D), then Import | Every Edits-panel operation (the same list as the GEOMETRY and EDIT tabs), plus Import SVG and Import DXF; the Sketch group also holds **NACA Section** and **Wing** (they open the same File-menu dialogs) |
-| **Inspect** | Measure, Analysis | Measure mode and its four tools, Clear; Mass Properties, Clash, Draft, Curvature, Sheet metal, Symmetry, Printability, B-rep Health, Passages, Primitives (each expands its sidebar panel) |
-| **Mesh** | FE mesh, Repair & fit, Surface | FE Mesh overlay toggle, Mesh settings; Mesh Health, Region fit; Surface Tools |
-| **Export** | Model, Drawings, Bundle, Mesh | Save, Save As, Export; SVG and DXF outline, Drawing, Drawing sheet; Save and Load preprocess; FE mesh export |
+| **View** | Fit, Zoom to selection; Shaded, Wire, X-Ray; Grid, Edges; 1×1, 1×2, 2×2; Markup, Screenshot | Reset, Tree, saved views, the other display modes, edge and snapping options, 2×1, drawing tools and colour, recording |
+| **Model** | Box, Cylinder, Sphere; Line, Rectangle, Circle; Extrude, Revolve, Hole; Fillet, Chamfer, Shell; Unite, Subtract, Intersect; Move, Rotate, Linear Pattern | Every other Edits-panel operation, under the headings the panel uses, plus **NACA Section**, **Wing**, Import SVG and Import DXF |
+| **Inspect** | Measure, Distance, Angle; Mass Properties, Clash, B-rep Health | Radius, edge length, clear and pinned measurements; Draft, Curvature, Sheet metal, Symmetry, Printability, Passages, Primitives |
+| **Mesh** | FE Mesh, Mesh settings; Mesh Health; Surface Tools | Region fit |
+| **Export** | Save, Save As, Export; Drawing sheet; FE mesh export | SVG and DXF outline, Drawing; Save and Load preprocess |
 
+- **Pins.** The pin beside a command in a list puts it on the bar, or takes it off again. Pins are kept on this machine and apply to every document. Commands you had starred before are now pinned.
+- **Every command on the bar.** Open **Customize** (the magnifying glass in the panel rail) and choose **Full** instead of **Essential**, or set `cadPreview.ribbonCommands` to `full`.
+- **Select.** The **Select** menu stays beside the tabs on every tab, because you change what you pick in the middle of modelling.
+- **No second toolbar.** While the ribbon is shown the floating toolbar steps aside, since the ribbon holds everything in it. It comes back when you hide the ribbon.
 - **Operations** open the same form as the Edits panel's button and never apply anything by themselves. A B-rep-only operation is dimmed on a mesh source. The button of the operation whose form is open shows as pressed.
 - **Toggles** (Grid, Selection mode, the display modes, Measure…) show their live state, including when you change them through the toolbar menus. A button whose target is unavailable (Tree outside an assembly, a panel the current file does not offer) is dimmed.
-- **Narrow editors.** When the buttons do not fit, the ones that do not move into a **More ▸** menu, listed under their group headings, so every command stays reachable at any width. The Model tab has more than sixty buttons and always uses it.
+- **Narrow editors.** When the buttons do not fit, the ones that do not move into a **More ▸** menu, listed under their section names, so every command stays reachable at any width. A section that moves there whole keeps a **More commands…** row for the rest.
 - **Compact** (the button at the right of the tab row) hides the labels and group titles for a one-row, icons-only strip; names stay on the tooltip and the accessible name.
-- **Icons.** The Model-tab operation icons that draw a solid are two-tone: a neutral body with an accent (your theme's button colour) on the part the command acts on, such as the extruded profile or the filleted corner. High-contrast themes drop the accent and stay monochrome.
-- **Hiding the ribbon.** The **Ribbon** button in the menu bar (next to File) shows and hides the whole strip; hiding gives the viewport the space back and the floating toolbar slides up with it. Every command stays reachable from the Edits panel (its grid button), the toolbar menus and Ctrl+K command search. The choice is saved per document.
+- **Icons.** The operation icons are two-tone: a neutral body with an accent (your theme's button colour) on the part the command acts on, such as the extruded profile or the filleted corner. High-contrast themes drop the accent and stay monochrome.
+- **Hiding the ribbon.** The **Ribbon** button in the menu bar (next to File) shows and hides the whole strip; hiding gives the viewport the space back and brings the floating toolbar back. Every command stays reachable from the Edits panel (its grid button), the toolbar menus and Ctrl+K command search. The choice is saved per document.
 - **The Edits panel.** Because the ribbon covers the operation buttons, the panel's GEOMETRY/EDIT tabs and button grids are collapsed by default. The grid button in the Edits header (next to Undo) brings them back; an opened operation's parameter form and the history are always shown. The dock button beside it moves the parameter form over the viewport (top right, clear of the orientation cube) and back; typed values and the live preview carry across, and the choice is saved per document.
 - **History rows.** Drag a row (or press Alt+↑/↓ on a focused row) to reorder the history: the op ends up where the drop line shows. A move is refused, with the reason in the status bar, when it touches a saved row, crosses an op that a stored selector query names, or swaps two operations that both reshape the model (their `face-N`/`point-N` ids would renumber under each other); rigid transforms move freely. The folder button files a row in a **folder**: the field starts with the folder of the row above, so one Enter extends it. Consecutive rows with the same folder name show under one collapsible header (a count, **Ungroup** to dissolve it). Folders are display only; replay never reads them.
 
 ### Toolbar
 
-The toolbar appears at the top-right of the editor, below the menu bar (below the ribbon when it is shown). Three always-visible buttons sit on the left; everything else is grouped behind four dropdown menus, so the strip stays compact:
+The toolbar appears at the top-right of the editor, below the menu bar, while the [ribbon](#the-ribbon) is hidden. Three always-visible buttons sit on the left; everything else is grouped behind four dropdown menus, so the strip stays compact:
 
 ![The viewer toolbar: Fit, Tree, FE Mesh, and the View / Select / Measure / Markup dropdown menus.](/screenshots/toolbar.png)
 
@@ -262,7 +271,9 @@ A dropdown closes when you click its trigger again, press `Escape`, or click any
 
 **View ▾**
 
-![The View menu: Browser, Grid, Edges, edge toggles, snapping, pane layout, saved views, screenshot and recording actions.](/screenshots/view-menu.png)
+![The View menu with its Show group open: Grid, Edges, edge toggles, role glyphs and snapping. Navigate, Layout and Capture are folded.](/screenshots/view-menu.png)
+
+Its entries are in groups that fold: **Navigate**, **Show**, **Layout** and **Capture**. Click a group's name to open or close it; the viewer remembers which ones you left open.
 
 | Item | Action |
 | --- | --- |
@@ -841,7 +852,7 @@ While a mesh is generating or exporting, the panel shows **Cancel** beside Gener
 | **Clear** | Remove the mesh overlay and the worst-elements highlight (the original model is unaffected either way) |
 | **Refinement sweep** | Collapsed by default. Enter up to 8 mesh sizes in mm (`4, 2, 1`) and click **Run sweep** to mesh the current geometry at each size with the panel's other options — the interactive `compare_mesh_refinement`. A table shows each run's nodes, elements, time and min/mean element quality (a failed size is its own row, with its error); **Copy TSV** copies the same tab-separated table the MCP tool returns. Tick **Write each mesh (.msh) to a folder** to be asked for a folder and get one `<name>-size-<size>.msh` per run. **Cancel** (greyed out until a sweep is running) stops a long sweep: the runs already finished are kept and shown, the size that was being meshed is simply left out, and the status line says the sweep was cancelled — so a short table is never mistaken for a complete comparison. The note under the table says what the numbers do not show: finer meshes and better element quality do not prove the FE solution has converged — that needs a solver. The panel's own options are never changed. |
 | **Mesh ops** | Only shown for a meshio++-imported source (VTK/MED/CGNS/…). One operation per **Run op…** — Clean, Decimate, Smooth, Subdivide, Refine, Agglomerate, Convert cells, the MMG operations (Adapt, Level set), Optimize tets, or — new in meshio++ 18.1 — Untangle, Prepare metric, Morph, Convex hull, Delaunay (x-y), Cylindrical / spherical components, Estimate normals, Reconstruct surface, Geodesic distance, UV parameterization and Laplace-Beltrami eigenmodes — with only that op's parameters shown (a 0 in a size/count row means automatic). Geodesic distance, UVs and eigenmodes are written as point data, so the result opens with **Colour by field**. The operation list also covers meshio++ 20–21 scan/surface tools — Flip normals, Remove islands, Offset/thicken/hollow, Clip, Auto-align, Silhouette, Thickness, Colorize, Exaggerate, Filter points, Subsample points, Denoise surface, Repair surface, Smooth a point-data field, Extract a curve skeleton, Free-form deformation (FFD) and Radial-basis deformation (RBF) — the same operations `transform_mesh` offers. Writes a NEW file via a Save dialog (same format as the source); the open document is never modified. The per-step applied/skipped report renders in the section's status line |
-| **Mesh ops · Remesh (MMG)…** | Remesh a linear triangle/tetra mesh. **Adapt to field** (original FE file, tetrahedra, a scalar point array) refines where that field varies and carries the field over conservatively; **Adapt strength** sets how hard. **Original FE mesh file** uses the raw meshio source; **Generate with current settings** generates fresh from edited geometry first (it does not reuse a displayed overlay). Hausd defaults to **0.005 of the bbox diagonal**; Min/Max edge use source units (mm for generated CAD); Gradation defaults to 1.3 in the panel. Writes a new `.med` and `.parts.json`, never the source or an existing output. Named cell regions survive; result fields and point/side groups are dropped with warnings. Hex/quad/pyramid/quadratic meshes are refused, not linearised. Existing manually assigned Parts must have named cell-region counterparts; otherwise the remesh is refused before writing. MMG is not a repair or guaranteed quality-improvement step. |
+| **Remesh (MMG)** (closed until you click it) | Remesh a linear triangle/tetra mesh. **Adapt to field** (original FE file, tetrahedra, a scalar point array) refines where that field varies and carries the field over conservatively; **Adapt strength** sets how hard. **Original FE mesh file** uses the raw meshio source; **Generate with current settings** generates fresh from edited geometry first (it does not reuse a displayed overlay). Hausd defaults to **0.005 of the bbox diagonal**; Min/Max edge use source units (mm for generated CAD); Gradation defaults to 1.3 in the panel. Writes a new `.med` and `.parts.json`, never the source or an existing output. Named cell regions survive; result fields and point/side groups are dropped with warnings. Hex/quad/pyramid/quadratic meshes are refused, not linearised. Existing manually assigned Parts must have named cell-region counterparts; otherwise the remesh is refused before writing. MMG is not a repair or guaranteed quality-improvement step. |
 
 <div style="display:flex; gap:1rem; flex-wrap:wrap; align-items:flex-start;">
   <img src="/screenshots/part-sizes.png" alt="Per-part mesh-size inputs mirrored in the FE Mesh panel." style="max-width:260px; flex:1 1 220px;" />

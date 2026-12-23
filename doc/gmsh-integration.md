@@ -11,7 +11,7 @@ or freshly generated FE meshes into new files, as described below.
 
 ![Remeshed two-material MED output reopened with both named Parts.](/screenshots/mmg-remesh-result.png)
 
-**FE Mesh → Mesh ops · Remesh (MMG)…** and MCP **`remesh_mesh`** share the
+**FE Mesh → Remesh (MMG)** (an advanced section, closed until you click it) and MCP **`remesh_mesh`** share the
 worker-side `meshioService.remeshMesh` pipeline. This is an opt-in operation,
 not a post-Generate optimiser. It runs **mmg3d** for linear tetrahedral volumes
 and **mmgs** for triangle surfaces, including planar triangles. Hexahedra,

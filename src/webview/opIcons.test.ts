@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { TOOLBAR_ICONS } from "../toolbarIcons";
 import { OP_ICONS } from "./opIcons";
 
 // Completeness against `PanelOpId` is already covered by opCatalog.test.ts
@@ -34,19 +35,20 @@ describe("OP_ICONS", () => {
     }
   });
 
-  // Keep in step with the "Two-tone op icons" list in icons/README.md.
-  const TWO_TONE = [
-    "addBox", "addCylinder", "addSphere", "extrude", "revolve", "fillet", "chamfer", "addHole", "shell",
-    "booleanUnion", "booleanSubtract", "booleanIntersect", "mirror", "patternLinear", "patternCircular",
-    "translate", "rotate",
-  ];
+  it("every icon carries the accent, so no command looks greyed out beside the others", () => {
+    const plain = Object.entries(OP_ICONS)
+      .filter(([, svg]) => !svg.includes("var(--ui-icon-accent, currentColor)"))
+      .map(([id]) => id);
+    expect(plain).toEqual([]);
+  });
 
-  it("exactly the documented two-tone icons use the accent variable, and none leaves a literal blue", () => {
-    const withAccent = Object.entries(OP_ICONS)
-      .filter(([, svg]) => svg.includes("var(--ui-icon-accent, currentColor)"))
-      .map(([id]) => id)
-      .sort();
-    expect(withAccent).toEqual([...TWO_TONE].sort());
+  it("carries no ids: inlined icons share one id space, so references would cross between them", () => {
+    for (const [id, svg] of Object.entries({ ...OP_ICONS, ...TOOLBAR_ICONS })) {
+      expect(svg, id).not.toMatch(/\sid="|url\(#/);
+    }
+  });
+
+  it("leaves no literal blue", () => {
     for (const [id, svg] of Object.entries(OP_ICONS)) {
       expect(svg, `${id} should not contain a literal blue`).not.toMatch(/rgb\([\d.]+%, [\d.]+%, 100%\)/);
     }

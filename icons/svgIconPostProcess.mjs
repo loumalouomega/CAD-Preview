@@ -19,6 +19,11 @@
 //     is set from the VS Code button colour in media/viewer.css and is
 //     `currentColor` in high-contrast themes, so those stay monochrome. Strokes
 //     NEVER take the accent: draw the accent as a fill and outline it black.
+//   - the page-edge clip rectangles pdftocairo wraps around arrow tips are
+//     dropped (the viewBox already cuts there). Every icon numbers its clips
+//     `clip-0`, `clip-1`…, and inline SVG shares ONE id space per page, so with
+//     several icons shown at once an icon would be cut by another icon's clip.
+//     A curved clip cannot be dropped: it throws, so redraw the shape instead.
 export const ACCENT_FILL = "var(--ui-icon-accent, currentColor)";
 
 export function postProcess(svg) {
@@ -27,6 +32,13 @@ export function postProcess(svg) {
     .replace(/(<svg\b[^>]*?)\swidth="[^"]*"/, "$1")
     .replace(/(<svg\b[^>]*?)\sheight="[^"]*"/, "$1")
     .trim();
+
+  for (const [, d] of out.matchAll(/<clipPath\b[^>]*>\s*<path\b[^>]*\sd="([^"]*)"/g)) {
+    if (/[CSQTA]/i.test(d)) throw new Error(`icon uses a curved clip path, which cannot be inlined safely: ${d.slice(0, 60)}`);
+  }
+  out = out
+    .replace(/<defs>\s*(?:<clipPath\b[\s\S]*?<\/clipPath>\s*)+<\/defs>\s*/g, "")
+    .replace(/\sclip-path="url\(#[^)]*\)"/g, "");
 
   // Pure black → currentColor (covers both `stroke="..."` and `fill="..."`).
   out = out.replace(/(stroke|fill)="rgb\(0%, 0%, 0%\)"/g, '$1="currentColor"');

@@ -3,13 +3,9 @@
 \usetikzlibrary{arrows.meta,calc,shapes.geometric}
 \begin{document}
 \begin{tikzpicture}[line width=1.3pt, line cap=round, line join=round, >=Stealth, x=1mm,y=1mm]
+  % No \clip: clip ids repeat when several icons share a page, and the wrong one wins.
   \fill[gray!80] (3,0) circle (7);
-  \begin{scope}
-    \pgfseteorule
-    \clip (-3,0) circle (7) (3,0) circle (7);
-    \fill[blue] (-3,0) circle (7);
-  \end{scope}
-  \draw[thick] (-3,0) circle (7);
   \draw[dashed] (3,0) circle (7);
+  \draw[thick, fill=blue] (0,6.3246) arc (64.623:295.377:7) arc (244.623:115.377:7) -- cycle;
 \end{tikzpicture}
 \end{document}

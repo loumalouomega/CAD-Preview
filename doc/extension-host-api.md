@@ -339,6 +339,7 @@ interface ViewerDefaults {
   upAxis: UpAxis
   singleKeyCommands: boolean   // cadPreview.singleKeyCommands (default false)
   ribbon: boolean              // cadPreview.ribbon (default false): initial ribbon visibility; a sidecar ribbonHidden wins
+  ribbonCommands: "essential" | "full"  // cadPreview.ribbonCommands (default "essential"): what the bar shows; the Customize choice on this machine wins
   navigationPreset: "default" | "fusion" | "touchpad"   // cadPreview.navigationPreset (default "default")
   keymap: Record<string, string>                       // cadPreview.keymap (default {})
 }

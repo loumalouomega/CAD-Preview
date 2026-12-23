@@ -12,8 +12,12 @@ describe("normalizeViewerDefaults", () => {
   });
 
   it("accepts a well-formed object unchanged", () => {
-    const opts = { background: "#000000", meshSizePreset: "fine" as const, showGridAndAxes: false, upAxis: "z" as const, singleKeyCommands: true, navigationPreset: "fusion" as const, ribbon: false, tessellationQuality: "fine" as const, keymap: { extrude: "x" } };
+    const opts = { background: "#000000", meshSizePreset: "fine" as const, showGridAndAxes: false, upAxis: "z" as const, singleKeyCommands: true, navigationPreset: "fusion" as const, ribbon: false, ribbonCommands: "full" as const, tessellationQuality: "fine" as const, keymap: { extrude: "x" } };
     expect(normalizeViewerDefaults(opts)).toEqual(opts);
+  });
+
+  it("defaults ribbonCommands unless exactly full", () => {
+    for (const bad of ["Full", "", 1, true, null]) expect(normalizeViewerDefaults({ ribbonCommands: bad }).ribbonCommands).toBe("essential");
   });
 
   it("accepts a 3-digit hex background", () => {

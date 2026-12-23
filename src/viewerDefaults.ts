@@ -11,6 +11,7 @@
 
 export type MeshSizePreset = "coarse" | "medium" | "fine";
 export type UpAxis = "y" | "z";
+export type RibbonCommands = "essential" | "full";
 import { normalizeNavigationPreset, type NavigationPreset } from "./navigationPresets";
 import { DEFAULT_TESSELLATION_QUALITY, normalizeTessellationQuality, type TessellationQuality } from "./tessellationQuality";
 
@@ -25,6 +26,8 @@ export interface ViewerDefaults {
   navigationPreset: NavigationPreset;
   /** `cadPreview.ribbon`: whether the ribbon starts visible (a per-document choice in the sidecar wins). */
   ribbon: boolean;
+  /** `cadPreview.ribbonCommands`: everyday commands on the ribbon, or all of them. */
+  ribbonCommands: RibbonCommands;
   /** `cadPreview.tessellationQuality`: B-rep display tessellation density. */
   tessellationQuality: TessellationQuality;
   /** `cadPreview.keymap`: optional command-id -> key overrides for single-key shortcuts. */
@@ -39,6 +42,7 @@ export const DEFAULT_VIEWER_DEFAULTS: ViewerDefaults = {
   singleKeyCommands: false,
   navigationPreset: "default",
   ribbon: false,
+  ribbonCommands: "essential",
   tessellationQuality: DEFAULT_TESSELLATION_QUALITY,
   keymap: {},
 };
@@ -91,6 +95,7 @@ export function normalizeViewerDefaults(raw: unknown): ViewerDefaults {
     singleKeyCommands,
     navigationPreset: normalizeNavigationPreset(o.navigationPreset),
     ribbon,
+    ribbonCommands: o.ribbonCommands === "full" ? "full" : DEFAULT_VIEWER_DEFAULTS.ribbonCommands,
     tessellationQuality: normalizeTessellationQuality(o.tessellationQuality),
     keymap: normalizeKeymap(o.keymap),
   };

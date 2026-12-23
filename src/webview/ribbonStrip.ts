@@ -5,7 +5,13 @@
  * The markup skeleton (`#ribbon`) is static in `viewerDom.ts`; everything inside
  * it is built here from `ribbon.ts`'s tables, so the strip is generated from the
  * op catalog plus the small non-op table and cannot list a button that has no
- * form. Buttons never carry their own behaviour: an op button opens the form the
+ * form. Each section shows its everyday buttons; its name opens a list of the
+ * rest (`ribbonTools.ts`). While the strip is shown the floating toolbar is
+ * hidden (`body.ribbon-replaces-toolbar`), its Select menu sits in the tab row
+ * and its richer controls (`RIBBON_ADOPTED`) in the section lists; hiding the
+ * strip puts all of them back. The elements are moved, never copied.
+ *
+ * Buttons never carry their own behaviour: an op button opens the form the
  * Edits panel's button opens, a click button clicks the toolbar/menu element a
  * user would, a panel button expands the sidebar section. State (pressed,
  * disabled) is MIRRORED from those targets, never stored here.
@@ -15,18 +21,18 @@
  * toggled with `hidden` has an explicit `#id[hidden]{display:none}` in
  * `viewer.css`; nothing here draws to the canvas or requests a render.
  */
-import { ribbonTools } from "./ribbonTools";
+import { ribbonTools, type RibbonSection } from "./ribbonTools";
 import { TOOLBAR_ICONS } from "../toolbarIcons";
 import { UI_GLYPHS } from "../uiGlyphs";
-import { setupDropdown, type DropdownHandle } from "./dropdownMenu";
+import { closeAllDropdowns, setupDropdown, type DropdownHandle } from "./dropdownMenu";
 import { OP_ICONS } from "./opIcons";
 import { revealPanel } from "./panelReveal";
 import type { PanelOpId } from "./opCatalog";
 import {
   DEFAULT_RIBBON_STATE,
+  RIBBON_ADOPTED,
   planOverflow,
   ribbonGroups,
-  type RibbonGroup,
   type RibbonItem,
   type RibbonState,
 } from "./ribbon";
@@ -52,6 +58,8 @@ export interface RibbonHandle {
   refresh(): void;
   /** Re-plans the overflow split for the current width. */
   fit(): void;
+  /** `cadPreview.ribbonCommands`: every command on the bar, unless Customize says otherwise. */
+  setDefaultFull(full: boolean): void;
 }
 
 /** True when the element, or an ancestor other than a closed dropdown, is hidden. */
@@ -80,7 +88,9 @@ export function setupRibbon(host: RibbonHost): RibbonHandle | null {
   const moreWrap = document.getElementById("ribbon-more-wrap");
   const morePanel = document.getElementById("ribbon-more-dropdown");
   const compactBtn = document.getElementById("ribbon-compact");
-  if (!root || !tabsEl || !groupsEl || !moreWrap || !morePanel || !compactBtn) return null;
+  const menusEl = document.getElementById("ribbon-menus");
+  const quickEl = document.getElementById("ribbon-quick");
+  if (!root || !tabsEl || !groupsEl || !moreWrap || !morePanel || !compactBtn || !menusEl || !quickEl) return null;
   const more: DropdownHandle | null = setupDropdown("ribbon-more", "ribbon-more-dropdown");
   const gridBtn = document.getElementById("edits-grid-toggle");
   const hideBtn = document.getElementById("ribbon-toggle");
@@ -89,6 +99,7 @@ export function setupRibbon(host: RibbonHost): RibbonHandle | null {
   let state: RibbonState = { ...DEFAULT_RIBBON_STATE };
   /** The strip's own buttons, in order, for the active tab (the overflow rows are separate). */
   let stripButtons: { btn: HTMLButtonElement; item: RibbonItem; groupEl: HTMLElement; first: boolean }[] = [];
+  let sections = new Map<HTMLElement, RibbonSection<RibbonItem>>();
   let lastWidth = -1;
   let refreshTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -118,6 +129,15 @@ export function setupRibbon(host: RibbonHost): RibbonHandle | null {
 
   // ── Rendering ──────────────────────────────────────────────────────────────
 
+  function drawIcon(item: RibbonItem, ic: HTMLElement): void {
+    if (item.icon.kind === "panel" && item.target.type === "panel") {
+      const svg = document.getElementById(item.target.panelId)?.querySelector(".panel-icon svg");
+      if (svg) ic.appendChild(svg.cloneNode(true));
+    } else {
+      ic.innerHTML = iconHtml(item);
+    }
+  }
+
   function buildButton(item: RibbonItem, rowStyle: boolean): HTMLButtonElement {
     const b = document.createElement("button");
     b.type = "button";
@@ -129,12 +149,7 @@ export function setupRibbon(host: RibbonHost): RibbonHandle | null {
     const ic = document.createElement("span");
     ic.className = "ribbon-icon";
     ic.setAttribute("aria-hidden", "true");
-    if (item.icon.kind === "panel" && item.target.type === "panel") {
-      const svg = document.getElementById(item.target.panelId)?.querySelector(".panel-icon svg");
-      if (svg) ic.appendChild(svg.cloneNode(true));
-    } else {
-      ic.innerHTML = iconHtml(item);
-    }
+    drawIcon(item, ic);
     const label = document.createElement("span");
     label.className = "ribbon-label";
     label.textContent = item.label;
@@ -143,52 +158,73 @@ export function setupRibbon(host: RibbonHost): RibbonHandle | null {
     return b;
   }
 
-  const arrange = ribbonTools<RibbonItem>("cad", RIBBON_TABS.map(tab => ({
-    name: tab, groups: ribbonGroups(tab).map(g => ({ name: g.title, items: g.items })),
-  })), item => item.id, run, item => stateOf(item).disabled, renderTab);
+  const tools = ribbonTools<RibbonItem>(
+    "cad",
+    RIBBON_TABS.map((tab) => ({ name: tab, groups: ribbonGroups(tab).map((g) => ({ name: g.title, items: g.items, from: g.from })) })),
+    {
+      id: (item) => item.id,
+      run,
+      state: (item) => {
+        const st = stateOf(item);
+        return item.toggle || item.target.type === "op" ? st : { disabled: st.disabled };
+      },
+      icon: drawIcon,
+      dropdown: (trigger, panel) => setupDropdown(trigger, panel),
+      menus: menusEl,
+      redraw: renderTab,
+    },
+  );
 
   function renderTab(): void {
     groupsEl!.textContent = "";
     stripButtons = [];
-    const groups: RibbonGroup[] = arrange(state.tab, ribbonGroups(state.tab), g => g.title);
-    for (const g of groups) {
+    sections = new Map();
+    for (const section of tools.arrange(state.tab)) {
       const groupEl = document.createElement("div");
       groupEl.className = "ribbon-group";
       groupEl.setAttribute("role", "group");
-      groupEl.setAttribute("aria-label", g.title);
-      groupEl.dataset.group = g.title;
+      groupEl.setAttribute("aria-label", section.name);
+      groupEl.dataset.group = section.name;
       const row = document.createElement("div");
       row.className = "ribbon-group-buttons";
-      const title = document.createElement("div");
-      title.className = "ribbon-group-title";
-      title.textContent = g.title;
-      g.items.forEach((item, i) => {
+      section.bar.forEach((item, i) => {
         const btn = buildButton(item, false);
         row.appendChild(btn);
         stripButtons.push({ btn, item, groupEl, first: i === 0 });
       });
-      groupEl.append(row, title);
+      groupEl.append(row, section.title);
       groupsEl!.appendChild(groupEl);
+      sections.set(groupEl, section);
     }
     refresh();
     fit();
   }
 
-  /** Rebuilds the ▸ menu from the items the strip had no room for. */
-  function renderMore(overflowing: { item: RibbonItem; group: string }[]): void {
+  /** Rebuilds the ▸ menu from the items the strip had no room for. A section
+   *  that left the strip entirely takes the way to its own list along. */
+  function renderMore(overflowing: { item: RibbonItem; groupEl: HTMLElement }[]): void {
     morePanel!.textContent = "";
-    let lastGroup = "";
-    for (const { item, group } of overflowing) {
-      if (group !== lastGroup) {
-        const head = document.createElement("div");
-        head.className = "ribbon-more-head";
-        head.textContent = group;
-        morePanel!.appendChild(head);
-        lastGroup = group;
+    for (const groupEl of new Set(overflowing.map((o) => o.groupEl))) {
+      const section = sections.get(groupEl);
+      const head = document.createElement("div");
+      head.className = "ribbon-more-head";
+      head.textContent = section?.name ?? "";
+      morePanel!.appendChild(head);
+      for (const { item } of overflowing.filter((o) => o.groupEl === groupEl)) {
+        const row = buildButton(item, true);
+        row.addEventListener("click", () => more?.close());
+        morePanel!.appendChild(row);
       }
-      const row = buildButton(item, true);
-      row.addEventListener("click", () => more?.close());
-      morePanel!.appendChild(row);
+      if (groupEl.hidden && section?.openFrom) {
+        const all = document.createElement("button");
+        all.type = "button";
+        all.className = "ribbon-more-item ribbon-more-section";
+        all.setAttribute("role", "menuitem");
+        all.dataset.section = section.name;
+        all.textContent = "More commands…";
+        all.addEventListener("click", () => section.openFrom?.(document.getElementById("ribbon-more")!));
+        morePanel!.appendChild(all);
+      }
     }
   }
 
@@ -197,20 +233,25 @@ export function setupRibbon(host: RibbonHost): RibbonHandle | null {
     for (const s of stripButtons) { s.btn.hidden = false; s.groupEl.hidden = false; }
     moreWrap!.hidden = true;
     more?.close();
+    tools.closeMenus();
     const available = groupsEl!.clientWidth;
     lastWidth = root!.clientWidth;
     if (stripButtons.length === 0) return;
     const base = groupsEl!.getBoundingClientRect().left;
-    const rights = stripButtons.map((s) => s.btn.getBoundingClientRect().right - base);
+    // A section's name can be wider than its buttons, so its last button ends where the section does.
+    const rights = stripButtons.map((s, i) => {
+      const last = i === stripButtons.length - 1 || stripButtons[i + 1].first;
+      return (last ? s.groupEl : s.btn).getBoundingClientRect().right - base;
+    });
     let keep = planOverflow(rights, stripButtons.map((s) => s.first), available, 0);
     if (keep < stripButtons.length) {
       moreWrap!.hidden = false;
       keep = planOverflow(rights, stripButtons.map((s) => s.first), available, moreWrap!.offsetWidth);
     }
-    const overflowing: { item: RibbonItem; group: string }[] = [];
+    const overflowing: { item: RibbonItem; groupEl: HTMLElement }[] = [];
     stripButtons.forEach((s, i) => {
       s.btn.hidden = i >= keep;
-      if (i >= keep) overflowing.push({ item: s.item, group: s.groupEl.dataset.group ?? "" });
+      if (i >= keep) overflowing.push({ item: s.item, groupEl: s.groupEl });
     });
     for (const g of new Set(stripButtons.map((s) => s.groupEl))) {
       g.hidden = Array.from(g.querySelectorAll<HTMLButtonElement>(".ribbon-btn")).every((b) => b.hidden);
@@ -242,7 +283,7 @@ export function setupRibbon(host: RibbonHost): RibbonHandle | null {
   function refresh(): void {
     const seen = new Map<string, { disabled: boolean; pressed: boolean }>();
     const items = new Map(stripButtons.map((s) => [s.item.id, s.item]));
-    for (const b of root!.querySelectorAll<HTMLButtonElement>("[data-item]")) {
+    for (const b of root!.querySelectorAll<HTMLButtonElement>("#ribbon-row [data-item]")) {
       const id = b.dataset.item!;
       const entry = items.get(id);
       if (!entry) continue;
@@ -253,6 +294,7 @@ export function setupRibbon(host: RibbonHost): RibbonHandle | null {
       if (entry.toggle || entry.target.type === "op") b.setAttribute("aria-pressed", String(st.pressed));
       else b.removeAttribute("aria-pressed");
     }
+    tools.refresh();
   }
 
   function scheduleRefresh(): void {
@@ -278,6 +320,29 @@ export function setupRibbon(host: RibbonHost): RibbonHandle | null {
     refresh();
   }
 
+  /** Where each moved toolbar control came from; empty while the strip is hidden. */
+  const moved: { el: HTMLElement; mark: Comment }[] = [];
+
+  /** The strip stands in for the floating toolbar, so the controls that only the toolbar had move along. */
+  function replaceToolbar(on: boolean): void {
+    if (on === moved.length > 0) return;
+    closeAllDropdowns();
+    document.body.classList.toggle("ribbon-replaces-toolbar", on);
+    if (!on) {
+      for (const { el, mark } of moved.splice(0)) mark.replaceWith(el);
+      return;
+    }
+    const take = (el: HTMLElement | null | undefined, put: (el: HTMLElement) => void): void => {
+      if (!el) return;
+      const mark = document.createComment(el.id);
+      el.before(mark);
+      put(el);
+      moved.push({ el, mark });
+    };
+    take(document.getElementById("select-menu")?.parentElement, (el) => quickEl!.append(el));
+    for (const { tab, group, id } of RIBBON_ADOPTED) take(document.getElementById(id), (el) => tools.adopt(tab, group, el));
+  }
+
   function applyState(): void {
     for (const [id, b] of tabButtons) {
       const on = id === state.tab;
@@ -285,8 +350,13 @@ export function setupRibbon(host: RibbonHost): RibbonHandle | null {
       b.setAttribute("aria-selected", String(on));
       b.tabIndex = on ? 0 : -1;
     }
-    document.body.classList.toggle("ribbon-compact", state.compact);
-    document.body.classList.toggle("ribbon-hidden", state.hidden);
+    const body = document.body.classList;
+    const resized = body.contains("ribbon-compact") !== state.compact || body.contains("ribbon-hidden") !== state.hidden;
+    body.toggle("ribbon-compact", state.compact);
+    body.toggle("ribbon-hidden", state.hidden);
+    // The strip's height gives or takes room from the 3D view, which follows window resizes only.
+    if (resized) window.dispatchEvent(new Event("resize"));
+    replaceToolbar(!state.hidden);
     hideBtn?.setAttribute("aria-pressed", String(!state.hidden));
     if (hideBtn) hideBtn.title = state.hidden ? "Show the command ribbon" : "Hide the command ribbon (Edits panel and Ctrl+K still reach every command)";
     compactBtn!.setAttribute("aria-pressed", String(state.compact));
@@ -364,5 +434,6 @@ export function setupRibbon(host: RibbonHost): RibbonHandle | null {
     },
     refresh,
     fit,
+    setDefaultFull: tools.setDefaultFull,
   };
 }

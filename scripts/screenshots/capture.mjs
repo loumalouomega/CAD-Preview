@@ -159,6 +159,7 @@ async function populateMmg(page) {
   await sleep(800);
   await post(page, fixture("mmg-parts"));
   await page.click("#edits-header > .panel-chevron");
+  await page.click("#meshing-remesh .meshing-section-header"); // the section starts closed
   await page.fill("#meshing-remesh-hmax", "0.6");
   await page.locator("#meshing-remesh").scrollIntoViewIfNeeded();
   await sleep(300);
@@ -174,12 +175,10 @@ const SHOTS = [
     },
     target: {}, // full UI with model + panels
   },
-  { file: "toolbar.png", setup: populate, target: { sel: "#toolbar" } },
-  // The ribbon command strip. At the 1360px shot width the Model tab overflows
-  // (it has 60+ buttons), so these show the real thing: the leading groups and
-  // the More button; the second shot opens the menu, which hangs below the
-  // strip over the canvas, so it needs a fixed clip with the usual silent-cut
-  // hazard: the menu is max-height 60vh (540px at 900) and scrolls past that.
+  // The ribbon replaces the toolbar, so the toolbar shots need `ribbon: false`.
+  { file: "toolbar.png", ribbon: false, setup: populate, target: { sel: "#toolbar" } },
+  // The ribbon command strip, and one section's list hanging below it over the
+  // canvas, which needs a fixed clip with the usual silent-cut hazard.
   { file: "ribbon.png", setup: populate, target: { sel: "#ribbon" } },
   {
     file: "ribbon-inspect.png",
@@ -187,9 +186,9 @@ const SHOTS = [
     target: { sel: "#ribbon" },
   },
   {
-    file: "ribbon-more.png",
-    setup: async (page) => { await populate(page); await page.click("#ribbon-more"); await sleep(200); },
-    target: { clip: { x: 840, y: 35, width: 520, height: 600 } },
+    file: "ribbon-section.png",
+    setup: async (page) => { await populate(page); await page.click('.ribbon-section[data-section="model/Features"]'); await sleep(200); },
+    target: { clip: { x: 0, y: 35, width: 1100, height: 360 } },
   },
   {
     file: "file-menu.png",
@@ -201,8 +200,8 @@ const SHOTS = [
     // Drawing (342 → 371), and one more plus a separator with New Blank Model
     // (371 → 410), and one more with Export Drawing Sheet (410 → 439).
     // (439 → 474 with Report Issue…), and two more with NACA Section /
-    // Wing from Sections (474 → 508).
-    target: { clip: { x: 0, y: 0, width: 320, height: 508 } },
+    // Wing from Sections (474 → 508). 508 cut the last row; 530 clears it.
+    target: { clip: { x: 0, y: 0, width: 320, height: 530 } },
   },
   // The toolbar's four dropdowns. `clip` rather than `sel: "#toolbar"` — a
   // locator screenshot clips to the element box, which would cut off the
@@ -210,6 +209,7 @@ const SHOTS = [
   // viewport, so the region below/left of its right edge covers every panel.
   ...["view", "select", "measure", "markup"].map((name) => ({
     file: `${name}-menu.png`,
+    ribbon: false,
     setup: async (page) => { await populate(page); await page.click(`#${name}-menu`); await sleep(150); },
     // Select menu grew two rows in Phase 1 of selection filters — the
     // shared clip must cover the tallest dropdown (now select-menu, not
@@ -222,12 +222,9 @@ const SHOTS = [
     // (470→500). The trigger chevrons became icons (chrome redesign, pass 3),
     // which widened the toolbar and pushed the View panel's left edge to
     // x=766.9 — the clip went 770→750.
-    // The ribbon strip sits between the menu bar and the toolbar, which pushed
-    // the toolbar (and so every panel hanging off it) down by `--ribbon-h`
-    // (89px with labels): y 30 -> 119, same height. Hide detail edges (View)
-    // and the recording items grew the View menu to bottom 671 → height 560.
-    // The tallest panel still ends well inside it; re-check when a menu grows a row.
-    target: { clip: { x: 750, y: 119, width: 610, height: 560 } },
+    // With the ribbon off the toolbar hangs from y 42. The View menu's groups
+    // fold; the clip covers it with all of them open. Re-check when a menu grows a row.
+    target: { clip: { x: 750, y: 30, width: 610, height: 660 } },
   })),
   { file: "view-controls.png", setup: populate, target: { sel: "#view-controls" } },
   {
@@ -684,7 +681,7 @@ const SHOTS = [
       await sleep(700);
       await post(page, fixture("tutorial-bracket-done-tree"));
       await sleep(700);
-      await post(page, fixture("tutorial-fea-meshingResult"));
+      await postMeshingResult(page, "tutorial-fea-meshingResult");
       await sleep(900);
     },
     target: {},
@@ -692,6 +689,10 @@ const SHOTS = [
 ];
 
 async function main() {
+  // Names on the command line retake only those shots.
+  const wanted = process.argv.slice(2).map((name) => name.replace(/\.png$/, ""));
+  const shots = wanted.length ? SHOTS.filter((shot) => wanted.includes(shot.file.replace(/\.png$/, ""))) : SHOTS;
+  if (wanted.length && shots.length !== wanted.length) throw new Error(`Unknown screenshot in: ${wanted.join(", ")}`);
   fs.mkdirSync(OUT, { recursive: true });
   const server = await startServer();
   const base = `http://127.0.0.1:${server.address().port}`;
@@ -701,10 +702,10 @@ async function main() {
   const context = await browser.newContext({ viewport: { width: 1360, height: 900 }, deviceScaleFactor: 2 });
 
   let failures = 0;
-  for (const shot of SHOTS) {
+  for (const shot of shots) {
     const page = await context.newPage();
     try {
-      await openHarness(page, base);
+      await openHarness(page, base, { ribbon: shot.ribbon ?? true });
       await shot.setup(page);
       await shoot(page, shot.target, shot.file);
     } catch (err) {

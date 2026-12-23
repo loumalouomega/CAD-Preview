@@ -3,7 +3,8 @@
 \usetikzlibrary{arrows.meta,calc,shapes.geometric}
 \begin{document}
 \begin{tikzpicture}[line width=1.3pt, line cap=round, line join=round, >=Stealth, x=1mm,y=1mm]
-  \draw[thick, fill=gray!15] (0,-6) ellipse (7 and 2.5);
+  \fill[gray!65] (-7,-6) -- (0,8) -- (7,-6) -- cycle;
+  \draw[thick, fill=blue] (0,-6) ellipse (7 and 2.5);
   \draw[thick] (-7,-6) -- (0,8);
   \draw[thick] (7,-6) -- (0,8);
 \end{tikzpicture}

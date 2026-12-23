@@ -136,12 +136,27 @@ export function startServer() {
   });
 }
 
-/** Loads the harness page and waits until the webview has finished its own setup. */
-export async function openHarness(page, base) {
+/**
+ * What the extension host sends every new viewer with no setting changed. The
+ * ribbon is off, so the floating toolbar is on screen, as in VS Code.
+ */
+export const PRODUCT_DEFAULTS = {
+  type: "viewerDefaults", background: "#1e1e1e", meshSizePreset: "medium", showGridAndAxes: true, upAxis: "y",
+  singleKeyCommands: false, navigationPreset: "default", ribbon: false, ribbonCommands: "essential",
+  tessellationQuality: "standard", keymap: {}, uiLocale: "en-US",
+};
+
+/**
+ * Loads the harness page and waits until the webview has finished its own setup.
+ * With `ribbon: false` it also sends {@link PRODUCT_DEFAULTS}; without it the
+ * ribbon is on and replaces the floating toolbar.
+ */
+export async function openHarness(page, base, { ribbon = true } = {}) {
   await page.goto(`${base}/__harness`, { waitUntil: "load" });
   // Wait until the webview finished setup (it posts a `ready` message).
   await page.waitForFunction(() => window.__sent && window.__sent.some((m) => m.type === "ready"), null, { timeout: 20000 });
   await page.waitForSelector("#app canvas", { timeout: 20000 });
+  if (!ribbon) await post(page, PRODUCT_DEFAULTS);
 }
 
 export const post = (page, msg) => page.evaluate((m) => window.__post(m), msg);
@@ -150,7 +165,7 @@ export const post = (page, msg) => page.evaluate((m) => window.__post(m), msg);
  * with the deterministic mesh fixture. Result messages from stale requests
  * are intentionally ignored by the production UI, so tests and screenshots
  * must preserve the request/response identity used by the extension host. */
-export async function postMeshingResult(page) {
+export async function postMeshingResult(page, name = "meshingResult") {
   const sentBefore = await page.evaluate(() => window.__sent?.length ?? 0);
   // Programmatic click also works when a screenshot hides the side panel.
   await page.evaluate(() => document.getElementById("meshing-generate")?.click());
@@ -164,7 +179,7 @@ export async function postMeshingResult(page) {
     sentBefore
   );
   if (typeof requestId !== "string") throw new Error("Generate did not post a mesh request id");
-  await post(page, { ...fixture("meshingResult"), requestId });
+  await post(page, { ...fixture(name), requestId });
   await post(page, { type: "meshingJobSettled", requestId });
 }
 

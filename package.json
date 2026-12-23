@@ -588,6 +588,19 @@
           "default": false,
           "description": "%cadPreview.config.ribbon.description%"
         },
+        "cadPreview.ribbonCommands": {
+          "type": "string",
+          "enum": [
+            "essential",
+            "full"
+          ],
+          "enumDescriptions": [
+            "%cadPreview.config.ribbonCommands.essential%",
+            "%cadPreview.config.ribbonCommands.full%"
+          ],
+          "default": "essential",
+          "description": "%cadPreview.config.ribbonCommands.description%"
+        },
         "cadPreview.singleKeyCommands": {
           "type": "boolean",
           "default": false,
@@ -631,7 +644,8 @@
     "icons:sheet": "node icons/icon-sheet.mjs",
     "docs:build": "vitepress build doc",
     "docs:preview": "vitepress preview doc",
-    "docs:screenshots": "npm run build && node scripts/screenshots/make-fixtures.mjs && node scripts/screenshots/capture.mjs"
+    "docs:screenshots": "npm run build && node scripts/screenshots/make-fixtures.mjs && node scripts/screenshots/capture.mjs",
+    "docs:workflow-gif": "node scripts/screenshots/workflow-gif.mjs"
   },
   "dependencies": {
     "@loumalouomega/gmsh-wasm": "^0.4.0",
