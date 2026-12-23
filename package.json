@@ -588,6 +588,19 @@
           "default": false,
           "description": "%cadPreview.config.ribbon.description%"
         },
+        "cadPreview.ribbonCommands": {
+          "type": "string",
+          "enum": [
+            "essential",
+            "full"
+          ],
+          "enumDescriptions": [
+            "%cadPreview.config.ribbonCommands.essential%",
+            "%cadPreview.config.ribbonCommands.full%"
+          ],
+          "default": "essential",
+          "description": "%cadPreview.config.ribbonCommands.description%"
+        },
         "cadPreview.singleKeyCommands": {
           "type": "boolean",
           "default": false,

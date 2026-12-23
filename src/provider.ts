@@ -5483,6 +5483,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
       singleKeyCommands: cfg.get("singleKeyCommands"),
       navigationPreset: cfg.get("navigationPreset"),
       ribbon: cfg.get("ribbon"),
+      ribbonCommands: cfg.get("ribbonCommands"),
       tessellationQuality: cfg.get("tessellationQuality"),
       keymap: cfg.get("keymap"),
     });

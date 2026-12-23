@@ -179,6 +179,42 @@ body.vscode-high-contrast-light {
 }
 /* GENERATED:UI_TOKENS:END */
 
+/* Default look for every control. All of it sits in `:where()`, so it has NO
+ * specificity: any class or id rule below still wins. It exists because a
+ * control nobody styled used to fall back to the browser's own white/grey box,
+ * which stands out in a dark theme (the Variables sweep row did, among others).
+ * Pinned by the "theme: no control falls back to the browser's own colours"
+ * case in scripts/webview-test/run.mjs. */
+:where(button, select, textarea, input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"])) {
+  box-sizing: border-box;
+  font: inherit;
+  font-size: var(--ui-fs-label);
+  color: var(--vscode-input-foreground, var(--vscode-foreground, #ccc));
+  background-color: var(--vscode-input-background, #1e1e1e);
+  border: 1px solid var(--vscode-input-border, var(--vscode-panel-border, rgba(128, 128, 128, 0.35)));
+  border-radius: var(--ui-r-xs);
+  padding: 2px 4px;
+}
+:where(select) {
+  color: var(--vscode-dropdown-foreground, var(--vscode-foreground, #ccc));
+  background-color: var(--vscode-dropdown-background, var(--vscode-input-background, #1e1e1e));
+  border-color: var(--vscode-dropdown-border, var(--vscode-panel-border, rgba(128, 128, 128, 0.35)));
+}
+:where(button) {
+  color: var(--vscode-foreground, #ccc);
+  background-color: transparent;
+  border-color: var(--vscode-button-border, var(--vscode-panel-border, rgba(128, 128, 128, 0.35)));
+  padding: 3px 8px;
+  cursor: pointer;
+}
+:where(button:hover:not(:disabled)) {
+  background-color: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, 0.2));
+}
+:where(button:disabled, select:disabled, input:disabled, textarea:disabled) {
+  opacity: 0.5;
+  cursor: default;
+}
+
 /* GENERATED:UI_RECIPES:START — design/ui-recipes.json; run node scripts/ui-tokens.mjs --write */
 /* Aligned digits with no font download. Used on every numeric readout so a
  * changing value does not reflow its row. */
@@ -1054,7 +1090,7 @@ body.sidebar-resizing {
   left: 0;
 }
 
-#toolbar .tb-dropdown {
+:is(#toolbar, #ribbon-quick) .tb-dropdown {
   right: 0;
   left: auto;
   /* `min()` clamp: at a one-narrow editor the fixed 220px left-of-canvas
@@ -1071,7 +1107,7 @@ body.sidebar-resizing {
  * descendant button solid blue — these menu-item rules must out-specify it, so
  * they're written with the `#toolbar`/`#file-dropdown` id prefix rather than as
  * a bare `.tb-dropdown button`. */
-#toolbar .tb-dropdown button,
+:is(#toolbar, #ribbon-quick, #ribbon-menus) :is(.tb-dropdown, .ribbon-adopted) button,
 #file-dropdown button {
   font: inherit;
   display: flex;
@@ -1086,7 +1122,7 @@ body.sidebar-resizing {
   cursor: pointer;
 }
 
-#toolbar .tb-dropdown button:hover,
+:is(#toolbar, #ribbon-quick, #ribbon-menus) :is(.tb-dropdown, .ribbon-adopted) button:hover,
 #file-dropdown button:hover {
   background: var(--vscode-menu-selectionBackground, var(--vscode-list-activeSelectionBackground, #094771));
   color: var(--vscode-menu-selectionForeground, var(--vscode-list-activeSelectionForeground, #fff));
@@ -1094,28 +1130,28 @@ body.sidebar-resizing {
 
 /* A checkable menu item reserves room for its tick so the labels stay aligned
  * whether or not it's currently checked. */
-#toolbar .tb-dropdown button[role="menuitemcheckbox"]::before,
-#toolbar .tb-dropdown button[role="menuitemcheckbox"][aria-checked="true"]::before {
+:is(#toolbar, #ribbon-quick, #ribbon-menus) :is(.tb-dropdown, .ribbon-adopted) button[role="menuitemcheckbox"]::before,
+:is(#toolbar, #ribbon-quick) .tb-dropdown button[role="menuitemcheckbox"][aria-checked="true"]::before {
   content: "✓";
   width: 1em;
   flex: 0 0 auto;
   opacity: 0;
 }
 
-#toolbar .tb-dropdown button[role="menuitemcheckbox"][aria-checked="true"]::before {
+:is(#toolbar, #ribbon-quick) .tb-dropdown button[role="menuitemcheckbox"][aria-checked="true"]::before {
   opacity: 1;
 }
 
 /* Rows of segmented buttons (pick modes, measure/markup tools) and labelled
  * fields (the markup colour swatch) inside a dropdown panel. */
-#toolbar .tb-dropdown .tb-row {
+:is(#toolbar, #ribbon-quick, #ribbon-menus) :is(.tb-dropdown, .ribbon-adopted) .tb-row {
   display: flex;
   flex-wrap: wrap;
   gap: 2px;
   padding: 2px 8px 4px;
 }
 
-#toolbar .tb-dropdown .ui-field {
+:is(#toolbar, #ribbon-quick, #ribbon-menus) :is(.tb-dropdown, .ribbon-adopted) .ui-field {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1129,8 +1165,8 @@ body.sidebar-resizing {
  * the native `<select>`/`<input>` appearance needs a small, non-button reset
  * (otherwise `#toolbar button`'s blue background would win — it targets the
  *  tag, not these two, so no specificity trap here). */
-#toolbar .tb-dropdown .tb-filter select,
-#toolbar .tb-dropdown .tb-filter input[type="text"] {
+:is(#toolbar, #ribbon-quick) .tb-dropdown .tb-filter select,
+:is(#toolbar, #ribbon-quick) .tb-dropdown .tb-filter input[type="text"] {
   font: inherit;
   font-size: var(--ui-fs-md);
   padding: 3px 6px;
@@ -1139,11 +1175,11 @@ body.sidebar-resizing {
   border: 1px solid var(--vscode-input-border, #3c3c3c);
   border-radius: var(--ui-r-xs);
 }
-#toolbar .tb-dropdown .tb-filter select:disabled,
-#toolbar .tb-dropdown .tb-filter input:disabled {
+:is(#toolbar, #ribbon-quick) .tb-dropdown .tb-filter select:disabled,
+:is(#toolbar, #ribbon-quick) .tb-dropdown .tb-filter input:disabled {
   opacity: 0.45;
 }
-#toolbar .tb-dropdown .tb-filter .tb-check {
+:is(#toolbar, #ribbon-quick) .tb-dropdown .tb-filter .tb-check {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -1164,29 +1200,29 @@ body.sidebar-resizing {
  * own `.hidden` rule is load-bearing: there is no global `.hidden` rule in
  * this file (the `#hover-tip.hidden` incident), so the class alone would leave
  * a visible empty box behind. */
-#toolbar .tb-dropdown .bookmark-row {
+:is(#toolbar, #ribbon-quick, #ribbon-menus) :is(.tb-dropdown, .ribbon-adopted) .bookmark-row {
   display: flex;
   align-items: center;
   gap: 2px;
   padding: 0 8px 0 4px;
 }
-#toolbar .tb-dropdown .bookmark-row .bookmark-name {
+:is(#toolbar, #ribbon-quick, #ribbon-menus) :is(.tb-dropdown, .ribbon-adopted) .bookmark-row .bookmark-name {
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-#toolbar .tb-dropdown .bookmark-row .bookmark-act {
+:is(#toolbar, #ribbon-quick, #ribbon-menus) :is(.tb-dropdown, .ribbon-adopted) .bookmark-row .bookmark-act {
   flex: 0 0 auto;
   padding: 6px 5px;
   font-size: var(--ui-fs-sm);
   opacity: 0.7;
 }
-#toolbar .tb-dropdown .bookmark-row .bookmark-act:hover {
+:is(#toolbar, #ribbon-quick, #ribbon-menus) :is(.tb-dropdown, .ribbon-adopted) .bookmark-row .bookmark-act:hover {
   opacity: 1;
 }
-#toolbar .tb-dropdown .bookmark-empty {
+:is(#toolbar, #ribbon-quick, #ribbon-menus) :is(.tb-dropdown, .ribbon-adopted) .bookmark-empty {
   padding: 2px 12px 4px;
   font-size: var(--ui-fs-md);
   opacity: 0.6;
@@ -1261,7 +1297,7 @@ body:not(:has(#side.visible)) #toolbar {
  * button, which is why the menu-item, mode-toggle and 1-of-N segment rules
  * further down carry an `#toolbar` / `.tb-dropdown` prefix to out-specify it.
  * Do not "simplify" those selectors. */
-#toolbar button {
+:is(#toolbar, #ribbon-quick) button {
   font: inherit;
   padding: 4px 10px;
   color: var(--vscode-foreground, #ccc);
@@ -1274,7 +1310,7 @@ body:not(:has(#side.visible)) #toolbar {
 /* Hover/focus only — no transition. Two exact-pixel test families compare
  * captures taken seconds apart, and a running transition makes them
  * nondeterministic. */
-#toolbar button:hover {
+:is(#toolbar, #ribbon-quick) button:hover {
   background: var(--vscode-toolbar-hoverBackground, rgba(90, 93, 94, 0.31));
 }
 
@@ -1282,23 +1318,23 @@ body:not(:has(#side.visible)) #toolbar {
  * on" — the same idiom #sel-toggle/#meshing-toggle already use, plus a small
  * dot, because inputValidation-infoBackground is nearly invisible in some
  * light themes and the trigger's own label doesn't say which mode is live. */
-#toolbar .tb-menu {
+:is(#toolbar, #ribbon-quick) .tb-menu {
   position: relative;
   display: inline-flex;
   align-items: center;
   gap: 6px;
 }
 
-#toolbar .tb-menu[aria-expanded="true"] {
+:is(#toolbar, #ribbon-quick) .tb-menu[aria-expanded="true"] {
   background: var(--vscode-toolbar-hoverBackground, rgba(90, 93, 94, 0.31));
 }
 
-#toolbar .tb-menu.active {
+:is(#toolbar, #ribbon-quick) .tb-menu.active {
   background: var(--vscode-inputValidation-infoBackground, #063b49);
   outline: 1px solid var(--vscode-focusBorder, #007fd4);
 }
 
-#toolbar .tb-menu.active::after {
+:is(#toolbar, #ribbon-quick) .tb-menu.active::after {
   content: "";
   position: absolute;
   top: 2px;
@@ -1322,6 +1358,13 @@ body:not(:has(#side.visible)) #toolbar {
 .toolbar-icon svg {
   width: 1em;
   height: 1em;
+}
+/* Icon lines keep one width on screen. The drawings have very different
+ * viewBoxes, so a stroke scaled with its icon came out anywhere from a 0.15px
+ * hairline to a bold line, side by side in the same bar. */
+:where(.toolbar-icon, .op-icon, .ribbon-icon, .cmd-icon) svg :where([stroke]) {
+  stroke-width: 1.2px;
+  vector-effect: non-scaling-stroke;
 }
 
 /* ── View-manipulation control panel ────────────────────────────────── */
@@ -4259,7 +4302,7 @@ button.edit-report:hover { text-decoration: underline; }
  * rule above; the 1-of-N segments are not, so they carry a `.tb-dropdown`
  * class to reach (0,1,2,0). */
 
-#toolbar #sel-toggle.active,
+:is(#toolbar, #ribbon-quick) #sel-toggle.active,
 #toolbar #meshing-toggle.active,
 #toolbar #measure-toggle.active,
 #toolbar #markup-toggle.active {
@@ -4267,10 +4310,10 @@ button.edit-report:hover { text-decoration: underline; }
   outline: 1px solid var(--vscode-focusBorder, #007fd4);
 }
 
-#toolbar .tb-dropdown .sel-mode,
-#toolbar .tb-dropdown .measure-tool-btn,
-#toolbar .tb-dropdown .markup-tool-btn,
-#toolbar .tb-dropdown .layout-btn {
+:is(#toolbar, #ribbon-quick) .tb-dropdown .sel-mode,
+:is(#toolbar, #ribbon-quick) .tb-dropdown .measure-tool-btn,
+:is(#toolbar, #ribbon-quick, #ribbon-menus) :is(.tb-dropdown, .ribbon-adopted) .markup-tool-btn,
+:is(#toolbar, #ribbon-quick) .tb-dropdown .layout-btn {
   display: inline-flex;
   gap: 5px;
   padding: 4px 8px;
@@ -4278,24 +4321,24 @@ button.edit-report:hover { text-decoration: underline; }
   color: var(--vscode-button-secondaryForeground, var(--vscode-foreground, #ccc));
 }
 
-#toolbar .tb-dropdown .sel-mode.active,
-#toolbar .tb-dropdown .measure-tool-btn.active,
-#toolbar .tb-dropdown .markup-tool-btn.active,
-#toolbar .tb-dropdown .layout-btn.active {
+:is(#toolbar, #ribbon-quick) .tb-dropdown .sel-mode.active,
+:is(#toolbar, #ribbon-quick) .tb-dropdown .measure-tool-btn.active,
+:is(#toolbar, #ribbon-quick, #ribbon-menus) :is(.tb-dropdown, .ribbon-adopted) .markup-tool-btn.active,
+:is(#toolbar, #ribbon-quick) .tb-dropdown .layout-btn.active {
   background: var(--vscode-button-background, #0e639c);
   color: var(--vscode-button-foreground, #fff);
 }
 
-#toolbar .tb-dropdown .sel-mode:disabled,
-#toolbar .tb-dropdown .measure-tool-btn:disabled,
-#toolbar .tb-dropdown .markup-tool-btn:disabled,
-#toolbar .tb-dropdown .layout-btn:disabled {
+:is(#toolbar, #ribbon-quick) .tb-dropdown .sel-mode:disabled,
+:is(#toolbar, #ribbon-quick) .tb-dropdown .measure-tool-btn:disabled,
+:is(#toolbar, #ribbon-quick, #ribbon-menus) :is(.tb-dropdown, .ribbon-adopted) .markup-tool-btn:disabled,
+:is(#toolbar, #ribbon-quick) .tb-dropdown .layout-btn:disabled {
   opacity: 0.4;
   cursor: default;
 }
 
 /* The markup tool buttons are icon-only, so they need no label gap. */
-#toolbar .tb-dropdown .markup-tool-btn {
+:is(#toolbar, #ribbon-quick, #ribbon-menus) :is(.tb-dropdown, .ribbon-adopted) .markup-tool-btn {
   padding: 5px 7px;
 }
 
@@ -4580,7 +4623,7 @@ button.edit-report:hover { text-decoration: underline; }
    * restyle, not a new component (the selection-driven `entityFactsRequest` and
    * `renderInspectorCard` are unchanged). */
   right: 8px;
-  top: calc(86px + var(--ribbon-h, 0px));
+  top: 86px; /* no --ribbon-h: #app already starts below the ribbon */
   min-width: 168px;
   max-width: min(28vw, 260px);
   padding: 6px 9px;
@@ -6078,7 +6121,7 @@ body:has(#side.visible) #kernel-status {
  * lifted background, not an info-blue fill with an outline. The dot stays: it is
  * the cue that survives light themes, where a lifted background is faint. The two
  * plain toggles (#meshing-toggle, #sel-toggle) keep their accent fill. */
-#toolbar .tb-menu.active {
+:is(#toolbar, #ribbon-quick) .tb-menu.active {
   background: var(--vscode-list-inactiveSelectionBackground, rgba(90, 93, 94, 0.31));
   outline: none;
 }
@@ -6296,6 +6339,39 @@ body.ribbon-hidden {
 body.ribbon-hidden #ribbon {
   display: none;
 }
+/* Line glyphs take the size of the toolbar icons in the same menu, so the labels line up. */
+#view-popup .ui-glyph svg {
+  width: 1em;
+  height: 1em;
+}
+/* Folding groups in a long menu (menuFolds.ts). */
+.tb-fold > summary {
+  padding: 5px 8px;
+  border-radius: var(--ui-r-xs);
+  color: var(--vscode-descriptionForeground, #9d9d9d);
+  cursor: pointer;
+  user-select: none;
+}
+.tb-fold > summary:hover,
+.tb-fold > summary:focus-visible {
+  background: var(--vscode-toolbar-hoverBackground, rgba(90, 93, 94, 0.31));
+  color: var(--vscode-foreground, #ccc);
+}
+.tb-fold + .tb-fold {
+  border-top: 1px solid var(--vscode-editorWidget-border, #454545);
+}
+
+/* The strip lists everything the floating toolbar does, so only one of them is
+ * on screen. What hangs below the toolbar moves up into its place. */
+body.ribbon-replaces-toolbar #toolbar {
+  display: none;
+}
+body.ribbon-replaces-toolbar #measure-readout-row {
+  top: calc(42px + var(--ribbon-h, 0px));
+}
+body.ribbon-replaces-toolbar #inspector-card {
+  top: 44px;
+}
 
 #ribbon {
   position: relative;
@@ -6381,7 +6457,7 @@ body.ribbon-hidden #ribbon {
   flex: 1 1 auto;
   min-width: 0;
   display: flex;
-  overflow: hidden;
+  overflow: clip; /* not hidden: focusing a button must not scroll the row */
 }
 
 #ribbon .ribbon-group {
@@ -6412,6 +6488,155 @@ body.ribbon-hidden #ribbon {
   line-height: 14px;
   color: var(--vscode-descriptionForeground, #9d9d9d);
   white-space: nowrap;
+}
+
+/* A section with more commands than the bar shows: its name opens the list. */
+#ribbon .ribbon-section {
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 14px;
+  padding: 0 4px;
+  font-family: inherit;
+  background: transparent;
+  border: none;
+  border-radius: var(--ui-r-xs);
+  cursor: pointer;
+}
+#ribbon .ribbon-section svg {
+  width: 11px;
+  height: 11px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.5;
+}
+#ribbon .ribbon-section:hover,
+#ribbon .ribbon-section[aria-expanded="true"] {
+  color: var(--vscode-foreground, #ccc);
+  background: var(--vscode-toolbar-hoverBackground, rgba(90, 93, 94, 0.31));
+}
+/* Fixed, placed by ribbonTools.ts: the strip clips what overflows it. */
+#ribbon .ribbon-section-menu {
+  position: fixed;
+  z-index: 30;
+  box-sizing: border-box;
+  min-width: 210px;
+  max-width: calc(100vw - 8px);
+  overflow-y: auto;
+  padding: 4px;
+  color: var(--vscode-menu-foreground, var(--vscode-foreground, #ccc));
+  background: var(--vscode-menu-background, var(--vscode-editorWidget-background, #252526));
+  border: 1px solid var(--vscode-menu-border, var(--vscode-editorWidget-border, #454545));
+  border-radius: var(--ui-r-md);
+  box-shadow: var(--ui-elev-2);
+}
+#ribbon .ribbon-section-menu.hidden {
+  display: none;
+}
+#ribbon .ribbon-section-head {
+  padding: 6px 8px 2px;
+  font-size: var(--ui-fs-sm);
+  color: var(--vscode-descriptionForeground, #9d9d9d);
+}
+#ribbon .ribbon-section-row {
+  display: flex;
+  align-items: stretch;
+}
+#ribbon .ribbon-section-item,
+#ribbon .ribbon-pin {
+  font: inherit;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  color: inherit;
+  background: transparent;
+  border: none;
+  border-radius: var(--ui-r-xs);
+  text-align: left;
+  cursor: pointer;
+}
+#ribbon .ribbon-section-item {
+  flex: 1 1 auto;
+}
+#ribbon .ribbon-section-item .ribbon-icon {
+  width: 18px;
+  height: 18px;
+}
+#ribbon .ribbon-section-item:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+#ribbon .ribbon-section-item.active {
+  font-weight: 600;
+}
+#ribbon .ribbon-section-item:hover:not(:disabled),
+#ribbon .ribbon-section-item:focus-visible,
+#ribbon .ribbon-pin:hover,
+#ribbon .ribbon-pin:focus-visible {
+  background: var(--vscode-menu-selectionBackground, var(--vscode-list-activeSelectionBackground, #094771));
+  color: var(--vscode-menu-selectionForeground, var(--vscode-list-activeSelectionForeground, #fff));
+}
+.ribbon-pin svg {
+  display: block;
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+}
+.ribbon-pin[aria-pressed="true"] svg {
+  fill: currentColor;
+}
+#ribbon .ribbon-pin[aria-pressed="false"] {
+  opacity: 0.55;
+}
+#ribbon .ribbon-adopted:empty {
+  display: none;
+}
+#ribbon .ribbon-section-row + .ribbon-section-row {
+  margin-top: 1px;
+}
+#ribbon .ribbon-adopted {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--vscode-editorWidget-border, #454545);
+}
+#ribbon .ribbon-adopted button {
+  width: 100%;
+}
+#ribbon .ribbon-adopted :is(.tb-row, .bookmark-row, #bookmark-name-row) button {
+  width: auto;
+}
+#ribbon-quick {
+  align-self: flex-end;
+}
+#ribbon-quick > .tb-menu-wrap > .tb-menu {
+  padding: 2px 8px;
+}
+#ribbon-quick:empty {
+  display: none;
+}
+/* Narrow editor column: the tabs come first, and scroll if they still do not fit. */
+#ribbon-tabs {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+#ribbon-tabs .ribbon-tab {
+  flex: 0 0 auto;
+}
+@media (max-width: 520px) {
+  #ribbon .ribbon-tab {
+    padding-inline: 6px;
+  }
+  #ribbon-quick > .tb-menu-wrap > .tb-menu {
+    font-size: 0;
+    padding-inline: 4px;
+  }
+  #ribbon-compact {
+    padding-inline: 4px;
+  }
 }
 
 #ribbon .ribbon-btn {
@@ -6477,8 +6702,13 @@ body.ribbon-hidden #ribbon {
 /* Compact: icons only. The name stays on `title` and `aria-label`. Group
  * titles go too, so the strip is one short row. */
 body.ribbon-compact #ribbon .ribbon-btn .ribbon-label,
-body.ribbon-compact #ribbon .ribbon-group-title {
+body.ribbon-compact #ribbon .ribbon-group-title:not(.ribbon-section),
+body.ribbon-compact #ribbon .ribbon-section span {
   display: none;
+}
+/* …but the way to the rest of a section stays, as a bare arrow. */
+body.ribbon-compact #ribbon .ribbon-group {
+  flex-direction: row;
 }
 body.ribbon-compact #ribbon .ribbon-btn {
   min-width: 0;
@@ -6983,6 +7213,9 @@ body.ribbon-compact #ribbon .ribbon-more-item .ribbon-label {
 }
 .ribbon-settings input { background: var(--vscode-input-background); color: var(--vscode-input-foreground); cursor: text; min-width: 0; }
 .ribbon-settings input, .ribbon-results button:first-child { flex: 1; text-align: left; }
+.ribbon-settings .ribbon-bar-choice { margin-bottom: 6px; padding-bottom: 6px; border-bottom: 1px solid var(--vscode-editorWidget-border); }
+.ribbon-settings .ribbon-bar-choice button { flex: 1; text-align: center; }
+.ribbon-settings .ribbon-bar-choice button[aria-pressed=true] { background: var(--vscode-list-activeSelectionBackground); color: var(--vscode-list-activeSelectionForeground); }
 .ribbon-results small { color: var(--vscode-descriptionForeground); }
 .ribbon-settings button:hover { background: var(--vscode-list-hoverBackground); }
 .ribbon-settings button[aria-pressed=true] { color: var(--vscode-textLink-foreground); }
@@ -7049,10 +7282,12 @@ body:has(.panel-compact) { --side-width: 40px !important; }
 #side [data-fade="both"] { mask-image: linear-gradient(to bottom, transparent, #000 28px, #000 calc(100% - 28px), transparent); }
 
 /* Parametric variable sweep runner (Variables panel) */
-#variables-sweep { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--vscode-widget-border, rgba(128, 128, 128, 0.25)); }
+#variables-sweep { margin-top: 6px; padding: 6px 6px 2px; border-top: 1px solid var(--vscode-widget-border, rgba(128, 128, 128, 0.25)); }
 #variables-sweep-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: var(--ui-fs-sm); }
+#variables-sweep-row input { flex: 1 1 34px; width: 0; min-width: 34px; }
 #variables-sweep-title { font-weight: 600; opacity: 0.85; }
 #variables-sweep-actions { display: flex; gap: 4px; margin-top: 4px; }
+#variables-sweep-actions[hidden] { display: none; }
 .variables-sweep-table { width: 100%; border-collapse: collapse; margin-top: 4px; font-size: var(--ui-fs-sm); }
 .variables-sweep-table th, .variables-sweep-table td { text-align: left; padding: 2px 4px; border-bottom: 1px solid rgba(128, 128, 128, 0.2); }
 

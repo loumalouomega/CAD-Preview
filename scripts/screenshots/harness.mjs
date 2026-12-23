@@ -136,12 +136,27 @@ export function startServer() {
   });
 }
 
-/** Loads the harness page and waits until the webview has finished its own setup. */
-export async function openHarness(page, base) {
+/**
+ * What the extension host sends every new viewer with no setting changed. The
+ * ribbon is off, so the floating toolbar is on screen, as in VS Code.
+ */
+export const PRODUCT_DEFAULTS = {
+  type: "viewerDefaults", background: "#1e1e1e", meshSizePreset: "medium", showGridAndAxes: true, upAxis: "y",
+  singleKeyCommands: false, navigationPreset: "default", ribbon: false, ribbonCommands: "essential",
+  tessellationQuality: "standard", keymap: {}, uiLocale: "en-US",
+};
+
+/**
+ * Loads the harness page and waits until the webview has finished its own setup.
+ * With `ribbon: false` it also sends {@link PRODUCT_DEFAULTS}; without it the
+ * ribbon is on and replaces the floating toolbar.
+ */
+export async function openHarness(page, base, { ribbon = true } = {}) {
   await page.goto(`${base}/__harness`, { waitUntil: "load" });
   // Wait until the webview finished setup (it posts a `ready` message).
   await page.waitForFunction(() => window.__sent && window.__sent.some((m) => m.type === "ready"), null, { timeout: 20000 });
   await page.waitForSelector("#app canvas", { timeout: 20000 });
+  if (!ribbon) await post(page, PRODUCT_DEFAULTS);
 }
 
 export const post = (page, msg) => page.evaluate((m) => window.__post(m), msg);

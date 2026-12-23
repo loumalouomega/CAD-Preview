@@ -1,0 +1,10 @@
+% Draft: a tapered body (neutral) and the two wedges the taper takes off (accent).
+\documentclass[tikz,border=2mm]{standalone}
+\usetikzlibrary{arrows.meta,calc,shapes.geometric}
+\begin{document}
+\begin{tikzpicture}[line width=1.3pt, line cap=round, line join=round, >=Stealth, x=1mm,y=1mm]
+  \draw[dashed, fill=blue] (-10,-9) -- (-10,9) -- (-5,9) -- cycle;
+  \draw[dashed, fill=blue] (10,-9) -- (10,9) -- (5,9) -- cycle;
+  \draw[thick, fill=gray!65] (-10,-9) -- (-5,9) -- (5,9) -- (10,-9) -- cycle;
+\end{tikzpicture}
+\end{document}

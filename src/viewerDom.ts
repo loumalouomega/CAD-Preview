@@ -66,6 +66,9 @@ export function viewerBodyHtml(): string {
   <div id="ribbon" role="region" aria-label="Command ribbon">
     <div id="ribbon-tabbar">
       <div id="ribbon-tabs" role="tablist" aria-label="Ribbon tabs"></div>
+      <!-- The Select menu sits here while the ribbon replaces the toolbar: what a
+           click picks changes in the middle of modelling, on any tab. -->
+      <div id="ribbon-quick"></div>
       <button id="ribbon-compact" type="button" aria-pressed="false" title="Hide the button labels (icons only)">Compact</button>
     </div>
     <div id="ribbon-row" role="tabpanel" aria-label="Commands">
@@ -75,6 +78,7 @@ export function viewerBodyHtml(): string {
         <div id="ribbon-more-dropdown" class="tb-dropdown hidden" role="menu"></div>
       </div>
     </div>
+    <div id="ribbon-menus"></div>
   </div>
   <div id="layout">
     <div id="side">
@@ -677,39 +681,46 @@ export function viewerBodyHtml(): string {
     <div class="tb-menu-wrap">
       <button id="view-menu" class="tb-menu" title="View options" aria-haspopup="true" aria-expanded="false">${glyph("eye")} View ${glyph("chevronDown")}</button>
       <div id="view-dropdown" class="tb-dropdown hidden" role="menu">
-        <button id="browser-toggle" role="menuitemcheckbox" aria-checked="false" title="Show the Browser in the sidebar: one tree over bodies, features, Parts, layers, named views and construction planes">${glyph("folder")} Browser</button>
-        <button id="grid" role="menuitemcheckbox" aria-checked="false" title="Toggle the grid and axis helpers">${icon("grid")} Grid</button>
-        <button id="edges" role="menuitemcheckbox" aria-checked="true" title="Toggle edge visibility">${icon("edges")} Edges</button>
-        <button id="hide-smooth-edges" role="menuitemcheckbox" aria-checked="false" title="Hide tangent patch-seam edges (e.g. between adjacent NURBS patches of one curved surface), keeping genuine feature edges">${icon("edges")} Hide smooth edges</button>
-        <button id="hide-detail-edges" role="menuitemcheckbox" aria-checked="false" title="Hide straight edges between small faces (e.g. fillet-band seams on analytic bodies), keeping circular hole rims and large-face edges">${icon("edges")} Hide detail edges</button>
-        <button id="role-glyphs" role="menuitemcheckbox" aria-checked="false" title="Show simulation role glyphs on Parts">${glyph("eye")} Role glyphs</button>
-        <div class="tb-sep"></div>
-        <button id="snap-grid" role="menuitemcheckbox" aria-checked="false" title="Snap Transform Gizmo drags to a grid spacing">${icon("grid")} Snap to grid</button>
-        <button id="snap-points" role="menuitemcheckbox" aria-checked="false" title="Snap Transform Gizmo drags to nearby existing points">${icon("point")} Snap to points</button>
-        <div class="tb-sep"></div>
-        <div id="layout-group" class="tb-row" title="Pane layout — one view or a split of independent cameras over the same scene">
-          <button class="layout-btn active" data-layout="1x1" title="Single view — one camera over the whole canvas">${icon("layout1x1")} 1×1</button>
-          <button class="layout-btn" data-layout="1x2" title="Two side-by-side columns — two independent cameras, vertical split">${icon("layout1x2")} 1×2</button>
-          <button class="layout-btn" data-layout="2x1" title="Two stacked rows — two independent cameras, horizontal split">${icon("layout2x1")} 2×1</button>
-          <button class="layout-btn" data-layout="2x2" title="Quad — four independent cameras on a 2×2 grid">${icon("layout2x2")} 2×2</button>
-        </div>
-        <div class="tb-sep"></div>
-        <button id="link-cameras" role="menuitemcheckbox" aria-checked="false" title="Share camera orientation across all open CAD Preview tabs">${icon("view")} Link cameras across tabs</button>
-        <div class="tb-sep"></div>
-        <div id="bookmark-group" title="Saved view bookmarks — named inspection viewpoints for this document">
-          <button id="bookmark-save" role="menuitem" title="Save the current camera, display mode and clip plane as a named bookmark">${icon("view")} Save current view…</button>
-          <div id="bookmark-name-row" class="hidden">
-            <input id="bookmark-name-input" type="text" maxlength="120" placeholder="Bookmark name" aria-label="Bookmark name" />
-            <button id="bookmark-name-ok" title="Save bookmark">Save</button>
-            <button id="bookmark-name-cancel" title="Cancel">✕</button>
+        <details class="tb-fold" data-fold="navigate">
+          <summary>Navigate</summary>
+          <button id="browser-toggle" role="menuitemcheckbox" aria-checked="false" title="Show the Browser in the sidebar: one tree over bodies, features, Parts, layers, named views and construction planes">${glyph("folder")} Browser</button>
+          <div id="bookmark-group" title="Saved view bookmarks — named inspection viewpoints for this document">
+            <button id="bookmark-save" role="menuitem" title="Save the current camera, display mode and clip plane as a named bookmark">${icon("view")} Save current view…</button>
+            <div id="bookmark-name-row" class="hidden">
+              <input id="bookmark-name-input" type="text" maxlength="120" placeholder="Bookmark name" aria-label="Bookmark name" />
+              <button id="bookmark-name-ok" title="Save bookmark">Save</button>
+              <button id="bookmark-name-cancel" title="Cancel">✕</button>
+            </div>
+            <div id="bookmark-list"></div>
           </div>
-          <div id="bookmark-list"></div>
-        </div>
-        <div class="tb-sep"></div>
-        <button id="screenshot" role="menuitem" title="Save the current view as a PNG">${icon("screenshot")} Screenshot…</button>
-        <button id="record-turntable" role="menuitemcheckbox" aria-checked="false" title="Record a 360° turntable of the current view as a WebM movie (120 frames, ~4 s); click again to stop early">${icon("screenshot")} Record turntable…</button>
-        <button id="record-explode" role="menuitemcheckbox" aria-checked="false" title="Record the exploded view opening from assembled to factor 1.0 as a WebM movie (preview only — no edit op is committed); click again to stop early">${icon("screenshot")} Record explode…</button>
-        <button id="record-config-sweep" role="menuitemcheckbox" aria-checked="false" title="Record a sweep through the document's configurations (Base + each named configuration) as a WebM movie, restoring the active configuration afterwards; click again to stop early">${icon("screenshot")} Record configuration sweep…</button>
+        </details>
+        <details class="tb-fold" data-fold="show" open>
+          <summary>Show</summary>
+          <button id="grid" role="menuitemcheckbox" aria-checked="false" title="Toggle the grid and axis helpers">${icon("grid")} Grid</button>
+          <button id="edges" role="menuitemcheckbox" aria-checked="true" title="Toggle edge visibility">${icon("edges")} Edges</button>
+          <button id="hide-smooth-edges" role="menuitemcheckbox" aria-checked="false" title="Hide tangent patch-seam edges (e.g. between adjacent NURBS patches of one curved surface), keeping genuine feature edges">${icon("edges")} Hide smooth edges</button>
+          <button id="hide-detail-edges" role="menuitemcheckbox" aria-checked="false" title="Hide straight edges between small faces (e.g. fillet-band seams on analytic bodies), keeping circular hole rims and large-face edges">${icon("edges")} Hide detail edges</button>
+          <button id="role-glyphs" role="menuitemcheckbox" aria-checked="false" title="Show simulation role glyphs on Parts">${glyph("eye")} Role glyphs</button>
+          <button id="snap-grid" role="menuitemcheckbox" aria-checked="false" title="Snap Transform Gizmo drags to a grid spacing">${icon("grid")} Snap to grid</button>
+          <button id="snap-points" role="menuitemcheckbox" aria-checked="false" title="Snap Transform Gizmo drags to nearby existing points">${icon("point")} Snap to points</button>
+        </details>
+        <details class="tb-fold" data-fold="layout">
+          <summary>Layout</summary>
+          <div id="layout-group" class="tb-row" title="Pane layout — one view or a split of independent cameras over the same scene">
+            <button class="layout-btn active" data-layout="1x1" title="Single view — one camera over the whole canvas">${icon("layout1x1")} 1×1</button>
+            <button class="layout-btn" data-layout="1x2" title="Two side-by-side columns — two independent cameras, vertical split">${icon("layout1x2")} 1×2</button>
+            <button class="layout-btn" data-layout="2x1" title="Two stacked rows — two independent cameras, horizontal split">${icon("layout2x1")} 2×1</button>
+            <button class="layout-btn" data-layout="2x2" title="Quad — four independent cameras on a 2×2 grid">${icon("layout2x2")} 2×2</button>
+          </div>
+          <button id="link-cameras" role="menuitemcheckbox" aria-checked="false" title="Share camera orientation across all open CAD Preview tabs">${icon("view")} Link cameras across tabs</button>
+        </details>
+        <details class="tb-fold" data-fold="capture">
+          <summary>Capture</summary>
+          <button id="screenshot" role="menuitem" title="Save the current view as a PNG">${icon("screenshot")} Screenshot…</button>
+          <button id="record-turntable" role="menuitemcheckbox" aria-checked="false" title="Record a 360° turntable of the current view as a WebM movie (120 frames, ~4 s); click again to stop early">${icon("screenshot")} Record turntable…</button>
+          <button id="record-explode" role="menuitemcheckbox" aria-checked="false" title="Record the exploded view opening from assembled to factor 1.0 as a WebM movie (preview only — no edit op is committed); click again to stop early">${icon("screenshot")} Record explode…</button>
+          <button id="record-config-sweep" role="menuitemcheckbox" aria-checked="false" title="Record a sweep through the document's configurations (Base + each named configuration) as a WebM movie, restoring the active configuration afterwards; click again to stop early">${icon("screenshot")} Record configuration sweep…</button>
+        </details>
       </div>
     </div>
     <div class="tb-menu-wrap">
@@ -782,7 +793,7 @@ export function viewerBodyHtml(): string {
           <button class="markup-tool-btn" data-tool="circle" title="Circle">${icon("circle")}</button>
           <button class="markup-tool-btn" data-tool="eraser" title="Eraser">${icon("eraser")}</button>
         </div>
-        <label class="ui-field" for="markup-color">Colour
+        <label id="markup-color-field" class="ui-field" for="markup-color">Colour
           <input type="color" id="markup-color" title="Stroke colour" value="#ff3b30">
         </label>
         <div class="tb-sep"></div>

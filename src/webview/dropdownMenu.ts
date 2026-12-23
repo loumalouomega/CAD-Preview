@@ -15,6 +15,8 @@
  *   </div>
  */
 
+import { isUnfolded } from "./menuFolds";
+
 export interface DropdownHandle {
   readonly trigger: HTMLElement;
   readonly panel: HTMLElement;
@@ -87,19 +89,19 @@ function wireGlobals(): void {
  * up/down for option selection, so they stay reachable via Tab only.
  */
 function focusablesIn(panel: HTMLElement): HTMLElement[] {
-  return Array.from(panel.querySelectorAll<HTMLElement>("button")).filter(
-    (el) => !el.hasAttribute("disabled") && el.offsetParent !== null
+  return Array.from(panel.querySelectorAll<HTMLElement>(":is(button,summary)")).filter(
+    (el) => !el.hasAttribute("disabled") && el.offsetParent !== null && isUnfolded(el)
   );
 }
 
 /**
- * Wires one trigger/panel pair. Returns `null` rather than throwing when either
+ * Wires one trigger/panel pair (elements or ids). Returns `null` rather than throwing when either
  * element is missing — callers run inside `main.ts`'s shared setup `try` block,
  * where a throw must never block the `ready` handshake.
  */
-export function setupDropdown(triggerId: string, panelId: string): DropdownHandle | null {
-  const trigger = document.getElementById(triggerId);
-  const panel = document.getElementById(panelId);
+export function setupDropdown(triggerRef: string | HTMLElement, panelRef: string | HTMLElement): DropdownHandle | null {
+  const trigger = typeof triggerRef === "string" ? document.getElementById(triggerRef) : triggerRef;
+  const panel = typeof panelRef === "string" ? document.getElementById(panelRef) : panelRef;
   if (!trigger || !panel) return null;
 
   const handle: DropdownHandle = {

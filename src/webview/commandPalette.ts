@@ -457,7 +457,7 @@ export class CommandPalette {
       run: () => this.openShortcuts(),
     }];
     const seen = new Set<string>();
-    const buttons = document.querySelectorAll<HTMLButtonElement>("#toolbar > button, #toolbar .tb-dropdown button, #file-dropdown button, #vc-more-dropdown button");
+    const buttons = document.querySelectorAll<HTMLButtonElement>("#toolbar > button, #toolbar .tb-dropdown button, #ribbon-quick .tb-dropdown button, #ribbon-menus .ribbon-adopted button, #file-dropdown button, #vc-more-dropdown button");
     for (const btn of buttons) {
       if (btn.matches(NOT_COMMANDS) || btn.closest(NOT_COMMANDS) || btn.classList.contains("tb-menu")) continue;
       if (btn.disabled || isHiddenEl(btn)) continue;
@@ -493,6 +493,9 @@ export class CommandPalette {
   }
 
   private groupOf(btn: HTMLElement): string {
+    // A control the ribbon took over is listed under the section that holds it.
+    const section = btn.closest<HTMLElement>(".ribbon-section-menu")?.getAttribute("aria-label");
+    if (section) return section;
     const panel = btn.closest<HTMLElement>(".tb-dropdown");
     if (!panel) return "Toolbar";
     const trigger = panel.parentElement?.querySelector<HTMLElement>(":scope > .tb-menu");

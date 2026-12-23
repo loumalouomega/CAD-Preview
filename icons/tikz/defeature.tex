@@ -3,6 +3,8 @@
 \usetikzlibrary{arrows.meta,calc,shapes.geometric}
 \begin{document}
 \begin{tikzpicture}[line width=1.3pt, line cap=round, line join=round, >=Stealth, x=1mm,y=1mm]
+  \fill[gray!65] (-10,-10) -- (-10,2) arc (180:90:8) -- (10,10) -- (10,-10) -- cycle;
+  \fill[blue] (-10,2) arc (180:90:8) -- (-10,10) -- cycle;
   \draw[very thick] (-10,-10) -- (-10,10) -- (10,10);
   \draw[dashed] (-10,2) arc (180:90:8);
 \end{tikzpicture}

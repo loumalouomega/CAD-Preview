@@ -6,6 +6,7 @@ import { COLLAPSIBLE_PANELS } from "./collapsiblePanels";
 import { OP_CATALOG, allCatalogEntries } from "./opCatalog";
 import { OP_ICONS } from "./opIcons";
 import {
+  RIBBON_ADOPTED,
   RIBBON_TABS,
   allRibbonItems,
   modelGroups,
@@ -55,9 +56,83 @@ describe("ribbon: single source with the op catalog", () => {
     const ids = modelGroups().flatMap((g) => g.items.filter((i) => i.target.type === "op").map((i) => i.id));
     expect(new Set(ids).size).toBe(ids.length);
     expect(ids.length).toBe(allCatalogEntries().length);
-    // Same count of catalog categories as ribbon op groups: nothing folded away.
+    // Every catalog category heads part of some section's list: nothing folded away.
     const categories = [...OP_CATALOG.geometry2d, ...OP_CATALOG.geometry3d, ...OP_CATALOG.edit].length;
-    expect(modelGroups().filter((g) => g.items.some((i) => i.target.type === "op")).length).toBe(categories);
+    const heads = modelGroups().flatMap((g) => g.items.filter((i) => i.target.type === "op").map((i) => `${g.title}/${i.section}`));
+    expect(new Set(heads).size).toBe(categories);
+  });
+
+  it("the Model tab is six sections with three everyday ops each", () => {
+    expect(modelGroups().map((g) => [g.title, g.items.filter((i) => !i.more).map((i) => i.label).join(" ")])).toEqual([
+      ["Primitives", "Box Cylinder Sphere"],
+      ["Sketch", "Line Rectangle Circle"],
+      ["Features", "Extrude Revolve Hole"],
+      ["Modify", "Fillet Chamfer Shell"],
+      ["Combine", "Unite Subtract Intersect"],
+      ["Arrange", "Move Rotate Linear Pattern"],
+    ]);
+  });
+
+  it("every section has something on the bar", () => {
+    for (const tab of RIBBON_TABS) for (const g of ribbonGroups(tab)) expect(g.items.some((i) => !i.more), `${tab}/${g.title}`).toBe(true);
+  });
+
+  it("merged sections name every group they replaced", () => {
+    const before: Record<string, string[]> = {
+      view: ["Navigate", "Display", "Show", "Layout", "Pick & mark"],
+      model: ["Primitives", "Holes", "Features", "Refine", "Boolean", "Modify", "Transform", "Assembly", "Build (3D)", "Wireframe", "Curves", "Sketch", "Build (2D)", "Import"],
+      inspect: ["Measure", "Analysis"],
+      mesh: ["FE mesh", "Repair & fit", "Surface"],
+      export: ["Model", "Drawings", "Bundle", "Mesh"],
+    };
+    for (const tab of RIBBON_TABS) {
+      const now = new Set(ribbonGroups(tab).flatMap((g) => g.from ?? [g.title]));
+      expect([...now].sort(), tab).toEqual([...before[tab]].sort());
+    }
+  });
+});
+
+describe("ribbon: nothing in the floating toolbar is lost while the strip replaces it", () => {
+  // The Select menu moves to the tab row whole, so its contents are covered.
+  const toolbar = html.slice(html.indexOf('<div id="toolbar">'), html.indexOf('<div id="measure-readout-row">'));
+  const buttonsOf = (part: string) => [...part.matchAll(/<button[^>]*>/g)].map((m) => m[0]);
+  const idsOf = (part: string) => [...part.matchAll(/ id="([\w-]+)"/g)].map((m) => m[1]);
+  /** The balanced element carrying `id`. */
+  const element = (id: string): string => {
+    const start = toolbar.lastIndexOf("<", toolbar.indexOf(`id="${id}"`));
+    const tag = /^<(\w+)/.exec(toolbar.slice(start))![1];
+    const re = new RegExp(`<(/?)${tag}\\b`, "g");
+    re.lastIndex = start;
+    let depth = 0;
+    for (let m = re.exec(toolbar); m; m = re.exec(toolbar)) {
+      depth += m[1] ? -1 : 1;
+      if (depth === 0) return toolbar.slice(start, m.index + tag.length + 3);
+    }
+    throw new Error(`unbalanced ${id}`);
+  };
+
+  it("each button is a ribbon command, inside an adopted control, or in the Select menu", () => {
+    const moved = [element("select-dropdown"), ...RIBBON_ADOPTED.map((a) => element(a.id))].join("");
+    const targets = allRibbonItems().flatMap(({ item }) => (item.target.type === "click" ? [item.target.selector] : []));
+    const lost = buttonsOf(toolbar).filter((b) => {
+      if (/class="tb-menu"/.test(b) || moved.includes(b)) return false;
+      const id = / id="([\w-]+)"/.exec(b)?.[1];
+      if (id) return !targets.includes(`#${id}`);
+      const seg = /class="([\w-]+)[^"]*" data-(\w+)="([^"]+)"/.exec(b);
+      return !seg || !targets.includes(`.${seg[1]}[data-${seg[2]}="${seg[3]}"]`);
+    });
+    expect(lost).toEqual([]);
+  });
+
+  it("each field is inside an adopted control or the Select menu", () => {
+    const moved = new Set([element("select-dropdown"), ...RIBBON_ADOPTED.map((a) => element(a.id))].flatMap(idsOf));
+    const fields = [...toolbar.matchAll(/<(?:input|select)[^>]* id="([\w-]+)"/g)].map((m) => m[1]);
+    expect(fields.length).toBeGreaterThan(3);
+    expect(fields.filter((id) => !moved.has(id))).toEqual([]);
+  });
+
+  it("adopted controls name a real section", () => {
+    for (const a of RIBBON_ADOPTED) expect(ribbonGroups(a.tab).some((g) => g.title === a.group), a.id).toBe(true);
   });
 });
 
@@ -105,7 +180,7 @@ describe("ribbon: every button targets something that exists", () => {
   });
 
   it("the markup carries the skeleton ribbonStrip.ts fills", () => {
-    for (const id of ["ribbon", "ribbon-tabs", "ribbon-groups", "ribbon-more-wrap", "ribbon-more", "ribbon-more-dropdown", "ribbon-compact", "edits-grid-toggle"]) {
+    for (const id of ["ribbon", "ribbon-tabs", "ribbon-groups", "ribbon-more-wrap", "ribbon-more", "ribbon-more-dropdown", "ribbon-compact", "ribbon-quick", "ribbon-menus", "edits-grid-toggle"]) {
       expect(html.includes(`id="${id}"`), id).toBe(true);
     }
   });

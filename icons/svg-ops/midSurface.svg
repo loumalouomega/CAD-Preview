@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="97.174pt" height="51.82pt" viewBox="0 0 97.174 51.82">
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="97.174" height="51.82" viewBox="0 0 97.174 51.82">
+<path fill-rule="nonzero" fill="rgb(67.498779%, 67.498779%, 67.498779%)" fill-opacity="1" d="M 6.015625 45.496094 L 6.015625 6.144531 L 90.339844 6.144531 L 90.339844 45.496094 Z M 6.015625 45.496094 "/>
+<path fill-rule="nonzero" fill="rgb(0%, 0%, 100%)" fill-opacity="1" d="M 6.015625 31.441406 L 6.015625 20.199219 L 90.339844 20.199219 L 90.339844 31.441406 Z M 6.015625 31.441406 "/>
 <path fill="none" stroke-width="0.79701" stroke-linecap="round" stroke-linejoin="round" stroke="rgb(0%, 0%, 0%)" stroke-opacity="1" stroke-miterlimit="10" d="M -42.520241 19.84348 L 42.520752 19.84348 " transform="matrix(0.991571, 0, 0, -0.991571, 48.177481, 25.820759)"/>
 <path fill="none" stroke-width="0.79701" stroke-linecap="round" stroke-linejoin="round" stroke="rgb(0%, 0%, 0%)" stroke-opacity="1" stroke-dasharray="2.98883 2.98883" stroke-miterlimit="10" d="M -42.520241 0.000449863 L 42.520752 0.000449863 " transform="matrix(0.991571, 0, 0, -0.991571, 48.177481, 25.820759)"/>
 <path fill="none" stroke-width="0.79701" stroke-linecap="round" stroke-linejoin="round" stroke="rgb(0%, 0%, 0%)" stroke-opacity="1" stroke-miterlimit="10" d="M -42.520241 -19.84258 L 42.520752 -19.84258 " transform="matrix(0.991571, 0, 0, -0.991571, 48.177481, 25.820759)"/>

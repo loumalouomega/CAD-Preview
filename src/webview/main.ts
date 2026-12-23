@@ -175,6 +175,7 @@ import { redrawAll } from "./markupCanvas";
 import { lookAtFaceDirection } from "./lookAtFace";
 import { findOpDependents, describeDependents } from "../opDependents";
 import { setupDropdown } from "./dropdownMenu";
+import { rememberFolds } from "./menuFolds";
 import type { HostToWebview, WebviewToHost, TreeNode, EntityType, EditOp, ViewState, ViewBookmark, Annotation, SurfaceToolParams } from "../protocol";
 import type { OpOutcome, RegionPick, PointRefs } from "../editOps";
 
@@ -7468,6 +7469,7 @@ function setupFileMenu(): void {
  */
 function setupViewMenu(): void {
   const menu = setupDropdown("view-menu", "view-dropdown");
+  rememberFolds(document.getElementById("view-dropdown"), "viewer.menu.cad.view");
 
   const grid = document.getElementById("grid");
   grid?.addEventListener("click", () => {
@@ -9435,6 +9437,7 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
       browserTessellation = normalizeTessellationQuality(msg.tessellationQuality);
       commandPalette.setSingleKeys(msg.singleKeyCommands);
       commandPalette.setKeymap(msg.keymap);
+      ribbon?.setDefaultFull(msg.ribbonCommands === "full");
       ribbonDefaultHidden = msg.ribbon === false;
       if (!ribbonHiddenExplicit) ribbon?.setState({ hidden: ribbonDefaultHidden });
       // Display locale first, then re-render any dock text already written in
