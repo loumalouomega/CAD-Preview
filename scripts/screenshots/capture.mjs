@@ -680,7 +680,7 @@ const SHOTS = [
       await sleep(700);
       await post(page, fixture("tutorial-bracket-done-tree"));
       await sleep(700);
-      await post(page, fixture("tutorial-fea-meshingResult"));
+      await postMeshingResult(page, "tutorial-fea-meshingResult");
       await sleep(900);
     },
     target: {},
@@ -688,6 +688,10 @@ const SHOTS = [
 ];
 
 async function main() {
+  // Names on the command line retake only those shots.
+  const wanted = process.argv.slice(2).map((name) => name.replace(/\.png$/, ""));
+  const shots = wanted.length ? SHOTS.filter((shot) => wanted.includes(shot.file.replace(/\.png$/, ""))) : SHOTS;
+  if (wanted.length && shots.length !== wanted.length) throw new Error(`Unknown screenshot in: ${wanted.join(", ")}`);
   fs.mkdirSync(OUT, { recursive: true });
   const server = await startServer();
   const base = `http://127.0.0.1:${server.address().port}`;
@@ -697,7 +701,7 @@ async function main() {
   const context = await browser.newContext({ viewport: { width: 1360, height: 900 }, deviceScaleFactor: 2 });
 
   let failures = 0;
-  for (const shot of SHOTS) {
+  for (const shot of shots) {
     const page = await context.newPage();
     try {
       await openHarness(page, base, { ribbon: shot.ribbon ?? true });

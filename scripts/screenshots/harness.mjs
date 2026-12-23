@@ -165,7 +165,7 @@ export const post = (page, msg) => page.evaluate((m) => window.__post(m), msg);
  * with the deterministic mesh fixture. Result messages from stale requests
  * are intentionally ignored by the production UI, so tests and screenshots
  * must preserve the request/response identity used by the extension host. */
-export async function postMeshingResult(page) {
+export async function postMeshingResult(page, name = "meshingResult") {
   const sentBefore = await page.evaluate(() => window.__sent?.length ?? 0);
   // Programmatic click also works when a screenshot hides the side panel.
   await page.evaluate(() => document.getElementById("meshing-generate")?.click());
@@ -179,7 +179,7 @@ export async function postMeshingResult(page) {
     sentBefore
   );
   if (typeof requestId !== "string") throw new Error("Generate did not post a mesh request id");
-  await post(page, { ...fixture("meshingResult"), requestId });
+  await post(page, { ...fixture(name), requestId });
   await post(page, { type: "meshingJobSettled", requestId });
 }
 

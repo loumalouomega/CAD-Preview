@@ -13,7 +13,7 @@ Project memory for CAD-Preview — a VS Code extension that previews and edits 3
   - Sidecar schema/filename change → update `src/mcpSidecars.ts` in the same commit (must stay byte-compatible with what `provider.ts` reads).
   - New `provider.ts` export/meshing flow (e.g. a companion-file rule) → mirror it in `mcpTools.ts` and extend `scripts/mcp-smoke/run.mjs`.
   - A feature moving between headless-capable and webview-only → update the capability matrix in `doc/mcp-server.md` and the limitation messages.
-- **Screenshots are generated, never hand-captured** (`npm run docs:screenshots` → `doc/public/screenshots/` + two `images/` README heroes). Any change to viewer markup/toolbar/a panel means re-running it. Rules:
+- **Screenshots are generated, never hand-captured** (`npm run docs:screenshots` → `doc/public/screenshots/` + two `images/` README heroes; `npm run docs:workflow-gif` then rebuilds the README animation from them). Any change to viewer markup/toolbar/a panel means re-running it. Rules:
   - The harness renders the exact shipped DOM from `src/viewerDom.ts`'s `viewerBodyHtml()`; `capture.mjs`'s `populate()` must post `"viewState"` (even `{view: null}`) after `"geometry"` or every 3D shot is silently misframed.
   - Several shots use a fixed `clip`; a menu that grows a row gets its last entry cut off while the run still exits 0. Check the clip when adding a menu item.
   - **Inspect the images (at least `viewer-main.png`/`mesh-overlay.png`), not the exit code.** Chromium rasterization isn't bit-reproducible (~0.01% AA churn on unmodified code) — revert PNGs you have no reason to expect changed.

@@ -644,7 +644,8 @@
     "icons:sheet": "node icons/icon-sheet.mjs",
     "docs:build": "vitepress build doc",
     "docs:preview": "vitepress preview doc",
-    "docs:screenshots": "npm run build && node scripts/screenshots/make-fixtures.mjs && node scripts/screenshots/capture.mjs"
+    "docs:screenshots": "npm run build && node scripts/screenshots/make-fixtures.mjs && node scripts/screenshots/capture.mjs",
+    "docs:workflow-gif": "node scripts/screenshots/workflow-gif.mjs"
   },
   "dependencies": {
     "@loumalouomega/gmsh-wasm": "^0.4.0",

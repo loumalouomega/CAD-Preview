@@ -6648,7 +6648,7 @@ body.ribbon-replaces-toolbar #inspector-card {
   justify-content: flex-start;
   gap: var(--ui-s-0);
   min-width: 46px;
-  max-width: 78px;
+  max-width: 112px;
   padding: 3px 4px;
   font: inherit;
   font-size: var(--ui-fs-label);

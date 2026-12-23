@@ -30,6 +30,7 @@ npm install
 | `npm run docs:build` | Build the static documentation site to `doc/.vitepress/dist/` |
 | `npm run docs:preview` | Preview the built documentation site locally |
 | `npm run docs:screenshots` | Regenerate every feature screenshot under `doc/public/screenshots/` |
+| `npm run docs:workflow-gif` | Rebuild the README animation from those screenshots (needs ffmpeg) |
 | `npm run mcp` | Run the standalone MCP server (`dist/mcp-server.js`; requires a prior build) |
 | `npm run mcp:smoke` | Build, then run the real-WASM end-to-end MCP smoke test (see [MCP Server](./mcp-server.md)) |
 | `npm run perf` | Build, then benchmark load/mesh times against `scripts/perf/baseline.json` |
