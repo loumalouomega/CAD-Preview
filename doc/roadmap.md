@@ -9,7 +9,7 @@ Many high-value features are cheap precisely because that infrastructure exists.
 
 This page is aspirational, not a release commitment — items may be re-ordered, re-scoped, or dropped. Effort is a rough order of magnitude including implementation, documentation and focused verification: **S** (a day or two), **M** (roughly a week), **L** (multi-week). Estimates assume the stated dependencies hold; a short wiring change can still require substantial verification.
 
-**Planning review: 2026-12-21.** Every open item was re-checked against the tree at 4.9.0 (after constrained 2D sketches, multilingual UI, MCP App inline preview, physics-calibrated size presets, B-rep repair by refit, checking-only kinematic poses/joints/sweeps, meshio++ 21.3 scan/repair/deformation ops, meshio++/3MF boundary parity, and expanded `cad-core` Rust/WASM kernels all shipped). Remaining items were clarified against current code, historical verification-debt narratives were condensed into a grouped status summary, section numbering gaps left by closed probes were renumbered gaplessly, and new candidate items were admitted across sections 1–5. Heading anchors are unchanged, so name-based links survive the renumbering. Previous full reviews: 2026-12-16 (4.1.0) and 2026-09-24. **Added 2026-12-23:** the [FreeCAD review](#freecad-review) admitted 2.3–2.13 and reopened section 3 (3.1–3.4), and its second pass admitted 2.14–2.23; no existing ID changed.
+**Planning review: 2026-12-21.** Every open item was re-checked against the tree at 4.9.0 (after constrained 2D sketches, multilingual UI, MCP App inline preview, physics-calibrated size presets, B-rep repair by refit, checking-only kinematic poses/joints/sweeps, meshio++ 21.3 scan/repair/deformation ops, meshio++/3MF boundary parity, and expanded `cad-core` Rust/WASM kernels all shipped). Remaining items were clarified against current code, historical verification-debt narratives were condensed into a grouped status summary, section numbering gaps left by closed probes were renumbered gaplessly, and new candidate items were admitted across sections 1–5. Heading anchors are unchanged, so name-based links survive the renumbering. Previous full reviews: 2026-12-16 (4.1.0) and 2026-09-24. **Added 2026-12-23:** the [FreeCAD review](#freecad-review) admitted 2.3–2.13 and reopened section 3 (3.1–3.4), and its second pass admitted 2.14–2.23. The [SALOME review](#salome-review) of the same day admitted 2.24–2.31 and 3.5–3.6, and its second pass admitted 2.32–2.33 and 3.7–3.8. [Ideas of our own](#own-ideas-review) admitted 2.34–2.36. No existing ID changed.
 
 ## How this file works
 
@@ -159,6 +159,46 @@ Read [FreeCAD](https://github.com/FreeCAD/FreeCAD) at `85822bc` (LGPL-2.1-or-lat
 
 **Already shipped, so not proposed:** stepping through overlapping picks, named views, the exploded-view preview, switching edits off, extrude to a face, hole callouts with centre marks, and unit suffixes in expressions. **Considered and not adopted:** cutting plans for sheet and bar stock (manufacturing execution) and a material-cost column in the parts list (outside this tool's engineering scope).
 
+### SALOME review — 2026-12-23 {#salome-review}
+
+Read the public [SALOME](https://github.com/SalomePlatform) modules for geometry and meshing against this repository at 4.9.0: GEOM at `eda1cc9`, SHAPER at `a27c069`, SMESH at `0caf79e` and `top_ii_vol` at `4624ffa`. This was source and documentation reading plus keyword searches here; SALOME was not built or run, and no probe was run. SALOME is LGPL-2.1-or-later. Ideas and file formats transfer; no SALOME code is proposed for copying.
+
+| Source evidence | Opportunity here |
+| --- | --- |
+| GEOM `check_compound_of_blocks.doc`, `propagate_operation.doc` | [Hex-readiness check](#hex-readiness) (2.24) |
+| GEOM `creating_divideddisk.doc`, `creating_dividedcylinder.doc`: square and hexagonal patterns | [Disks and cylinders divided for hexahedra](#divided-cylinders) (2.25) |
+| GEOM `creating_pipetshape.doc` | [Pipe tee with chamfer or fillet](#pipe-tee) (2.26) |
+| SHAPER macro `pipeNetwork`: a text file of nodes, connections and bends | [Pipe network from a table](#pipe-network) (2.27) |
+| GEOM `transfer_data.doc`: names and materials copied to matching sub-shapes | [Keep Parts when the model file is revised](#parts-on-revision) (2.28) |
+| SHAPER `sketchDrawer.rst` | [Editable sketch from a flat face](#sketch-from-face) (2.29) |
+| GEOM `archimede.doc` | [Waterline and displaced volume](#waterline) (2.30) |
+| SHAPER `FiltersPlugin`: `RelativeToSolid`, `OppositeToEdge` | [Select by solid and by opposite edge](#select-by-solid) (2.31) |
+| GEOM `src/XAO`, SHAPER's XAO import and export | [Open and export XAO](#open-xao) (3.5) |
+| `top_ii_vol`: volume meshes from `.xyz` terrain points | [Terrain surface from a point grid](#terrain-surface) (3.6) |
+
+**Already covered here, so not proposed:** a shared mesh across touching solids (`conformal`), structured and swept hexahedra, mid-surfaces, defeaturing, merging same-domain faces, flow-volume extraction, interface detection, rule-defined Parts and surface reconstruction from points. **Considered and not adopted:** outlines recognised from a photograph (SALOME's own documentation calls it not fully operational), macro-block 2D meshing (`MacMesh`; structured Parts cover the common cases), and values stored on faces and edges (loads and results belong to the sibling extension).
+
+**Second pass (2026-12-23).** The remaining GEOM, SHAPER and SMESH operations were read, together with HexaBlock at `a3e8d28`. Each idea was checked against this repository's code before it was listed. Again nothing was run.
+
+| Source evidence | Opportunity here |
+| --- | --- |
+| SMESH `prism_3d_algo.rst`: stacks of prisms, sides split lengthways | [Swept hexahedra through a stack of solids](#stacked-sweeps) (2.32) |
+| GEOM `shape_statistics_operation.doc` | [Chart of feature sizes](#size-chart) (2.33) |
+| SMESH `use_existing_algos.rst` | [Mesh a part to match an existing mesh](#match-existing-mesh) (3.7) |
+| HexaBlock `block_method.rst`, `intro_association.rst` | [Fit a block model to curved geometry](#fitted-blocks) (3.8) |
+
+Wrapping a profile onto a cylinder already ships. **Also set aside:** reducing a study to the objects a result needs (the edit history already warns which later edits mention what is being removed), and all-quadrilateral meshing along a face's centre line.
+
+### Own ideas — 2026-12-23 {#own-ideas-review}
+
+These came from reading the existing tools together with the KKSS and Mesh roadmaps, not from another program. No probe was run. The common gap is that many checks answer once and are then forgotten.
+
+| Gap found here | Item |
+| --- | --- |
+| Checks are not saved with the model, and pinned values are frozen | [Design rules that stay with the model](#saved-design-rules) (2.34) |
+| A sweep row does not say when an operation was skipped | [Find how far a variable can go](#variable-range) (2.35) |
+| A failed fillet does not say which size or edge is the problem | [Offer a fillet or chamfer size that works](#working-fillet-size) (2.36) |
+
 ### What the GPL-3.0 relicense unlocks {#relicense-unlocks}
 
 CAD-Preview moved from `GPL-2.0-or-later` to `GPL-3.0-or-later` on 2026-09-24. Besides the OpenSCAD port it was made for, this admits Apache-2.0 dependencies: `manifold-3d` shipped for mesh booleans/holes (`three-bvh-csg` remains the fallback), and `draco3d` shipped with compressed glTF. It does **not** admit AGPL code, so TetGen stays rejected. Every new bundled dependency still gets the licence check the Definition of done asks for.
@@ -170,8 +210,8 @@ CAD-Preview moved from `GPL-2.0-or-later` to `GPL-3.0-or-later` on 2026-09-24. B
 | Wave | Outcome | Start with | Exit signal |
 | --- | --- | --- | --- |
 | Upkeep (1.1) | The base stays honest, verified and doc-synced | Verification-debt burn-down (1.1, 10 open claims) | Verification debt stays ratcheted and drops only by closure |
-| Ready product work (2.1–2.23) | High-value user & agent workflows on shipped kernels | Cantilever cross-repo check (2.1); additional UI locales (2.2); open FreeCAD documents (2.3), then its dependents (2.10, 2.12); drawing-sheet items (2.4–2.7, 2.19–2.23) in any order; extrude both ways (2.14) and picked-point patterns (2.17) as short modelling wins; frame joints (2.18) with standard sections (2.9) | Each ships with unit/smoke/webview coverage and MCP + interactive parity |
-| Geometry & meshing probes (3.1–3.4, 4.2) | Decide the FreeCAD-review hypotheses; track failed probes with revival gates | History-derived references (3.2), because every stored reference benefits; FreeCAD FEM set-ups (3.1) after 2.3; quality-driven local repair loop (4.2, failed) | Each probe passes its discriminating gate and moves to Section 2 or Non-goals |
+| Ready product work (2.1–2.36) | High-value user & agent workflows on shipped kernels | Cantilever cross-repo check (2.1); additional UI locales (2.2); open FreeCAD documents (2.3), then its dependents (2.10, 2.12); drawing-sheet items (2.4–2.7, 2.19–2.23) in any order; extrude both ways (2.14) and picked-point patterns (2.17) as short modelling wins; frame joints (2.18) with standard sections (2.9); hex-readiness check (2.24), then the shapes it verifies (2.25, 2.26); Parts on a revised file (2.28); chart of feature sizes (2.33) as a short win; swept stacks (2.32) after 2.24; variable range (2.35), then a working fillet size (2.36), which can reuse its search; saved design rules (2.34) | Each ships with unit/smoke/webview coverage and MCP + interactive parity |
+| Geometry & meshing probes (3.1–3.8, 4.2) | Decide the FreeCAD-review and SALOME-review hypotheses; track failed probes with revival gates | History-derived references (3.2), because every stored reference benefits; FreeCAD FEM set-ups (3.1) after 2.3; XAO (3.5), because KKSS needs it to bring in SALOME studies; matching an existing mesh (3.7) before fitted blocks (3.8), which is the larger bet; quality-driven local repair loop (4.2, failed) | Each probe passes its discriminating gate and moves to Section 2 or Non-goals |
 | Platform probes & remainders (5.1–5.3) | Close cross-repo contracts and improve large-assembly latency | Part rename/delete carry-over check (5.1, KKSS); shared design-layer adoption (5.2, sibling/KKSS + icon polish); progressive large-assembly tessellation probe (5.3) | Cross-repo checks verified; progressive loading gate decided |
 | Strategic (6.1–6.2) | Remove the OCCT 7.4 ceiling; settle kinematic authoring scope | Self-built OCCT WASM (6.1, unscheduled: no OCCT checkout); kinematic-mates authoring scope decision (6.2 — checking-only shipped) | Suites pass unchanged against new OCCT build; kinematic authoring either admitted or closed to Rejected scope |
 
@@ -221,6 +261,19 @@ These are outcome groupings, not release numbers. Independent small items can sh
 | 2.21 | [Section hatching by material and Part](#section-hatching) | Drawings | S | — |
 | 2.22 | [Exploded assembly view on a sheet](#exploded-sheet-view) | Drawings | M | 2.5 for balloons |
 | 2.23 | [Save drawing sheets as PDF](#sheet-pdf) | Drawings | S | — |
+| 2.24 | [Hex-readiness check](#hex-readiness) | Meshing | M | Shipped structured and swept Parts |
+| 2.25 | [Disks and cylinders divided for hexahedra](#divided-cylinders) | Geometry, Meshing | M | 2.24 to verify the result |
+| 2.26 | [Pipe tee with chamfer or fillet](#pipe-tee) | Geometry | M | 2.24 for the later split into blocks |
+| 2.27 | [Pipe network from a table](#pipe-network) | Geometry | M | 2.15 for runs with several legs |
+| 2.28 | [Keep Parts when the model file is revised](#parts-on-revision) | Geometry, Ecosystem | M | Shipped rebinding |
+| 2.29 | [Editable sketch from a flat face](#sketch-from-face) | Geometry | M | Shipped sketch constraints |
+| 2.30 | [Waterline and displaced volume](#waterline) | Geometry | S–M | — |
+| 2.31 | [Select by solid and by opposite edge](#select-by-solid) | Interface | S–M | Shipped selector rules |
+| 2.32 | [Swept hexahedra through a stack of solids](#stacked-sweeps) | Meshing | M | 2.24 to find the stacks |
+| 2.33 | [Chart of feature sizes](#size-chart) | Interface, Meshing | S | Shipped small-feature report |
+| 2.34 | [Design rules that stay with the model](#saved-design-rules) | Interface, MCP | M | Shipped measurement checks |
+| 2.35 | [Find how far a variable can go](#variable-range) | Modeling, MCP | S–M | Shipped variable sweep |
+| 2.36 | [Offer a fillet or chamfer size that works](#working-fillet-size) | Modeling | S–M | Easier after 2.35 |
 
 #### 2.1 Canonical worked example for the simulation tutorial {#canonical-worked-example-for-the-simulation-tutorial}
 
@@ -493,6 +546,166 @@ These are outcome groupings, not release numbers. Independent small items can sh
 - **Parity:** `export_drawing_sheet` gains a PDF format.
 - **Done when:** every sheet template round-trips its text and line weights, and repeated exports are identical.
 
+#### 2.24 Hex-readiness check {#hex-readiness}
+
+*Area: Meshing. Effort: M.*
+
+- **Outcome:** know before meshing which solids can take structured hexahedra, and why the others cannot.
+- **Evidence today:** a structured Part that does not fit fails when the mesh is generated, with a message such as `Surface 1 is transfinite but has 16 corners`. GEOM checks this on the geometry: each solid needs six four-sided faces, and solids may touch only through whole faces or whole edges. Its Propagate command lists the edges that must carry the same division count.
+- **First increment:** a read-only report over the edited B-rep: per solid, block or not, with the faces and edges at fault; per model, the groups of opposite edges linked through shared faces. A solid that is not a block but passes the shipped swept check is reported as sweepable.
+- **First test:** a 2 × 2 stack of boxes gives four blocks and the expected edge groups. A box with a drilled hole is refused, and both holed faces are named.
+- **Failure case:** two boxes that touch over part of a face are reported as not connected by a whole face, not as two good blocks. Tangent edges that together form one side count as one only when the caller asks for it.
+- **Parity:** a facts-only MCP tool, and a **Check** action beside the Struct row that selects the faces at fault.
+- **Done when:** every solid the report calls a block meshes as structured hexahedra on the test models, and every one it refuses names a reason.
+
+#### 2.25 Disks and cylinders divided for hexahedra {#divided-cylinders}
+
+*Area: Geometry, Meshing. Effort: M.*
+
+- **Outcome:** shafts, pins and pipes that mesh as hexahedra without cutting them up by hand.
+- **Evidence today:** the swept route meshes a cylinder in layers from an unstructured face mesh, and a plain cylinder has no four-sided end faces for the structured route. GEOM builds a disk and a cylinder already split into blocks, with a square or a hexagonal core; its documentation says the hexagonal one gives fewer sharp or wide angles.
+- **First increment:** a **Divided** option on the circle profile and the cylinder, with the square core first. The result is several solids that share faces.
+- **First test:** a cylinder of radius 10 and height 30 passes the hex-readiness check (2.24), its total volume equals πr²h to modelling tolerance, and a structured mesh of it holds only hexahedra.
+- **Failure case:** a core so large or small that it folds a block is refused with the allowed range. Booleans applied afterwards can destroy the blocks, so the check has to be run again; the panel says so.
+- **Parity:** the option is part of the edit operation, so `apply_edit_ops` carries it.
+- **Done when:** both patterns mesh as hexahedra at three densities, and their worst-element quality is recorded side by side.
+
+#### 2.26 Pipe tee with chamfer or fillet {#pipe-tee}
+
+*Area: Geometry. Effort: M.*
+
+- **Outcome:** build the most common pressure-piping part in one step.
+- **Evidence today:** a tee takes two hollow cylinders, a union, a bore cut and a fillet on an edge found by hand. GEOM offers it as one shape: radius, thickness and length for each pipe, a chamfer or a fillet at the junction, thinner ends, and an optional split into blocks.
+- **First increment:** one operation for the tee with sharp, chamfered or filleted junction, placed by the three end points. Create Parts for the wall, the three ends and the inner surface, ready for boundary conditions. Thinner ends come second.
+- **First test:** a sharp tee's volume equals the same tee built from existing cylinders and booleans, and the inner surface is one connected region.
+- **Failure case:** a branch as wide as the main pipe, or a fillet larger than the space beside the junction, is refused with the limiting size. The junction is never left sharp without saying so.
+- **Parity:** a new edit operation, available to `apply_edit_ops` and the dialog alike.
+- **Out of scope for the first increment:** the split into blocks. It follows once 2.24 can check it.
+- **Done when:** sharp, chamfered and filleted tees survive save, reload and variable changes with their Parts intact.
+
+#### 2.27 Pipe network from a table {#pipe-network}
+
+*Area: Geometry. Effort: M.*
+
+- **Outcome:** turn a list of points and connections into a pipe run with bends and branches.
+- **Evidence today:** each run needs its own path curve and sweep. SHAPER's `pipeNetwork` macro reads a text file with three sections: nodes (absolute, or relative to another node), connections, and either a bend radius or a sharp angle at each joint. Its option for hexahedral division is switched off in the revision read.
+- **First increment:** import such a table (CSV, or SHAPER's text layout), preview the centrelines, then create the outer and inner solids, or the fluid volume alone. Bends use the given radius; branches are joined with a union.
+- **First test:** SHAPER's own example files import with every node at its documented position. A straight run has volume π(R² − r²)L.
+- **Failure case:** an unknown node name, a relative node that refers to itself in a loop, or a bend radius too large for its two legs is reported with the line number, and nothing is created.
+- **Parity:** the table expands into ordinary edit operations, so an agent can produce the same result.
+- **Done when:** a branched network with bends opens as one valid solid, and editing one node in the table updates it.
+
+#### 2.28 Keep Parts when the model file is revised {#parts-on-revision}
+
+*Area: Geometry, Ecosystem. Effort: M.*
+
+- **Outcome:** receive a new revision of a supplier's STEP file without naming every Part again.
+- **Evidence today:** Parts follow edits made here, and rule-defined Parts re-evaluate, but `provider.ts` states that a changed source file is outside what entity rebinding repairs. The matcher that compares two versions of a file already exists (`rebindPartsAcrossSave`). GEOM's Transfer Data copies names and materials to the matching parts of another shape and reports how many it could copy.
+- **First increment:** an explicit **Carry Parts from the previous revision…** step that compares the two files, lists each Part as kept, partly kept or lost, and applies only after review. Colours, roles and materials travel with the Part.
+- **First test:** a bracket with four named Parts whose revision moves one hole: three Parts are kept, and the Part on the moved hole is listed for review.
+- **Failure case:** two equally good candidates are shown as a choice, never decided silently. A revision in other units or another orientation is recognised as such before any matching.
+- **Parity:** a read-only comparison tool, plus a write that takes the reviewed mapping.
+- **Done when:** no Part ends up on a different face without being reported, on a set of real revision pairs that includes one with near-identical holes.
+
+#### 2.29 Editable sketch from a flat face {#sketch-from-face}
+
+*Area: Geometry. Effort: M.*
+
+- **Outcome:** redraw an imported part parametrically, starting from its own outline.
+- **Evidence today:** sketches are solved from constraints, but always start empty. SHAPER's Sketch Drawer copies the straight and circular edges lying in a chosen plane into a new sketch, adds lengths, radii, horizontal, vertical and coincidence constraints, and keeps no link to the source.
+- **First increment:** **Sketch from face** on one planar face, with lines, arcs and circles, and the constraints that already hold on it. Dimensions are optional.
+- **First test:** a plate with two holes gives a closed outline and two circles. Extruding the sketch by the plate's thickness reproduces its volume.
+- **Failure case:** edges of other kinds are listed and left out, and the sketch is marked open where they were. A constraint that would conflict with the others is left out and named.
+- **Parity:** the result is an ordinary sketch operation, so MCP and scripts read it as such.
+- **Not the same as [model edges in a sketch](#sketch-model-edges) (2.16):** that keeps a live reference to the model, this deliberately keeps none.
+- **Done when:** the source file can be removed and the sketch still rebuilds and accepts a changed dimension.
+
+#### 2.30 Waterline and displaced volume {#waterline}
+
+*Area: Geometry. Effort: S–M.*
+
+- **Outcome:** see how deep a hull or float sits for a given weight, and mesh the wetted part.
+- **Evidence today:** plane cuts, volumes and centres of mass are all available, but nothing finds the plane. GEOM's Archimede command does, from weight, water density and a mesh deflection.
+- **First increment:** search for the height at which the volume below a horizontal plane equals weight divided by density. Report draught, displaced volume and its centre, and offer the plane to the existing split.
+- **First test:** a box with half the density of water floats at half its height, and a horizontal cylinder of the same density at its axis.
+- **Failure case:** a body too heavy to float is reported as sinking, with the missing volume. A hull modelled as a thin shell displaces only its own material, so an open or hollow body asks for the outer volume first.
+- **Parity:** a facts-only MCP tool; the cut uses the existing split operation.
+- **Out of scope:** tilt and stability. The body keeps the orientation it was drawn in, and the result says so.
+- **Done when:** both reference cases agree within the stated tolerance, in millimetre and metre models.
+
+#### 2.31 Select by solid and by opposite edge {#select-by-solid}
+
+*Area: Interface. Effort: S–M.*
+
+- **Outcome:** pick "every face inside this envelope" or "every edge across from this one" without clicking each.
+- **Evidence today:** rules cover plane, box, surface type, normal, area, similar faces and growth by angle. SHAPER also selects entities on, inside or outside a chosen solid, and edges opposite a given edge.
+- **First increment:** two more selection rules. Opposite edges follow four-sided faces. The solid rule tests sample points against that solid's triangles.
+- **First test:** on a 3 × 3 × 3 block grid, one edge selects exactly its propagation group. A box envelope selects the same faces as the shipped box rule.
+- **Failure case:** a face that crosses the envelope is reported as crossing, not counted as inside or outside. Opposite-edge selection stops at a face without four sides and says where.
+- **Parity:** both rules join `resolve_selector`, and the solid rule can define a Part.
+- **Known limit:** `BRepClass3d_SolidClassifier`, the exact test, did not bind in any form tried (`scripts/probe/examples/occt-mid-surface.ts`). Points closer to the surface than the tessellation error are therefore reported as on it.
+- **Done when:** both rules re-evaluate after an edit, and curved envelopes agree with exact volumes from the interference check on the test models.
+
+#### 2.32 Swept hexahedra through a stack of solids {#stacked-sweeps}
+
+*Area: Meshing. Effort: M.*
+
+- **Outcome:** a layered plate, a flange on a pipe or a pile through soil meshes as hexahedra from one face to the other, with shared nodes where the solids meet.
+- **Evidence today:** a swept Part holds one solid with two flat matching ends (`src/sweptPlan.ts`), and `src/sweptMesh.ts` handles each solid separately. Nothing plans a stack, and whether two touching swept Parts share nodes has not been tested. SMESH's *Extrusion 3D* carries one face mesh through a stack of prisms and into neighbouring stacks. It also accepts side walls split lengthways, and refuses walls split across the sweep.
+- **First increment:** solids stacked along one direction, where each shared face matches as a whole. Mesh the first end once, carry it through the stack, and let each solid keep its own number of layers.
+- **First test:** three stacked blocks with 2, 3 and 4 layers give nine layers of hexahedra. Both interfaces share every node, and the total volume is exact.
+- **Failure case:** a solid that covers only part of the next one's face breaks the stack. The report names the two faces and suggests splitting the larger one; it does not leave unmatched nodes.
+- **Parity:** the same `meshSwept` setting through `set_part`, accepting several solids in one Part.
+- **Done when:** the stack meshes with no tetrahedra, no unmatched face between solids, and Parts that still name the right faces.
+
+#### 2.33 Chart of feature sizes {#size-chart}
+
+*Area: Interface, Meshing. Effort: S.*
+
+- **Outcome:** see how large the edges, faces and solids of a model are before choosing a mesh size, and turn any range into a Part.
+- **Evidence today:** the small-feature report lists what falls below one threshold, and selection rules can filter faces by area. Nothing shows the whole distribution, and no rule selects edges by length. GEOM's *Shape Statistics* plots edge lengths, face areas and solid volumes, and creates one group per interval.
+- **First increment:** a histogram with a logarithmic size axis for edges, faces or solids, with the current mesh size marked. Clicking a bar highlights its entities, and a button saves them as a Part.
+- **First test:** a 10 × 20 × 30 box shows four edges at each of the three lengths. After a 1 mm fillet on one edge, the new short arcs appear in a bar of their own.
+- **Failure case:** entities with no measurable size are counted beside the chart, never placed in the lowest bar. The bar totals always add up to the entity count.
+- **Parity:** one read-only tool returns the intervals, counts and entity IDs.
+- **Done when:** the counts match the model on the compat files, and a Part made from a bar holds exactly the highlighted entities.
+
+#### 2.34 Design rules that stay with the model {#saved-design-rules}
+
+*Area: Interface, MCP. Effort: M.*
+
+- **Outcome:** write down what the part must satisfy, such as a wall of at least 3 mm, a mass under 2 kg or a 1 mm gap between two Parts, and see at once when an edit breaks it.
+- **Evidence today:** `check_tolerance`, `check_printability`, `check_interference_all` and mass properties each answer once and forget the question. A pinned measurement can store a tolerance band, but its measured value is frozen when it is pinned.
+- **First increment:** a list of rules saved in a sidecar, each naming one existing measurement, a limit and a unit. Start with mass, volume, exact distance and Part clearance, checked again after every edit. Slower checks such as wall thickness run on request and show the revision they belong to.
+- **First test:** a 10 × 20 × 30 mm steel box passes "mass below 50 g" at about 47 g. Making it 40 mm long takes it to about 63 g, and the rule turns red. Undo turns it green again.
+- **Failure case:** a rule whose face or Part no longer exists reads "cannot be checked" with its name, never "passed". A value from before the last edit is marked as out of date.
+- **Parity:** one tool lists the rules with their current values and one edits them, so an agent can check its own work against the same list. The rules travel with the handoff to KKSS.
+- **Done when:** rules survive close and reopen, follow their entities through the edits that annotations already follow, and give the same values in the panel and through MCP.
+
+#### 2.35 Find how far a variable can go {#variable-range}
+
+*Area: Modeling, MCP. Effort: S–M.*
+
+- **Outcome:** learn that `r` works from 1 to 9.9 mm before a sweep or an optimiser finds out the hard way.
+- **Evidence today:** `sweep_variables` evaluates up to 32 chosen points. A row records an error only when the evaluation throws. An operation that is skipped at some value leaves a warning that the row does not carry, so the row can look normal.
+- **First increment:** first add skipped operations to the sweep rows. Then search outward from the current value of one variable, and narrow down to the first value where an operation is skipped, the number of solids changes, or a Part loses all its entities. Report both ends of the range and the reason for each.
+- **First test:** on a 10 × 20 × 30 box with a fillet of radius `r` on one 30 mm edge, the upper end is found just below 10 mm, and the reason names the fillet.
+- **Failure case:** the search finds the nearest limit only, so the report says that values further out were not tried. It never writes the variable, and stops at a fixed number of rebuilds with the range found so far.
+- **Parity:** one read-only tool, and a button beside the variable that calls it.
+- **Done when:** a KKSS geometry sweep can be warned about rows outside the range before it creates any studies.
+
+#### 2.36 Offer a fillet or chamfer size that works {#working-fillet-size}
+
+*Area: Modeling. Effort: S–M.*
+
+- **Outcome:** when a 5 mm fillet fails, see "3.8 mm works here" and accept it with one click.
+- **Evidence today:** the message says that the radius is likely too large and suggests a smaller value or fewer edges. The user has to guess which. Two-radius fillets already compare each radius with the size of the neighbouring faces.
+- **First increment:** after a failure, try smaller sizes on a copy, within a few seconds, and report the largest that worked. If several edges were picked, test them one at a time and name the ones that cause the failure.
+- **First test:** on the 10 × 20 × 30 box, a 12 mm fillet on one 30 mm edge fails and the offered size is just under 10 mm. With a second, easily rounded edge selected as well, only the first is named.
+- **Failure case:** some oversized radii crash the geometry engine instead of returning an error. Trials therefore run where a crash costs only the trial, never the open model. If nothing works within the time limit, say so and offer no number.
+- **Parity:** the per-operation report that agents already receive gains the suggested size and the failing edges.
+- **Done when:** the suggested size builds on every compat model where a smaller fillet is possible, and nothing is applied without the user's click.
+
 ### Probe-gated — establish feasibility before estimating
 
 *Admission: a specific hypothesis with a discriminating experiment. Each probe below is a small, self-contained piece of work with a firm **S** estimate of its own; the phases under "If admitted" are what ships if the probe passes, tagged provisionally. A method that accepts arguments but changes nothing is a failed probe.*
@@ -524,6 +737,10 @@ Probes are grouped by area. Each group has its own order table. The order is the
 | 3.2 | [Entity references from modelling history](#history-derived-references) | L | Needs live proof that this OCCT build reports history |
 | 3.3 | [Open IFC and turn members into frame parts](#open-ifc) | L | New WASM dependency with unknown memory cost |
 | 3.4 | [Curvature-continuous blend curves](#blend-curves) | S | The result has to be measured, not assumed |
+| 3.5 | [Open and export XAO](#open-xao) | M | The BREP text version and group numbering are unproven |
+| 3.6 | [Terrain surface from a point grid](#terrain-surface) | M | The surface-fitting call is untested in this OCCT build |
+| 3.7 | [Mesh a part to match an existing mesh](#match-existing-mesh) | M | Gmsh's calls for supplying a face mesh are declared but never used here |
+| 3.8 | [Fit a block model to curved geometry](#fitted-blocks) | L | Element quality on curved parts is unknown |
 
 ##### 3.1 FreeCAD FEM set-ups as Parts, roles and materials {#freecad-fem-setups}
 
@@ -571,6 +788,54 @@ Probes are grouped by area. Each group has its own order table. The order is the
 - **Gate:** at both ends the angle error is below 0.01° and relative curvature error below 0.1% on line–arc and spline–spline joins.
 - **If admitted (S):** an operation taking two edge ends, a continuity level and a tension for each side.
 - **Failure case:** edges that already touch, or an end with undefined curvature, are refused.
+
+##### 3.5 Open and export XAO {#open-xao}
+
+*Area: Formats.*
+
+- **Hypothesis:** an XAO file can open here as a model with its groups as Parts, and a model with Parts can be written back for SALOME.
+- **Evidence today:** XAO is one XML file holding a BREP shape plus named groups of points, edges, faces and solids (GEOM `src/XAO`). GEOM and SHAPER read and write it, and Gmsh already writes one here beside a `.geo_unrolled` export. Nothing here opens it. Newer OCCT versions can write a BREP text version that this repository's OCCT 7.4 may not read.
+- **Probe (S):** take XAO files from Gmsh and from a current SALOME. Load the shape with the shipped `.brep` route, and compare each group's faces with the numbering used here.
+- **Gate:** shapes from both writers load, and every group resolves to faces of the same area and centre as in the writer.
+- **If admitted (M):** open `.xao` with groups as Parts, and export the edited model with its Parts as groups. Point groups, and values stored on the geometry, are listed but not converted.
+- **Failure case:** an unsupported BREP version is refused by its header line. A group that refers to a missing entity is reported, and the rest still open.
+- **Out of scope:** SALOME study files (`.hdf`), which need SALOME itself.
+
+##### 3.6 Terrain surface from a point grid {#terrain-surface}
+
+*Area: Geometry, Formats.*
+
+- **Hypothesis:** a survey grid of heights can become a smooth B-rep surface with the box of ground or air around it, instead of a heavy triangle mesh.
+- **Evidence today:** point clouds become triangle surfaces only. `top_ii_vol` builds volume meshes directly from `.xyz` terrain points, with tools to thin large files first. Whether the surface-through-a-grid call (`GeomAPI_PointsToBSplineSurface`) works in this OCCT build has not been tested.
+- **Probe (S):** fit surfaces to a sloped plane, an analytical hill and a public elevation tile, thinned to several sizes. Record fit error, time and memory.
+- **Gate:** the plane is exact to modelling tolerance, the hill's error falls as points are added, and a 200 × 200 grid fits in under 10 s and meshes in Gmsh.
+- **If admitted (M):** import `.xyz` or a height grid, choose a tolerance, and create the terrain and its closed volume with top, bottom and side Parts.
+- **Failure case:** scattered points that do not form a grid, and gaps in the grid, are reported with their positions. They are never filled in silently.
+- **Out of scope:** map projections and downloading elevation data.
+
+##### 3.7 Mesh a part to match an existing mesh {#match-existing-mesh}
+
+*Area: Meshing.*
+
+- **Hypothesis:** Gmsh can be given a finished mesh for one face and fill the solid behind it without changing that face, so a revised part fits a neighbour that is already meshed.
+- **Evidence today:** nodes match only when both sides are meshed together, through `conformal` or periodic Parts. SMESH's *Import Elements from Another Mesh* meshes a face or edge with elements copied from another file. Its documentation requires them to cover the face completely, and suggests it for meshing a complex model part by part. gmsh-wasm declares `addDiscreteEntity`, `addNodes` and `addElements`, but nothing here calls them.
+- **Probe (S):** split a block in two and mesh the left half. Give its interface triangles to the right half as that face's mesh, then generate the volume.
+- **Gate:** every interface node and triangle is unchanged, the right half fills with valid elements, and joining the two meshes leaves no open face. Repeat with a curved interface.
+- **If admitted (M):** a Part setting that names a mesh file and the group to copy from it.
+- **Failure case:** if the imported elements do not cover the face, or lie off it by more than the tolerance, the mesh is refused and the uncovered area is reported.
+- **Out of scope:** meshes that need not match. Mesh tying in the sibling extension covers those.
+
+##### 3.8 Fit a block model to curved geometry {#fitted-blocks}
+
+*Area: Meshing.*
+
+- **Hypothesis:** a few hand-placed blocks, fitted to a part's real faces, can give an all-hexahedral mesh where the part cannot be split into blocks or swept.
+- **Evidence today:** structured Parts need a solid that is already six-sided, and swept Parts need two matching flat ends. SALOME's HexaBlock leaves the part alone. The user builds a separate block model, ties its corners to points on the part and, where needed, ties edges and faces too. The rest is worked out before meshing. Its own worked examples include a connecting rod.
+- **Probe (S):** without any interface, describe an elbow pipe as a ring of blocks in a text file, with corners given on the part. Project the mesh lines onto the real faces and measure the result.
+- **Gate:** every element is valid, the boundary error falls as divisions increase, and the volume agrees with the solid within 1% at the finest of three densities.
+- **If admitted (L):** a block editor that starts from boxes and rings, snaps corners to the part, and shows which corners are still free. The [hex-readiness check](#hex-readiness) (2.24) says first whether a part needs it.
+- **Failure case:** a block that folds over is named and shown. A mesh with inverted elements is not exported.
+- **Out of scope:** finding the blocks automatically. HexaBlock leaves that to the user as well.
 
 #### 4. Meshing probes {#meshing-probes}
 
