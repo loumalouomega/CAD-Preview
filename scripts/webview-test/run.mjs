@@ -1275,6 +1275,9 @@ test("MMG remesh: validated options, source eligibility, guarded replies and own
   await populate(page);
   const fileDisabled = () => page.locator('#meshing-remesh-source option[value="file"]').evaluate(el => el.disabled);
   assert(await fileDisabled(), "MMG raw-file mode is disabled for CAD; generated mode is available");
+  assert(!(await page.locator("#meshing-remesh-run").isVisible()), "MMG is an expert tool: its section starts closed");
+  await page.click("#meshing-remesh .meshing-section-header");
+  assert(await page.locator("#meshing-remesh-run").isVisible() && (await page.getAttribute("#meshing-remesh .meshing-section-header", "aria-expanded")) === "true", "…and one click opens it");
   const runStyle = await page.locator("#meshing-remesh-run").evaluate(el => {
     const style = getComputedStyle(el);
     return { color: style.color, background: style.backgroundColor, font: style.fontFamily };

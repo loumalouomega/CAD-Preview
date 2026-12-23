@@ -159,6 +159,7 @@ async function populateMmg(page) {
   await sleep(800);
   await post(page, fixture("mmg-parts"));
   await page.click("#edits-header > .panel-chevron");
+  await page.click("#meshing-remesh .meshing-section-header"); // the section starts closed
   await page.fill("#meshing-remesh-hmax", "0.6");
   await page.locator("#meshing-remesh").scrollIntoViewIfNeeded();
   await sleep(300);

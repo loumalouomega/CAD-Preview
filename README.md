@@ -134,7 +134,7 @@ The source format itself is never offered. B-rep targets are written entirely in
 
 ## MCP Server
 
-**Remesh existing FE meshes:** **FE Mesh → Mesh ops · Remesh (MMG)** (also the
+**Remesh existing FE meshes:** **FE Mesh → Remesh (MMG)**, closed until you click it (also the
 `remesh_mesh` MCP tool) refines/coarsens a linear triangle/tetra mesh or a mesh
 generated with the current settings. It writes a new `.med` mesh and rebound
 Parts sidecar, preserves named cell regions, and warns that result fields are

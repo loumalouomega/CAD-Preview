@@ -2924,7 +2924,7 @@ function applyAvailableColorFields(
   fields: { pointDataNames: string[]; cellDataNames: string[]; arrays?: ColorFieldArrayInfo[] } | undefined
 ): void {
   availableColorFields = fields && fields.pointDataNames.length + fields.cellDataNames.length > 0 ? fields : null;
-  // Scalar point arrays can also drive MMG field adaptation (Mesh ops · Remesh).
+  // Scalar point arrays can also drive MMG field adaptation (Remesh (MMG)).
   meshingPanel.setAdaptFields(
     (fields?.pointDataNames ?? []).filter((n) => (fields?.arrays?.find((a) => a.name === n && a.location === "point")?.numComponents ?? 1) === 1)
   );

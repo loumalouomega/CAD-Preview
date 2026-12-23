@@ -1070,7 +1070,8 @@ Decode a base64 string (via `atob`) to a typed array. Browser-side counterparts 
 
 ## MMG FE-panel interaction
 
-`MeshingPanel` builds `#meshing-remesh` for every geometry source. Its
+`MeshingPanel` builds `#meshing-remesh` for every geometry source, as a section
+that starts closed (`foldedSection`, like Advanced settings). Its
 `onRemesh(source, options)` callback receives strictly validated `MmgOptions`;
 file mode is enabled only for a meshio source (not OpenFOAM), otherwise
 generated mode is selected. Hausd is a bbox fraction in this UI; optional

@@ -803,21 +803,7 @@ export class MeshingPanel {
     this.body.appendChild(this.partsSection);
 
     // ── Advanced settings (collapsed by default) ──
-    const advSection = document.createElement("div");
-    advSection.className = "meshing-section collapsed";
-    const advToggle = document.createElement("button");
-    advToggle.className = "meshing-section-header";
-    advToggle.type = "button";
-    const advChevron = document.createElement("span");
-    advChevron.className = "meshing-section-chevron";
-    advChevron.textContent = "▸";
-    advToggle.appendChild(advChevron);
-    advToggle.appendChild(document.createTextNode("Advanced settings"));
-    advToggle.addEventListener("click", () => {
-      const collapsed = advSection.classList.toggle("collapsed");
-      advChevron.textContent = collapsed ? "▸" : "▾";
-    });
-    advSection.appendChild(advToggle);
+    const advSection = this.foldedSection("Advanced settings");
 
     const form = document.createElement("div");
     form.className = "meshing-form meshing-section-body";
@@ -1591,23 +1577,8 @@ export class MeshingPanel {
     // ── Refinement sweep (collapsed by default) — the interactive half of
     // `compare_mesh_refinement`: mesh the same geometry at several sizes and
     // compare cost vs quality before choosing one. Never writes options. ──
-    const sweepSection = document.createElement("div");
-    sweepSection.className = "meshing-section collapsed";
+    const sweepSection = this.foldedSection("Refinement sweep", "Mesh at several sizes and compare nodes, elements, time and quality");
     sweepSection.id = "meshing-sweep";
-    const sweepToggle = document.createElement("button");
-    sweepToggle.className = "meshing-section-header";
-    sweepToggle.type = "button";
-    const sweepChevron = document.createElement("span");
-    sweepChevron.className = "meshing-section-chevron";
-    sweepChevron.textContent = "▸";
-    sweepToggle.appendChild(sweepChevron);
-    sweepToggle.appendChild(document.createTextNode("Refinement sweep"));
-    sweepToggle.title = "Mesh at several sizes and compare nodes, elements, time and quality";
-    sweepToggle.addEventListener("click", () => {
-      const collapsed = sweepSection.classList.toggle("collapsed");
-      sweepChevron.textContent = collapsed ? "▸" : "▾";
-    });
-    sweepSection.appendChild(sweepToggle);
     const sweepForm = document.createElement("div");
     sweepForm.className = "meshing-form meshing-section-body";
     const sizesRow = document.createElement("label");
@@ -2000,15 +1971,11 @@ export class MeshingPanel {
     this.meshOpsSection.appendChild(opsForm);
     this.body.appendChild(this.meshOpsSection);
 
-    const mmgSection = document.createElement("div");
-    mmgSection.className = "meshing-section";
+    // ── Remesh (collapsed by default): a tool for experts, out of the way of the everyday path. ──
+    const mmgSection = this.foldedSection("Remesh (MMG)", "Advanced: rebuild a mesh that already exists, with its own size and shape limits");
     mmgSection.id = "meshing-remesh";
-    const mmgTitle = document.createElement("div");
-    mmgTitle.className = "meshing-section-title";
-    mmgTitle.textContent = "Mesh ops · Remesh (MMG)";
-    mmgSection.appendChild(mmgTitle);
     const mmgForm = document.createElement("div");
-    mmgForm.className = "meshing-form";
+    mmgForm.className = "meshing-form meshing-section-body";
     this.remeshSource = this.select(mmgForm, "Input", [["generated", "Generate with current settings"], ["file", "Original FE mesh file"]]);
     this.remeshSource.id = "meshing-remesh-source";
     const hausd = this.numberField(mmgForm, "Hausd (bbox fraction)", 0.005);
@@ -3720,6 +3687,28 @@ export class MeshingPanel {
       select.appendChild(opt);
       select.value = target;
     }
+  }
+
+  /** A section of the panel that starts closed: a header that opens it. Its content needs the `meshing-section-body` class. */
+  private foldedSection(title: string, tooltip = ""): HTMLElement {
+    const section = document.createElement("div");
+    section.className = "meshing-section collapsed";
+    const header = document.createElement("button");
+    header.className = "meshing-section-header";
+    header.type = "button";
+    header.title = tooltip;
+    header.setAttribute("aria-expanded", "false");
+    const chevron = document.createElement("span");
+    chevron.className = "meshing-section-chevron";
+    chevron.textContent = "▸";
+    header.append(chevron, document.createTextNode(title));
+    header.addEventListener("click", () => {
+      const collapsed = section.classList.toggle("collapsed");
+      chevron.textContent = collapsed ? "▸" : "▾";
+      header.setAttribute("aria-expanded", String(!collapsed));
+    });
+    section.appendChild(header);
+    return section;
   }
 
   private select(parent: HTMLElement, label: string, options: Array<[string, string]>): HTMLSelectElement {

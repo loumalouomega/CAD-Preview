@@ -130,7 +130,7 @@ After any non-trivial change, run through:
 8. Click a row in the component tree — solid highlights, others dim. Click again to deselect.
 9. Click **Export** on `bull.stp` — quick-pick offers IGES/BREP/STL/OBJ/PLY/glTF (not STEP); export to each and reopen the output to confirm it round-trips. On `cube.stl`, confirm only OBJ/PLY/glTF are offered.
 10. Open and close the same file several times — extension host memory stays flat (no OCCT heap leak). Repeat with export/cancel cycles.
-11. Open `two-material-tets.med`, use **FE Mesh → Remesh (MMG)…** with Max edge `0.6`, and save to an unused MED path. Open the output: both material Parts remain selectable. Repeat on `block.stp` in generated mode with a face Part. Refuse the original/existing output paths; dismiss the save dialog and use Cancel during work without changing the source.
+11. Open `two-material-tets.med`, open **FE Mesh → Remesh (MMG)** and run it with Max edge `0.6`, and save to an unused MED path. Open the output: both material Parts remain selectable. Repeat on `block.stp` in generated mode with a face Part. Refuse the original/existing output paths; dismiss the save dialog and use Cancel during work without changing the source.
 
 ## Project Structure
 
