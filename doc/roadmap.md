@@ -9,7 +9,7 @@ Many high-value features are cheap precisely because that infrastructure exists.
 
 This page is aspirational, not a release commitment — items may be re-ordered, re-scoped, or dropped. Effort is a rough order of magnitude including implementation, documentation and focused verification: **S** (a day or two), **M** (roughly a week), **L** (multi-week). Estimates assume the stated dependencies hold; a short wiring change can still require substantial verification.
 
-**Planning review: 2026-12-21.** Every open item was re-checked against the tree at 4.9.0 (after constrained 2D sketches, multilingual UI, MCP App inline preview, physics-calibrated size presets, B-rep repair by refit, checking-only kinematic poses/joints/sweeps, meshio++ 21.3 scan/repair/deformation ops, meshio++/3MF boundary parity, and expanded `cad-core` Rust/WASM kernels all shipped). Remaining items were clarified against current code, historical verification-debt narratives were condensed into a grouped status summary, section numbering gaps left by closed probes were renumbered gaplessly, and new candidate items were admitted across sections 1–5. Heading anchors are unchanged, so name-based links survive the renumbering. Previous full reviews: 2026-12-16 (4.1.0) and 2026-09-24. **Added 2026-12-23:** the [FreeCAD review](#freecad-review) admitted 2.3–2.13 and reopened section 3 (3.1–3.4); no existing ID changed.
+**Planning review: 2026-12-21.** Every open item was re-checked against the tree at 4.9.0 (after constrained 2D sketches, multilingual UI, MCP App inline preview, physics-calibrated size presets, B-rep repair by refit, checking-only kinematic poses/joints/sweeps, meshio++ 21.3 scan/repair/deformation ops, meshio++/3MF boundary parity, and expanded `cad-core` Rust/WASM kernels all shipped). Remaining items were clarified against current code, historical verification-debt narratives were condensed into a grouped status summary, section numbering gaps left by closed probes were renumbered gaplessly, and new candidate items were admitted across sections 1–5. Heading anchors are unchanged, so name-based links survive the renumbering. Previous full reviews: 2026-12-16 (4.1.0) and 2026-09-24. **Added 2026-12-23:** the [FreeCAD review](#freecad-review) admitted 2.3–2.13 and reopened section 3 (3.1–3.4), and its second pass admitted 2.14–2.23; no existing ID changed.
 
 ## How this file works
 
@@ -146,6 +146,19 @@ Read [FreeCAD](https://github.com/FreeCAD/FreeCAD) at `85822bc` (LGPL-2.1-or-lat
 
 **Already covered here, so not proposed:** scan deviation, mesh segmentation and primitive fitting, defeaturing, box/cylinder refinement regions, transfinite meshing, section and detail views, sheet-metal unfolding, configurations and constraint solving (which already uses FreeCAD's PlaneGCS). **Considered and not adopted:** CAM toolpaths and robot simulation (manufacturing execution, see [Rejected scope](#rejected-scope)), and re-running FreeCAD's own feature history (it needs FreeCAD itself).
 
+**Second pass (2026-12-23).** The same two revisions, read again through every menu command FreeCAD's workbenches register, then its part modelling, drawing extensions, assembly views and building tools. Each idea was checked against this repository's code before it was admitted; nothing further was run.
+
+| Source evidence | Opportunity here |
+| --- | --- |
+| `PartDesign/App/FeaturePad.cpp`, `FeaturePipe.cpp` | [Extrude both ways, with taper](#extrude-both-ways) (2.14), [sweep along several edges](#multi-edge-sweep) (2.15) |
+| `Sketcher/App/SketchObject.cpp`: external geometry | [Model edges in a sketch](#sketch-model-edges) (2.16) |
+| `Draft/draftobjects/pointarray.py` | [Pattern at picked points](#pattern-at-points) (2.17) |
+| `BIM/ArchTruss.py` | [Joints with three or more members](#multi-member-joints) (2.18) |
+| `TechDraw/Gui/CommandExtensionDims.cpp`, `TechDraw/App/DrawComplexSection.cpp`, `TechDraw/PAT/`, `TechDraw/Gui/PagePrinter.h` | [Dimension chains](#sheet-dimension-chains) (2.19), [stepped sections](#stepped-sections) (2.20), [section hatching](#section-hatching) (2.21), [PDF sheets](#sheet-pdf) (2.23) |
+| `Assembly/CommandCreateView.py` | [Exploded view on a sheet](#exploded-sheet-view) (2.22) |
+
+**Already shipped, so not proposed:** stepping through overlapping picks, named views, the exploded-view preview, switching edits off, extrude to a face, hole callouts with centre marks, and unit suffixes in expressions. **Considered and not adopted:** cutting plans for sheet and bar stock (manufacturing execution) and a material-cost column in the parts list (outside this tool's engineering scope).
+
 ### What the GPL-3.0 relicense unlocks {#relicense-unlocks}
 
 CAD-Preview moved from `GPL-2.0-or-later` to `GPL-3.0-or-later` on 2026-09-24. Besides the OpenSCAD port it was made for, this admits Apache-2.0 dependencies: `manifold-3d` shipped for mesh booleans/holes (`three-bvh-csg` remains the fallback), and `draco3d` shipped with compressed glTF. It does **not** admit AGPL code, so TetGen stays rejected. Every new bundled dependency still gets the licence check the Definition of done asks for.
@@ -157,7 +170,7 @@ CAD-Preview moved from `GPL-2.0-or-later` to `GPL-3.0-or-later` on 2026-09-24. B
 | Wave | Outcome | Start with | Exit signal |
 | --- | --- | --- | --- |
 | Upkeep (1.1) | The base stays honest, verified and doc-synced | Verification-debt burn-down (1.1, 10 open claims) | Verification debt stays ratcheted and drops only by closure |
-| Ready product work (2.1–2.13) | High-value user & agent workflows on shipped kernels | Cantilever cross-repo check (2.1); additional UI locales (2.2); open FreeCAD documents (2.3), then its dependents (2.10, 2.12); drawing-sheet items (2.4–2.7) in any order | Each ships with unit/smoke/webview coverage and MCP + interactive parity |
+| Ready product work (2.1–2.23) | High-value user & agent workflows on shipped kernels | Cantilever cross-repo check (2.1); additional UI locales (2.2); open FreeCAD documents (2.3), then its dependents (2.10, 2.12); drawing-sheet items (2.4–2.7, 2.19–2.23) in any order; extrude both ways (2.14) and picked-point patterns (2.17) as short modelling wins; frame joints (2.18) with standard sections (2.9) | Each ships with unit/smoke/webview coverage and MCP + interactive parity |
 | Geometry & meshing probes (3.1–3.4, 4.2) | Decide the FreeCAD-review hypotheses; track failed probes with revival gates | History-derived references (3.2), because every stored reference benefits; FreeCAD FEM set-ups (3.1) after 2.3; quality-driven local repair loop (4.2, failed) | Each probe passes its discriminating gate and moves to Section 2 or Non-goals |
 | Platform probes & remainders (5.1–5.3) | Close cross-repo contracts and improve large-assembly latency | Part rename/delete carry-over check (5.1, KKSS); shared design-layer adoption (5.2, sibling/KKSS + icon polish); progressive large-assembly tessellation probe (5.3) | Cross-repo checks verified; progressive loading gate decided |
 | Strategic (6.1–6.2) | Remove the OCCT 7.4 ceiling; settle kinematic authoring scope | Self-built OCCT WASM (6.1, unscheduled: no OCCT checkout); kinematic-mates authoring scope decision (6.2 — checking-only shipped) | Suites pass unchanged against new OCCT build; kinematic authoring either admitted or closed to Rejected scope |
@@ -198,6 +211,16 @@ These are outcome groupings, not release numbers. Independent small items can sh
 | 2.11 | [Pattern along a path](#pattern-along-a-path) | Geometry | S | — |
 | 2.12 | [FreeCAD parts library as a second source](#freecad-parts-library) | Ecosystem | M | 2.13; 2.3 for documents without STEP |
 | 2.13 | [Author and licence per Part](#part-provenance) | Ecosystem | S | — |
+| 2.14 | [Extrude both ways, with taper](#extrude-both-ways) | Geometry | S | — |
+| 2.15 | [Sweep along several connected edges](#multi-edge-sweep) | Geometry | M | — |
+| 2.16 | [Use model edges in a sketch](#sketch-model-edges) | Geometry | M | Shipped sketch constraints; 3.2 improves it |
+| 2.17 | [Pattern at picked points](#pattern-at-points) | Geometry | S | — |
+| 2.18 | [Frames and trusses with three or more members at a joint](#multi-member-joints) | Geometry | M | Shipped `frameMembers`; pairs with 2.9 |
+| 2.19 | [Chain, baseline and coordinate dimensions](#sheet-dimension-chains) | Drawings | S–M | — |
+| 2.20 | [Stepped section views](#stepped-sections) | Drawings | M | Shipped section views |
+| 2.21 | [Section hatching by material and Part](#section-hatching) | Drawings | S | — |
+| 2.22 | [Exploded assembly view on a sheet](#exploded-sheet-view) | Drawings | M | 2.5 for balloons |
+| 2.23 | [Save drawing sheets as PDF](#sheet-pdf) | Drawings | S | — |
 
 #### 2.1 Canonical worked example for the simulation tutorial {#canonical-worked-example-for-the-simulation-tutorial}
 
@@ -349,6 +372,126 @@ These are outcome groupings, not release numbers. Independent small items can sh
 - **Failure case:** missing data reads "unknown", never a default licence. Two sources that disagree are both shown.
 - **Parity:** `set_part`, `get_state` and `generate_bom`. The extension reports what files state and gives no legal verdict.
 - **Done when:** an older sidecar without the fields loads unchanged.
+
+#### 2.14 Extrude both ways, with taper {#extrude-both-ways}
+
+*Area: Geometry. Effort: S.*
+
+- **Outcome:** extrude a sketch to both sides of its plane, and give moulded or cast walls their draft in the same step.
+- **Evidence today:** `ExtrudeOp` takes one direction with a length or an end face. Two-sided parts need two operations and a union, and taper needs a separate `draft`. FreeCAD's Pad has both (`SideType`, `Length2`, `TaperAngle`).
+- **First increment:** an optional second length and a **Symmetric** switch, then an optional taper angle per side. Confirm on the live kernel how the tapered wall is built before choosing the call.
+- **First test:** a 20 × 20 mm square extruded 10 mm at 5° matches the frustum volume formula, and a symmetric extrusion has its centroid on the sketch plane.
+- **Failure case:** a taper that would close the profile before the end is refused with the largest angle that works. Taper on an open or holed profile is refused until it is tested.
+- **Parity:** optional fields on the existing `extrude` op, so MCP, scripts and undo inherit them; older sidecars replay unchanged.
+- **Done when:** one-sided, symmetric, two-length and tapered extrusions each have a volume check.
+
+#### 2.15 Sweep along several connected edges {#multi-edge-sweep}
+
+*Area: Geometry. Effort: M.*
+
+- **Outcome:** sweep a pipe or seal along a real route, not one edge at a time.
+- **Evidence today:** `SweepOp.path` names a single edge. The kernel call behind it, `BRepOffsetAPI_MakePipe`, already takes a wire, and `rib` already accepts several spine edges. FreeCAD's pipe follows a chain of edges and offers corner choices (`FeaturePipe.cpp`: `Spine`, `Transition`).
+- **First increment:** accept an ordered or unordered set of connected edges that meet smoothly. Sharp corners come second, with a mitred corner first.
+- **First test:** a ring profile along line, arc, line gives section area times path length within 0.1%.
+- **Failure case:** unconnected or branching edges are named and refused. Until corners are supported, a sharp corner is refused with its position, and a bend tighter than the profile is refused as self-intersecting.
+- **Parity:** `path` accepts one id or several; rebinding must handle each edge separately.
+- **Done when:** open and closed smooth routes replay after an upstream edit.
+
+#### 2.16 Use model edges in a sketch {#sketch-model-edges}
+
+*Area: Geometry. Effort: M.*
+
+- **Outcome:** dimension a new sketch from the part it belongs to, and have it follow when the part changes.
+- **Evidence today:** sketch constraints relate sketch entities to one another only, so a hole 10 mm from an edge must be typed as absolute coordinates. FreeCAD projects model edges into the sketch as fixed reference geometry (`SketchObject::addExternal`).
+- **First increment:** project selected straight and circular edges onto the sketch plane as fixed, non-building reference geometry that constraints can use, and refresh them when the operations before the sketch change.
+- **First test:** a hole held 10 mm from a block's edge stays 10 mm from it after the block is widened.
+- **Failure case:** a reference edge that no longer exists is flagged and keeps its last position; it is never swapped for a nearby edge. A sketch cannot reference geometry made after it.
+- **Parity:** `solve_sketch` accepts model-edge references and reports lost ones.
+- **Done when:** line and circle references pass replay, reopen and lost-edge tests.
+
+#### 2.17 Pattern at picked points {#pattern-at-points}
+
+*Area: Geometry. Effort: S.*
+
+- **Outcome:** put the same boss, hole or part at every point of an irregular layout.
+- **Evidence today:** patterns are linear or circular. `addPoint` already creates points that a pattern could use. FreeCAD's `pointarray.py` copies an object to the vertices of a sketch or shape.
+- **First increment:** `patternPoints`: target solids, a base point and a list of point ids or coordinates. Orientation stays fixed.
+- **First test:** one drilled boss copied to seven sketch points lands on each within the kernel tolerance.
+- **Failure case:** duplicate points are reported and used once. Copies that overlap each other are named, not silently merged.
+- **Parity:** a new `EditOp` with its `OP_PARAM_DOCS` entry; variables can drive coordinates.
+- **Done when:** moving a source point moves its copy on replay.
+
+#### 2.18 Frames and trusses with three or more members at a joint {#multi-member-joints}
+
+*Area: Geometry. Effort: M.*
+
+- **Outcome:** build a truss, a braced frame or a table with a cross-rail.
+- **Evidence today:** `frameMembers.ts` refuses any vertex where three or more members meet, because no single mitre plane exists. That rules out every truss. FreeCAD generates trusses from height, angle and slant type (`ArchTruss.py`).
+- **First increment:** at such a joint, one member runs through and the others are cut back to its faces; the user can choose which. Then add a starter macro that draws the wireframe of a simple truss.
+- **First test:** a triangulated truss builds with no overlapping solids, and its cut list matches lengths worked out by hand.
+- **Failure case:** a member left with no length, or two cut members that still collide, is named at its joint. Gussets, welds and copes on round tube are out of scope and stated.
+- **Parity:** the `frameMembers` op, `frame_cut_list` and the Frame form share the joint plan, as today.
+- **Done when:** planar and spatial joints with three to six members pass, and the beam mesh still connects at each joint.
+
+#### 2.19 Chain, baseline and coordinate dimensions {#sheet-dimension-chains}
+
+*Area: Drawings. Effort: S–M.*
+
+- **Outcome:** dimension a row of holes the way a workshop expects.
+- **Evidence today:** sheet dimensions are placed one at a time, with no chain, baseline or coordinate form. FreeCAD offers all three (`TechDraw/Gui/CommandExtensionDims.cpp`).
+- **First increment:** pick features in one view and choose chain, baseline or coordinates from an origin; the layout spaces the rows evenly.
+- **First test:** a five-hole plate: the chain adds up to the overall length, and baseline and coordinate values agree with it.
+- **Failure case:** text that cannot fit is moved outside with a leader, or reported. A chain that repeats the overall dimension marks one of them as reference.
+- **Parity:** options on `export_drawing_sheet`, shared by SVG and DXF.
+- **Done when:** all three forms pass on horizontal, vertical and angled rows.
+
+#### 2.20 Stepped section views {#stepped-sections}
+
+*Area: Drawings. Effort: M.*
+
+- **Outcome:** show features that do not lie on one plane in a single section.
+- **Evidence today:** `drawingSection.ts` cuts with one plane. FreeCAD's `DrawComplexSection` follows a stepped line and offers offset and aligned projection.
+- **First increment:** a cutting line made of parallel steps, projected onto one plane, with the usual line and arrows in the parent view.
+- **First test:** two holes on different centre lines both appear at full diameter, and the step itself draws no edge.
+- **Failure case:** a cutting line that crosses itself or misses the part is refused. Aligned sections, where the line bends by an angle, come later and are refused until then.
+- **Parity:** a list of points in place of a plane on `export_drawing_sheet`.
+- **Done when:** hatching, hidden edges and dimensions are right on both sides of a step.
+
+#### 2.21 Section hatching by material and Part {#section-hatching}
+
+*Area: Drawings. Effort: S.*
+
+- **Outcome:** tell neighbouring parts, and their materials, apart in an assembly section.
+- **Evidence today:** every cut face gets the same lines: `drawingSheet.ts` fixes them at 45° and 1.5 mm. FreeCAD reads standard `.PAT` pattern files.
+- **First increment:** give neighbouring Parts different angles or spacing, then a few original patterns chosen by the Part's material. Later, read a `.PAT` file the user selects.
+- **First test:** a section through a bolt, washer and plate shows three distinguishable hatches, identical in SVG and DXF.
+- **Failure case:** an unknown material keeps the plain hatch. A pattern too dense for the paper scale is widened and reported.
+- **Parity:** `export_drawing_sheet` option; default sheets stay byte-identical.
+- **Done when:** neighbouring Parts never share a hatch on the compat assemblies.
+
+#### 2.22 Exploded assembly view on a sheet {#exploded-sheet-view}
+
+*Area: Drawings. Effort: M.*
+
+- **Outcome:** an assembly drawing that shows how the parts go together.
+- **Evidence today:** the viewer can preview and record an exploded view, but only by one overall factor, and `explode` as an edit really moves the solids. Sheets cannot show either form without changing the model. FreeCAD stores exploded views as separate steps with lines back to the assembled position (`Assembly/CommandCreateView.py`).
+- **First increment:** store named steps, each moving chosen Parts along a direction, and let a sheet view use one, with trail lines.
+- **First test:** a bolted joint in two steps: each trail line ends at the assembled position, and the model's volume and mass are unchanged.
+- **Failure case:** a step naming a deleted Part is skipped and reported.
+- **Parity:** named steps are saved and listed like named poses; `export_drawing_sheet` accepts one.
+- **Done when:** balloons from 2.5 follow the exploded Parts.
+
+#### 2.23 Save drawing sheets as PDF {#sheet-pdf}
+
+*Area: Drawings. Effort: S.*
+
+- **Outcome:** send a drawing to someone who cannot open SVG or DXF.
+- **Evidence today:** sheets export to SVG and DXF only. FreeCAD writes PDF directly.
+- **First increment:** convert the finished sheet SVG to a vector PDF at true paper size, in the extension host. Choose a library whose licence is compatible with GPL-3.0-or-later and that needs no network or browser.
+- **First test:** an A3 sheet at 1:1: the page is 420 × 297 mm, and a 100 mm edge measures 100 mm.
+- **Failure case:** characters the embedded font lacks are named, not dropped. The export fails rather than turn the drawing into an image.
+- **Parity:** `export_drawing_sheet` gains a PDF format.
+- **Done when:** every sheet template round-trips its text and line weights, and repeated exports are identical.
 
 ### Probe-gated — establish feasibility before estimating
 
