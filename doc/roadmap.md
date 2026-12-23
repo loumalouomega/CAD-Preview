@@ -9,7 +9,7 @@ Many high-value features are cheap precisely because that infrastructure exists.
 
 This page is aspirational, not a release commitment — items may be re-ordered, re-scoped, or dropped. Effort is a rough order of magnitude including implementation, documentation and focused verification: **S** (a day or two), **M** (roughly a week), **L** (multi-week). Estimates assume the stated dependencies hold; a short wiring change can still require substantial verification.
 
-**Planning review: 2026-12-21.** Every open item was re-checked against the tree at 4.9.0 (after constrained 2D sketches, multilingual UI, MCP App inline preview, physics-calibrated size presets, B-rep repair by refit, checking-only kinematic poses/joints/sweeps, meshio++ 21.3 scan/repair/deformation ops, meshio++/3MF boundary parity, and expanded `cad-core` Rust/WASM kernels all shipped). Remaining items were clarified against current code, historical verification-debt narratives were condensed into a grouped status summary, section numbering gaps left by closed probes were renumbered gaplessly, and new candidate items were admitted across sections 1–5. Heading anchors are unchanged, so name-based links survive the renumbering. Previous full reviews: 2026-12-16 (4.1.0) and 2026-09-24. **Added 2026-12-23:** the [FreeCAD review](#freecad-review) admitted 2.3–2.13 and reopened section 3 (3.1–3.4), and its second pass admitted 2.14–2.23. The [SALOME review](#salome-review) of the same day admitted 2.24–2.31 and 3.5–3.6, and its second pass admitted 2.32–2.33 and 3.7–3.8. [Ideas of our own](#own-ideas-review) admitted 2.34–2.36. No existing ID changed.
+**Planning review: 2026-12-21.** Every open item was re-checked against the tree at 4.9.0 (after constrained 2D sketches, multilingual UI, MCP App inline preview, physics-calibrated size presets, B-rep repair by refit, checking-only kinematic poses/joints/sweeps, meshio++ 21.3 scan/repair/deformation ops, meshio++/3MF boundary parity, and expanded `cad-core` Rust/WASM kernels all shipped). Remaining items were clarified against current code, historical verification-debt narratives were condensed into a grouped status summary, section numbering gaps left by closed probes were renumbered gaplessly, and new candidate items were admitted across sections 1–5. Heading anchors are unchanged, so name-based links survive the renumbering. Previous full reviews: 2026-12-16 (4.1.0) and 2026-09-24. **Added 2026-12-23:** the [FreeCAD review](#freecad-review) admitted 2.3–2.13 and reopened section 3 (3.1–3.4), and its second pass admitted 2.14–2.23. The [SALOME review](#salome-review) of the same day admitted 2.24–2.31 and 3.5–3.6, and its second pass admitted 2.32–2.33 and 3.7–3.8. [Ideas of our own](#own-ideas-review) admitted 2.34–2.36. The [second ElmerStudio, PrePoMax and SimWB review](#solver-apps-review) admitted 2.37–2.43 and 4.3–4.4. No existing ID changed.
 
 ## How this file works
 
@@ -199,6 +199,26 @@ These came from reading the existing tools together with the KKSS and Mesh roadm
 | A sweep row does not say when an operation was skipped | [Find how far a variable can go](#variable-range) (2.35) |
 | A failed fillet does not say which size or edge is the problem | [Offer a fillet or chamfer size that works](#working-fillet-size) (2.36) |
 
+### Second ElmerStudio, PrePoMax and SimWB review — 2026-12-23 {#solver-apps-review}
+
+Second look at the three programs, limited to what is new or was missed before, against this repository at 4.9.0: PrePoMax at `d93bd03`, SimWB at `6667701` and ElmerStudio at `66295c7`. This was source and documentation reading plus keyword searches here. None of the programs was run, and no probe was run. All three are GPL. Ideas transfer; no code is proposed for copying.
+
+| Source evidence | Opportunity here |
+| --- | --- |
+| SimWB `simwb/qt/facepatch.py`: rectangle, circle or polygon drawn on a flat face | [Draw a load area on a face](#face-load-area) (2.37) |
+| PrePoMax `CaeMesh/Meshing/`: submapped and ring faces | [Structured quads on stepped and ring-shaped faces](#stepped-structured-faces) (2.38) |
+| PrePoMax `GmshMirrorDetector` | [Mirror-symmetric mesh for a symmetric part](#mirror-symmetric-mesh) (2.39) |
+| SimWB `docs/MESHING_GUIDE.md`: edge refinement with a cell limit | [Refine an edge or face within an element limit](#refine-within-limit) (2.40) |
+| SimWB `simwb/localgeom.py`: layers at most half the local thickness | [Check that wall layers fit before meshing](#wall-layers-fit) (2.41) |
+| PrePoMax `CaeMesh/ExplodedView/DirectionalDisassemblyPlanner.cs` | [Can these parts come apart?](#parts-come-apart) (2.42) |
+| SimWB topology optimisation: keep-solid and keep-empty shapes | [Mark keep and keep-empty regions for optimisation](#keep-regions) (2.43) |
+| QuadWild-BiMDF 0.0.2 (GPL-3.0), used by PrePoMax | [Quads that follow the shape](#shape-following-quads) (4.3) |
+| HiGHS 1.16.0 (MIT), used by PrePoMax to choose edge counts | [Edge divisions that agree across a whole part](#matching-edge-divisions) (4.4) |
+| PrePoMax `CadOperationHistory` | More evidence for [Entity references from modelling history](#history-derived-references) (3.2) |
+| PrePoMax ships OCCT 8.0.1 beside OCCT 7.7.0 | More evidence for [Self-built OCCT WASM](#self-built-occt-wasm) (6.1) |
+
+**Already covered here, so not proposed:** wake regions, narrow-gap sizing, a mesh size and memory estimate, layered wall meshes, consistent counts inside a structured Part, laying a face flat, and axes taken from round features. **Considered and not adopted:** element sizes that differ by direction on curved faces (PrePoMax patches Gmsh for it, and this extension uses an unpatched build), thickening a shell mesh into solids (the mid-surface workflow goes the other way), and repair with a preview (the OCCT repair calls it needs are [kernel-blocked](#kernel-blocked)).
+
 ### What the GPL-3.0 relicense unlocks {#relicense-unlocks}
 
 CAD-Preview moved from `GPL-2.0-or-later` to `GPL-3.0-or-later` on 2026-09-24. Besides the OpenSCAD port it was made for, this admits Apache-2.0 dependencies: `manifold-3d` shipped for mesh booleans/holes (`three-bvh-csg` remains the fallback), and `draco3d` shipped with compressed glTF. It does **not** admit AGPL code, so TetGen stays rejected. Every new bundled dependency still gets the licence check the Definition of done asks for.
@@ -210,8 +230,8 @@ CAD-Preview moved from `GPL-2.0-or-later` to `GPL-3.0-or-later` on 2026-09-24. B
 | Wave | Outcome | Start with | Exit signal |
 | --- | --- | --- | --- |
 | Upkeep (1.1) | The base stays honest, verified and doc-synced | Verification-debt burn-down (1.1, 10 open claims) | Verification debt stays ratcheted and drops only by closure |
-| Ready product work (2.1–2.36) | High-value user & agent workflows on shipped kernels | Cantilever cross-repo check (2.1); additional UI locales (2.2); open FreeCAD documents (2.3), then its dependents (2.10, 2.12); drawing-sheet items (2.4–2.7, 2.19–2.23) in any order; extrude both ways (2.14) and picked-point patterns (2.17) as short modelling wins; frame joints (2.18) with standard sections (2.9); hex-readiness check (2.24), then the shapes it verifies (2.25, 2.26); Parts on a revised file (2.28); chart of feature sizes (2.33) as a short win; swept stacks (2.32) after 2.24; variable range (2.35), then a working fillet size (2.36), which can reuse its search; saved design rules (2.34) | Each ships with unit/smoke/webview coverage and MCP + interactive parity |
-| Geometry & meshing probes (3.1–3.8, 4.2) | Decide the FreeCAD-review and SALOME-review hypotheses; track failed probes with revival gates | History-derived references (3.2), because every stored reference benefits; FreeCAD FEM set-ups (3.1) after 2.3; XAO (3.5), because KKSS needs it to bring in SALOME studies; matching an existing mesh (3.7) before fitted blocks (3.8), which is the larger bet; quality-driven local repair loop (4.2, failed) | Each probe passes its discriminating gate and moves to Section 2 or Non-goals |
+| Ready product work (2.1–2.43) | High-value user & agent workflows on shipped kernels | Cantilever cross-repo check (2.1); additional UI locales (2.2); open FreeCAD documents (2.3), then its dependents (2.10, 2.12); drawing-sheet items (2.4–2.7, 2.19–2.23) in any order; extrude both ways (2.14) and picked-point patterns (2.17) as short modelling wins; frame joints (2.18) with standard sections (2.9); hex-readiness check (2.24), then the shapes it verifies (2.25, 2.26); Parts on a revised file (2.28); chart of feature sizes (2.33) as a short win; swept stacks (2.32) after 2.24; variable range (2.35), then a working fillet size (2.36), which can reuse its search; saved design rules (2.34); load areas on a face (2.37), because every load and support benefits; wall layers that fit (2.41) as a short win; structured stepped and ring faces (2.38) after 2.24 | Each ships with unit/smoke/webview coverage and MCP + interactive parity |
+| Geometry & meshing probes (3.1–3.8, 4.2–4.4) | Decide the hypotheses from the FreeCAD, SALOME and second PrePoMax reviews; track failed probes with revival gates | History-derived references (3.2), because every stored reference benefits; FreeCAD FEM set-ups (3.1) after 2.3; XAO (3.5), because KKSS needs it to bring in SALOME studies; matching an existing mesh (3.7) before fitted blocks (3.8), which is the larger bet; edge divisions that agree (4.4) before quads that follow the shape (4.3), which needs a new WASM build; quality-driven local repair loop (4.2, failed) | Each probe passes its discriminating gate and moves to Section 2 or Non-goals |
 | Platform probes & remainders (5.1–5.3) | Close cross-repo contracts and improve large-assembly latency | Part rename/delete carry-over check (5.1, KKSS); shared design-layer adoption (5.2, sibling/KKSS + icon polish); progressive large-assembly tessellation probe (5.3) | Cross-repo checks verified; progressive loading gate decided |
 | Strategic (6.1–6.2) | Remove the OCCT 7.4 ceiling; settle kinematic authoring scope | Self-built OCCT WASM (6.1, unscheduled: no OCCT checkout); kinematic-mates authoring scope decision (6.2 — checking-only shipped) | Suites pass unchanged against new OCCT build; kinematic authoring either admitted or closed to Rejected scope |
 
@@ -274,6 +294,13 @@ These are outcome groupings, not release numbers. Independent small items can sh
 | 2.34 | [Design rules that stay with the model](#saved-design-rules) | Interface, MCP | M | Shipped measurement checks |
 | 2.35 | [Find how far a variable can go](#variable-range) | Modeling, MCP | S–M | Shipped variable sweep |
 | 2.36 | [Offer a fillet or chamfer size that works](#working-fillet-size) | Modeling | S–M | Easier after 2.35 |
+| 2.37 | [Draw a load area on a face](#face-load-area) | Geometry | M | Shipped face split |
+| 2.38 | [Structured quads on stepped and ring-shaped faces](#stepped-structured-faces) | Meshing | M | 2.24 to find the faces |
+| 2.39 | [Mirror-symmetric mesh for a symmetric part](#mirror-symmetric-mesh) | Meshing | M | Shipped symmetry search |
+| 2.40 | [Refine an edge or face within an element limit](#refine-within-limit) | Meshing, MCP | S–M | Shipped mesh estimate |
+| 2.41 | [Check that wall layers fit before meshing](#wall-layers-fit) | Meshing | S | Shipped prism layers |
+| 2.42 | [Can these parts come apart?](#parts-come-apart) | Geometry | L, first step M | Feeds 2.22 |
+| 2.43 | [Mark keep and keep-empty regions for optimisation](#keep-regions) | Ecosystem | S | Mesh “Keep or empty regions in topology optimisation” |
 
 #### 2.1 Canonical worked example for the simulation tutorial {#canonical-worked-example-for-the-simulation-tutorial}
 
@@ -706,6 +733,91 @@ These are outcome groupings, not release numbers. Independent small items can sh
 - **Parity:** the per-operation report that agents already receive gains the suggested size and the failing edges.
 - **Done when:** the suggested size builds on every compat model where a smaller fillet is possible, and nothing is applied without the user's click.
 
+#### 2.37 Draw a load area on a face {#face-load-area}
+
+*Area: Geometry. Effort: M.*
+
+- **Outcome:** draw a rectangle, circle or polygon on a flat face and get a separate face there, so that a load or support covers only that area.
+- **Evidence today:** **Split face** needs a line that reaches the edge of the face, so an area in the middle cannot be cut out. The usual workaround adds a thin pad, which changes the part. SimWB has a tool for this and keeps the area editable.
+- **First increment:** the three shapes, on flat faces, with typed size and position. The area is one entry in the edit history. Confirm on the live kernel that a closed outline inside a face splits it; only open lines have been proven here.
+- **First test:** a circle of radius 5 mm in the middle of a 20 × 30 mm face gives two faces of 78.54 and 521.46 mm². The volume does not change, and a mesh has nodes along the circle.
+- **Failure case:** an outline that crosses the face's edge, overlaps another area or lies on a curved face is refused with the reason.
+- **Parity:** one new edit operation, available to agents like the others. It returns the ID of the new face.
+- **Done when:** changing the size keeps the Part on the area, and a Part on the whole face keeps what is left of it.
+
+#### 2.38 Structured quads on stepped and ring-shaped faces {#stepped-structured-faces}
+
+*Area: Meshing. Effort: M.*
+
+- **Outcome:** an L-shaped plate or a flange face gets a regular grid of quads, not only a plain four-sided face.
+- **Evidence today:** structured Parts need faces with three or four corners. `bull.stp` is refused because one face has 16. PrePoMax recognises L, U, T and staircase outlines, and rings, and gives each a grid.
+- **First increment:** offer to cut such a face into four-sided pieces with the shipped face split: straight cuts from each inward corner, and four radial cuts for a ring. The user sees the cuts before accepting. All edges keep one shared number of divisions.
+- **First test:** an L-shaped plate becomes three rectangles and meshes with quads only, with its area exact. A ring of radii 10 and 20 mm becomes four pieces.
+- **Failure case:** a face that would need a cut through a hole or across a curved boundary is named and left unstructured. Nothing is cut without the user's click.
+- **Parity:** the proposed cuts are a read-only report, and applying them uses the existing edit operation.
+- **Done when:** solids whose stepped ends match also mesh as hexahedra through the swept route. Different counts per edge wait for [edge divisions that agree](#matching-edge-divisions) (4.4).
+
+#### 2.39 Mirror-symmetric mesh for a symmetric part {#mirror-symmetric-mesh}
+
+*Area: Meshing. Effort: M.*
+
+- **Outcome:** a symmetric part gets a symmetric mesh, so a symmetric load gives a symmetric result.
+- **Evidence today:** `find_symmetry` finds the planes and **Cut to half** keeps one side, but the full part is meshed without regard to symmetry. Small left-right differences in the result then come from the mesh and look like physics. PrePoMax meshes such parts as mirror images.
+- **First increment:** mesh one half, mirror it and join the two along the plane. One plane, linear elements, Gmsh engine.
+- **First test:** a plate with a centred hole: every node has a partner across the plane, the volume matches the solid's mesh, and both halves have the same element quality.
+- **Failure case:** if the part is only nearly symmetric, for example because one hole is larger, say where it differs and mesh it normally. Nodes on the plane must join exactly; a gap is an error, not a warning.
+- **Parity:** one new mesh option, reported in the generate result.
+- **Done when:** Parts on both sides, and Parts that cross the plane, hold the right elements after the halves are joined.
+
+#### 2.40 Refine an edge or face within an element limit {#refine-within-limit}
+
+*Area: Meshing, MCP. Effort: S–M.*
+
+- **Outcome:** before refining an edge, see "about 40,000 more elements". If that is too many, get the finest size that fits the limit.
+- **Evidence today:** `estimate_mesh_budget` counts the extra elements of box, ball and cylinder regions. For sizes set on Parts it only notes that they exist. SimWB found that a fine edge can spread over the whole face beside it: in one wing example that added 154,000 cells.
+- **First increment:** add each Part's own size to the estimate, including how far it spreads, and a limit that the user can set. Offer the size that fits; never apply it without a click.
+- **First test:** on `block.stp`, refine one edge by 2, 4 and 8 times. Each estimate is within the error band the estimate already states, and the offered size stays under the limit when meshed.
+- **Failure case:** if the global size alone breaks the limit, say that this edge is not the cause.
+- **Parity:** new fields in the existing estimate, for the panel and for agents.
+- **Done when:** the calibration table includes edge and face refinement, measured on the current Gmsh build.
+
+#### 2.41 Check that wall layers fit before meshing {#wall-layers-fit}
+
+*Area: Meshing. Effort: S.*
+
+- **Outcome:** a warning before generating that the requested wall layers are thicker than the space they grow into.
+- **Evidence today:** layers that do not fit are shrunk, and this is reported only after the mesh is made. `measure_mesh_thickness` can already measure the local thickness. SimWB keeps all layers together under half the local thickness.
+- **First increment:** add up the layer heights and compare them with half the thickness measured from each surface triangle. Show the share of the surface that is too thin, mark it in the view and offer a total height that fits.
+- **First test:** a plate 2 mm thick with layers of 1.5 mm per side is flagged over its two large faces. With 0.8 mm per side it is not.
+- **Failure case:** near sharp edges the measured thickness goes to zero and would flag every part. Leave out triangles next to sharp edges, and say how many were left out.
+- **Parity:** the same figures in the mesh estimate that agents read before generating.
+- **Done when:** the warning agrees with the shortfall reported after meshing on the fixtures used for prism layers.
+
+#### 2.42 Can these parts come apart? {#parts-come-apart}
+
+*Area: Geometry. Effort: L, first step M.*
+
+- **Outcome:** learn whether a part can be pulled out in a straight line, and if not, which part is in the way.
+- **Evidence today:** `check_interference_all` finds parts that overlap where they stand, but nothing checks the path out. The exploded preview moves parts straight away from the centre, through each other if necessary. PrePoMax plans a removal order from the contact faces and accepts a move only when its path is clear.
+- **First increment (M):** one part, tried along the main axes, its hole axes and the normals of its flat faces. Answer with the clear directions, or the parts that block each one.
+- **Then:** a removal order for the whole assembly, moving small groups together where no single part can move. The steps feed the [exploded view on a sheet](#exploded-sheet-view) (2.22).
+- **First test:** a pin in a blind hole can leave only along the open end. With a cover plate added it cannot leave at all, and the plate is named.
+- **Failure case:** parts that touch or fit tightly are not blocked just because they rub: sliding along a shared face counts as clear. Overlapping parts are reported as overlapping, not as blocked. "No straight way out" does not mean that assembly is impossible, and the answer says so.
+- **Parity:** a read-only tool that returns directions, distances and blocking Parts.
+- **Done when:** the plan for a bolted flange removes the bolts first, and playing it back shows no overlap at any step.
+
+#### 2.43 Mark keep and keep-empty regions for optimisation {#keep-regions}
+
+*Area: Ecosystem. Effort: S.*
+
+- **Outcome:** mark the bolt holes that must stay solid and the space for a tool that must stay empty, together with the model.
+- **Evidence today:** Parts already carry a role, such as fixed or loaded, into the handoff file, but the list of roles has nothing for optimisation. SimWB lets the user add closed shapes as **keep solid** or **keep empty**.
+- **First increment:** two new roles for solid Parts, shown in the Parts panel and written to the handoff file.
+- **First test:** a bracket with two marked rings around its holes reaches Mesh with both SubModelParts and their roles, and existing files stay byte-identical.
+- **Failure case:** a solid marked keep-empty that also carries a load or support is refused, and the conflict is named.
+- **Parity:** `set_part` accepts the new roles.
+- **Done when:** Mesh reads the roles as suggestions, as it does for the others. Until Mesh can use them, the panel says that they have no effect yet.
+
 ### Probe-gated — establish feasibility before estimating
 
 *Admission: a specific hypothesis with a discriminating experiment. Each probe below is a small, self-contained piece of work with a firm **S** estimate of its own; the phases under "If admitted" are what ships if the probe passes, tagged provisionally. A method that accepts arguments but changes nothing is a failed probe.*
@@ -759,7 +871,7 @@ Probes are grouped by area. Each group has its own order table. The order is the
 *Area: Geometry.*
 
 - **Hypothesis:** asking each operation which faces it modified, generated or deleted gives steadier references than matching by position and size.
-- **Evidence today:** `entityRebind.ts` pairs entities by centroid distance, then size, so two similar faces that trade places can swap. FreeCAD derives names from history (`App/ElementMap.cpp`) and saves the map next to each shape. No call to `Modified`, `Generated` or `IsDeleted` exists in this repository.
+- **Evidence today:** `entityRebind.ts` pairs entities by centroid distance, then size, so two similar faces that trade places can swap. FreeCAD derives names from history (`App/ElementMap.cpp`) and saves the map next to each shape. No call to `Modified`, `Generated` or `IsDeleted` exists in this repository. PrePoMax now records this history for its own CAD operations, with a mark for operations whose history is incomplete (`CadOperationHistory`).
 - **Probe (S):** call the three history methods on live boolean, fillet, extrude and draft operations. Fixture: a plate with two identical bosses, where an edit moves each one near the other's old position.
 - **Gate:** history identifies both bosses correctly where the current matcher swaps or drops one, and adds under 20% to replay time on the largest compat fixture.
 - **If admitted (L):** use history first and the current matcher as a labelled fallback, one operation at a time. Report which method resolved each reference.
@@ -842,6 +954,8 @@ Probes are grouped by area. Each group has its own order table. The order is the
 | ID | Item | Status | Verdict |
 | --- | --- | --- | --- |
 | 4.2 | [Mesh quality-driven local repair loop](#mesh-quality-repair-loop) | Probed 2026-12-21 (`scripts/probe/examples/quality-repair-loop.ts`) | **FAIL** — moved to [Rejected scope](#rejected-scope) |
+| 4.3 | [Quads that follow the shape](#shape-following-quads) | Not started | L if admitted; needs a new WASM build |
+| 4.4 | [Edge divisions that agree across a whole part](#matching-edge-divisions) | Not started | M if admitted; do this one first |
 
 ##### 4.2 Mesh quality-driven local repair loop {#mesh-quality-repair-loop}
 
@@ -851,6 +965,30 @@ Probes are grouped by area. Each group has its own order table. The order is the
   - `bull.stp`: `minSICN` 0.015804 → 0.066066 (4.18×), mean 0.708 → 0.758, sub-0.2 32 → 19, **elements 1,368 → 3,431 (+150.8%)**, 511 ms → 727 ms.
   - `boeing_part.stp`: `minSICN` **0.039363 → 0.010433 (0.27×, worse)**, mean 0.541 → 0.669, sub-0.2 280 → 106, **elements 4,419 → 8,767 (+98.4%)**, 1,003 ms → 1,667 ms.
 - **Decision:** rejected under the `< 30%` growth / automatic-repair framing (same failure mode as `Relocate3D` and `setCompound`: mean improves while slivers relocate and cell counts double). **Revive only** with an alternative strategy that holds element growth under 30% and raises worst-element `minSICN` on `boeing_part.stp`.
+
+##### 4.3 Quads that follow the shape {#shape-following-quads}
+
+*Area: Meshing.*
+
+- **Hypothesis:** QuadWild-BiMDF, compiled to WebAssembly, can give shell parts an all-quad mesh whose lines follow the edges and curvature.
+- **Evidence today:** quads come from pairing triangles, so on free-form faces they run in no clear direction and some triangles stay. meshio++'s `remeshQuads` needs an installed program and always fails in WebAssembly. PrePoMax ships QuadWild-BiMDF (GPL-3.0, compatible with this extension's licence) for shells and as the start of swept solids.
+- **Probe (S):** native build first. Run it on the tessellated skins of `block.stp`, `bull.stp` and a filleted bracket. Count the quads, measure the angles and the distance to the real surface, and check that sharp edges survive.
+- **Gate:** only quads, no inverted element, sharp edges kept, a distance to the surface no larger than today's mesh of the same size, and less than a minute on `bull.stp`. Its solver libraries must also be available for WebAssembly under a compatible licence; find this out before building anything.
+- **If admitted (L):** publish the WASM build like the other kernels, then add it as a surface engine. Swept solids can use its faces afterwards.
+- **Failure case:** if the sharp edges move, the mesh loses the Parts on its faces. That fails the probe, however good the quads look.
+- **Out of scope:** replacing the structured route, which is exact where it applies.
+
+##### 4.4 Edge divisions that agree across a whole part {#matching-edge-divisions}
+
+*Area: Meshing.*
+
+- **Hypothesis:** the number of divisions on every edge of a part can be chosen together by a small integer problem, close to the size the user asked for.
+- **Evidence today:** a structured Part has one number of divisions for all its edges, so a long thin block gets either stretched or far too many elements. Opposite edges must match, and on stepped faces one side equals the sum of two others. PrePoMax solves this for the whole part with HiGHS (MIT).
+- **Probe (S):** write the rules for six parts, from a plain block to a stepped flange. Solve them with a WebAssembly build of HiGHS, and with a small solver of our own for comparison. Then mesh with the result.
+- **Gate:** every part meshes without a mismatch, no edge is more than a third away from the requested size unless a rule forces it, and solving takes under a second.
+- **If admitted (M):** offer **Match divisions to size** for structured Parts, and use it for [stepped and ring-shaped faces](#stepped-structured-faces) (2.38).
+- **Failure case:** when the user fixes counts that cannot agree, name the edges in conflict and change nothing.
+- **Out of scope:** cutting the part into blocks.
 
 #### 5. Platform probes {#platform-probes}
 
@@ -910,7 +1048,7 @@ Probes are grouped by area. Each group has its own order table. The order is the
 
 - **Hypothesis:** a WASM build of OCCT 7.8, built by this project the way `@loumalouomega/gmsh-wasm`, `mmg-wasm` and `float-tetwild-wasm` were, can replace `opencascade.js` 1.1.1 with this codebase's call shapes unchanged. Its bindings list would be chosen for this codebase, and that could make kernel-blocked APIs reachable.
 - **Evidence today:**
-  - **The pin is old and alone.** `opencascade.js` 1.1.1 references OCCT `V7_4_0`, and its 2.0 beta has had no release since 2023. The Gmsh binary in the same extension already carries OCC 7.8.1.
+  - **The pin is old and alone.** `opencascade.js` 1.1.1 references OCCT `V7_4_0`, and its 2.0 beta has had no release since 2023. The Gmsh binary in the same extension already carries OCC 7.8.1. PrePoMax moved its CAD work to OCCT 8.0.1, natively, so check whether 8.0 is a better target than 7.8 before starting.
   - **The alternate route failed:** meshio++'s OpenCASCADE reader was probed on 2026-12-19 (`meshio-occ-facts.ts`, recorded under [Kernel-blocked](#kernel-blocked)) and exposes no entity names, colours, layers, hidden lines or exact self-intersection facts — so a self-built OCCT WASM remains the only route to reopen those bindings.
   - **Prioritized unlock targets** (binding gaps in `opencascade.js` 1.1.1, not limits of OCCT):
     1. `TCollection_ExtendedString` JS string marshalling (unlocks XCAF STEP entity names and IGESCAF reads);
