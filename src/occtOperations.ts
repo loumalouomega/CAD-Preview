@@ -3804,6 +3804,27 @@ function addPipeTee(oc: any, shape: any, op: Extract<EditOp, { op: "addPipeTee" 
       }
       outer = blended;
     }
+    // Butt-weld ends: turn the outer wall down to a cone over `endLength`.
+    const thin = (end: Vec3, inward: Vec3, radius: number, wall: number, endWall: number): void => {
+      // The cone overshoots the pipe surface, so the cut crosses it instead of
+      // meeting it edge to edge (which left the bore uncut).
+      const length = op.endLength! * 1.02;
+      const start = radius - wall + endWall;
+      const end2 = start + (radius - start) * 1.02;
+      const ax2 = keep(new oc.gp_Ax2_3(keep(pnt(oc, end)), keep(dir(oc, inward))));
+      const cone = keep(keep(new oc.BRepPrimAPI_MakeCone_3(ax2, start, end2, length)).Shape());
+      const ring = keep(new oc.BRepAlgoAPI_Cut_3(cylinder(end, inward, radius * 1.2, length), cone));
+      if (!ring.IsDone()) throw new Error("end taper failed");
+      const turned = keep(new oc.BRepAlgoAPI_Cut_3(outer, keep(ring.Shape())));
+      if (!turned.IsDone()) throw new Error("end taper failed");
+      outer = keep(turned.Shape());
+    };
+    const back = (w: Vec3): Vec3 => [-w[0], -w[1], -w[2]];
+    if (op.endThickness !== undefined) {
+      thin(op.start, u, op.radius, op.thickness, op.endThickness);
+      thin(op.end, back(u), op.radius, op.thickness, op.endThickness);
+    }
+    if (op.branchEndThickness !== undefined) thin(op.branchEnd, back(v), op.branchRadius, op.branchThickness, op.branchEndThickness);
     const past = op.thickness;
     const runBase: Vec3 = [op.start[0] - u[0] * past, op.start[1] - u[1] * past, op.start[2] - u[2] * past];
     const bore = fuse(

@@ -39,5 +39,14 @@ export function planPipeTee(op: AddPipeTeeOp): PipeTeePlan | string {
   if (!(side > 0)) return `the branch is too close to an end of the run: its axis must be more than ${round(op.branchRadius)} from both ends`;
   const space = Math.min(side, branchLength - op.radius);
   if (op.junction !== "sharp" && !((op.junctionSize ?? 0) < space)) return `the junction ${op.junction} does not fit: it must be below ${round(space)}`;
+  const thinned = op.endThickness !== undefined || op.branchEndThickness !== undefined;
+  if (thinned) {
+    if (op.endLength === undefined) return "a thinner end needs endLength, the length of the taper";
+    if (op.endThickness !== undefined && !(op.endThickness < op.thickness)) return `endThickness must be below the wall thickness ${round(op.thickness)}`;
+    if (op.branchEndThickness !== undefined && !(op.branchEndThickness < op.branchThickness)) return `branchEndThickness must be below the branch wall thickness ${round(op.branchThickness)}`;
+    const blend = op.junction === "sharp" ? 0 : (op.junctionSize ?? 0);
+    const room = Math.min(op.endThickness !== undefined ? side - blend : Infinity, op.branchEndThickness !== undefined ? branchLength - op.radius - blend : Infinity);
+    if (!(op.endLength < room)) return `the taper reaches the junction: endLength must be below ${round(room)}`;
+  }
   return { u, v: [out[0] / branchLength, out[1] / branchLength, out[2] / branchLength], foot, runLength, branchLength };
 }
