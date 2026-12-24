@@ -133,6 +133,8 @@ import {
   pinAnnotation,
   promoteMeshToBrepTool,
   repairMeshTool,
+  diagnoseMeshTool,
+  repairMeshSurfaceTool,
   exportSvgSilhouetteTool,
   exportDrawingSheetTool,
   batchExportTool,
@@ -196,6 +198,7 @@ import {
   type OwnedJobRecord,
   type ProgressCallback,
 } from "./mcpTools";
+import type { MeshRepairOptions } from "./meshRepairService";
 import { HOLE_STANDARDS } from "./holeStandards";
 import { NAMED_VIEW_NAMES } from "./viewDirections";
 import type { MeshOptions } from "./meshOptions";
@@ -347,6 +350,7 @@ export const MCP_WRITE_TOOLS: ReadonlySet<string> = new Set([
   "promote_mesh_to_brep",
   "extract_flow_volume",
   "repair_mesh",
+  "repair_mesh_surface",
   "fit_mesh_to_cad",
   "rebuild_brep_from_surface",
   "mesh_cad_surface",
@@ -2074,6 +2078,42 @@ server.registerTool(
     },
   },
   wrap((args: { path: string; outputPath: string }) => repairMeshTool(ctx, args))
+);
+
+server.registerTool(
+  "diagnose_mesh",
+  {
+    description:
+      "Read-only surface diagnosis of a mesh source (STL/OBJ/PLY/glTF/Collada/AMF/USD/VRML/FBX; meshio++-only formats and 3MF through their extracted boundary surface) with meshio++ 22: a verdict (clean | repairable | defective — repairable means repair_mesh_surface can fix it), whether the surface is watertight, and the defects found (holes, non-manifold edges/vertices, inconsistently wound edges, degenerate faces, duplicate faces, self-intersections, inside-out components) each with a count and up to 200 marker positions (xyz triples in model units) showing where. Nothing is written. Run it before repair_mesh_surface and again on its output.",
+    inputSchema: {
+      path: modelPath,
+      checkIntersections: z.boolean().optional().describe("Count self-intersections, the slowest check (default true)"),
+    },
+  },
+  wrap((args: { path: string; checkIntersections?: boolean }) => diagnoseMeshTool(ctx, args))
+);
+
+server.registerTool(
+  "repair_mesh_surface",
+  {
+    description:
+      "Repairs a mesh source's surface with meshio++ 22's repair ladder — weld coincident points, split non-manifold edges, orient consistently, stitch, fill holes, remove degenerate faces — and writes a NEW STL at outputPath (the source is untouched). It keeps the original triangles wherever they were sound, unlike repair_mesh (fTetWild re-tetrahedralization, which rebuilds the whole surface). Returns the before/after diagnosis (verdict and defect counts), what each step did, and fullyRepaired. If defects remain, retry with options.fallback \"local\" (wrap only the bad places) or use repair_mesh. Holes wider than a tenth of the bounding-box diagonal stay open unless options.closeLargeHoles is true.",
+    inputSchema: {
+      path: modelPath,
+      outputPath: z.string().describe("Absolute path to write the repaired STL file to (must not be the source path)"),
+      options: z
+        .object({
+          closeLargeHoles: z.boolean().optional().describe("Close holes of any size (default: only holes up to a tenth of the bounding-box diagonal)"),
+          resolveSelfIntersections: z.boolean().optional().describe("Also split self-intersections (slower; default false)"),
+          removeIslands: z.boolean().optional().describe("Drop tiny floating pieces (default false)"),
+          fillStyle: z.enum(["fan", "flat", "curved"]).optional().describe("How a hole is filled (default curved)"),
+          fallback: z.enum(["none", "local", "full"]).optional().describe("When defects remain: wrap the bad places (local) or the whole surface (full). Default none; wrapping can change geometry"),
+          weldTolerance: z.number().min(0).optional().describe("Weld distance as a fraction of the bounding-box diagonal (default 1e-9)"),
+        })
+        .optional(),
+    },
+  },
+  wrap((args: { path: string; outputPath: string; options?: MeshRepairOptions }) => repairMeshSurfaceTool(ctx, args))
 );
 
 server.registerTool(

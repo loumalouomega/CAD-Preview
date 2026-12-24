@@ -93,6 +93,17 @@ export function viewerBodyHtml(): string {
         </div>
         <div id="browser-body"></div>
       </div>
+      <div id="repair-panel" class="side-section" hidden>
+        <div id="repair-header" class="panel-header">
+          <button class="panel-chevron" type="button" aria-expanded="true" title="Collapse section">${glyph("chevronDown")}</button>
+          <span class="panel-icon" aria-hidden="true">${glyph("wrench")}</span>
+          <span id="repair-title" class="panel-title">Repair Mesh</span>
+          <div id="repair-actions">
+            <button id="repair-recheck" class="panel-icon-btn" type="button" title="Check the mesh again" aria-label="Check the mesh again">${glyph("rotateCcw")}</button>
+          </div>
+        </div>
+        <div id="repair-body"></div>
+      </div>
       <div id="tree-panel" class="side-section">
         <div id="tree-header" class="panel-header">
           <button class="panel-chevron" type="button" aria-expanded="true" title="Collapse section">${glyph("chevronDown")}</button>

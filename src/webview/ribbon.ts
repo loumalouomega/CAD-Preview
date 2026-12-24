@@ -300,6 +300,10 @@ const INSPECT_GROUPS: RibbonGroup[] = [
 
 const MESH_GROUPS: RibbonGroup[] = [
   {
+    title: "Repair",
+    items: [panel("repair-panel", "Repair Mesh", "Find holes, flipped and broken faces and repair them into a new STL")],
+  },
+  {
     title: "FE mesh",
     items: [
       click("meshing-toggle", "FE Mesh", "Toggle the FE mesh overlay", "#meshing-toggle", tb("feMesh"), true),

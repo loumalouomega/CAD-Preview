@@ -27,6 +27,7 @@ console.debug = console.error.bind(console);
 
 import { loadBRep, exportBRep, loadBRepCached, disposeBRepCache, resolveAssemblyTree, type BRepCacheEntry, type BRepResult } from "./occtService";
 import type { TreeNode } from "./protocol";
+import { diagnoseMeshSurface, repairMeshSurface } from "./meshRepairService";
 import { generateMesh, exportMeshFormat, exportMdpa, exportMdpaPartitioned, computeHandoffFacts, exportGeoUnrolled, repairMesh } from "./gmshService";
 import { computeMassProperties, computeBom, computeHoleTable } from "./massProperties";
 import { findSmallFeatures } from "./smallFeatureHost";
@@ -245,6 +246,8 @@ const handlers: Record<keyof DocumentPipeline, Handler> = {
   renderMeshSoftware: renderMeshSoftware as Handler,
   promoteMeshToBrep: promoteMeshToBrep as Handler,
   repairMesh: repairMesh as Handler,
+  diagnoseMeshSurface: diagnoseMeshSurface as Handler,
+  repairMeshSurface: repairMeshSurface as Handler,
   exportSvgSilhouette: exportSvgSilhouette as Handler,
   exportDrawingSheet: exportDrawingSheet as Handler,
   buildPrimitivesFile: buildPrimitivesFile as Handler,

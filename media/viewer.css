@@ -7299,3 +7299,108 @@ body:has(.panel-compact) { --side-width: 40px !important; }
 .heatmap-legend { display: flex; align-items: center; gap: 6px; padding: 2px 8px 4px; font-size: var(--ui-fs-sm); }
 .heatmap-legend-bar { flex: 1; height: 8px; border-radius: var(--ui-r-xs); background: linear-gradient(to right, rgb(0, 0, 220), rgb(0, 200, 220), rgb(0, 220, 0), rgb(245, 180, 0), rgb(245, 0, 0)); }
 .heatmap-legend-range { white-space: nowrap; opacity: 0.85; }
+
+/* ── Repair Mesh panel (first section of the sidebar for a mesh source) ──── */
+
+#repair-panel {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  max-height: 55%;
+  overflow: hidden;
+  border-bottom: 1px solid var(--vscode-sideBar-border, #3c3c3c);
+}
+/* An author `display` rule beats the UA `[hidden]` rule (see #mesh-health-panel[hidden]). */
+#repair-panel[hidden] {
+  display: none;
+}
+#repair-actions {
+  display: flex;
+  gap: 2px;
+}
+#repair-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-s-2);
+  padding: var(--ui-s-2) 8px 8px;
+  overflow-y: auto;
+  min-height: 0;
+}
+.repair-verdict {
+  padding: var(--ui-s-2) var(--ui-s-3);
+  font-size: var(--ui-fs-md);
+  font-weight: 600;
+  border: 1px solid var(--vscode-sideBar-border, #3c3c3c);
+  border-left-width: 3px;
+  border-radius: var(--ui-r-sm);
+  background: var(--vscode-editorWidget-background, rgba(127, 127, 127, 0.08));
+}
+.repair-verdict-ok { border-left-color: var(--vscode-testing-iconPassed, #3fb950); }
+.repair-verdict-warn { border-left-color: var(--vscode-editorWarning-foreground, #cca700); }
+.repair-verdict-bad { border-left-color: var(--vscode-errorForeground, #f48771); }
+.repair-defects {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.repair-defect {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 3px 6px;
+  font: inherit;
+  font-size: var(--ui-fs-sm);
+  text-align: left;
+  color: var(--vscode-foreground, #ccc);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--ui-r-xs);
+  cursor: pointer;
+}
+.repair-defect:hover:not(:disabled) {
+  background: var(--vscode-toolbar-hoverBackground, rgba(255, 255, 255, 0.1));
+}
+.repair-defect[aria-pressed="true"] {
+  background: var(--vscode-list-activeSelectionBackground, rgba(255, 255, 255, 0.14));
+  border-color: var(--vscode-focusBorder, #007fd4);
+}
+.repair-defect:disabled { cursor: default; }
+.repair-defect:focus-visible,
+#repair-run:focus-visible,
+.repair-options summary:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder, #007fd4);
+  outline-offset: 1px;
+}
+.repair-hint {
+  font-size: var(--ui-fs-sm);
+  opacity: 0.65;
+}
+.repair-main {
+  align-self: stretch;
+  height: 28px;
+}
+.repair-options summary {
+  cursor: pointer;
+  font-size: var(--ui-fs-sm);
+  opacity: 0.85;
+}
+.repair-option {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 0;
+  font-size: var(--ui-fs-sm);
+}
+.repair-option select {
+  font: inherit;
+  color: var(--vscode-dropdown-foreground, inherit);
+  background: var(--vscode-dropdown-background, transparent);
+  border: 1px solid var(--vscode-dropdown-border, var(--vscode-sideBar-border, #3c3c3c));
+  border-radius: var(--ui-r-xs);
+}
+.repair-result {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-s-1);
+}

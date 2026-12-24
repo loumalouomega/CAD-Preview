@@ -82,7 +82,7 @@ describe("ribbon: single source with the op catalog", () => {
       view: ["Navigate", "Display", "Show", "Layout", "Pick & mark"],
       model: ["Primitives", "Holes", "Features", "Refine", "Boolean", "Modify", "Transform", "Assembly", "Build (3D)", "Wireframe", "Curves", "Sketch", "Build (2D)", "Import"],
       inspect: ["Measure", "Analysis"],
-      mesh: ["FE mesh", "Repair & fit", "Surface"],
+      mesh: ["FE mesh", "Repair", "Repair & fit", "Surface"],
       export: ["Model", "Drawings", "Bundle", "Mesh"],
     };
     for (const tab of RIBBON_TABS) {

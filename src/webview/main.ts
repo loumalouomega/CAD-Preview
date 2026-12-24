@@ -71,6 +71,7 @@ import { MeshingPanel } from "./meshingPanel";
 import { MassPropertiesPanel, type MassPropertiesDisplay } from "./massPropertiesPanel";
 import { ClashPanel, type ClashPairDisplay, type InterfacePairDisplay } from "./clashPanel";
 import { MeshHealthPanel } from "./meshHealthPanel";
+import { RepairPanel } from "./repairPanel";
 import { BrepHealthPanel } from "./brepHealthPanel";
 import { SurfaceToolsPanel } from "./surfaceToolsPanel";
 import { RegionFitPanel } from "./regionFitPanel";
@@ -3271,10 +3272,40 @@ const meshHealthPanel = new MeshHealthPanel(document.getElementById("mesh-health
   },
 });
 
+// Repair Mesh panel: first sidebar section of a mesh source. Diagnoses on its
+// own when a mesh opens; the repair itself is a host round trip (save dialog,
+// meshio++ ladder, write) so the latch below drops answers that a newer
+// request or a newly opened model has superseded.
+let meshDiagnoseRequestId: string | null = null;
+let meshRepairRequestId: string | null = null;
+const repairPanel = new RepairPanel(document.getElementById("repair-panel")!, {
+  onDiagnose: () => requestMeshDiagnosis(),
+  onRepair: (options) => {
+    if (!meshHealthEligibleFormat) return;
+    const requestId = `${Date.now()}-${Math.random()}`;
+    meshRepairRequestId = requestId;
+    repairPanel.setBusy(true, "Repairing… choose where to save the repaired mesh.");
+    post({ type: "meshRepairRequest", requestId, options });
+  },
+  onHighlight: (markers) => viewer.setDefectMarkers(markers),
+});
+
+function requestMeshDiagnosis(): void {
+  if (!meshHealthEligibleFormat) return;
+  const requestId = `${Date.now()}-${Math.random()}`;
+  meshDiagnoseRequestId = requestId;
+  repairPanel.renderMessage("Checking the mesh…");
+  post({ type: "meshDiagnoseRequest", requestId });
+}
+
 function setMeshHealthEligibility(format: MeshParseFormat | null): void {
   meshHealthEligibleFormat = format;
   meshHealthPanel.setEligible(format !== null);
   regionFitPanel.setEligible(format !== null);
+  meshRepairRequestId = null;
+  meshDiagnoseRequestId = null;
+  repairPanel.setEligible(format !== null);
+  if (format !== null) requestMeshDiagnosis();
 }
 
 /**
@@ -9932,6 +9963,34 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
     case "meshHealResult":
       if (msg.requestId !== meshHealRequestId) break; // stale — a newer check/load superseded it
       meshHealthPanel.render(msg.report);
+      break;
+
+    case "meshDiagnoseResult":
+      if (msg.requestId !== meshDiagnoseRequestId) break; // stale
+      repairPanel.renderDiagnosis(msg.diagnosis);
+      break;
+
+    case "meshDiagnoseError":
+      if (msg.requestId !== meshDiagnoseRequestId) break;
+      repairPanel.renderMessage(`Could not check the mesh: ${msg.message}`, true);
+      break;
+
+    case "meshRepairResult":
+      if (msg.requestId !== meshRepairRequestId) break;
+      meshRepairRequestId = null;
+      repairPanel.renderRepairResult(msg.result);
+      break;
+
+    case "meshRepairError":
+      if (msg.requestId !== meshRepairRequestId) break;
+      meshRepairRequestId = null;
+      repairPanel.renderRepairFailure(msg.message);
+      break;
+
+    case "meshRepairCancelled":
+      if (msg.requestId !== meshRepairRequestId) break;
+      meshRepairRequestId = null;
+      repairPanel.renderRepairCancelled();
       break;
 
     case "meshHealError":

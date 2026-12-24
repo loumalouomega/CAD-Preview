@@ -344,6 +344,7 @@ import type {
   MeshGenerationInput,
   MeshResult,
 } from "./gmshService";
+import type { diagnoseMeshSurface, repairMeshSurface, MeshDiagnosis, MeshRepairOptions, MeshRepairResult } from "./meshRepairService";
 import { coordSystemAxes, transformPointToSystem } from "./planeFrame";
 import { PART_ROLES, type CoordSystemType } from "./protocol";
 import {
@@ -497,6 +498,8 @@ export interface Pipeline {
   renderMeshSoftware: typeof renderMeshSoftware;
   promoteMeshToBrep: typeof promoteMeshToBrep;
   repairMesh: typeof repairMesh;
+  diagnoseMeshSurface: typeof diagnoseMeshSurface;
+  repairMeshSurface: typeof repairMeshSurface;
   exportSvgSilhouette: typeof exportSvgSilhouette;
   exportDrawingSheet: typeof exportDrawingSheet;
   buildPrimitivesFile: typeof buildPrimitivesFile;
@@ -5367,6 +5370,47 @@ export async function promoteMeshToBrepTool(
 // repair_mesh
 
 /**
+ * The surface a repair tool reads: the raw file for a host-parseable mesh
+ * format, the extracted boundary surface for a meshio++-only format or 3MF.
+ * Shared by `repair_mesh`, `repair_mesh_surface` and `diagnose_mesh`.
+ */
+async function readRepairSource(
+  ctx: ToolContext,
+  modelPath: string,
+  route: ReturnType<typeof requireRoute>,
+  toolName: string,
+  warnings: string[]
+): Promise<{ bytes: Uint8Array; sourceFormat: MeshParseFormat; external: GltfExternalBuffers | undefined }> {
+  if (route.strategy === "occt") {
+    throw new Error(`${route.format} is already a B-rep source — nothing to repair.`);
+  }
+  if (!COMPARABLE_MESH_FORMATS.has(route.format) && !isMeshioBoundaryRoute(route)) {
+    throw new Error(`${route.format} has no host-readable triangles (only host-parseable mesh formats, meshio++ sources and 3MF are supported) — cannot ${toolName} headless.`);
+  }
+  const { ops } = await readEditsResolved(modelPath);
+  if (isMeshioBoundaryRoute(route)) {
+    let stl: Uint8Array;
+    try {
+      const src = await resolveSurfaceStl(ctx, modelPath, toolName, warnings);
+      if ("unsupported" in src) throw new Error(src.unsupported);
+      stl = src.stl;
+    } catch (err) {
+      throw new Error(`Could not read ${route.format}'s boundary surface: ${(err as Error).message}`);
+    }
+    warnings.push(`${route.format} source read host-side via meshio++: ${toolName} works on its extracted boundary surface (surface-derived; pending mesh edits baked), not the source's volume cells.`);
+    return { bytes: stl, sourceFormat: "stl", external: undefined };
+  }
+  if (ops.length > 0) {
+    warnings.push(`${modelPath}: pending edits are NOT baked in — ${toolName} reads the raw file; save_model (STL/OBJ/PLY) bakes them into the source first.`);
+  }
+  const bytes = await readModelBytes(modelPath);
+  const sourceFormat = route.format as MeshParseFormat;
+  const external = sourceFormat === "gltf" ? await resolveGltfBuffers(ctx, modelPath, bytes) : undefined;
+  return { bytes, sourceFormat, external };
+}
+
+
+/**
  * Repairs a dirty host-parseable mesh (STL/OBJ/PLY/glTF/Collada/AMF/USD/VRML/FBX; holes, self-intersections,
  * non-manifold edges — exactly what `check_mesh_health` diagnoses and
  * `promote_mesh_to_brep` then fails to close) into a new, watertight STL
@@ -5395,31 +5439,7 @@ export async function repairMeshTool(
   const outputPath = path.resolve(params.outputPath);
   assertNotSourcePath(modelPath, outputPath);
   const warnings: string[] = [];
-
-  const { ops } = await readEditsResolved(modelPath);
-  let bytes: Uint8Array;
-  let sourceFormat: MeshParseFormat;
-  let external: GltfExternalBuffers | undefined;
-  if (isMeshioBoundaryRoute(route)) {
-    let stl: Uint8Array;
-    try {
-      const src = await resolveSurfaceStl(ctx, modelPath, "repair_mesh", warnings);
-      if ("unsupported" in src) throw new Error(src.unsupported);
-      stl = src.stl;
-    } catch (err) {
-      throw new Error(`Could not read ${route.format}'s boundary surface: ${(err as Error).message}`);
-    }
-    warnings.push(`${route.format} source read host-side via meshio++: repaired from its extracted boundary surface (surface-derived; pending mesh edits baked), not the source's volume cells.`);
-    bytes = stl;
-    sourceFormat = "stl";
-  } else {
-    if (ops.length > 0) {
-      warnings.push(`${modelPath}: pending edits are NOT baked in — repair_mesh reads the raw file; save_model (STL/OBJ/PLY) bakes them into the source first.`);
-    }
-    bytes = await readModelBytes(modelPath);
-    sourceFormat = route.format as MeshParseFormat;
-    external = sourceFormat === "gltf" ? await resolveGltfBuffers(ctx, modelPath, bytes) : undefined;
-  }
+  const { bytes, sourceFormat, external } = await readRepairSource(ctx, modelPath, route, "repair_mesh", warnings);
   const meshOptions = await readMeshOptions(modelPath);
   const result = await ctx.pipeline.repairMesh(ctx.extensionPath, bytes, sourceFormat, external, meshOptions);
   await fs.writeFile(outputPath, result.stlBytes);
@@ -5431,6 +5451,51 @@ export async function repairMeshTool(
     elementCount: result.elementCount,
     warnings,
   };
+}
+
+// ---------------------------------------------------------------------------
+// diagnose_mesh / repair_mesh_surface (meshio++ 22 repair toolkit)
+
+/** Read-only: verdict and the defects of a mesh source's surface, with marker positions for the worst ones. */
+export async function diagnoseMeshTool(
+  ctx: ToolContext,
+  params: { path: string; checkIntersections?: boolean }
+): Promise<MeshDiagnosis & { warnings: string[] }> {
+  const route = requireRoute(params.path);
+  const warnings: string[] = [];
+  const { bytes, sourceFormat, external } = await readRepairSource(ctx, params.path, route, "diagnose_mesh", warnings);
+  const d = await ctx.pipeline.diagnoseMeshSurface(ctx.extensionPath, bytes, sourceFormat, external, { checkIntersections: params.checkIntersections });
+  return { ...d, warnings: [...warnings, ...d.warnings] };
+}
+
+/**
+ * Repairs a mesh source's surface with meshio++'s repair ladder (weld, split
+ * non-manifold edges, orient, stitch, fill holes, drop degenerate faces) and
+ * writes a NEW STL. Unlike `repair_mesh` (fTetWild re-tetrahedralization) it
+ * keeps the original triangles wherever they were fine.
+ */
+export async function repairMeshSurfaceTool(
+  ctx: ToolContext,
+  params: { path: string; outputPath: string; options?: MeshRepairOptions }
+): Promise<{
+  written: string;
+  bytes: number;
+  fullyRepaired: boolean;
+  rounds: number;
+  before: MeshDiagnosis;
+  after: MeshDiagnosis;
+  steps: MeshRepairResult["steps"];
+  warnings: string[];
+}> {
+  const route = requireRoute(params.path);
+  const outputPath = path.resolve(params.outputPath);
+  assertNotSourcePath(params.path, outputPath);
+  const warnings: string[] = [];
+  const { bytes, sourceFormat, external } = await readRepairSource(ctx, params.path, route, "repair_mesh_surface", warnings);
+  const r = await ctx.pipeline.repairMeshSurface(ctx.extensionPath, bytes, sourceFormat, external, params.options);
+  await fs.writeFile(outputPath, r.stlBytes);
+  if (!r.fullyRepaired) warnings.push("Defects remain after the repair ladder — see `after.defects`; try fallback \"local\" or the fTetWild-based repair_mesh.");
+  return { written: outputPath, bytes: r.stlBytes.byteLength, fullyRepaired: r.fullyRepaired, rounds: r.rounds, before: r.before, after: r.after, steps: r.steps, warnings: [...warnings, ...r.warnings] };
 }
 
 // ---------------------------------------------------------------------------

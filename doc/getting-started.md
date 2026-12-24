@@ -239,7 +239,7 @@ The bar shows the everyday commands of each section. **Click a section's name (t
 | **View** | Fit, Zoom to selection; Shaded, Wire, X-Ray; Grid, Edges; 1×1, 1×2, 2×2; Markup, Screenshot | Reset, Tree, saved views, the other display modes, edge and snapping options, 2×1, drawing tools and colour, recording |
 | **Model** | Box, Cylinder, Sphere; Line, Rectangle, Circle; Extrude, Revolve, Hole; Fillet, Chamfer, Shell; Unite, Subtract, Intersect; Move, Rotate, Linear Pattern | Every other Edits-panel operation, under the headings the panel uses, plus **NACA Section**, **Wing**, Import SVG and Import DXF |
 | **Inspect** | Measure, Distance, Angle; Mass Properties, Clash, B-rep Health | Radius, edge length, clear and pinned measurements; Draft, Curvature, Sheet metal, Symmetry, Printability, Passages, Primitives |
-| **Mesh** | FE Mesh, Mesh settings; Mesh Health; Surface Tools | Region fit |
+| **Mesh** | Repair Mesh; FE Mesh, Mesh settings; Mesh Health; Surface Tools | Region fit |
 | **Export** | Save, Save As, Export; Drawing sheet; FE mesh export | SVG and DXF outline, Drawing; Save and Load preprocess |
 
 - **Pins.** The pin beside a command in a list puts it on the bar, or takes it off again. Pins are kept on this machine and apply to every document. Commands you had starred before are now pinned.

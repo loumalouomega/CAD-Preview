@@ -212,6 +212,7 @@ export class Viewer {
   /** Hanging-node constraint links (slave→master segments) — see
    * `setConstraintLinksOverlay`. */
   private constraintLinksOverlay: THREE.Object3D | null = null;
+  private defectMarkers: THREE.Points | null = null;
   /** The "colour by scalar field" overlay (if any, meshio++ sources only) —
    * a scene sibling of `model`/`meshOverlay`. See `setColorFieldOverlay`. */
   private colorFieldOverlay: THREE.Object3D | null = null;
@@ -1118,6 +1119,38 @@ export class Viewer {
       this.constraintLinksOverlay = obj;
       this.scene.add(obj);
       this.applyClippingPlane();
+    }
+    this.requestRender();
+  }
+
+  /**
+   * Marks where a mesh has defects (the Repair panel's rows): `positions` are
+   * xyz triples in the SOURCE file's coordinates, drawn as screen-sized dots on
+   * top of the model and following its up-axis rotation like the Geometry
+   * overlay. Pass `null` to clear. Same dispose/replace discipline as the other
+   * overlays; markers ignore the clipping plane on purpose (a defect behind the
+   * cut should still show).
+   */
+  setDefectMarkers(positions: ArrayLike<number> | null, color = 0xff5555): void {
+    if (this.defectMarkers) {
+      this.scene.remove(this.defectMarkers);
+      this.defectMarkers.geometry.dispose();
+      (this.defectMarkers.material as THREE.Material).dispose();
+      this.defectMarkers = null;
+    }
+    if (positions && positions.length >= 3) {
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute("position", new THREE.Float32BufferAttribute(Array.from(positions), 3));
+      const material = new THREE.PointsMaterial({ color, size: 9, sizeAttenuation: false, depthTest: false, transparent: true });
+      const pts = new THREE.Points(geometry, material);
+      pts.renderOrder = 999;
+      if (this.model) {
+        pts.position.copy(this.model.position);
+        pts.rotation.copy(this.model.rotation);
+        pts.scale.copy(this.model.scale);
+      }
+      this.defectMarkers = pts;
+      this.scene.add(pts);
     }
     this.requestRender();
   }

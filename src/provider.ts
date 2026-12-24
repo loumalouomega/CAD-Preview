@@ -44,6 +44,7 @@ import {
   type SelectorSynthesizeResultEntry,
 } from "./protocol";
 import type { CadFormat, FileRoute, MeshParseFormat } from "./fileRouter";
+import { sanitizeMeshRepairOptions, type MeshRepairOptions } from "./meshRepairOptions";
 import { COMPARABLE_MESH_FORMATS, DISPLAY_ONLY_MESH_FORMATS, ambiguityCaveatFor, displayOnlyMeshMessage, matchExtension } from "./fileRouter";
 import { bundledProcessLimitsPath, parseProcessLimits, resolvePlate, resolveProcess, type ProcessLimitsLibrary } from "./processLimits";
 import { onScadDependencies, resolveEffectiveSource } from "./scadService";
@@ -3320,6 +3321,16 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
         return;
       }
 
+      if (msg.type === "meshDiagnoseRequest") {
+        if (route) void this.handleMeshDiagnose(document.uri, route, msg.requestId, post);
+        return;
+      }
+
+      if (msg.type === "meshRepairRequest") {
+        if (route) void this.handleMeshRepair(document.uri, route, msg.requestId, msg.options, post);
+        return;
+      }
+
       if (msg.type === "rebuildBrepButtonClicked") {
         if (route) void this.handleRebuildBrep(document.uri, route, post, replayTail(effectiveEdits(), currentBakedThrough));
         return;
@@ -6100,6 +6111,75 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
       });
     } catch (err) {
       fail((err as Error).message);
+    }
+  }
+
+  /** Repair panel: reads the source's bytes exactly as Mesh Health / Repair (robust) do, or reports why it cannot. */
+  private async readRepairSourceBytes(
+    uri: vscode.Uri,
+    route: FileRoute
+  ): Promise<{ bytes: Uint8Array; format: MeshParseFormat; external: GltfExternalBuffers | undefined }> {
+    if (!COMPARABLE_MESH_FORMATS.has(route.format)) {
+      throw new Error(
+        route.strategy === "three"
+          ? displayOnlyMeshMessage(route.format, "Repair")
+          : "Repair needs a host-parseable mesh source (STL/OBJ/PLY/glTF/Collada/AMF/USD/VRML/FBX)."
+      );
+    }
+    const format = route.format as MeshParseFormat;
+    const bytes = await vscode.workspace.fs.readFile(uri);
+    return { bytes, format, external: await resolveGltfBuffersFor(uri, format, bytes, this.decodeGltf) };
+  }
+
+  /** Repair panel: read-only meshio++ `diagnose` of the open mesh. */
+  private async handleMeshDiagnose(uri: vscode.Uri, route: FileRoute, requestId: string, post: (msg: HostToWebview) => void): Promise<void> {
+    try {
+      const src = await this.readRepairSourceBytes(uri, route);
+      const diagnosis = await this.docPipeline(uri).diagnoseMeshSurface(this.context.extensionPath, src.bytes, src.format, src.external);
+      post({ type: "meshDiagnoseResult", requestId, diagnosis });
+    } catch (err) {
+      post({ type: "meshDiagnoseError", requestId, message: (err as Error).message });
+    }
+  }
+
+  /**
+   * Repair panel: meshio++ repair ladder, saved as a NEW STL. The save dialog
+   * comes first (a dismissed dialog runs nothing), the source is never
+   * overwritten, and the before/after diagnosis goes back to the panel so the
+   * result is stated, not assumed.
+   */
+  private async handleMeshRepair(
+    uri: vscode.Uri,
+    route: FileRoute,
+    requestId: string,
+    options: MeshRepairOptions | undefined,
+    post: (msg: HostToWebview) => void
+  ): Promise<void> {
+    try {
+      const src = await this.readRepairSourceBytes(uri, route);
+      const baseName = uri.path.slice(uri.path.lastIndexOf("/") + 1).replace(/\.[^.]+$/, "");
+      const saveUri = await vscode.window.showSaveDialog({
+        defaultUri: vscode.Uri.joinPath(uri, "..", `${baseName}-repaired.stl`),
+        filters: { STL: ["stl"] },
+      });
+      if (!saveUri) {
+        post({ type: "meshRepairCancelled", requestId });
+        return;
+      }
+      if (saveUri.fsPath === uri.fsPath) throw new Error("Choose a new file — repair never overwrites the mesh you have open.");
+      this.assertMeshingJobActive();
+      const { stlBytes, ...report } = await this.docPipeline(uri).repairMeshSurface(
+        this.context.extensionPath,
+        src.bytes,
+        src.format,
+        src.external,
+        sanitizeMeshRepairOptions(options)
+      );
+      this.assertMeshingJobActive();
+      await vscode.workspace.fs.writeFile(saveUri, stlBytes);
+      post({ type: "meshRepairResult", requestId, result: { ...report, savedTo: saveUri.fsPath } });
+    } catch (err) {
+      post({ type: "meshRepairError", requestId, message: (err as Error).message });
     }
   }
 
