@@ -65,6 +65,7 @@ export type PrimitiveDraft = (
   | { kind: "addTorus"; center: Vec3; axis: Vec3; majorRadius: number; minorRadius: number }
   | { kind: "addPrism"; center: Vec3; axis: Vec3; radius: number; sides: number; height: number }
   | { kind: "addWedge"; center: Vec3; axis: Vec3; up: Vec3; dx: number; dy: number; dz: number; ltx: number }
+  | { kind: "addPipeTee"; start: Vec3; end: Vec3; branchEnd: Vec3; radius: number; thickness: number; branchRadius: number; branchThickness: number; junction: "sharp" | "chamfer" | "fillet"; junctionSize: number }
 ) & { exprs?: ExprMap };
 
 /** A hole draft minus its `targets` (the wiring injects the selected volumes) —
@@ -1951,6 +1952,23 @@ export class EditsPanel {
         this.applyButtonDraft("Add", ADD_TITLE, (): PrimitiveDraft => ({
             kind: "addCone", center: this.readVec("center"), axis: this.readVec("axis"),
             radius1: this.readNum("radius1"), radius2: this.readNum("radius2"), height: this.readNum("height"),
+          }), (d) => this.cb.onApplyPrimitive(d));
+        break;
+      case "addPipeTee":
+        f.appendChild(this.vecField("start", "Run start", [0, 0, 0]));
+        f.appendChild(this.vecField("end", "Run end", [60, 0, 0]));
+        f.appendChild(this.vecField("branchEnd", "Branch end", [30, 0, 25]));
+        f.appendChild(this.numField("radius", "Outer r", 10));
+        f.appendChild(this.numField("thickness", "Wall", 2));
+        f.appendChild(this.numField("branchRadius", "Branch r", 7));
+        f.appendChild(this.numField("branchThickness", "Branch wall", 1.5));
+        f.appendChild(this.enumField("junction", "Junction", [["sharp", "Sharp"], ["chamfer", "Chamfer"], ["fillet", "Fillet"]], "sharp"));
+        f.appendChild(this.numField("junctionSize", "Blend size", 2));
+        this.applyButtonDraft("Add", ADD_TITLE, (): PrimitiveDraft => ({
+            kind: "addPipeTee", start: this.readVec("start"), end: this.readVec("end"), branchEnd: this.readVec("branchEnd"),
+            radius: this.readNum("radius"), thickness: this.readNum("thickness"),
+            branchRadius: this.readNum("branchRadius"), branchThickness: this.readNum("branchThickness"),
+            junction: this.readEnum("junction", "sharp") as "sharp" | "chamfer" | "fillet", junctionSize: this.readNum("junctionSize"),
           }), (d) => this.cb.onApplyPrimitive(d));
         break;
       case "addTorus":

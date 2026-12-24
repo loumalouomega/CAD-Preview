@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 
 ### Added
 
+- **Pipe tee.** `addPipeTee` builds a hollow tee from three end points with a sharp, chamfered or filleted junction, in the Edits panel and `apply_edit_ops`. B-rep only.
 - Parts carry optional origins (source, author, licence). A step.parts download records its source beside the file, a STEP header supplies its stated author, and `generate_bom`, the Copy BOM table and the handoff manifest report them, with "unknown" where nothing is stated.
 
 ## [4.10.0] - 2026-12-23
