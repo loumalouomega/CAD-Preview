@@ -5658,6 +5658,9 @@ function buildOpForPanelCore(id: PanelOpId, rawDraft: Record<string, unknown>): 
         op: id, start: d.start, end: d.end, branchEnd: d.branchEnd, radius: d.radius, thickness: d.thickness,
         branchRadius: d.branchRadius, branchThickness: d.branchThickness, junction: d.junction,
         ...(d.junction === "sharp" ? {} : { junctionSize: d.junctionSize }),
+        ...(d.endThickness > 0 ? { endThickness: d.endThickness } : {}),
+        ...(d.branchEndThickness > 0 ? { branchEndThickness: d.branchEndThickness } : {}),
+        ...(d.endThickness > 0 || d.branchEndThickness > 0 ? { endLength: d.endLength } : {}),
       } as const;
       if (!(d.thickness > 0 && d.thickness < d.radius && d.branchThickness > 0 && d.branchThickness < d.branchRadius)) return { error: "Each wall must be positive and below its radius." };
       if (d.junction !== "sharp" && !(d.junctionSize > 0)) return { error: "Blend size must be positive." };

@@ -26,3 +26,17 @@ describe("pipe tee layout", () => {
     expect(validateEditOp({ ...tee, junction: "fillet" })).toBeNull();
   });
 });
+
+describe("thinner pipe tee ends", () => {
+  it("accepts a taper that stays clear of the junction", () => {
+    expect(typeof planPipeTee({ ...tee, endThickness: 1, branchEndThickness: 1, endLength: 5 })).toBe("object");
+  });
+  it("refuses an end thicker than its wall by name", () => {
+    expect(planPipeTee({ ...tee, endThickness: tee.thickness, endLength: 5 })).toMatch(/^endThickness must be below/);
+    expect(planPipeTee({ ...tee, branchEndThickness: 99, endLength: 5 })).toMatch(/^branchEndThickness must be below/);
+  });
+  it("needs a length that stops before the junction", () => {
+    expect(planPipeTee({ ...tee, endThickness: 1 })).toMatch(/needs endLength/);
+    expect(planPipeTee({ ...tee, endThickness: 1, endLength: 99 })).toMatch(/endLength must be below/);
+  });
+});

@@ -238,6 +238,8 @@ export interface AddPipeTeeOp {
   op: "addPipeTee"; start: Vec3; end: Vec3; branchEnd: Vec3;
   radius: number; thickness: number; branchRadius: number; branchThickness: number;
   junction: "sharp" | "chamfer" | "fillet"; junctionSize?: number;
+  /** Thinner walls for butt welding: the outer wall tapers over `endLength` to this thickness. */
+  endThickness?: number; branchEndThickness?: number; endLength?: number;
 }
 export interface AddTorusOp { op: "addTorus"; center: Vec3; axis: Vec3; majorRadius: number; minorRadius: number; }
 /** Add a regular `sides`-gon prism of circumradius `radius`/`height` with base at `center` along `axis`. When `circumscribed` is true, `radius` is the apothem (distance to each flat side). */
@@ -1547,10 +1549,15 @@ function validateEditOpCore(raw: unknown): EditOp | null {
       if (!isPositive(o.radius) || !isPositive(o.thickness) || !isPositive(o.branchRadius) || !isPositive(o.branchThickness)) return null;
       if (!(o.thickness < o.radius) || !(o.branchThickness < o.branchRadius)) return null;
       if (junction !== "sharp" && !isPositive(o.junctionSize)) return null;
+      const ends = [o.endThickness, o.branchEndThickness, o.endLength];
+      if (ends.some((n) => n !== undefined && !isPositive(n))) return null;
       return {
         op: "addPipeTee", start, end, branchEnd, radius: o.radius, thickness: o.thickness,
         branchRadius: o.branchRadius, branchThickness: o.branchThickness, junction,
         ...(junction !== "sharp" ? { junctionSize: o.junctionSize as number } : {}),
+        ...(o.endThickness !== undefined ? { endThickness: o.endThickness as number } : {}),
+        ...(o.branchEndThickness !== undefined ? { branchEndThickness: o.branchEndThickness as number } : {}),
+        ...(o.endLength !== undefined ? { endLength: o.endLength as number } : {}),
       };
     }
     case "addTorus": {
