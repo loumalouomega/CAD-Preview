@@ -1,4 +1,6 @@
 import * as vscode from "vscode";
+import { effectiveOrigins, originRecordPath, serializeOriginRecord } from "./partOrigins";
+import { modelOrigins } from "./partOriginsFile";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { routeFile } from "./fileRouter";
@@ -3464,7 +3466,9 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
             replayTail(effectiveEdits(), currentBakedThrough),
             parts
           );
-          post({ type: "bomResult", requestId: msg.requestId, rows: result.rows, warnings: [...scadWarnings, ...result.warnings] });
+          const ofModel = await modelOrigins(document.uri.fsPath);
+          const rows = result.rows.map((row) => ({ ...row, origins: effectiveOrigins(parts.find((p) => p.name === row.name)?.origins, ofModel) }));
+          post({ type: "bomResult", requestId: msg.requestId, rows, warnings: [...scadWarnings, ...result.warnings] });
         } catch (err) {
           post({ type: "bomError", requestId: msg.requestId, message: (err as Error).message });
         }
@@ -4071,6 +4075,10 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
             return;
           }
           await vscode.workspace.fs.writeFile(saveUri, downloaded.value.bytes);
+          await vscode.workspace.fs.writeFile(
+            vscode.Uri.file(originRecordPath(saveUri.fsPath)),
+            Buffer.from(serializeOriginRecord([{ source: downloaded.value.pageUrl }]))
+          );
           post({ type: "standardPartsInsertResult", requestId: msg.requestId, path: saveUri.fsPath });
           await this.openPathInEditor(saveUri.fsPath);
         } catch (err) {

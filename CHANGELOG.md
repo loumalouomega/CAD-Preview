@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 
 ## [Unreleased]
 
+### Added
+
+- Parts carry optional origins (source, author, licence). A step.parts download records its source beside the file, a STEP header supplies its stated author, and `generate_bom`, the Copy BOM table and the handoff manifest report them, with "unknown" where nothing is stated.
+
 ## [4.10.0] - 2026-12-23
 
 ### Added

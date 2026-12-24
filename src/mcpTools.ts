@@ -398,6 +398,8 @@ import {
 } from "./saveRecovery";
 import { buildPreprocessZip, readPreprocessZip } from "./preprocessArchive";
 import { bomTsv, type BomRow } from "./bomExport";
+import { effectiveOrigins, originRecordPath, serializeOriginRecord, validatePartOrigins } from "./partOrigins";
+import { modelOrigins } from "./partOriginsFile";
 import { densityForMaterial, totalMass, validateDensity } from "./materialDensity";
 import { runInLanes, type KernelLanes } from "./laneRunner";
 import { batchTsv, outputNameFor, runBatch, type BatchRow, type BatchSummary, type CollisionPolicy } from "./batchExport";
@@ -1631,12 +1633,14 @@ export async function generateBomTool(
   const records: FramePlanRecord[] = (result.framePlans ?? []).map((r) => ({ ...r, opIndex: r.opIndex + bakedThrough }));
   const cut = records.length > 0 ? frameCutList(records) : null;
   const sections = frameSectionTableFromOps(fullOps);
-  const partTsv = bomTsv(result.rows);
+  const ofModel = await modelOrigins(modelPath);
+  const rows = result.rows.map((row) => ({ ...row, origins: effectiveOrigins(parts.find((p) => p.name === row.name)?.origins, ofModel) }));
+  const partTsv = bomTsv(rows);
   const bom = [partTsv, ...(cut && cut.rows.length > 0 ? [cut.tsv] : [])].filter((s) => s !== "").join("\n\n");
   return {
     format: route.format,
     supported: true,
-    rows: result.rows,
+    rows,
     bom,
     totalMassGrams: mass.total,
     partsMissingDensity: mass.missing,
@@ -7384,6 +7388,8 @@ export async function setPart(params: {
   density?: number | null;
   /** Bundled material name (e.g. "steel") resolved to a density NUMBER + `material` intent snapshot on write; `null` clears `material`. */
   material?: string | null;
+  /** Who made the part and under what licence; replaces the stored list, `null` clears it. */
+  origins?: import("./protocol").PartOrigin[] | null;
   /** Simulation boundary/domain role from `PART_ROLES`; `null` clears. */
   role?: import("./protocol").PartRole | null;
   /** Name (or id) of a local coordinate system from `<model>.planes.json`; `null` clears. */
@@ -7502,6 +7508,7 @@ export async function setPart(params: {
   const part: Part = {
     id: existing?.id ?? randomUUID(),
     name: effectiveName,
+    origins: params.origins === null ? undefined : params.origins !== undefined ? validatePartOrigins(params.origins) : existing?.origins,
     color: params.color ?? existing?.color ?? PART_COLORS[parts.length % PART_COLORS.length],
     volumes: params.volumes ?? existing?.volumes ?? [],
     surfaces: params.surfaces ?? existing?.surfaces ?? [],
@@ -9818,6 +9825,7 @@ export async function buildExportHandoffManifest(
     notes.push("Parts are not carried into physical groups for a mesh-format source (no entity correlation); coverage below reflects that.");
   }
   const planes = await readPlanes(modelPath);
+  const ofModel = await modelOrigins(modelPath);
   return buildHandoffManifest({
     ...(deterministic ? { deterministic: true } : { createdAt: new Date().toISOString() }),
     source: { path: path.resolve(modelPath), format: route.format, bytes: new Uint8Array(await fs.readFile(modelPath)) },
@@ -9829,7 +9837,10 @@ export async function buildExportHandoffManifest(
     meshOptions: options,
     kernels: kernelVersions(),
     outputs: outputs.map((o) => ({ path: path.resolve(o.path), format: formatId, bytes: o.bytes })),
-    parts,
+    parts: parts.map((p) => {
+      const origins = effectiveOrigins(p.origins, ofModel);
+      return origins.length ? { ...p, origins } : p;
+    }),
     planes,
     facts,
     notes,
@@ -11241,6 +11252,7 @@ export async function downloadStandardPartTool(
   }
   const outputPath = path.resolve(params.outputPath);
   await fs.writeFile(outputPath, result.value.bytes);
+  await fs.writeFile(originRecordPath(outputPath), serializeOriginRecord([{ source: result.value.pageUrl }]));
   const warnings =
     result.value.sha256 === null
       ? ["This part has no recorded sha256 checksum — the download could not be integrity-verified."]

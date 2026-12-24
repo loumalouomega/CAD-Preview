@@ -2760,6 +2760,7 @@ server.registerTool(
       points: z.array(z.string()).optional().describe("point-N ids"),
       meshSize: z.number().nullable().optional().describe("Target element size for local refinement; null clears"),
       density: z.number().nullable().optional().describe("Material density in g/cm3 (> 0); drives generate_bom mass and get_mass_properties mass for a solid-N in the Part; null clears"),
+      origins: z.array(z.object({ source: z.string().optional(), author: z.string().optional(), licence: z.string().optional() })).nullable().optional().describe("Who made the part and under what licence, as its sources state it; replaces the stored list, null clears. generate_bom and the handoff manifest report it, with unknown where nothing is stated"),
       material: z.string().nullable().optional().describe("Bundled material name (steel, stainless steel, aluminium, copper, brass, titanium, abs, pla, petg, nylon, water) resolved to a density NUMBER + material intent snapshot on write; null clears material"),
       role: z
         .enum(["inlet", "outlet", "wall", "symmetry", "fixed", "loaded", "interface", "contact-primary", "contact-secondary", "far-field", "free"])
@@ -2819,6 +2820,7 @@ server.registerTool(
       meshSize?: number | null;
       density?: number | null;
       material?: string | null;
+      origins?: import("./protocol").PartOrigin[] | null;
       role?: import("./protocol").PartRole | null;
       axes?: string | null;
       thicknessMm?: number | null;

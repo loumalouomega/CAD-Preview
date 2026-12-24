@@ -1,3 +1,4 @@
+import { validatePartOrigins } from "./partOrigins";
 import { PART_ROLES, type Part, type PartMaterial, type PartRole } from "./protocol";
 import { validateSelectorQuery } from "./selectorQuery";
 import { validateDensity } from "./materialDensity";
@@ -68,6 +69,7 @@ export function parsePartsFile(text: string): { parts: Part[]; poses: NamedPose[
     const selector = validateSelectorQuery((p as { selector?: unknown }).selector);
     const selectorOpKind = typeof p.selectorOpKind === "string" && p.selectorOpKind.length > 0 ? p.selectorOpKind : undefined;
     const material = validatePartMaterial((p as { material?: unknown }).material);
+    const origins = validatePartOrigins((p as { origins?: unknown }).origins);
     const role = validatePartRole((p as { role?: unknown }).role);
     const axes = typeof p.axes === "string" && p.axes.trim().length > 0 ? p.axes.trim() : undefined;
     const thicknessRaw = (p as { thicknessMm?: unknown }).thicknessMm;
@@ -94,6 +96,7 @@ export function parsePartsFile(text: string): { parts: Part[]; poses: NamedPose[
       meshSwept: validateMeshSwept((p as { meshSwept?: unknown }).meshSwept),
       ...(selector && selectorOpKind ? { selector, selectorOpKind } : {}),
       ...(material ? { material } : {}),
+      ...(origins ? { origins } : {}),
       ...(role ? { role } : {}),
       ...(axes ? { axes } : {}),
       ...(thicknessMm !== undefined ? { thicknessMm } : {}),

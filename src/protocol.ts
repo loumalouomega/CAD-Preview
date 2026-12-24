@@ -99,6 +99,8 @@ export interface Part {
    * next written by a tool that mints it; name remains the fallback key.
    */
   id?: string;
+  /** Who made it and under what licence (`partOrigins.ts`); absent means unknown. */
+  origins?: PartOrigin[];
   name: string;
   color: string;       // CSS hex, e.g. "#ff8800"
   volumes: string[];   // solid ids
@@ -184,6 +186,13 @@ export const PART_ROLES = [
 ] as const;
 
 export type PartRole = (typeof PART_ROLES)[number];
+
+/** Where a part came from, as one sidecar, download record or file header states it. */
+export interface PartOrigin {
+  source?: string;
+  author?: string;
+  licence?: string;
+}
 
 export interface PartMaterial {
   name: string;
