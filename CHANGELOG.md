@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 
 ### Added
 
+- A host can pick the colour-by-field quantity (`setColorField`), answered with the fields that can be picked.
 - A pipe tee added as the last edit to a model with no Parts gets Parts for its wall, three ends and bore.
 - `addPipeTee` takes `endThickness`, `branchEndThickness` and `endLength`: the outer wall tapers to a thinner end for butt welding.
 - The Mesh Health, region fit, Promote to B-rep, Repair, Fit to CAD, draft and printability panels work on 3MF files, reading the same meshio++ boundary surface as the headless tools.
