@@ -1214,7 +1214,10 @@ export type HostToWebview =
   | { type: "camerasLinked"; enabled: boolean }
   | { type: "requestCommandCatalogue"; requestId?: string }
   | { type: "runCommand"; id: string; requestId?: string }
-  | { type: "setCamera"; camera: EmbedderCameraState };
+  | { type: "setCamera"; camera: EmbedderCameraState }
+  /** Embedder: colour a meshio++ source by a scalar field, as the picker does.
+   * An empty `field` returns to no colouring. Answered by `colorFieldSelection`. */
+  | { type: "setColorField"; requestId?: string; field: string; kind?: "point" | "cell" };
 
 export interface EmbedderCameraState {
   position: [number, number, number];
@@ -1514,6 +1517,9 @@ export type WebviewToHost =
   | { type: "setCamerasLinked"; enabled: boolean }
   | { type: "commandCatalogue"; requestId?: string; commands: CommandCatalogueEntry[] }
   | { type: "runCommandResult"; requestId?: string; id: string; ok: boolean; reason?: string }
+  /** Reply to `setColorField`: `ok` means the field was picked (its values load
+   * after). `available` lists the fields that can be picked. */
+  | { type: "colorFieldSelection"; requestId?: string; ok: boolean; field?: string; kind?: "point" | "cell"; available: Array<{ field: string; kind: "point" | "cell" }>; reason?: string }
   | {
       type: "selectionChanged";
       counts: Record<EntityType, number>;
