@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 
 ### Added
 
+- A pipe tee added as the last edit to a model with no Parts gets Parts for its wall, three ends and bore.
 - The Mesh Health, region fit, Promote to B-rep, Repair, Fit to CAD, draft and printability panels work on 3MF files, reading the same meshio++ boundary surface as the headless tools.
 - **Pipe tee.** `addPipeTee` builds a hollow tee from three end points with a sharp, chamfered or filleted junction, in the Edits panel and `apply_edit_ops`. B-rep only.
 - Parts carry optional origins (source, author, licence). A step.parts download records its source beside the file, a STEP header supplies its stated author, and `generate_bom`, the Copy BOM table and the handoff manifest report them, with "unknown" where nothing is stated.

@@ -617,14 +617,11 @@ These are outcome groupings, not release numbers. Independent small items can sh
 
 *Area: Geometry. Effort: S–M.*
 
-- **Outcome:** a tee arrives ready for boundary conditions.
-- **Evidence today:** `addPipeTee` builds the hollow tee with a sharp, chamfered or filleted junction, but its wall, three ends and bore have to be grouped into Parts by hand.
-- **First increment:** create Parts for the wall, the three ends and the inner surface when the tee is added. Thinner ends come second.
-- **First test:** the inner surface Part is one connected region.
-- **Failure case:** a model that already has a Part of the same name keeps it.
-- **Parity:** `apply_edit_ops` and the dialog create the same Parts.
-- **Out of scope for the first increment:** the split into blocks. It follows once 2.24 can check it.
-- **Done when:** the tee's Parts survive save, reload and variable changes.
+- **Outcome:** a tee with unequal wall ends for butt welding.
+- **Evidence today:** a tee added as the last op to a model with no Parts now gets `Tee wall`, `Tee end 1`, `Tee end 2`, `Tee branch end` and `Tee bore` (`src/pipeTeeParts.ts`).
+- **First increment:** thinner ends.
+- **First test:** a thinned end keeps its Part.
+- **Failure case:** an end thickness larger than the wall is refused by name.
 
 #### 2.27 Pipe network from a table {#pipe-network}
 

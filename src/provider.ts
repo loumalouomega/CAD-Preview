@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import { pipeTeeParts, pipeTeePartsNote, type TeePartSpec } from "./pipeTeeParts";
 import { effectiveOrigins, originRecordPath, serializeOriginRecord } from "./partOrigins";
 import { modelOrigins } from "./partOriginsFile";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -1827,6 +1828,23 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
       }
     };
 
+    /** A pipe tee that is the last op gets its wall, ends and bore as Parts, into an empty sidecar only. */
+    const autoCreatePipeTeeParts = async (specs: readonly TeePartSpec[] | undefined): Promise<void> => {
+      if (!specs || specs.length === 0) return;
+      try {
+        await partsHydration;
+        if (currentParts.length > 0 || (await readParts(document.uri)).length > 0) return;
+        const parts: Part[] = specs.map((s, i) => ({ id: randomUUID(), name: s.name, color: PALETTE[i % PALETTE.length], volumes: [], surfaces: s.surfaces, lines: [], points: [] }));
+        currentParts = parts;
+        await writeParts(document.uri, parts);
+        revisions.noteSynced("parts", await diskFingerprint("parts"));
+        post({ type: "parts", parts });
+        post({ type: "status", text: pipeTeePartsNote(parts.length) });
+      } catch (err) {
+        post({ type: "status", text: `Could not create pipe tee Parts: ${(err as Error).message}` });
+      }
+    };
+
     /**
      * Roadmap "Read PMI, layers, materials and colours from STEP" (layers/
      * materials increment) — the interactive twin of `mcpTools.ts`'s
@@ -1906,6 +1924,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
               await autoCreateCsgColorParts(outcome?.csgColors);
               await autoCreateStepLayerParts(outcome?.stepLayerFacts);
               await autoCreateMidSurfaceParts(outcome?.midSurfaceFact);
+              await autoCreatePipeTeeParts(outcome?.teeParts);
             }
           );
         } else {
@@ -1913,6 +1932,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
             await autoCreateCsgColorParts(outcome?.csgColors);
             await autoCreateStepLayerParts(outcome?.stepLayerFacts);
             await autoCreateMidSurfaceParts(outcome?.midSurfaceFact);
+            await autoCreatePipeTeeParts(outcome?.teeParts);
           });
         }
       }
@@ -4953,7 +4973,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
      */
     bakedThrough = 0,
     bakedKinds: EditOpKind[] = []
-  ): Promise<{ csgColors: CsgColorGroup[] | undefined; stepLayerFacts: XcafLayerFactsReport | null; midSurfaceFact: MidSurfaceOpFact | undefined } | undefined> {
+  ): Promise<{ csgColors: CsgColorGroup[] | undefined; stepLayerFacts: XcafLayerFactsReport | null; midSurfaceFact: MidSurfaceOpFact | undefined; teeParts?: TeePartSpec[] } | undefined> {
     try {
       post({ type: "status", text: `Loading ${format.toUpperCase()} kernel…` });
       progress?.report({ message: `Loading ${format.toUpperCase()} kernel…` });
@@ -5119,7 +5139,9 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
       }
       // `.csg`/`.scad` colour groups (undefined for every other source): the
       // caller decides whether to turn them into Parts.
-      return { csgColors: result.csgColors, stepLayerFacts, midSurfaceFact: latestMidFact };
+      const lastOp = ops[ops.length - 1];
+      const teeParts = lastOp?.op === "addPipeTee" ? pipeTeeParts(lastOp, result.groups.flatMap((g) => g.faces)) : undefined;
+      return { csgColors: result.csgColors, stepLayerFacts, midSurfaceFact: latestMidFact, teeParts };
     } catch (err) {
       if (generation !== genHolder.current) return; // superseded or cancelled — see doc comment above
       if (err instanceof JobCancelledError) return; // this document's kernel work was cancelled (Cancel, or the tab closed)
