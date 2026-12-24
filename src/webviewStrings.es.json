@@ -2580,5 +2580,18 @@
   "⬔ Defeature {0} faces": "⬔ Suprimir características de {0} caras",
   "⬔ Draft {0} {1}°": "⬔ Ángulo de salida {0} {1}°",
   "⬔ Unify same-domain faces": "⬔ Unificar caras del mismo dominio",
-  "⬢ Volume from {0} surfaces": "⬢ Volumen a partir de {0} superficies"
+  "⬢ Volume from {0} surfaces": "⬢ Volumen a partir de {0} superficies",
+  "+ Pipe tee r={0}/{1} {2}": "+ Te de tubería r={0}/{1} {2}",
+  "Blend size": "Tamaño del empalme",
+  "Blend size must be positive.": "El tamaño del empalme debe ser positivo.",
+  "Branch end": "Extremo del ramal",
+  "Branch r": "Radio del ramal",
+  "Branch wall": "Pared del ramal",
+  "Each wall must be positive and below its radius.": "Cada pared debe ser positiva y menor que su radio.",
+  "Junction": "Unión",
+  "Outer r": "Radio exterior",
+  "Pipe tee": "Te de tubería",
+  "Run end": "Final del tubo",
+  "Run start": "Inicio del tubo",
+  "Sharp": "Viva"
 }

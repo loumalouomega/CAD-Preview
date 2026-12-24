@@ -11,6 +11,7 @@ import type { SurfaceType, SurfaceParams } from "./entityFacts";
 import { enumerateEdges, buildEdgeFaceAdjacency, EDGE_DEFLECTION } from "./edgeEnumeration";
 import { volumePropertiesAdaptive, surfacePropertiesAdaptive } from "./brepGProp";
 import { planeBasis as planeFrameBasis } from "./planeFrame";
+import { distanceToLine, planPipeTee } from "./pipeTee";
 import { planFrameMembers, frameSectionPolygons, frameProfileBasis, type FrameEdgeInput, type FrameProfile, type FramePlan, type FramePlanRecord } from "./frameMembers";
 import { pairMidFaces, type MidFaceFact } from "./midSurface";
 import { tessellationParamsFor } from "./tessellationQuality";
@@ -752,6 +753,8 @@ export function applyOneOp(oc: any, shape: any, op: EditOp, cleanup: Array<{ del
     case "addPrism":
     case "addWedge":
       return addPrimitive(oc, shape, op, cleanup, fail);
+    case "addPipeTee":
+      return addPipeTee(oc, shape, op as Extract<EditOp, { op: "addPipeTee" }>, cleanup, fail);
     case "addHole":
     case "addCounterboreHole":
     case "addCountersinkHole":
@@ -3741,6 +3744,87 @@ function addPrimitive(oc: any, shape: any, op: EditOp, cleanup: Array<{ delete()
   builder.Add(comp, shape);
   builder.Add(comp, solid);
   return comp;
+}
+
+/**
+ * A hollow tee: fuse the two outer cylinders, blend the edges where they meet,
+ * then cut the two bores (run past both ends so they stay open). Refuses, naming
+ * the limit, rather than leave a junction sharp when a blend was asked for.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function addPipeTee(oc: any, shape: any, op: Extract<EditOp, { op: "addPipeTee" }>, cleanup: Array<{ delete(): void }>, fail?: OutcomeFail): any {
+  const keep = <T extends { delete(): void }>(h: T): T => { cleanup.push(h); return h; };
+  const plan = planPipeTee(op);
+  if (typeof plan === "string") {
+    fail?.(plan, "change the tee's lengths, radii or junction size");
+    return shape;
+  }
+  const { u, v, foot, runLength, branchLength } = plan;
+  const cylinder = (base: Vec3, axis: Vec3, radius: number, height: number): any => {
+    const ax2 = keep(new oc.gp_Ax2_3(keep(pnt(oc, base)), keep(dir(oc, axis))));
+    return keep(keep(new oc.BRepPrimAPI_MakeCylinder_3(ax2, radius, height)).Shape());
+  };
+  const fuse = (a: any, b: any): any => {
+    const op2 = keep(new oc.BRepAlgoAPI_Fuse_3(a, b));
+    if (!op2.IsDone()) throw new Error("fuse failed");
+    return keep(op2.Shape());
+  };
+  try {
+    let outer = fuse(cylinder(op.start, u, op.radius, runLength), cylinder(foot, v, op.branchRadius, branchLength));
+    if (op.junction !== "sharp") {
+      const tol = 1e-6 * (op.radius + runLength);
+      const onBoth = (p: Vec3): boolean =>
+        Math.abs(distanceToLine(p, op.start, u) - op.radius) < tol && Math.abs(distanceToLine(p, foot, v) - op.branchRadius) < tol;
+      const junction: any[] = [];
+      for (const edge of collectEdges(oc, outer, cleanup)) {
+        const vertices: Vec3[] = [];
+        const exp = keep(new oc.TopExp_Explorer_2(edge, oc.TopAbs_ShapeEnum.TopAbs_VERTEX, oc.TopAbs_ShapeEnum.TopAbs_SHAPE));
+        for (; exp.More(); exp.Next()) {
+          const q = keep(oc.BRep_Tool.Pnt(keep(oc.TopoDS.Vertex_1(exp.Current()))));
+          vertices.push([q.X(), q.Y(), q.Z()]);
+        }
+        if (vertices.length === 0 || !vertices.every(onBoth)) continue;
+        const cast = keep(oc.TopoDS.Edge_1(edge));
+        if (!junction.some((e) => e.IsSame(cast))) junction.push(cast);
+      }
+      if (junction.length === 0) {
+        fail?.("no junction edge was found to blend", "try a sharp junction");
+        return shape;
+      }
+      const maker = keep(
+        op.junction === "fillet"
+          ? new oc.BRepFilletAPI_MakeFillet(outer, oc.ChFi3d_FilletShape.ChFi3d_Rational)
+          : new oc.BRepFilletAPI_MakeChamfer(outer)
+      );
+      for (const edge of junction) maker.Add_2(op.junctionSize, edge);
+      const blended = keep(maker.Shape());
+      if (!maker.IsDone()) {
+        fail?.(`the junction ${op.junction} of ${op.junctionSize} failed`, "try a smaller junction size");
+        return shape;
+      }
+      outer = blended;
+    }
+    const past = op.thickness;
+    const runBase: Vec3 = [op.start[0] - u[0] * past, op.start[1] - u[1] * past, op.start[2] - u[2] * past];
+    const bore = fuse(
+      cylinder(runBase, u, op.radius - op.thickness, runLength + 2 * past),
+      cylinder(foot, v, op.branchRadius - op.branchThickness, branchLength + past)
+    );
+    const cut = keep(new oc.BRepAlgoAPI_Cut_3(outer, bore));
+    if (!cut.IsDone()) {
+      fail?.("the tee's bores could not be cut", "check the thicknesses against the radii");
+      return shape;
+    }
+    const comp = keep(new oc.TopoDS_Compound());
+    const builder = keep(new oc.BRep_Builder());
+    builder.MakeCompound(comp);
+    builder.Add(comp, shape);
+    for (const s of collectSolids(oc, keep(cut.Shape()), cleanup)) builder.Add(comp, s.solid);
+    return comp;
+  } catch (err) {
+    fail?.(`the tee builder threw (${err instanceof Error ? err.message : String(err)})`.slice(0, 160), "try a smaller junction size");
+    return shape;
+  }
 }
 
 /** Builds the new primitive solid, or null on builder failure. */

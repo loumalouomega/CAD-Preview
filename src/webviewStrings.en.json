@@ -2580,5 +2580,18 @@
   "⬔ Defeature {0} faces": "⬔ Defeature {0} faces",
   "⬔ Draft {0} {1}°": "⬔ Draft {0} {1}°",
   "⬔ Unify same-domain faces": "⬔ Unify same-domain faces",
-  "⬢ Volume from {0} surfaces": "⬢ Volume from {0} surfaces"
+  "⬢ Volume from {0} surfaces": "⬢ Volume from {0} surfaces",
+  "+ Pipe tee r={0}/{1} {2}": "+ Pipe tee r={0}/{1} {2}",
+  "Blend size": "Blend size",
+  "Blend size must be positive.": "Blend size must be positive.",
+  "Branch end": "Branch end",
+  "Branch r": "Branch r",
+  "Branch wall": "Branch wall",
+  "Each wall must be positive and below its radius.": "Each wall must be positive and below its radius.",
+  "Junction": "Junction",
+  "Outer r": "Outer r",
+  "Pipe tee": "Pipe tee",
+  "Run end": "Run end",
+  "Run start": "Run start",
+  "Sharp": "Sharp"
 }

@@ -167,7 +167,7 @@ Read the public [SALOME](https://github.com/SalomePlatform) modules for geometry
 | --- | --- |
 | GEOM `check_compound_of_blocks.doc`, `propagate_operation.doc` | [Hex-readiness check](#hex-readiness) (2.24) |
 | GEOM `creating_divideddisk.doc`, `creating_dividedcylinder.doc`: square and hexagonal patterns | [Disks and cylinders divided for hexahedra](#divided-cylinders) (2.25) |
-| GEOM `creating_pipetshape.doc` | [Pipe tee with chamfer or fillet](#pipe-tee) (2.26) |
+| GEOM `creating_pipetshape.doc` | [Parts and thinner ends for the pipe tee](#pipe-tee) (2.26) |
 | SHAPER macro `pipeNetwork`: a text file of nodes, connections and bends | [Pipe network from a table](#pipe-network) (2.27) |
 | GEOM `transfer_data.doc`: names and materials copied to matching sub-shapes | [Keep Parts when the model file is revised](#parts-on-revision) (2.28) |
 | SHAPER `sketchDrawer.rst` | [Editable sketch from a flat face](#sketch-from-face) (2.29) |
@@ -311,7 +311,7 @@ These are outcome groupings, not release numbers. Independent small items can sh
 | 2.23 | [Save drawing sheets as PDF](#sheet-pdf) | Drawings | S | — |
 | 2.24 | [Hex-readiness check](#hex-readiness) | Meshing | M | Shipped structured and swept Parts |
 | 2.25 | [Disks and cylinders divided for hexahedra](#divided-cylinders) | Geometry, Meshing | M | 2.24 to verify the result |
-| 2.26 | [Pipe tee with chamfer or fillet](#pipe-tee) | Geometry | M | 2.24 for the later split into blocks |
+| 2.26 | [Parts and thinner ends for the pipe tee](#pipe-tee) | Geometry | M | 2.24 for the later split into blocks |
 | 2.27 | [Pipe network from a table](#pipe-network) | Geometry | M | 2.15 for runs with several legs |
 | 2.28 | [Keep Parts when the model file is revised](#parts-on-revision) | Geometry, Ecosystem | M | Shipped rebinding |
 | 2.29 | [Editable sketch from a flat face](#sketch-from-face) | Geometry | M | Shipped sketch constraints |
@@ -613,18 +613,18 @@ These are outcome groupings, not release numbers. Independent small items can sh
 - **Parity:** the option is part of the edit operation, so `apply_edit_ops` carries it.
 - **Done when:** both patterns mesh as hexahedra at three densities, and their worst-element quality is recorded side by side.
 
-#### 2.26 Pipe tee with chamfer or fillet {#pipe-tee}
+#### 2.26 Parts and thinner ends for the pipe tee {#pipe-tee}
 
-*Area: Geometry. Effort: M.*
+*Area: Geometry. Effort: S–M.*
 
-- **Outcome:** build the most common pressure-piping part in one step.
-- **Evidence today:** a tee takes two hollow cylinders, a union, a bore cut and a fillet on an edge found by hand. GEOM offers it as one shape: radius, thickness and length for each pipe, a chamfer or a fillet at the junction, thinner ends, and an optional split into blocks.
-- **First increment:** one operation for the tee with sharp, chamfered or filleted junction, placed by the three end points. Create Parts for the wall, the three ends and the inner surface, ready for boundary conditions. Thinner ends come second.
-- **First test:** a sharp tee's volume equals the same tee built from existing cylinders and booleans, and the inner surface is one connected region.
-- **Failure case:** a branch as wide as the main pipe, or a fillet larger than the space beside the junction, is refused with the limiting size. The junction is never left sharp without saying so.
-- **Parity:** a new edit operation, available to `apply_edit_ops` and the dialog alike.
+- **Outcome:** a tee arrives ready for boundary conditions.
+- **Evidence today:** `addPipeTee` builds the hollow tee with a sharp, chamfered or filleted junction, but its wall, three ends and bore have to be grouped into Parts by hand.
+- **First increment:** create Parts for the wall, the three ends and the inner surface when the tee is added. Thinner ends come second.
+- **First test:** the inner surface Part is one connected region.
+- **Failure case:** a model that already has a Part of the same name keeps it.
+- **Parity:** `apply_edit_ops` and the dialog create the same Parts.
 - **Out of scope for the first increment:** the split into blocks. It follows once 2.24 can check it.
-- **Done when:** sharp, chamfered and filleted tees survive save, reload and variable changes with their Parts intact.
+- **Done when:** the tee's Parts survive save, reload and variable changes.
 
 #### 2.27 Pipe network from a table {#pipe-network}
 

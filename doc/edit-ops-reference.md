@@ -21,7 +21,7 @@ A `parametric` script combining a box primitive, a variable-driven fillet, and a
 The table below is generated from `OP_PARAM_DOCS` (`src/opCommands.ts`), `opCatalog.ts`, `BREP_ONLY_OPS`, and `TOPOLOGY_CHANGING_OPS`. Do not edit inside the markers by hand — run `npm run docs:gen` to update.
 
 <!-- GENERATED:EDIT_OPS:START -->
-Total edit op kinds: **60**.
+Total edit op kinds: **61**.
 
 | Op kind | Catalogue button | Key | Engines | Topology-changing | Parameters |
 | --- | --- | --- | --- | --- | --- |
@@ -53,6 +53,7 @@ Total edit op kinds: **60**.
 | `addSphere` | Sphere | — | B-rep + Mesh | yes | `{center: [x,y,z], radius: n>0}` |
 | `addCylinder` | Cylinder | — | B-rep + Mesh | yes | `{center: [x,y,z] (base), axis: [x,y,z], radius: n>0, height: n>0}` |
 | `addCone` | Cone | — | B-rep + Mesh | yes | `{center: [x,y,z] (base), axis: [x,y,z], radius1: n>0, radius2: n>=0 (0 = apex), height: n>0}` |
+| `addPipeTee` | Pipe tee | — | B-rep only | yes | `{start: [x,y,z], end: [x,y,z] (the run's two ends), branchEnd: [x,y,z] (the branch leaves the run's axis towards it), radius: n>0 (outer), thickness: n>0 (< radius), branchRadius: n>0 (< radius), branchThickness: n>0 (< branchRadius), junction?: "sharp"\|"chamfer"\|"fillet", junctionSize?: n>0 (required unless sharp)} — B-rep only; a new hollow tee body` |
 | `addTorus` | Torus | — | B-rep + Mesh | yes | `{center: [x,y,z], axis: [x,y,z], majorRadius: n>0, minorRadius: n>0 (< majorRadius)}` |
 | `addPrism` | Prism | — | B-rep + Mesh | yes | `{center: [x,y,z] (base), axis: [x,y,z], radius: n>0 (circumradius, or apothem when circumscribed), sides: int>=3, height: n>0, circumscribed?: boolean}` |
 | `addWedge` | Wedge | — | B-rep only | yes | `{center: [x,y,z], axis: [x,y,z], up: [x,y,z], dx: n>0, dy: n>0, dz: n>0, ltx: n>=0}` |
