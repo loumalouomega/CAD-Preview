@@ -17,7 +17,7 @@ import type { BoundaryLayerAchieved } from "./boundaryLayerMeasurement";
 import type { HandoffFacts } from "./gmshService";
 import type { KernelVersions } from "./kernelVersions";
 import type { MeshOptions, OctreeStats, OctreeMeshStats, MeshCadStats, MeshioppStats } from "./meshOptions";
-import type { ConstructionPlane, CoordSystemType, Part, PartMaterial, PartRole } from "./protocol";
+import type { ConstructionPlane, CoordSystemType, Part, PartMaterial, PartOrigin, PartRole } from "./protocol";
 import { coordSystemAxes } from "./planeFrame";
 import { frameSectionTableFromOps, type FrameSectionTableRow } from "./frameMembers";
 
@@ -38,6 +38,8 @@ export interface ManifestPart {
    * so a downstream reader can say why a SubModelPart changed size. Absent for a plain id bag (additive field, no version bump). */
   rule?: unknown;
   material?: PartMaterial;
+  /** Who made it and under what licence, as stated by its sources; absent means unknown. */
+  origins?: PartOrigin[];
   role?: PartRole;
   axes?: string;
   /** Shell/surface thickness in model mm (auto-created mid-surface Parts). */
@@ -155,6 +157,7 @@ export function buildHandoffManifest(input: ManifestInput): HandoffManifest {
       groups,
       ...(p.selector ? { rule: p.selector } : {}),
       ...(p.material ? { material: p.material } : {}),
+      ...(p.origins ? { origins: p.origins } : {}),
       ...(p.role ? { role: p.role } : {}),
       ...(p.axes ? { axes: p.axes } : {}),
       ...(typeof p.thicknessMm === "number" && Number.isFinite(p.thicknessMm) && p.thicknessMm > 0 ? { thicknessMm: p.thicknessMm } : {}),

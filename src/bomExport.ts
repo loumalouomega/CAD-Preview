@@ -8,6 +8,9 @@
  * half. Kept here rather than duplicating the row shape in two files.
  */
 
+import { originText } from "./partOrigins";
+import type { PartOrigin } from "./protocol";
+
 export interface BomRow {
   name: string;
   color: string;
@@ -33,6 +36,8 @@ export interface BomRow {
    * shape — same graceful drop-and-report convention as every other
    * unresolved-id path. */
   unresolvedIds: string[];
+  /** Stated origins of the part (`partOrigins.ts`); the table shows "unknown" where none states a value. */
+  origins?: PartOrigin[];
 }
 
 /**
@@ -45,7 +50,7 @@ export interface BomRow {
  */
 export function bomTsv(rows: BomRow[]): string {
   const fmt = (n: number | null | undefined): string => (n == null || !Number.isFinite(n) ? "" : String(Number(n.toFixed(4))));
-  const header = ["Name", "Solids", "Surfaces", "Lines", "Points", "Volume_mm3", "Area_mm2", "Density_g_cm3", "Mass_g", "Unresolved"];
+  const header = ["Name", "Solids", "Surfaces", "Lines", "Points", "Volume_mm3", "Area_mm2", "Density_g_cm3", "Mass_g", "Unresolved", "Source", "Author", "Licence"];
   const lines = rows.map((r) =>
     [
       r.name,
@@ -58,6 +63,9 @@ export function bomTsv(rows: BomRow[]): string {
       fmt(r.density),
       fmt(r.mass),
       r.unresolvedIds.join(","),
+      originText(r.origins ?? [], "source"),
+      originText(r.origins ?? [], "author"),
+      originText(r.origins ?? [], "licence"),
     ].join("\t")
   );
   return [header.join("\t"), ...lines].join("\n");

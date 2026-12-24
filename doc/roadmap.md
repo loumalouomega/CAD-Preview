@@ -135,7 +135,7 @@ Read [FreeCAD](https://github.com/FreeCAD/FreeCAD) at `85822bc` (LGPL-2.1-or-lat
 | `BIM/Presets/profiles.csv`: 1,268 named sections | [Standard steel sections](#standard-steel-sections) (2.9) |
 | `Spreadsheet` and `App::VarSet` objects drive dimensions; 568 library documents carry a spreadsheet | [Import variables](#import-variables) (2.10) |
 | `Draft/draftobjects/patharray.py` | [Pattern along a path](#pattern-along-a-path) (2.11) |
-| FreeCAD-library: 3,237 documents plus about 2,900 STEP files | [FreeCAD parts library](#freecad-parts-library) (2.12) and [author and licence per Part](#part-provenance) (2.13) |
+| FreeCAD-library: 3,237 documents plus about 2,900 STEP files | [FreeCAD parts library](#freecad-parts-library) (2.12) and author and licence per Part (delivered) |
 | `Fem::FemAnalysis` stores each support as a face reference | [FreeCAD FEM set-ups](#freecad-fem-setups) (3.1) |
 | `App/ElementMap.cpp`, `App/MappedName.cpp`: element names derived from modelling history | [History-derived references](#history-derived-references) (3.2) |
 | `BIM/importers/importIFC.py`, `BIM/nativeifc/` | [Open IFC](#open-ifc) (3.3) |
@@ -298,8 +298,7 @@ These are outcome groupings, not release numbers. Independent small items can sh
 | 2.9 | [Standard steel sections for frames](#standard-steel-sections) | Geometry | M | Shipped `frameMembers` |
 | 2.10 | [Import variables from a table](#import-variables) | Interface | S | 2.3 for the FreeCAD half |
 | 2.11 | [Pattern along a path](#pattern-along-a-path) | Geometry | S | — |
-| 2.12 | [FreeCAD parts library as a second source](#freecad-parts-library) | Ecosystem | M | 2.13; 2.3 for documents without STEP |
-| 2.13 | [Author and licence per Part](#part-provenance) | Ecosystem | S | — |
+| 2.12 | [FreeCAD parts library as a second source](#freecad-parts-library) | Ecosystem | M | 2.3 for documents without STEP |
 | 2.14 | [Extrude both ways, with taper](#extrude-both-ways) | Geometry | S | — |
 | 2.15 | [Sweep along several connected edges](#multi-edge-sweep) | Geometry | M | — |
 | 2.16 | [Use model edges in a sketch](#sketch-model-edges) | Geometry | M | Shipped sketch constraints; 3.2 improves it |
@@ -465,22 +464,10 @@ These are outcome groupings, not release numbers. Independent small items can sh
 - **Evidence today:** Standard Parts searches step.parts only. FreeCAD-library is one public Git repository of about 2.9 GB with STEP beside many documents, in folders by family.
 - **First increment:** a small generated index pinned to a library commit (path, family, size, SHA-256, author, licence), browsed in the existing panel, with single-file downloads that are checked against the index.
 - **Licences:** the repository states CC-BY 3.0 for its content, yet 1,778 of 3,237 documents carry "All rights reserved" in their own metadata and twelve a non-commercial licence. Show both statements and warn when they disagree. Bundle no parts.
-- **First test:** insert one STEP part offline from cache, with its author and licence recorded by 2.13.
+- **First test:** insert one STEP part offline from cache, with its author and licence recorded in the Part's origins.
 - **Failure case:** a changed or missing file fails its checksum by name. No network reads as "could not check", never as "no matching parts".
 - **Parity:** `search_standard_parts` and `download_standard_part` gain a `source`.
 - **Done when:** both sources share one results list, and the index can be regenerated from a script.
-
-#### 2.13 Author and licence per Part {#part-provenance}
-
-*Area: Ecosystem. Effort: S.*
-
-- **Outcome:** know who made each bought-in or downloaded part, and what you may do with it.
-- **Evidence today:** Parts store geometry, role, material and density but no source. A downloaded part loses its origin on insertion.
-- **First increment:** optional `source`, `author` and `licence` on a Part, filled in by Standard Parts and by STEP or FreeCAD headers, kept through rename and copy, and added to `generate_bom`, the preparation report and the handoff manifest.
-- **First test:** insert a library part, rename it and export the BOM: its author and licence are still there.
-- **Failure case:** missing data reads "unknown", never a default licence. Two sources that disagree are both shown.
-- **Parity:** `set_part`, `get_state` and `generate_bom`. The extension reports what files state and gives no legal verdict.
-- **Done when:** an older sidecar without the fields loads unchanged.
 
 #### 2.14 Extrude both ways, with taper {#extrude-both-ways}
 
