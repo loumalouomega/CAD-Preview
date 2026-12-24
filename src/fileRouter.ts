@@ -141,6 +141,11 @@ export function displayOnlyMeshMessage(format: CadFormat, what: string): string 
   return `${format.toUpperCase()} is a display-only mesh format (it opens and exports in the viewer, but the host has no triangle parser for it), so it cannot be used for ${what}. Export it to STL, OBJ, PLY or glTF first.`;
 }
 
+/** Whether the interactive panels can get triangles for this mesh format: parsed directly, or (3MF) through meshio++. */
+export function hasPanelTriangles(format: CadFormat): boolean {
+  return format === "3mf" || COMPARABLE_MESH_FORMATS.has(format);
+}
+
 export interface FileRoute {
   strategy: RenderStrategy;
   format: CadFormat;
