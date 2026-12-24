@@ -286,6 +286,7 @@ function clone(p: Part): Part {
     // place — resolution returns new arrays), so a shared reference is safe.
     ...(p.selector && p.selectorOpKind ? { selector: p.selector, selectorOpKind: p.selectorOpKind } : {}),
     ...(p.material ? { material: { ...p.material } } : {}),
+    ...(p.origins ? { origins: p.origins.map((o) => ({ ...o })) } : {}),
     ...(p.role ? { role: p.role } : {}),
     ...(p.axes ? { axes: p.axes } : {}),
     ...(typeof p.thicknessMm === "number" && Number.isFinite(p.thicknessMm) && p.thicknessMm > 0 ? { thicknessMm: p.thicknessMm } : {}),

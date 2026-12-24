@@ -6927,7 +6927,7 @@ describe("generate_bom", () => {
     expect(result.rows![1]).toMatchObject({ name: "Boss", solidCount: 2, surfaceCount: 1, volume: 2000 });
 
     const lines = result.bom!.split("\n");
-    expect(lines[0]).toBe("Name\tSolids\tSurfaces\tLines\tPoints\tVolume_mm3\tArea_mm2\tDensity_g_cm3\tMass_g\tUnresolved");
+    expect(lines[0]).toBe("Name\tSolids\tSurfaces\tLines\tPoints\tVolume_mm3\tArea_mm2\tDensity_g_cm3\tMass_g\tUnresolved\tSource\tAuthor\tLicence");
     expect(lines[1].split("\t")[0]).toBe("Body");
     expect(lines[2].split("\t")[5]).toBe("2000");
     expect(result.totalMassGrams).toBeNull(); // no densities set
