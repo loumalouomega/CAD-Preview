@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { routeFile, COMPARABLE_MESH_FORMATS, DISPLAY_ONLY_MESH_FORMATS, displayOnlyMeshMessage, ROUTED_EXTENSIONS, MESHIO_FORMATS, AMBIGUOUS_MESHIO_EXTENSIONS, ambiguityCaveatFor, matchExtension } from "./fileRouter";
+import { routeFile, COMPARABLE_MESH_FORMATS, DISPLAY_ONLY_MESH_FORMATS, displayOnlyMeshMessage, hasPanelTriangles, ROUTED_EXTENSIONS, MESHIO_FORMATS, AMBIGUOUS_MESHIO_EXTENSIONS, ambiguityCaveatFor, matchExtension } from "./fileRouter";
 
 describe("routeFile", () => {
   it("routes STEP files to the OCCT strategy", () => {
@@ -207,6 +207,11 @@ describe("display-only mesh formats", () => {
       expect(COMPARABLE_MESH_FORMATS.has(format), format).toBe(true);
       expect(DISPLAY_ONLY_MESH_FORMATS.has(format), format).toBe(false);
     }
+  });
+
+  it("the panels can get triangles for every parsed mesh format and for 3MF", () => {
+    for (const format of [...COMPARABLE_MESH_FORMATS, "3mf"] as const) expect(hasPanelTriangles(format), format).toBe(true);
+    expect(hasPanelTriangles("step")).toBe(false);
   });
 
   it("the refusal names the format and the action", () => {
