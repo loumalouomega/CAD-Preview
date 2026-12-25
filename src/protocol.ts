@@ -1038,6 +1038,15 @@ export type HostToWebview =
       }>;
     }
   | { type: "variableSweepError"; requestId: string; message: string }
+  /** How far one variable can move (Variables panel), or why it could not be found. */
+  | {
+      type: "variableRangeResult";
+      requestId: string;
+      current: number;
+      lower: { lastWorking: number; failsAt?: number; reason?: string };
+      upper: { lastWorking: number; failsAt?: number; reason?: string };
+    }
+  | { type: "variableRangeError"; requestId: string; message: string }
   /** Curvature (roadmap "Curvature, minimum radius and isocurve overlays"):
    * per-face minimum-radius facts plus the overlay payload (base64 Float32
    * soup positions and per-corner gaussian/mean/max/min fields; undefined
@@ -1511,6 +1520,8 @@ export type WebviewToHost =
       points: Array<{ index: number; overrides: Record<string, number> }>;
     }
   | { type: "variableSweepCancel"; requestId: string }
+  /** Find the range of one variable without writing any sidecar. */
+  | { type: "variableRangeRequest"; requestId: string; variable: string }
   /** FE Mesh ▸ Quality gate: gate the last generated mesh (the host keeps its
    * MSH text per document) against `require`. The host answers with
    * `qualityGateError` when no mesh has been generated, or for a malformed

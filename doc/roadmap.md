@@ -606,14 +606,14 @@ These are outcome groupings, not release numbers. Independent small items can sh
 - **Parity:** one tool lists the rules with their current values and one edits them, so an agent can check its own work against the same list. The rules travel with the handoff to KKSS.
 - **Done when:** rules survive close and reopen, follow their entities through the edits that annotations already follow, and give the same values in the panel and through MCP.
 
-#### 2.35 Show a variable's range beside it {#variable-range}
+#### 2.35 Warn about sweep rows outside a variable's range {#variable-range}
 
 *Area: Modeling, MCP. Effort: S.*
 
-- **Outcome:** learn that `r` works from 1 to 9.9 mm without asking the assistant.
-- **Evidence today:** `find_variable_range` finds both ends and the reason, and sweep rows carry skipped operations. Nothing in the Variables panel calls it. Part loss is judged by entity IDs, so a Part whose entities are only renumbered is not noticed.
-- **First increment:** a button beside each variable that runs the search and shows both ends.
-- **Done when:** a KKSS geometry sweep can be warned about rows outside the range before it creates any studies.
+- **Outcome:** know before a geometry sweep which rows will break the model.
+- **Evidence today:** the Variables panel and `find_variable_range` show both ends and the reason, and sweep rows carry skipped operations. A KKSS geometry sweep does not ask. Part loss is judged by entity IDs, so a Part whose entities are only renumbered is not noticed.
+- **First increment:** KKSS checks the range before it creates any studies.
+- **Done when:** a KKSS geometry sweep warns about rows outside the range before it creates any studies.
 
 #### 2.36 Offer a fillet or chamfer size that works {#working-fillet-size}
 

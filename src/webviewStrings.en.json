@@ -2632,5 +2632,11 @@
   "⠿ Along path s={0}": "⠿ Along path s={0}",
   "⠿ Along path ×{0}": "⠿ Along path ×{0}",
   "Capture the selected edge, or a smooth run of edges, as the sweep path, freeing the rest of the selection to be the profile": "Capture the selected edge, or a smooth run of edges, as the sweep path, freeing the rest of the selection to be the profile",
-  "Select one edge, or a connected smooth run of edges (Line mode), to capture as the sweep path.": "Select one edge, or a connected smooth run of edges (Line mode), to capture as the sweep path."
+  "Select one edge, or a connected smooth run of edges (Line mode), to capture as the sweep path.": "Select one edge, or a connected smooth run of edges (Line mode), to capture as the sweep path.",
+  "Find the range this variable works over": "Find the range this variable works over",
+  "A range search is already running.": "A range search is already running.",
+  "{0} or lower": "{0} or lower",
+  "{0} or higher": "{0} or higher",
+  "{0} ({1} fails: {2})": "{0} ({1} fails: {2})",
+  "Works from {0} to {1}": "Works from {0} to {1}"
 }

@@ -849,6 +849,7 @@ function renderEditsUi(): void {
   // resolve-on-read contract re-evaluates them at every future consumption
   // point anyway.
   editsPanel.render(ops, editsModel.canUndo, editsModel.canRedo, lastOpOutcomes, editsModel.redoList(), lastOpBuckets, editsModel.savePoint);
+  variablesPanel.setModelSignature(JSON.stringify([ops, variablesModel.list().map((v) => [v.name, v.expr])]));
   variablesPanel.render(variablesModel.list(), values, errors, variableUsage());
   configTablePanel.render(variablesModel.list(), configurationsModel.state);
   variablesPanel.renderModelParams(editsModel.list(), editsModel.savePoint);
@@ -1144,6 +1145,7 @@ function browserActivate(rowId: string): void {
 }
 
 let variableSweepRequestId: string | null = null;
+let variableRangeRequest: { requestId: string; variable: string } | null = null;
 const variablesPanel = new VariablesPanel(document.getElementById("variables-section")!, {
   onAdd: () => variablesModel.add(),
   onRename: (index, name) => {
@@ -1191,6 +1193,13 @@ const variablesPanel = new VariablesPanel(document.getElementById("variables-sec
   onRevert: () => {
     variablesModel.revert();
     renderEditsUi();
+  },
+  onFindRange: (variable) => {
+    if (variableRangeRequest) return void setStatus("A range search is already running.", true);
+    const requestId = `vr-${Date.now()}-${Math.random()}`;
+    variableRangeRequest = { requestId, variable };
+    variablesPanel.setRange(variable, "Searching…");
+    post({ type: "variableRangeRequest", requestId, variable });
   },
   onRunSweep: (req) => {
     const requestId = `vs-${Date.now()}-${Math.random()}`;
@@ -10194,6 +10203,22 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
       draftPanel.setBusy(false);
       draftPanel.renderMessage(msg.message, true);
       break;
+    case "variableRangeResult": {
+      if (msg.requestId !== variableRangeRequest?.requestId) break;
+      const { variable } = variableRangeRequest;
+      variableRangeRequest = null;
+      const low = msg.lower.failsAt === undefined ? `${msg.lower.lastWorking} or lower` : `${msg.lower.lastWorking} (${msg.lower.failsAt} fails: ${msg.lower.reason})`;
+      const high = msg.upper.failsAt === undefined ? `${msg.upper.lastWorking} or higher` : `${msg.upper.lastWorking} (${msg.upper.failsAt} fails: ${msg.upper.reason})`;
+      variablesPanel.setRange(variable, `Works from ${low} to ${high}`);
+      break;
+    }
+    case "variableRangeError": {
+      if (msg.requestId !== variableRangeRequest?.requestId) break;
+      const { variable } = variableRangeRequest;
+      variableRangeRequest = null;
+      variablesPanel.setRange(variable, msg.message);
+      break;
+    }
     case "variableSweepResult":
       if (msg.requestId !== variableSweepRequestId) break;
       variableSweepRequestId = null;
