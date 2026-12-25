@@ -470,7 +470,7 @@ These are outcome groupings, not release numbers. Independent small items can sh
 
 - **Outcome:** tell neighbouring parts, and their materials, apart in an assembly section.
 - **Evidence today:** every cut face gets the same lines: `drawingSheet.ts` fixes them at 45° and 1.5 mm. FreeCAD reads standard `.PAT` pattern files.
-- **First increment:** give neighbouring Parts different angles or spacing, then a few original patterns chosen by the Part's material. Later, read a `.PAT` file the user selects.
+- **First increment:** give neighbouring Parts different angles or spacing, then a few original patterns chosen by the Part's material. Later, read a `.PAT` file the user selects. *(Pure `src/sectionHatch.ts` + `SectionCutInput.hatchPattern` in `src/drawingSheet.ts` shipped; automatic per-Part wiring in `export_drawing_sheet` and `.PAT` import remain.)*
 - **First test:** a section through a bolt, washer and plate shows three distinguishable hatches, identical in SVG and DXF.
 - **Failure case:** an unknown material keeps the plain hatch. A pattern too dense for the paper scale is widened and reported.
 - **Parity:** `export_drawing_sheet` option; default sheets stay byte-identical.
