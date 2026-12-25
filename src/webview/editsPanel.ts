@@ -129,6 +129,7 @@ export type AlignDraft = { axis: "x" | "y" | "z"; extent: "min" | "center" | "ma
 export type PatternDraft = (
   | { kind: "patternLinear"; direction: Vec3; spacing: number; count: number }
   | { kind: "patternCircular"; axisPoint: Vec3; axisDir: Vec3; angleDeg: number; count: number }
+  | { kind: "patternPoints"; base: Vec3; points: (Vec3 | string)[] }
 ) & { exprs?: ExprMap };
 
 export interface EditsPanelCallbacks {
@@ -1683,6 +1684,17 @@ export class EditsPanel {
           }), (d) => this.cb.onApplyPattern(d));
         break;
 
+      case "patternPoints":
+        f.appendChild(this.hint("Copies the selected volumes (Vol mode) to each point, moved by point − base"));
+        f.appendChild(this.vecField("base", "Base", [0, 0, 0]));
+        f.appendChild(this.pointListField("points", "Points", [[10, 0, 0]], 0));
+        f.appendChild(this.textField("pointIds", "Point ids", ""));
+        this.applyButtonDraft("Apply", "Copy the selected volumes to these points", (): PatternDraft => ({
+            kind: "patternPoints", base: this.readVec("base"),
+            points: [...this.readPoints("points"), ...this.readText("pointIds").split(/[\s,;]+/).filter(Boolean)],
+          }), (d) => this.cb.onApplyPattern(d));
+        break;
+
       // ── GEOMETRY 2D · wireframe ──
       case "addPoint":
         f.appendChild(this.vecField("position", "Position", [0, 0, 0]));
@@ -2642,6 +2654,22 @@ export class EditsPanel {
     input.value = def;
     attachExpressionAutocomplete(input, () => ["s", ...Object.keys(this.variableValues)]);
     row.appendChild(input);
+    return row;
+  }
+
+  private textField(name: string, label: string, def: string): HTMLElement {
+    const row = document.createElement("label");
+    row.className = "ui-field";
+    const span = document.createElement("span");
+    span.className = "compose-label";
+    span.textContent = label;
+    const input = document.createElement("input");
+    input.type = "text";
+    input.className = "compose-num";
+    input.dataset.name = name;
+    input.value = def;
+    input.placeholder = "point-3, point-7";
+    row.append(span, input);
     return row;
   }
 

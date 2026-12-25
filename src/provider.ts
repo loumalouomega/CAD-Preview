@@ -4805,6 +4805,38 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
         return;
       }
 
+      if (msg.type === "wallFitRequest") {
+        try {
+          if (!route) throw new Error("Unsupported file type.");
+          let source: Parameters<KernelClient["checkWallLayers"]>[1];
+          if (route.strategy === "occt") {
+            const scadWarnings: string[] = [];
+            const src = await this.readOcctSource(document.uri, route.format, scadWarnings);
+            for (const w of scadWarnings) post({ type: "status", text: w });
+            source = {
+              kind: "brep",
+              bytes: src.bytes,
+              format: src.format as Extract<CadFormat, "step" | "iges" | "brep" | "csg">,
+              ops: replayTail(effectiveEdits(), currentBakedThrough),
+            };
+          } else {
+            if (!msg.stl) throw new Error("No mesh geometry available: missing STL data.");
+            source = { kind: "stl", bytes: Buffer.from(msg.stl, "base64") };
+          }
+          const { overlay, ...fit } = await docPipeline.checkWallLayers(this.context.extensionPath, source, msg.totalHeight, true);
+          post({
+            type: "wallFitResult",
+            requestId: msg.requestId,
+            fit,
+            // Nothing to mark when the layers fit.
+            ...(overlay && fit.tooThinShare > 0 ? { positions: encodeBuffer(overlay.positions), values: encodeBuffer(overlay.values) } : {}),
+          });
+        } catch (err) {
+          post({ type: "wallFitResult", requestId: msg.requestId, error: (err as Error).message });
+        }
+        return;
+      }
+
       if (msg.type === "printabilityRequest") {
         try {
           if (!route) throw new Error("Unsupported file type.");

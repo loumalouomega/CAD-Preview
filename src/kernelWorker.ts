@@ -81,7 +81,7 @@ import { exportSvgSilhouette, exportDrawingSheet } from "./svgSilhouetteHost";
 import { buildPrimitivesFile } from "./primitiveWrite";
 import { exportTessellatedStl } from "./tessellationExport";
 import { analyzePassages } from "./passageAnalysisHost";
-import { checkPrintability } from "./printabilityHost";
+import { checkPrintability, checkWallLayers } from "./printabilityHost";
 import { checkDraft } from "./draftAnalysisHost";
 import { measureMeshDeviation } from "./meshDeviationHost";
 import { bakeMeshEdits } from "./meshEditBake";
@@ -251,6 +251,7 @@ const handlers: Record<keyof DocumentPipeline, Handler> = {
   exportTessellatedStl: exportTessellatedStl as Handler,
   analyzePassages: analyzePassages as Handler,
   checkPrintability: checkPrintability as Handler,
+  checkWallLayers: checkWallLayers as Handler,
   checkDraft: checkDraft as Handler,
   measureMeshDeviation: measureMeshDeviation as Handler,
   bakeMeshEdits: bakeMeshEdits as Handler,
