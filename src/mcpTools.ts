@@ -15,6 +15,7 @@
  * opt-in `save_model` tool (every other writer still refuses it via
  * `assertNotSourcePath`).
  */
+import { checkSketch } from "./sketchCheck";
 import { pipeTeeParts, pipeTeePartsNote } from "./pipeTeeParts";
 import * as fs from "fs/promises";
 import * as fsSync from "fs";
@@ -8651,6 +8652,27 @@ export async function cutSymmetryHalfTool(
 // into the ops (persisted); a conflicting sketch is reported and left
 // untouched. dryRun reports without persisting. The CAD source is never
 // written — only the edits sidecar.
+
+/** What a sketch is missing, with the constraint that would fix each case. Read-only. */
+export async function checkSketchTool(ctx: ToolContext, params: { path: string; tolerance?: number }) {
+  const modelPath = path.resolve(params.path);
+  requireRoute(modelPath);
+  const current = await readEditsResolved(modelPath);
+  const tolerance = params.tolerance ?? 0.05;
+  if (!(tolerance > 0)) throw new Error("tolerance must be a number above 0 (mm).");
+  const report = checkSketch(current.fullOps, current.sketchConstraints, tolerance);
+  // A suggestion that fights the existing constraints is marked, not offered as a fix.
+  const findings = [];
+  for (const finding of report.findings) {
+    let conflicts = false;
+    if (finding.suggestion && current.sketchConstraints.length > 0 && findings.length < 50) {
+      const solved = await ctx.pipeline.solveSketch?.({ ops: current.fullOps, constraints: [...current.sketchConstraints, finding.suggestion], values: documentValuesOf(current) });
+      conflicts = !!solved?.supported && (solved.report.conflicts.length > 0 || solved.report.status > 1);
+    }
+    findings.push({ ...finding, conflicts });
+  }
+  return { tolerance, entities: report.entities, findings, warnings: report.warnings };
+}
 
 export async function solveSketchTool(
   ctx: ToolContext,

@@ -1,5 +1,5 @@
 import { loopSelfIntersects } from "./parametricCurve";
-import { planPathPattern, type PathEdge } from "./pathPattern";
+import { chainPath, planPathPattern, sharpCorner, type PathEdge } from "./pathPattern";
 import type { EditOp, EditOpKind, Vec3, OpOutcome, OutcomeFail, RegionPick } from "./editOps";
 import { TOPOLOGY_CHANGING_OPS, COINCIDENT_CURVE_KINDS, curveEndpointSlots, getVec3Slot, setVec3Slot, MAX_PATTERN_PATH_COUNT } from "./editOps";
 import type { OpBucket } from "./opBuckets";
@@ -1161,6 +1161,61 @@ export function patternPoints(oc: any, shape: any, op: Extract<EditOp, { op: "pa
   return out;
 }
 
+/**
+ * The wire a sweep follows. One edge is used as it is; several must form one
+ * unbranched route (open or closed) without sharp corners.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function sweepSpine(oc: any, shape: any, ids: string[], cleanup: Array<{ delete(): void }>, fail?: OutcomeFail): any {
+  const all = collectEdges(oc, shape, cleanup);
+  const edges = ids.map((id) => all[edgeIndex(id)]);
+  const missing = ids.find((_, i) => !edges[i]);
+  if (missing) {
+    fail?.(`the sweep path ${missing} did not resolve to an edge`);
+    return null;
+  }
+  let order = [0];
+  if (ids.length > 1) {
+    const sampled = edges.map((e, i) => ({ id: ids[i], points: sampleEdge(oc, e, cleanup) }));
+    const chained = chainPath(sampled, pointMatchTolerance(oc, shape, cleanup), sampled[0].points[0]);
+    if (typeof chained === "string") {
+      fail?.(`the sweep path ${ids.join(", ")}: ${chained}`);
+      return null;
+    }
+    const corner = sharpCorner(chained.runs.flatMap((p, i) => (i ? p.slice(1) : p)), chained.closed);
+    if (corner) {
+      fail?.(`the sweep path has a sharp corner at (${corner.join(", ")}); a route of several edges must be smooth`, "round the corner, or sweep the edges one at a time");
+      return null;
+    }
+    order = chained.order;
+  }
+  const make = new oc.BRepBuilderAPI_MakeWire_1();
+  cleanup.push(make);
+  for (const i of order) make.Add_1(edges[i]);
+  if (!make.IsDone()) {
+    fail?.(`the sweep path ${ids.join(", ")} could not be joined into one wire`);
+    return null;
+  }
+  const wire = make.Wire();
+  cleanup.push(wire);
+  return wire;
+}
+
+/** Points along an edge, from its first parameter to its last. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function sampleEdge(oc: any, edge: any, cleanup: Array<{ delete(): void }>): Vec3[] {
+  const curve = new oc.BRepAdaptor_Curve_2(edge);
+  cleanup.push(curve);
+  const first = curve.FirstParameter(), last = curve.LastParameter();
+  const points: Vec3[] = [];
+  for (let i = 0; i <= PATH_SAMPLES; i++) {
+    const p = curve.Value(first + ((last - first) * i) / PATH_SAMPLES);
+    points.push([p.X(), p.Y(), p.Z()]);
+    p.delete();
+  }
+  return points;
+}
+
 /** Samples per path edge: arc length and tangents are read from this polyline. */
 const PATH_SAMPLES = 2000;
 
@@ -1179,16 +1234,7 @@ export function patternPath(oc: any, shape: any, op: Extract<EditOp, { op: "patt
       fail?.(`${id} does not exist at this step`, "edge ids are positional; check the inventory");
       return shape;
     }
-    const curve = new oc.BRepAdaptor_Curve_2(edge);
-    cleanup.push(curve);
-    const first = curve.FirstParameter(), last = curve.LastParameter();
-    const points: Vec3[] = [];
-    for (let i = 0; i <= PATH_SAMPLES; i++) {
-      const p = curve.Value(first + ((last - first) * i) / PATH_SAMPLES);
-      points.push([p.X(), p.Y(), p.Z()]);
-      p.delete();
-    }
-    edges.push({ id, points });
+    edges.push({ id, points: sampleEdge(oc, edge, cleanup) });
   }
   const solids = new Map(collectSolids(oc, shape, cleanup).map((s) => [s.id, s.solid]));
   const boxes = op.targets.flatMap((id) => (solids.has(id) ? [bounds(oc, solids.get(id), cleanup)] : []));
@@ -1764,7 +1810,7 @@ function featureModel(oc: any, shape: any, op: EditOp, cleanup: Array<{ delete()
     const faceIds: string[] = op.op === "loft" ? ((op as any).profiles ?? []) : single !== undefined ? [single, ...terminator] : [...terminator, ...ribFaces, ...wrapFaces];
     const edgeIds: string[] = op.op === "loft"
       ? [...((op as any).profileEdgeSets ?? []).flat(), ...((op as any).guides ?? [])]
-      : [...((op as any).profileEdges ?? []), ...(op.op === "sweep" ? [(op as any).path] : []), ...ribEdges];
+      : [...((op as any).profileEdges ?? []), ...(op.op === "sweep" ? [(op as any).path, ...((op as any).pathMore ?? [])] : []), ...ribEdges];
     if (faceIds.length > 0) {
       const faces = collectFaces(oc, shape, cleanup);
       for (const fid of faceIds) {
@@ -3774,8 +3820,8 @@ function buildFeatureSolid(oc: any, shape: any, op: EditOp, cleanup: Array<{ del
         return finishThin(oc, op, tool, cleanup);
       }
       case "sweep": {
-        const edge = collectEdges(oc, shape, cleanup)[edgeIndex(op.path)];
-        if (!edge) { fail?.(`the sweep path ${op.path} did not resolve to an edge`); return null; }
+        const spine = sweepSpine(oc, shape, [op.path, ...(op.pathMore ?? [])], cleanup, fail);
+        if (!spine) return null;
         // Verified live: MakePipe_1 sweeps an ANNULAR profile correctly on a
         // straight spine (exactly 1280 for a 64-area band over length 20) AND
         // on a 90-degree arc spine (2010.6193, matching Pappus exactly), so
@@ -3784,8 +3830,7 @@ function buildFeatureSolid(oc: any, shape: any, op: EditOp, cleanup: Array<{ del
         // band over length 20).
         const faces = featureProfileFaces(oc, shape, op, cleanup, fail);
         if (!faces) return null;
-        const wire = keep(new oc.BRepBuilderAPI_MakeWire_2(edge)).Wire();
-        keep(wire);
+        const wire = spine;
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const bodies: any[] = [];
         for (const face of faces) {

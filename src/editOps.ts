@@ -128,7 +128,8 @@ export interface ExtrudeOp extends ThinSpec, ProfileOperand { op: "extrude"; dir
 /** Revolve a selected profile `angleDeg` about the axis (`axisPoint`, `axisDir`). */
 export interface RevolveOp extends ThinSpec, ProfileOperand { op: "revolve"; axisPoint: Vec3; axisDir: Vec3; angleDeg: number; }
 /** Sweep a selected profile along a selected path edge. */
-export interface SweepOp extends ThinSpec, ProfileOperand { op: "sweep"; path: string; }
+/** `path` is one edge; `pathMore` the further edges of a smooth connected route. */
+export interface SweepOp extends ThinSpec, ProfileOperand { op: "sweep"; path: string; pathMore?: string[]; }
 /**
  * Loft through 2+ selected profile sections. `profiles` (face ids) and
  * `profileEdgeSets` (one `edge-N` set per section) are mutually exclusive —
@@ -1210,9 +1211,11 @@ function validateEditOpCore(raw: unknown): EditOp | null {
       const thin = asThinSpec(o);
       const profile = asProfileOperand(o);
       const pick = asPick(o);
-      return profile && typeof o.path === "string" && thin && pick
-        ? { op: "sweep", ...profile, path: o.path, ...thin, ...pick }
-        : null;
+      // `path` may be given as a list; it is stored as the first edge plus the rest.
+      const edges = Array.isArray(o.path) ? asIdArray(o.path) : typeof o.path === "string" ? [o.path, ...(asIdArray(o.pathMore) ?? [])] : null;
+      if (!profile || !edges || !thin || !pick) return null;
+      const [path, ...more] = [...new Set(edges)];
+      return { op: "sweep", ...profile, path, ...(more.length ? { pathMore: more } : {}), ...thin, ...pick };
     }
     case "loft": {
       const hasFaces = o.profiles !== undefined;

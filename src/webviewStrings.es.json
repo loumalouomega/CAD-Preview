@@ -260,7 +260,6 @@
   "Capture a terminator face (Set terminator) before building a rib — a rib has no length to fall back on.": "Captura una cara terminal (Establecer terminador) antes de crear un nervio; un nervio no tiene longitud alternativa.",
   "Capture at least 2 loft sections (Add section).": "Captura al menos 2 secciones de loft (Añadir sección).",
   "Capture the current selection (a face, or a set of edges) as one loft section": "Capturar la selección actual (una cara o un conjunto de aristas) como una sección de loft",
-  "Capture the selected edge as the sweep path, freeing the rest of the selection to be the profile": "Capturar la arista seleccionada como ruta de barrido, dejando el resto de la selección para el perfil",
   "Capture the selected edges as the loft guide rail": "Capturar las aristas seleccionadas como riel guía del loft",
   "Capture the selected face as the rib terminator": "Capturar la cara seleccionada como terminador del nervio",
   "Capture the selected face as the up-to-face terminator, freeing the rest of the selection to be the profile": "Capturar la cara seleccionada como terminador hasta cara, dejando el resto de la selección para el perfil",
@@ -1696,7 +1695,6 @@
   "Select by entity id list, ranges (e.g. face-3 face-7..12), or a pasted Copy-reference block": "Selecciona mediante lista de id de entidad, rangos (p. ej., face-3 face-7..12) o un bloque de referencia copiado pegado",
   "Select by entity ids or copied reference": "Seleccionar por id de entidad o referencia copiada",
   "Select exactly one edge (Line mode) for the slot.": "Selecciona exactamente una arista (modo Línea) para la ranura.",
-  "Select exactly one edge (Line mode) to capture as the sweep path.": "Selecciona exactamente una arista (modo Línea) para capturarla como ruta del barrido.",
   "Select exactly one entity, or none for the whole model.": "Selecciona exactamente una entidad, o ninguna para todo el modelo.",
   "Select exactly one face (Surf mode) to capture as the extrude terminator.": "Selecciona exactamente una cara (modo Superficie) para capturarla como terminador de extrusión.",
   "Select exactly one face (Surf mode) to capture as the rib terminator.": "Selecciona exactamente una cara (modo Superficie) para capturarla como terminador de nervio.",
@@ -2632,5 +2630,7 @@
   "Select the path edges (Line mode) before patterning.": "Seleccione las aristas del recorrido (modo Línea) antes de crear el patrón.",
   "Turn with path": "Girar con el recorrido",
   "⠿ Along path s={0}": "⠿ En recorrido s={0}",
-  "⠿ Along path ×{0}": "⠿ En recorrido ×{0}"
+  "⠿ Along path ×{0}": "⠿ En recorrido ×{0}",
+  "Capture the selected edge, or a smooth run of edges, as the sweep path, freeing the rest of the selection to be the profile": "Captura la arista seleccionada, o una serie suave de aristas, como recorrido del barrido, y deja el resto de la selección como perfil",
+  "Select one edge, or a connected smooth run of edges (Line mode), to capture as the sweep path.": "Seleccione una arista, o una serie suave y conectada de aristas (modo Línea), para capturarla como recorrido del barrido."
 }
