@@ -10,6 +10,7 @@ import { addFreeEntitiesToGmshModel, type FreeEntitySpec } from "./gmshEmbed";
 import { balanceEdgeCounts } from "./structuredBalance";
 import { analyzePassages } from "./passageAnalysisHost";
 import type { PassageFinding } from "./passageAnalysis";
+import { volumePropertiesAdaptive } from "./brepGProp";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type GmshApi = any;
@@ -160,11 +161,43 @@ export async function applyPartsToGmshModel(
       if (tag !== null) edgeIdToTag.set(`edge-${i}`, tag);
     }
     const solidIdToTag = new Map<string, number>();
+    const unresolvedSolids: number[] = [];
     for (const i of neededSolidIdx) {
       const s = solids[i];
       if (!s) continue; // e.g. the synthetic trailing "Sketches" pseudo-solid id
       const tag = matchNearest(bboxCenter(oc, s, cleanup), gmshCandidates.get(3) ?? [], tol);
       if (tag !== null) solidIdToTag.set(`solid-${i}`, tag);
+      else unresolvedSolids.push(i);
+    }
+    // Non-uniform scale turns planar faces into BSplines whose control-hull
+    // bbox still spans the unsplit solid after `splitByPlane`, so both halves
+    // tie at the same bbox centre in both OCCT and Gmsh. Fall back to true
+    // volume centre of mass only for solids that failed bbox matching.
+    if (unresolvedSolids.length > 0 && typeof gmsh.model.occ?.getCenterOfMass === "function") {
+      const comCandidates: Array<{ tag: number; center: Vec3 }> = [];
+      for (const c of gmshCandidates.get(3) ?? []) {
+        try {
+          const com = gmsh.model.occ.getCenterOfMass(3, c.tag) as { x: number; y: number; z: number };
+          if (com && Number.isFinite(com.x) && Number.isFinite(com.y) && Number.isFinite(com.z)) {
+            comCandidates.push({ tag: c.tag, center: [com.x, com.y, com.z] });
+          }
+        } catch {
+          // Leave this candidate out if Gmsh cannot compute its CoM.
+        }
+      }
+      if (comCandidates.length > 0) {
+        for (const i of unresolvedSolids) {
+          const s = solids[i];
+          const props = new oc.GProp_GProps_1();
+          volumePropertiesAdaptive(oc, s, props);
+          const com = props.CentreOfMass();
+          const center: Vec3 = [com.X(), com.Y(), com.Z()];
+          com.delete();
+          props.delete();
+          const tag = matchNearest(center, comCandidates, tol);
+          if (tag !== null) solidIdToTag.set(`solid-${i}`, tag);
+        }
+      }
     }
     const pointIdToTag = new Map<string, number>();
     for (const i of neededPointIdx) {
@@ -379,6 +412,12 @@ export async function applyPartsToGmshModel(
       }
 
       const resolvedTags = { volTags, surfTags, curveTags, pointTags };
+      const unresolvedVolumes = part.volumes.filter((id) => !solidIdToTag.has(id));
+      if (unresolvedVolumes.length > 0) {
+        warnings?.push(
+          `Part "${part.name}": could not resolve volume ${unresolvedVolumes.join(", ")} in the mesher geometry (omitted from mesh groups).`
+        );
+      }
       const resolvedCount = volTags.length + surfTags.length + curveTags.length + pointTags.length;
       if (resolvedCount === 0) continue;
 

@@ -10493,7 +10493,7 @@ export async function saveModelTool(ctx: ToolContext, params: { path: string }) 
         ctx.extensionPath,
         src.bytes,
         src.format as BRepFormat,
-        fullOps,
+        ops,
         newBytes,
         newFormat,
         [],

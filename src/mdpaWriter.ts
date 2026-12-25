@@ -218,9 +218,7 @@ export function writeMdpa(mesh: MdpaMesh, mode: MdpaMode, onWarning?: (msg: stri
     if (!group) continue;
     const nodeIds = groupNodeIds(group, nodeIdOf, volumeResolved, surfaceResolved);
     const owned = mpc ? mpc.idsHeldBy(new Set(nodeIds)) : undefined;
-    lines.push(
-      ...writeSubModelPartBlock(group, mode, nodeIds, volumes.idOf, surfaces.idOf, usedNames, owned)
-    );
+    pushAll(lines, writeSubModelPartBlock(group, mode, nodeIds, volumes.idOf, surfaces.idOf, usedNames, owned));
   }
   if (mpc) pushAll(lines, writeHangingNodesPart(mpc, usedNames));
   if (view && view.interfaceNodeTags.size > 0) {
