@@ -9869,6 +9869,26 @@ try {
       assert((await call("check_sketch", { path: gapModel })).findings.every((f) => f.kind !== "gap"), "closing the gap");
     }
     {
+      const routeModel = path.join(dir, "route.stp");
+      fs.copyFileSync(path.join(ROOT, "examples", "STP", "block.stp"), routeModel);
+      const route = [
+        { op: "addLine", start: [0, 20, 0], end: [10, 20, 0] },
+        { op: "addArc", center: [10, 25, 0], normal: [0, 0, 1], radius: 5, startAngleDeg: -90, endAngleDeg: 0 },
+        { op: "addLine", start: [15, 25, 0], end: [15, 35, 0] },
+        { op: "addCircleProfile", center: [0, 20, 0], normal: [1, 0, 0], radius: 1 },
+      ];
+      await callWithCleanRetry("apply_edit_ops", { path: routeModel, ops: route }, () => {});
+      const bins = (await call("feature_sizes", { path: routeModel, entity: "edge" })).bins;
+      const ids = (size) => bins.flatMap((b) => (Math.abs(b.min - size) < 1e-3 ? b.ids : []));
+      const faces = (await call("feature_sizes", { path: routeModel, entity: "face" })).bins.flatMap((b) => (Math.abs(b.min - Math.PI) < 1e-3 ? b.ids : []));
+      // The block's edges are 3, 4 and 5 long, so 10 and the quarter arc are the route's.
+      const spine = [...ids(10), ...ids((5 * Math.PI) / 2)];
+      await callWithCleanRetry("apply_edit_ops", { path: routeModel, ops: [{ op: "sweep", profile: faces[0], path: spine }] }, () => {});
+      const swept = (await call("feature_sizes", { path: routeModel, entity: "solid" })).bins.map((b) => b.max);
+      const expected = Math.PI * (20 + (5 * Math.PI) / 2);
+      assert(swept.some((v) => Math.abs(v - expected) < expected * 1e-3), `a ring swept along line, arc, line has area × length (expected ${expected}, got ${JSON.stringify({ swept, spine, faces })})`);
+    }
+    {
       const sizeModel = path.join(dir, "sizes.stp");
       fs.copyFileSync(path.join(ROOT, "examples", "STP", "block.stp"), sizeModel);
       const edges = await call("feature_sizes", { path: sizeModel, entity: "edge" });

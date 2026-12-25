@@ -1262,7 +1262,7 @@ let booleanA: string[] = [];
 /** One captured loft section: a single face, or the edges of one wire. */
 type LoftSection = { kind: "face"; ids: string[] } | { kind: "edges"; ids: string[] };
 /** Sweep's captured path edge — see `EditsPanelCallbacks.onCaptureSweepPath`. */
-let sweepPath: string | null = null;
+let sweepPath: string[] | null = null;
 /** Extrude's captured terminator face — see `EditsPanelCallbacks.onCaptureTerminator`. */
 let extrudeTerminator: string | null = null;
 /** Rib's captured terminator face — see `EditsPanelCallbacks.onCaptureRibTerminator`. */
@@ -2317,10 +2317,10 @@ const editsPanel = new EditsPanel(document.getElementById("edits-panel")!, {
   },
   onCaptureSweepPath: () => {
     const edges = selection.list().filter((e) => e.entityType === "line").map((e) => e.entityId);
-    if (edges.length !== 1) { setStatus("Select exactly one edge (Line mode) to capture as the sweep path.", true); return sweepPath; }
-    sweepPath = edges[0];
+    if (edges.length === 0) { setStatus("Select one edge, or a connected smooth run of edges (Line mode), to capture as the sweep path.", true); return sweepPath?.join(", ") ?? null; }
+    sweepPath = edges;
     scheduleOpPreview();
-    return sweepPath;
+    return edges.join(", ");
   },
   onClearSweepPath: () => { sweepPath = null; scheduleOpPreview(); },
   onCaptureTerminator: () => {
@@ -5372,15 +5372,16 @@ function buildOpForPanelCore(id: PanelOpId, rawDraft: Record<string, unknown>): 
     case "sweep": {
       // With a path captured, the rest of the selection is free to be an edge
       // profile; without one, the single selected edge is the path, as before.
-      const path = sweepPath ?? selEdges[0];
-      if (!path) return { error: "Select a path edge (Line mode) for sweep." };
-      if (guideEntityIds.has(path)) return { error: `${path} is guide (construction) geometry — guides are excluded from sweep paths.` };
-      const profileEdges = selEdges.filter((e) => e !== path);
+      const path = sweepPath ?? selEdges.slice(0, 1);
+      if (path.length === 0) return { error: "Select a path edge (Line mode) for sweep." };
+      const guide = path.find((e) => guideEntityIds.has(e));
+      if (guide) return { error: `${guide} is guide (construction) geometry — guides are excluded from sweep paths.` };
+      const profileEdges = selEdges.filter((e) => !path.includes(e));
       const profile = profileOperandFromSelection(selFaces, sweepPath ? profileEdges : []);
       if ("error" in profile) return { error: `${profile.error} to sweep.` };
       const pick = pickOf(d);
       if ("pickError" in pick) return { error: pick.pickError };
-      return { op: withExprs({ op: "sweep", ...profile.operand, path, ...thinOf(d), ...pick }) };
+      return { op: withExprs({ op: "sweep", ...profile.operand, path: path[0], ...(path.length > 1 ? { pathMore: path.slice(1) } : {}), ...thinOf(d), ...pick }) };
     }
     case "rib": {
       if (!ribTerminator) return { error: "Capture a terminator face (Set terminator) before building a rib — a rib has no length to fall back on." };

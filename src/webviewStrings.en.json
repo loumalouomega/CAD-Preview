@@ -260,7 +260,6 @@
   "Capture a terminator face (Set terminator) before building a rib — a rib has no length to fall back on.": "Capture a terminator face (Set terminator) before building a rib — a rib has no length to fall back on.",
   "Capture at least 2 loft sections (Add section).": "Capture at least 2 loft sections (Add section).",
   "Capture the current selection (a face, or a set of edges) as one loft section": "Capture the current selection (a face, or a set of edges) as one loft section",
-  "Capture the selected edge as the sweep path, freeing the rest of the selection to be the profile": "Capture the selected edge as the sweep path, freeing the rest of the selection to be the profile",
   "Capture the selected edges as the loft guide rail": "Capture the selected edges as the loft guide rail",
   "Capture the selected face as the rib terminator": "Capture the selected face as the rib terminator",
   "Capture the selected face as the up-to-face terminator, freeing the rest of the selection to be the profile": "Capture the selected face as the up-to-face terminator, freeing the rest of the selection to be the profile",
@@ -1696,7 +1695,6 @@
   "Select by entity id list, ranges (e.g. face-3 face-7..12), or a pasted Copy-reference block": "Select by entity id list, ranges (e.g. face-3 face-7..12), or a pasted Copy-reference block",
   "Select by entity ids or copied reference": "Select by entity ids or copied reference",
   "Select exactly one edge (Line mode) for the slot.": "Select exactly one edge (Line mode) for the slot.",
-  "Select exactly one edge (Line mode) to capture as the sweep path.": "Select exactly one edge (Line mode) to capture as the sweep path.",
   "Select exactly one entity, or none for the whole model.": "Select exactly one entity, or none for the whole model.",
   "Select exactly one face (Surf mode) to capture as the extrude terminator.": "Select exactly one face (Surf mode) to capture as the extrude terminator.",
   "Select exactly one face (Surf mode) to capture as the rib terminator.": "Select exactly one face (Surf mode) to capture as the rib terminator.",
@@ -2632,5 +2630,7 @@
   "Select the path edges (Line mode) before patterning.": "Select the path edges (Line mode) before patterning.",
   "Turn with path": "Turn with path",
   "⠿ Along path s={0}": "⠿ Along path s={0}",
-  "⠿ Along path ×{0}": "⠿ Along path ×{0}"
+  "⠿ Along path ×{0}": "⠿ Along path ×{0}",
+  "Capture the selected edge, or a smooth run of edges, as the sweep path, freeing the rest of the selection to be the profile": "Capture the selected edge, or a smooth run of edges, as the sweep path, freeing the rest of the selection to be the profile",
+  "Select one edge, or a connected smooth run of edges (Line mode), to capture as the sweep path.": "Select one edge, or a connected smooth run of edges (Line mode), to capture as the sweep path."
 }

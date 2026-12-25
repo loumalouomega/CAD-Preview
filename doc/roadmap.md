@@ -416,17 +416,16 @@ These are outcome groupings, not release numbers. Independent small items can sh
 - **Failure case:** a taper that would close the profile before the end is refused with the largest angle that works. Taper on an open or holed profile is refused until it is tested.
 - **Done when:** a tapered extrusion has a volume check.
 
-#### 2.15 Sweep along several connected edges {#multi-edge-sweep}
+#### 2.15 Sharp corners in a sweep route {#multi-edge-sweep}
 
 *Area: Geometry. Effort: M.*
 
-- **Outcome:** sweep a pipe or seal along a real route, not one edge at a time.
-- **Evidence today:** `SweepOp.path` names a single edge. The kernel call behind it, `BRepOffsetAPI_MakePipe`, already takes a wire, and `rib` already accepts several spine edges. FreeCAD's pipe follows a chain of edges and offers corner choices (`FeaturePipe.cpp`: `Spine`, `Transition`).
-- **First increment:** accept an ordered or unordered set of connected edges that meet smoothly. Sharp corners come second, with a mitred corner first.
-- **First test:** a ring profile along line, arc, line gives section area times path length within 0.1%.
-- **Failure case:** unconnected or branching edges are named and refused. Until corners are supported, a sharp corner is refused with its position, and a bend tighter than the profile is refused as self-intersecting.
-- **Parity:** `path` accepts one id or several; rebinding must handle each edge separately.
-- **Done when:** open and closed smooth routes replay after an upstream edit.
+- **Outcome:** sweep a pipe or seal along a route with corners.
+- **Evidence today:** `sweep` follows several connected edges when they meet smoothly, open or closed; a sharp corner is refused with its position. A bend tighter than the profile is not checked and can give a self-intersecting solid.
+- **First increment:** mitred corners, and a refusal for a bend tighter than the profile.
+- **First test:** a ring profile round a right-angle corner gives section area times the centre-line length within 0.1%.
+- **Failure case:** a self-intersecting result is refused, not returned.
+- **Done when:** a mitred route replays after an upstream edit.
 
 #### 2.16 Use model edges in a sketch {#sketch-model-edges}
 
