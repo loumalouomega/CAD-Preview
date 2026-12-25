@@ -817,21 +817,25 @@ server.registerTool(
   "check_tolerance",
   {
     description:
-      "Tolerance-band fact check on top of an exact measurement: runs the SAME exact measurement measure_exact performs (B-rep precision, same kind/entityId rules), then reports the measured value alongside deviation = measured − nominal and withinTolerance (true when −toleranceMinus ≤ deviation ≤ tolerancePlus). toleranceMinus defaults to tolerancePlus (symmetric ±) when omitted. withinTolerance is a FACT about where the value sits relative to the band you supplied — never a pass/fail verdict; you render the judgment. No new geometry is computed and nothing is persisted.",
+      "Tolerance-band fact check on top of an exact measurement: runs the SAME exact measurement measure_exact performs (B-rep precision, same kind/entityId rules), then reports the measured value alongside deviation = measured − nominal and withinTolerance (true when −toleranceMinus ≤ deviation ≤ tolerancePlus). Pass either numeric tolerancePlus/toleranceMinus (toleranceMinus defaults to tolerancePlus for symmetric ±) or an ISO 286 `fit` class (e.g. \"H7\", \"g6\") for 0 < nominal ≤ 500 mm. withinTolerance is a FACT about where the value sits relative to the band you supplied — never a pass/fail verdict; you render the judgment. No new geometry is computed and nothing is persisted.",
     inputSchema: {
       path: modelPath,
       kind: z.enum(["distance", "edgeLength", "radius"]),
       entityIdA: z.string().describe("solid-N / face-N / edge-N / point-N id"),
       entityIdB: z.string().optional().describe("solid-N / face-N / edge-N / point-N id — required for kind='distance'"),
       nominal: z.number().describe("Nominal (target) value, same unit as the measurement (mm for distance/edgeLength/radius)"),
-      tolerancePlus: z.number().describe("Allowed deviation above nominal (≥ 0)"),
+      tolerancePlus: z.number().optional().describe("Allowed deviation above nominal (≥ 0); omitted when `fit` is supplied"),
       toleranceMinus: z
         .number()
         .optional()
         .describe("Allowed deviation below nominal (≥ 0); omitted = symmetric ± with tolerancePlus"),
+      fit: z
+        .string()
+        .optional()
+        .describe("Optional ISO 286 fit class (e.g. \"H7\", \"g6\", \"p6\") — mutually exclusive with numeric tolerancePlus/toleranceMinus"),
     },
   },
-  wrap((args: { path: string; kind: "distance" | "edgeLength" | "radius"; entityIdA: string; entityIdB?: string; nominal: number; tolerancePlus: number; toleranceMinus?: number }) =>
+  wrap((args: { path: string; kind: "distance" | "edgeLength" | "radius"; entityIdA: string; entityIdB?: string; nominal: number; tolerancePlus?: number; toleranceMinus?: number; fit?: string }) =>
     checkToleranceTool(ctx, args)
   )
 );
@@ -2980,12 +2984,13 @@ server.registerTool(
       tolerance: z
         .object({
           nominal: z.number(),
-          plus: z.number(),
+          plus: z.number().optional(),
           minus: z.number().optional(),
+          fit: z.string().optional(),
           measured: z.number(),
         })
         .optional()
-        .describe("Tolerance band (minus defaults to plus); allowances are magnitudes, so all must be >= 0"),
+        .describe("Tolerance band: pass numeric plus/minus (minus defaults to plus, both >= 0) OR an ISO 286 `fit` class (e.g. \"H7\", \"g6\")"),
       label: z.string().optional().describe("Optional user note"),
     },
   },
@@ -3002,7 +3007,7 @@ server.registerTool(
       surfaces?: string[];
       lines?: string[];
       points?: string[];
-      tolerance?: { nominal: number; plus: number; minus?: number; measured: number };
+      tolerance?: { nominal: number; plus?: number; minus?: number; fit?: string; measured: number };
       label?: string;
     }) => pinAnnotation(args)
   )

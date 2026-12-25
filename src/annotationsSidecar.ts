@@ -52,8 +52,15 @@ function asTolerance(value: unknown): AnnotatedTolerance | undefined {
   const t = value as Partial<AnnotatedTolerance>;
   const fields = [t.nominal, t.plus, t.minus, t.measured];
   if (!fields.every((v) => typeof v === "number" && Number.isFinite(v))) return undefined;
-  if ((t.plus as number) < 0 || (t.minus as number) < 0) return undefined;
-  return { nominal: t.nominal as number, plus: t.plus as number, minus: t.minus as number, measured: t.measured as number };
+  const plus = t.plus as number;
+  const minus = t.minus as number;
+  const fit = typeof t.fit === "string" && t.fit.trim() ? t.fit.trim() : undefined;
+  if (fit) {
+    if (plus < -minus) return undefined;
+    return { nominal: t.nominal as number, plus, minus, fit, measured: t.measured as number };
+  }
+  if (plus < 0 || minus < 0) return undefined;
+  return { nominal: t.nominal as number, plus, minus, measured: t.measured as number };
 }
 
 /**

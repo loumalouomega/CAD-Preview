@@ -129,7 +129,7 @@ Read [FreeCAD](https://github.com/FreeCAD/FreeCAD) at `85822bc` (LGPL-2.1-or-lat
 | Source evidence | Opportunity here |
 | --- | --- |
 | A `.FCStd` file is a zip holding `Document.xml` and one `.brp` per shape | [Open FreeCAD documents](#open-freecad-documents) (2.3) |
-| `TechDraw/TechDrawTools/TaskHoleShaftFit.py` | [ISO 286 fits](#iso-286-fits) (2.4) |
+| `TechDraw/TechDrawTools/TaskHoleShaftFit.py` | ISO 286 fits: shipped (`src/iso286.ts`) |
 | `TechDraw/App/DrawViewBalloon.h`, `DrawBrokenView.h`, `DrawWeldSymbol.h`; `TechDraw/Gui/TaskSurfaceFinishSymbols.cpp` | [Balloons and parts list](#sheet-balloons) (2.5), [broken views](#broken-views) (2.6), [weld and surface-finish symbols](#sheet-symbols) (2.7) |
 | `Sketcher/App/SketchAnalysis.h` | [Sketch check for missing constraints](#sketch-missing-constraints) (2.8) |
 | `BIM/Presets/profiles.csv`: 1,268 named sections | [Standard steel sections](#standard-steel-sections) (2.9) |
@@ -261,7 +261,6 @@ These are outcome groupings, not release numbers. Independent small items can sh
 | 2.1 | [Canonical worked example for the simulation tutorial](#canonical-worked-example-for-the-simulation-tutorial) | Ecosystem | S | VSCode-MDPA-Preview + KKSS |
 | 2.2 | [Additional UI locales beyond Spanish](#additional-ui-locales) | Interface, Platform | S / locale | Shipped l10n gates |
 | 2.3 | [Open FreeCAD documents](#open-freecad-documents) | Formats | M | Shipped `.brep` route |
-| 2.4 | [ISO 286 hole and shaft fits](#iso-286-fits) | Drawings | S | — |
 | 2.5 | [Balloons and parts list on drawing sheets](#sheet-balloons) | Drawings | S–M | Shipped BOM |
 | 2.6 | [Broken views for long parts](#broken-views) | Drawings | M | — |
 | 2.7 | [Weld and surface-finish symbols](#sheet-symbols) | Drawings | M | — |
@@ -329,18 +328,6 @@ These are outcome groupings, not release numbers. Independent small items can sh
 - **Failure case:** a document with no stored shapes (eight in the library) says so by name. A linked external document that is missing is listed, never silently skipped. State plainly that feature history is not imported and cannot be edited.
 - **Parity:** `load_model`, `list_workspace_models` and every B-rep tool inherit the route; `describe_capabilities` lists it. Read-only: `.FCStd` is never an export target.
 - **Done when:** `npm run compat` opens a FreeCAD document from 0.15, 0.18 and 1.x, and edits persist to sidecars exactly as for STEP.
-
-#### 2.4 ISO 286 hole and shaft fits {#iso-286-fits}
-
-*Area: Drawings. Effort: S.*
-
-- **Outcome:** type `H7` or `g6` instead of working out ± limits by hand.
-- **Evidence today:** `check_tolerance`, pinned measurements and sheet dimensions accept a numeric band only (`toleranceBand.ts`); there is no fit table. FreeCAD's `TaskHoleShaftFit.py` shows the workflow: choose a pairing, read whether it is loose, snug or press.
-- **First increment:** a pure table for the common classes, giving `plus` and `minus` from nominal size and class, plus the minimum and maximum clearance of a hole/shaft pair. Extend `ToleranceBand` so it can hold signed limits: `g6` lies entirely below nominal, and both fields must be ≥ 0 today.
-- **First test:** Ø20 H7/g6 gives a hole of +0.021/0 and a shaft of −0.007/−0.020, so clearance runs from 0.007 to 0.041 mm.
-- **Failure case:** an unknown class, or a size outside the table, is refused by name rather than rounded to a neighbour.
-- **Parity:** `check_tolerance` and `pin_annotation` gain an optional `fit`; the sheet prints class and limits together.
-- **Done when:** limits match the published standard for every admitted class at both ends of each size range.
 
 #### 2.5 Balloons and parts list on drawing sheets {#sheet-balloons}
 

@@ -240,6 +240,7 @@ import type { coarsenStlBoundary, CoarsenStlResult } from "./mmgCoarsen";
 import { remeshedParts } from "./mmgParts";
 import { buildMeshProvenanceNotes } from "./meshProvenanceNotes";
 import { evaluateToleranceBand } from "./toleranceBand";
+import { lookupIso286Limit } from "./iso286";
 import { meshioCompanionCandidates } from "./meshioCompanions";
 import type { MeshioCompanion } from "./meshioService";
 import type { checkMeshHealth, MeshHealthReport, promoteMeshToBrep, PromoteMeshResult, DecimatedInfo } from "./meshHeal";
@@ -2035,11 +2036,14 @@ export interface ToleranceCheckParams {
   entityIdB?: string;
   /** Nominal (target) value, same unit as the measurement (mm / degrees). */
   nominal: number;
-  /** Allowed deviation above nominal (≥ 0). */
-  tolerancePlus: number;
+  /** Allowed deviation above nominal (≥ 0 for numeric bands; optional when `fit` is supplied). */
+  tolerancePlus?: number;
   /** Allowed deviation below nominal (≥ 0); defaults to `tolerancePlus`
    * (symmetric ±) when omitted. */
   toleranceMinus?: number;
+  /** Optional ISO 286 fit class code (e.g. `"H7"`, `"g6"`). When set, the
+   * signed limits are taken from the ISO 286-2 table for `nominal` (mm). */
+  fit?: string;
 }
 
 export interface ToleranceCheckResult {
@@ -2051,7 +2055,7 @@ export interface ToleranceCheckResult {
    * successful measurement). */
   measurement: Partial<ExactMeasureResult>;
   /** The band as evaluated (with the defaulted `minus` filled in). */
-  tolerance: { nominal: number; plus: number; minus: number };
+  tolerance: { nominal: number; plus: number; minus: number; fit?: string };
   /** `measured − nominal` — signed. Absent when the measurement itself came
    * back `supported: false`. */
   deviation?: number;
@@ -2067,13 +2071,33 @@ export interface ToleranceCheckResult {
  * surface, no second OCCT round trip beyond the measurement itself.
  */
 export async function checkToleranceTool(ctx: ToolContext, params: ToleranceCheckParams): Promise<ToleranceCheckResult> {
-  const { nominal, tolerancePlus } = params;
-  const toleranceMinus = params.toleranceMinus ?? tolerancePlus;
-  if (![nominal, tolerancePlus, toleranceMinus].every((v) => typeof v === "number" && Number.isFinite(v))) {
-    throw new Error("check_tolerance needs finite numbers for nominal/tolerancePlus/toleranceMinus.");
+  const { nominal } = params;
+  if (typeof nominal !== "number" || !Number.isFinite(nominal)) {
+    throw new Error("check_tolerance needs a finite number for nominal.");
   }
-  if (tolerancePlus < 0 || toleranceMinus < 0) {
-    throw new Error("check_tolerance allowances must be ≥ 0 (give the deviation magnitude, not a signed value).");
+  let tolerancePlus: number;
+  let toleranceMinus: number;
+  let fit: string | undefined;
+  if (typeof params.fit === "string" && params.fit.trim()) {
+    if (params.tolerancePlus !== undefined || params.toleranceMinus !== undefined) {
+      throw new Error("check_tolerance accepts either `fit` (ISO 286 class) or numeric tolerancePlus/toleranceMinus, not both.");
+    }
+    const iso = lookupIso286Limit(nominal, params.fit);
+    tolerancePlus = iso.upper;
+    toleranceMinus = -iso.lower;
+    fit = iso.fit;
+  } else {
+    if (params.tolerancePlus === undefined) {
+      throw new Error("check_tolerance needs either tolerancePlus or an ISO 286 `fit` class (e.g. \"H7\" or \"g6\").");
+    }
+    tolerancePlus = params.tolerancePlus;
+    toleranceMinus = params.toleranceMinus ?? tolerancePlus;
+    if (![tolerancePlus, toleranceMinus].every((v) => typeof v === "number" && Number.isFinite(v))) {
+      throw new Error("check_tolerance needs finite numbers for nominal/tolerancePlus/toleranceMinus.");
+    }
+    if (tolerancePlus < 0 || toleranceMinus < 0) {
+      throw new Error("check_tolerance allowances must be ≥ 0 (give the deviation magnitude, not a signed value).");
+    }
   }
 
   const base = await measureExactTool(ctx, {
@@ -2082,6 +2106,7 @@ export async function checkToleranceTool(ctx: ToolContext, params: ToleranceChec
     entityIdA: params.entityIdA,
     entityIdB: params.entityIdB,
   });
+  const tolerance = fit ? { nominal, plus: tolerancePlus, minus: toleranceMinus, fit } : { nominal, plus: tolerancePlus, minus: toleranceMinus };
   if (!base.supported || base.value === undefined) {
     // The measurement itself degraded (mesh-format source etc.) — surface
     // that shape verbatim; there is no value to compare a band against.
@@ -2090,10 +2115,10 @@ export async function checkToleranceTool(ctx: ToolContext, params: ToleranceChec
       supported: false,
       warnings: base.warnings,
       measurement: base,
-      tolerance: { nominal, plus: tolerancePlus, minus: toleranceMinus },
+      tolerance,
     };
   }
-  const evaluation = evaluateToleranceBand(base.value, { nominal, plus: tolerancePlus, minus: toleranceMinus });
+  const evaluation = evaluateToleranceBand(base.value, tolerance);
   if (!evaluation) {
     // Unreachable after the validation above (every input was finite), but
     // never fabricate a comparison if that ever changes.
@@ -2104,7 +2129,7 @@ export async function checkToleranceTool(ctx: ToolContext, params: ToleranceChec
     supported: true,
     warnings: base.warnings,
     measurement: base,
-    tolerance: { nominal, plus: tolerancePlus, minus: toleranceMinus },
+    tolerance,
     deviation: evaluation.deviation,
     withinTolerance: evaluation.withinTolerance,
   };
@@ -7897,7 +7922,7 @@ export async function pinAnnotation(params: {
   surfaces?: string[];
   lines?: string[];
   points?: string[];
-  tolerance?: { nominal: number; plus: number; minus?: number; measured: number };
+  tolerance?: { nominal: number; plus?: number; minus?: number; fit?: string; measured: number };
   label?: string;
 }) {
   const modelPath = params.path;
@@ -7971,12 +7996,24 @@ export async function pinAnnotation(params: {
   }
   if (params.tolerance !== undefined) {
     const t = params.tolerance;
-    const fields = [t.nominal, t.plus, t.minus ?? t.plus, t.measured];
-    if (!fields.every((v) => typeof v === "number" && Number.isFinite(v))) {
-      throw new Error("tolerance needs finite nominal/plus/measured (minus defaults to plus).");
+    if (typeof t.nominal !== "number" || !Number.isFinite(t.nominal) || typeof t.measured !== "number" || !Number.isFinite(t.measured)) {
+      throw new Error("tolerance needs finite nominal and measured values.");
     }
-    if (t.plus < 0 || (t.minus ?? t.plus) < 0) throw new Error("tolerance allowances are magnitudes, not signed deviations — pass positive numbers.");
-    tolerance = { nominal: t.nominal, plus: t.plus, minus: t.minus ?? t.plus, measured: t.measured };
+    if (typeof t.fit === "string" && t.fit.trim()) {
+      if (t.plus !== undefined || t.minus !== undefined) {
+        throw new Error("tolerance accepts either `fit` (ISO 286 class) or numeric plus/minus, not both.");
+      }
+      const iso = lookupIso286Limit(t.nominal, t.fit);
+      tolerance = { nominal: t.nominal, plus: iso.upper, minus: -iso.lower, fit: iso.fit, measured: t.measured };
+    } else {
+      if (t.plus === undefined) throw new Error("tolerance needs either plus or an ISO 286 `fit` class (e.g. \"H7\" or \"g6\").");
+      const minus = t.minus ?? t.plus;
+      if (![t.plus, minus].every((v) => typeof v === "number" && Number.isFinite(v))) {
+        throw new Error("tolerance needs finite nominal/plus/measured (minus defaults to plus).");
+      }
+      if (t.plus < 0 || minus < 0) throw new Error("tolerance allowances are magnitudes, not signed deviations — pass positive numbers.");
+      tolerance = { nominal: t.nominal, plus: t.plus, minus, measured: t.measured };
+    }
   }
   // Same id scheme as the interactive Pin button (`ann-<ts>-<ctr>`), with a
   // random suffix headlessly; regenerate on the negligible collision.
