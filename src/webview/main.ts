@@ -5369,7 +5369,7 @@ function buildOpForPanelCore(id: PanelOpId, rawDraft: Record<string, unknown>): 
       }
       if (d.symmetric && d.length2) return { error: "Choose Symmetric or a Back length, not both." };
       const sides = d.symmetric ? { symmetric: true } : d.length2 ? { length2: d.length2 } : {};
-      return { op: withExprs({ op: "extrude", ...profile.operand, dir: d.dir, length: d.length, ...sides, ...thinOf(d), ...pick }) };
+      return { op: withExprs({ op: "extrude", ...profile.operand, dir: d.dir, length: d.length, ...sides, ...(d.taperDeg ? { taperDeg: d.taperDeg } : {}), ...thinOf(d), ...pick }) };
     }
     case "revolve": {
       const profile = profileOperandFromSelection(selFaces, selEdges);

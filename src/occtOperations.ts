@@ -620,9 +620,9 @@ function collectBucketForOp(oc: any, before: any, after: any, index: number, op:
           // on top of the start cap with an identical bbox. A min-dot rule
           // alone ties between them and picked the sketch — verified. The caps
           // are the only produced faces with an inner wire.
-          // A two-sided extrude builds both caps fresh, so its start cap is the
-          // produced face furthest back.
-          const capCandidate = isThin ? wireCountOf(oc, afterFaces[i], tmp) > 1 : extrudeBackLength(op as Extract<EditOp, { op: "extrude" }>) > 0;
+          // A two-sided or tapered extrude builds both caps fresh, so its start
+          // cap is the produced face furthest back.
+          const capCandidate = isThin ? wireCountOf(oc, afterFaces[i], tmp) > 1 : extrudeBackLength(op as Extract<EditOp, { op: "extrude" }>) > 0 || (op as { taperDeg?: number }).taperDeg !== undefined;
           if (capCandidate && dot < firstDot) { firstDot = dot; firstIdx = i; }
         }
         // A THIN extrude's start cap is a band face built fresh for this op, so
@@ -1851,7 +1851,7 @@ function featureModel(oc: any, shape: any, op: EditOp, cleanup: Array<{ delete()
   // A two-sided extrude is built from a moved copy of its profile, so the
   // sketch face has to be dropped here to be consumed like a plain extrude's.
   let base = shape;
-  if (op.op === "extrude" && extrudeBackLength(op) > 0 && !thinSpecOf(op) && op.profile !== undefined) {
+  if (op.op === "extrude" && (extrudeBackLength(op) > 0 || op.taperDeg !== undefined) && !thinSpecOf(op) && op.profile !== undefined) {
     const sketch = collectFaces(oc, shape, cleanup)[faceIndex(op.profile)];
     if (sketch) base = withoutFreeShape(oc, shape, sketch, cleanup);
   }
@@ -1863,6 +1863,100 @@ function featureModel(oc: any, shape: any, op: EditOp, cleanup: Array<{ delete()
   builder.Add(comp, base);
   builder.Add(comp, solid);
   return comp;
+}
+
+/**
+ * An extrude whose walls lean by `taperDeg`: the profile wire is offset inside
+ * its own plane (sharp corners kept), moved to the far end and joined with
+ * ruled faces. A second side tapers away from the profile too. OCCT's draft
+ * builder is not used because it fails in this build (see `draftFaces`).
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function taperedExtrude(oc: any, faces: any[], along: Vec3, forward: number, back: number, taperDeg: number, cleanup: Array<{ delete(): void }>, fail?: OutcomeFail): any {
+  const keep = <T extends { delete(): void }>(h: T): T => { cleanup.push(h); return h; };
+  const face = faces.length === 1 && faces[0].ShapeType() === oc.TopAbs_ShapeEnum.TopAbs_FACE ? oc.TopoDS.Face_1(faces[0]) : null;
+  if (!face) {
+    fail?.("a taper needs one closed profile face", "use a single closed sketch and pick one region");
+    return null;
+  }
+  const info = faceSurfaceInfo(oc, face, cleanup);
+  if (info.type !== "plane" || wireCountOf(oc, face, cleanup) !== 1) {
+    fail?.("a taper needs a flat profile without holes", "extrude a holed profile without taper, or taper its outline and cut the holes afterwards");
+    return null;
+  }
+  const len = Math.hypot(...along);
+  const unit: Vec3 = [along[0] / len, along[1] / len, along[2] / len];
+  const plane = facePlane(oc, face, cleanup);
+  const n = plane?.nl;
+  if (!n || Math.abs(n[0] * unit[0] + n[1] * unit[1] + n[2] * unit[2]) < (1 - 1e-6) * Math.hypot(...n)) {
+    fail?.("a taper needs the extrude direction square to the profile", "set the direction to the profile's normal");
+    return null;
+  }
+  const outer = keep(oc.BRepTools.OuterWire(face));
+  const areaOf = (wire: any): number => {
+    const made = faceFromWire(oc, wire, cleanup);
+    if (!made) return NaN;
+    const props = keep(new oc.GProp_GProps_1());
+    surfacePropertiesAdaptive(oc, made, props);
+    return Math.abs(props.Mass());
+  };
+  const offset = (d: number): any => {
+    try {
+      const mk = keep(new oc.BRepOffsetAPI_MakeOffset_3(outer, oc.GeomAbs_JoinType.GeomAbs_Intersection, false));
+      mk.Perform(d, 0);
+      const s = keep(mk.Shape());
+      // Past the point where the profile closes up the result is an empty compound.
+      if (s.IsNull() || s.ShapeType().value !== oc.TopAbs_ShapeEnum.TopAbs_WIRE.value) return null;
+      const wire = keep(oc.TopoDS.Wire_1(s));
+      const gap = keep(new oc.BRepExtrema_DistShapeShape_1());
+      gap.LoadS1(outer);
+      gap.LoadS2(wire);
+      gap.Perform();
+      return gap.IsDone() && Math.abs(gap.Value() - Math.abs(d)) <= 1e-6 * Math.max(1, Math.abs(d)) ? wire : null;
+    } catch {
+      return null;
+    }
+  };
+  // Which offset sign points inwards depends on the wire's orientation.
+  const probe = offset(1e-3);
+  const inward = probe && areaOf(probe) < areaOf(outer) ? 1 : -1;
+  const farWire = (deg: number, height: number): any => offset(inward * height * Math.tan((deg * Math.PI) / 180));
+  const bodies: any[] = [];
+  for (const [height, sign] of [[forward, 1], [back, -1]] as const) {
+    if (!(height > 0)) continue;
+    const far = farWire(taperDeg, height);
+    if (!far) {
+      let low = 0, high = Math.abs(taperDeg);
+      for (let i = 0; i < 20; i++) {
+        const mid = (low + high) / 2;
+        if (farWire(Math.sign(taperDeg) * mid, height)) low = mid;
+        else high = mid;
+      }
+      const limit = Math.floor(low * 10) / 10;
+      fail?.(`a ${Math.abs(taperDeg)}° taper closes the profile before the end`, limit > 0 ? `use ${limit}° or less, or a shorter length` : "use a shorter length");
+      return null;
+    }
+    const trsf = keep(new oc.gp_Trsf_1());
+    trsf.SetTranslation_1(keep(new oc.gp_Vec_4(unit[0] * height * sign, unit[1] * height * sign, unit[2] * height * sign)));
+    const moved = keep(oc.TopoDS.Wire_1(keep(keep(new oc.BRepBuilderAPI_Transform_2(far, trsf, true)).Shape())));
+    const loft = keep(new oc.BRepOffsetAPI_ThruSections(true, true, 1.0e-6));
+    loft.AddWire(outer);
+    loft.AddWire(moved);
+    loft.Build();
+    const solid = loft.IsDone() ? orientPositiveVolume(oc, keep(loft.Shape()), cleanup) : null;
+    if (!solid) {
+      fail?.("the tapered walls could not be built", "try a simpler profile or a smaller angle");
+      return null;
+    }
+    bodies.push(solid);
+  }
+  if (bodies.length === 1) return bodies[0];
+  const fused = keep(new oc.BRepAlgoAPI_Fuse_3(bodies[0], bodies[1]));
+  if (!fused.IsDone()) {
+    fail?.("the two tapered sides could not be joined", "try a smaller angle");
+    return null;
+  }
+  return keep(fused.Shape());
 }
 
 /** How far a two-sided extrude starts behind its profile; 0 for a one-sided one. */
@@ -3793,6 +3887,7 @@ function buildFeatureSolid(oc: any, shape: any, op: EditOp, cleanup: Array<{ del
           return null;
         }
         const back = extrudeBackLength(op);
+        if (op.taperDeg !== undefined) return taperedExtrude(oc, faces, op.dir, op.symmetric ? length / 2 : length, back, op.taperDeg, cleanup, fail);
         let starts = faces;
         if (back > 0) {
           const [dx, dy, dz] = op.dir;
