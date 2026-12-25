@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   validateVariables, evaluateVariables, resolveEditOps, ParamVariable,
-  canMoveVariable, parseVariablesCsv, parseVariablesJson, serializeVariablesCsv,
+  applyVariableImport, canMoveVariable, describeVariableImport, parseVariablesCsv, parseVariablesJson, serializeVariablesCsv,
   withExprUnit, exprUnit, enumerateNumericFields, promoteField,
 } from "./editVariables";
 import { EditOp, validateEditOp } from "./editOps";
@@ -168,8 +168,8 @@ describe("Parameters table helpers", () => {
   it("imports a five-row CSV, rejecting the bad row and keeping the rest", () => {
     const csv = 'Name,Expression,Comment\nA,5,"five, mm"\nB,A*2,\n1bad,3,\nC,D+1,\nA,9,dup\n';
     const res = parseVariablesCsv(csv, []);
-    expect(res.accepted.map((v) => v.name)).toEqual(["A", "B"]);
-    expect(res.accepted[0].comment).toBe("five, mm");
+    expect(res.added.map((v) => v.name)).toEqual(["A", "B"]);
+    expect(res.added[0].comment).toBe("five, mm");
     expect(res.rejected.map((r) => r.row)).toEqual([3, 4, 5]);
     expect(res.rejected[1].reason).toContain("not defined above");
     expect(res.rejected[2].reason).toContain("duplicate");
@@ -179,14 +179,33 @@ describe("Parameters table helpers", () => {
     const v: ParamVariable[] = [{ name: "A", expr: "max(1,2)", value: 2, comment: 'say "hi", ok' }];
     const back = parseVariablesCsv(serializeVariablesCsv(v), []);
     expect(back.rejected).toEqual([]);
-    expect(back.accepted[0]).toMatchObject({ name: "A", expr: "max(1,2)", comment: 'say "hi", ok' });
+    expect(back.added[0]).toMatchObject({ name: "A", expr: "max(1,2)", comment: 'say "hi", ok' });
   });
 
   it("rejects non-array JSON and malformed rows", () => {
     expect(parseVariablesJson("{}").rejected).toHaveLength(1);
     const res = parseVariablesJson('[{"name":"A","expr":"1"},{"name":3}]');
-    expect(res.accepted.map((v) => v.name)).toEqual(["A"]);
+    expect(res.added.map((v) => v.name)).toEqual(["A"]);
     expect(res.rejected[0].row).toBe(2);
+  });
+
+  it("converts a unit column and reports what an import changes", () => {
+    const existing: ParamVariable[] = [
+      { name: "width", expr: "20", value: 20 },
+      { name: "h", expr: "width/2", value: 10 },
+    ];
+    const plan = parseVariablesCsv("name,value,unit\nwidth,2,in\nh,width/2,\nt,3,furlong\nd,h+1,\n", existing);
+    expect(plan.updated).toEqual([{ name: "width", from: "20", to: "2[in]", comment: undefined }]);
+    expect(plan.unchanged).toEqual(["h"]);
+    expect(plan.added.map((v) => v.name)).toEqual(["d"]);
+    expect(plan.rejected.map((r) => r.row)).toEqual([3]);
+    const merged = applyVariableImport(existing, plan);
+    expect(evaluateVariables(merged).values).toMatchObject({ width: 50.8, h: 25.4, d: 26.4 });
+    expect(existing[0].expr).toBe("20");
+    expect(describeVariableImport(plan)).toContain("change width: 20 → 2[in]");
+    expect(parseVariablesCsv("width, 2, in\n", existing).updated[0].to).toBe("2[in]");
+    // An existing variable may not come to reference one defined below it.
+    expect(parseVariablesCsv("width,h*2,\n", existing).rejected).toHaveLength(1);
   });
 
   it("rewrites the bracket unit only on plain numbers", () => {

@@ -30,7 +30,8 @@ import type { TreeNode } from "./protocol";
 import { diagnoseMeshSurface, repairMeshSurface } from "./meshRepairService";
 import { generateMesh, exportMeshFormat, exportMdpa, exportMdpaPartitioned, computeHandoffFacts, exportGeoUnrolled, repairMesh } from "./gmshService";
 import { computeMassProperties, computeBom, computeHoleTable } from "./massProperties";
-import { findSmallFeatures } from "./smallFeatureHost";
+import { findSmallFeatures, measureEntitySizes } from "./smallFeatureHost";
+import { checkHexReadiness } from "./hexReadinessHost";
 import { findInterfaces } from "./interfaceDetection";
 import { getEntityFacts, measureEntities, measureExact, checkInterference, checkInterferenceAll, checkInterferenceAllOverPoses, rebindPartsAcrossOps, rebindPartsAcrossSave, resolveBucketSelector, selectEntitiesBRep, synthesizeSelector, resolvePartSelectors } from "./entityFacts";
 import { renderSnapshot, isRenderAvailable } from "./renderService";
@@ -83,7 +84,7 @@ import { buildPrimitivesFile } from "./primitiveWrite";
 import { exportTessellatedStl } from "./tessellationExport";
 import { analyzePassages } from "./passageAnalysisHost";
 import { checkPrintability, checkWallLayers } from "./printabilityHost";
-import { checkDraft } from "./draftAnalysisHost";
+import { checkDraft, weldedSourceMesh } from "./draftAnalysisHost";
 import { measureMeshDeviation } from "./meshDeviationHost";
 import { bakeMeshEdits } from "./meshEditBake";
 import { decodeGltfGeometry } from "./gltfDecode";
@@ -175,6 +176,8 @@ const handlers: Record<keyof DocumentPipeline, Handler> = {
   computeBom: computeBom as Handler,
   computeHoleTable: computeHoleTable as Handler,
   findSmallFeatures: findSmallFeatures as Handler,
+  measureEntitySizes: measureEntitySizes as Handler,
+  checkHexReadiness: checkHexReadiness as Handler,
   getEntityFacts: getEntityFacts as Handler,
   hitTest: hitTest as Handler,
   measureEntities: measureEntities as Handler,
@@ -256,6 +259,7 @@ const handlers: Record<keyof DocumentPipeline, Handler> = {
   checkPrintability: checkPrintability as Handler,
   checkWallLayers: checkWallLayers as Handler,
   checkDraft: checkDraft as Handler,
+  weldedSourceMesh: weldedSourceMesh as Handler,
   measureMeshDeviation: measureMeshDeviation as Handler,
   bakeMeshEdits: bakeMeshEdits as Handler,
   decodeGltfGeometry: decodeGltfGeometry as Handler,

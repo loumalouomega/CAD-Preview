@@ -52,8 +52,12 @@ function asTolerance(value: unknown): AnnotatedTolerance | undefined {
   const t = value as Partial<AnnotatedTolerance>;
   const fields = [t.nominal, t.plus, t.minus, t.measured];
   if (!fields.every((v) => typeof v === "number" && Number.isFinite(v))) return undefined;
-  if ((t.plus as number) < 0 || (t.minus as number) < 0) return undefined;
-  return { nominal: t.nominal as number, plus: t.plus as number, minus: t.minus as number, measured: t.measured as number };
+  const fit = typeof t.fit === "string" && /^[A-Za-z]{1,2}\d{1,2}$/.test(t.fit) ? t.fit : undefined;
+  // Only a fit class may put a limit on the far side of nominal; either way
+  // the upper limit must not fall below the lower one.
+  if (fit ? (t.plus as number) + (t.minus as number) < 0 : (t.plus as number) < 0 || (t.minus as number) < 0) return undefined;
+  const band = { nominal: t.nominal as number, plus: t.plus as number, minus: t.minus as number, measured: t.measured as number };
+  return fit ? { ...band, fit } : band;
 }
 
 /**

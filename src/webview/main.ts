@@ -62,11 +62,12 @@ import { ConfigTablePanel } from "./configTablePanel";
 import { evaluateEffective, applySuppression, findConfiguration } from "../configurations";
 import { VariablesPanel } from "./variablesPanel";
 import { collectVariableUsage, type VariableUsage } from "../variableUsage";
-import { evaluateVariables, resolveEditOps, dimensionIssues, parseVariablesCsv, parseVariablesJson, serializeVariablesCsv, serializeVariablesJson, promoteField } from "../editVariables";
+import { evaluateVariables, resolveEditOps, dimensionIssues, parseVariablesCsv, parseVariablesJson, describeVariableImport, serializeVariablesCsv, serializeVariablesJson, promoteField } from "../editVariables";
 import { replayTail } from "../editsSidecar";
 import { resolvePlaneRefs } from "../planeRefs";
 import { parseFieldPath, setNumericField, getNumericField } from "../paramExpr";
 import { annotatedLabelText, evaluateToleranceBand, type AnnotatedTolerance } from "../toleranceBand";
+import { isoFitLimits } from "../isoFits";
 import { MeshingModel } from "./meshingModel";
 import { MeshingPanel } from "./meshingPanel";
 import { MassPropertiesPanel, type MassPropertiesDisplay } from "./massPropertiesPanel";
@@ -1164,17 +1165,15 @@ const variablesPanel = new VariablesPanel(document.getElementById("variables-sec
   onRefresh: () => renderEditsUi(),
   onMove: (index, delta) => variablesModel.move(index, delta),
   onImport: (fileName, text) => {
-    const res = /\.json$/i.test(fileName)
-      ? parseVariablesJson(text, variablesModel.list())
-      : parseVariablesCsv(text, variablesModel.list());
-    // Accepted rows are appended by the model (one change); rejected rows are all reported.
-    variablesModel.importRows(res.accepted.map((v) => ({ name: v.name, expr: v.expr, comment: v.comment })));
-    const bad = res.rejected.map((r) => `row ${r.row}: ${r.reason}`);
-    setStatus(
-      `Imported ${res.accepted.length} variable${res.accepted.length === 1 ? "" : "s"}` +
-        (bad.length ? `; ${bad.length} rejected — ${bad.slice(0, 3).join("; ")}${bad.length > 3 ? "; …" : ""}` : ""),
-      bad.length > 0
-    );
+    const parse = /\.json$/i.test(fileName) ? parseVariablesJson : parseVariablesCsv;
+    const plan = parse(text, variablesModel.list());
+    variablesPanel.showImportPreview(describeVariableImport(plan), plan.added.length + plan.updated.length > 0, () => {
+      // Parsed again: the list may have changed while the preview was open.
+      const current = parse(text, variablesModel.list());
+      variablesModel.applyImport(current);
+      const skipped = current.rejected.length ? `; ${current.rejected.length} rejected` : "";
+      setStatus(`Imported: ${current.added.length} added, ${current.updated.length} changed${skipped}`, current.rejected.length > 0);
+    });
   },
   onExport: (format) =>
     post({
@@ -4723,6 +4722,7 @@ function tintForPanelOp(id: PanelOpId, wrapVariant?: "emboss" | "engrave" | "sta
     case "patternLinear":
     case "patternCircular":
     case "patternPoints":
+    case "patternPath":
       return "add";
     case "booleanSubtract":
     case "booleanIntersect":
@@ -5526,6 +5526,13 @@ function buildOpForPanelCore(id: PanelOpId, rawDraft: Record<string, unknown>): 
       const bad = d.points.find((p: unknown) => typeof p === "string" && !/^point-\d+$/.test(p));
       if (bad) return { error: `"${bad}" is not a point id (expected point-N).` };
       return { op: withExprs({ op: "patternPoints", targets: selVolumes, base: d.base, points: d.points }) };
+    }
+    case "patternPath": {
+      if (selVolumes.length === 0) return { error: "Select one or more volumes (Vol mode) before patterning." };
+      if (selEdges.length === 0) return { error: "Select the path edges (Line mode) before patterning." };
+      const bySpacing = d.spacing > 0;
+      if (!bySpacing && !(Number.isInteger(d.count) && d.count >= 2)) return { error: "Count must be a whole number of 2 or more." };
+      return { op: withExprs({ op: "patternPath", targets: selVolumes, pathEdges: selEdges, ...(bySpacing ? { spacing: d.spacing } : { count: d.count }), ...(d.align ? { align: true } : {}) }) };
     }
     case "patternLinear":
     case "patternCircular": {
@@ -6961,9 +6968,16 @@ function readTolField(id: string): number | null {
  * only Nominal was filled so the caller can say so instead of silently
  * ignoring the user's intent.
  */
-function readToleranceFields(): { band?: AnnotatedTolerance; incomplete: boolean } {
+function readToleranceFields(): { band?: AnnotatedTolerance; incomplete: boolean; problem?: string } {
   const nominal = readTolField("measure-tol-nominal");
   if (nominal === null) return { incomplete: false };
+  // The frozen measurement and the ISO tables are in millimetres, so a length
+  // band typed beside an inch or metre readout would compare the wrong numbers.
+  if (lastMeasurement && lastMeasurement.tool !== "angle" && currentDisplayUnit !== "mm") {
+    return { incomplete: true, problem: "Switch the units to mm to pin a tolerance band" };
+  }
+  const fit = (document.getElementById("measure-tol-fit") as HTMLInputElement | null)?.value.trim();
+  if (fit) return fitToleranceBand(nominal, fit);
   const plus = readTolField("measure-tol-plus");
   if (plus === null || plus < 0) {
     return { incomplete: true };
@@ -6971,6 +6985,22 @@ function readToleranceFields(): { band?: AnnotatedTolerance; incomplete: boolean
   const minus = readTolField("measure-tol-minus") ?? plus;
   if (minus < 0 || !lastMeasurement) return { incomplete: true };
   return { band: { nominal, plus, minus, measured: lastMeasurement.result.value }, incomplete: false };
+}
+
+/** The band an ISO 286 class gives. */
+function fitToleranceBand(nominal: number, fit: string): { band?: AnnotatedTolerance; incomplete: boolean; problem?: string } {
+  if (!lastMeasurement) return { incomplete: true };
+  if (lastMeasurement.tool === "angle") return { incomplete: true, problem: "A fit class applies to lengths, not angles" };
+  if (readTolField("measure-tol-plus") !== null || readTolField("measure-tol-minus") !== null) {
+    return { incomplete: true, problem: "Use either a fit class or + and −, not both" };
+  }
+  try {
+    const limits = isoFitLimits(nominal, fit);
+    const band = { nominal, plus: limits.upper, minus: 0 - limits.lower, fit: limits.fit, measured: lastMeasurement.result.value };
+    return { band, incomplete: false };
+  } catch (error) {
+    return { incomplete: true, problem: (error as Error).message };
+  }
 }
 
 let annotationIdCounter = 0;
@@ -7145,9 +7175,10 @@ function setupMeasureControls(): void {
     if (!annotation) return;
     // A half-filled band (Nominal without +) still pins — but says so rather
     // than silently dropping the user's intent.
-    const { incomplete } = readToleranceFields();
+    const { incomplete, problem } = readToleranceFields();
     annotationsModel.push(annotation);
-    setStatus(incomplete && !annotation.tolerance ? "Pinned without a tolerance band — fill Nominal and +" : "Pinned measurement");
+    const missing = problem ? `Pinned without a tolerance band. ${problem}` : "Pinned without a tolerance band — fill Nominal and +";
+    setStatus(incomplete && !annotation.tolerance ? missing : "Pinned measurement");
   });
 
   exactBtn?.addEventListener("click", () => {

@@ -1,0 +1,10 @@
+% Op icon: pattern along a path (two-tone) - the original (accent) and neutral copies on a curve.
+\documentclass[tikz,border=2mm]{standalone}
+\begin{document}
+\begin{tikzpicture}[line width=1.3pt, line cap=round, line join=round, x=1mm,y=1mm]
+  \draw (-9,-6) .. controls (-6,10) and (2,-12) .. (9,6);
+  \draw[thick, fill=blue] (-12,-9) rectangle (-6,-3);
+  \draw[thick, fill=gray!70] (-3,-3) rectangle (3,3);
+  \draw[thick, fill=gray!70] (6,3) rectangle (12,9);
+\end{tikzpicture}
+\end{document}

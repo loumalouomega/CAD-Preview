@@ -71,6 +71,8 @@ import {
   frameCutListTool,
   generateHoleTableTool,
   findSmallFeaturesTool,
+  featureSizesTool,
+  hexReadinessTool,
   inspectEntity,
   measureTool,
   measureExactTool,
@@ -156,8 +158,10 @@ import {
   runSavedScript,
   saveParametricScript,
   setVariables,
+  importVariables,
   setConfiguration,
   sweepVariablesTool,
+  findVariableRangeTool,
   configurationScope,
   setPart,
   setPlane,
@@ -185,6 +189,7 @@ import {
   analyzePassagesTool,
   checkPrintabilityTool,
   checkDraftTool,
+  findWaterlineTool,
   measureMeshDeviationTool,
   saveSheetTemplate,
   listSheetTemplates,
@@ -753,6 +758,30 @@ server.registerTool(
 );
 
 server.registerTool(
+  "check_hex_readiness",
+  {
+    description:
+      "Before structured hexahedral meshing: per solid, whether it is a block (six four-sided faces) with the faces and reasons at fault and the solids sharing a whole face with it; per model, the groups of edges that must carry the same division count. Read-only; tangent edges are not merged into one side.",
+    inputSchema: { path: modelPath },
+  },
+  wrap((args: { path: string }) => hexReadinessTool(ctx, args))
+);
+
+server.registerTool(
+  "feature_sizes",
+  {
+    description:
+      "Histogram of edge lengths (mm), face areas (mm²) or solid volumes (mm³) of a B-rep on a logarithmic scale: non-empty bins with their count, smallest and largest value and entity ids, plus ids with no measurable size. Use it before choosing a mesh size; pass a bin's ids to set_part to group them. Read-only.",
+    inputSchema: {
+      path: modelPath,
+      entity: z.enum(["edge", "face", "solid"]),
+      binsPerDecade: z.number().int().min(1).max(100).optional().describe("Default 20"),
+    },
+  },
+  wrap((args: { path: string; entity: "edge" | "face" | "solid"; binsPerDecade?: number }) => featureSizesTool(ctx, args))
+);
+
+server.registerTool(
   "find_small_features",
   {
     description:
@@ -821,21 +850,23 @@ server.registerTool(
   "check_tolerance",
   {
     description:
-      "Tolerance-band fact check on top of an exact measurement: runs the SAME exact measurement measure_exact performs (B-rep precision, same kind/entityId rules), then reports the measured value alongside deviation = measured − nominal and withinTolerance (true when −toleranceMinus ≤ deviation ≤ tolerancePlus). toleranceMinus defaults to tolerancePlus (symmetric ±) when omitted. withinTolerance is a FACT about where the value sits relative to the band you supplied — never a pass/fail verdict; you render the judgment. No new geometry is computed and nothing is persisted.",
+      "Tolerance-band fact check on top of an exact measurement: runs the SAME exact measurement measure_exact performs (B-rep precision, same kind/entityId rules), then reports the measured value alongside deviation = measured − nominal and withinTolerance (true when −toleranceMinus ≤ deviation ≤ tolerancePlus). toleranceMinus defaults to tolerancePlus (symmetric ±) when omitted. Instead of the two allowances, `fit` takes an ISO 286 class (holes D10 E9 F8 G7 H6 H7 H8 H9 H11 JS7; shafts c11 d9 e8 f7 g6 h6 h7 h9 h11 js6 k6 m6 n6 p6 r6 s6) for a nominal size above 0 up to 500 mm, and `mateFit` also reports the pairing's clearance range. withinTolerance is a FACT about where the value sits relative to the band you supplied — never a pass/fail verdict; you render the judgment. No new geometry is computed and nothing is persisted.",
     inputSchema: {
       path: modelPath,
       kind: z.enum(["distance", "edgeLength", "radius"]),
       entityIdA: z.string().describe("solid-N / face-N / edge-N / point-N id"),
       entityIdB: z.string().optional().describe("solid-N / face-N / edge-N / point-N id — required for kind='distance'"),
       nominal: z.number().describe("Nominal (target) value, same unit as the measurement (mm for distance/edgeLength/radius)"),
-      tolerancePlus: z.number().describe("Allowed deviation above nominal (≥ 0)"),
+      tolerancePlus: z.number().optional().describe("Allowed deviation above nominal (≥ 0); required without fit"),
       toleranceMinus: z
         .number()
         .optional()
         .describe("Allowed deviation below nominal (≥ 0); omitted = symmetric ± with tolerancePlus"),
+      fit: z.string().optional().describe("ISO 286 class, e.g. H7 or g6; nominal is then the size in mm"),
+      mateFit: z.string().optional().describe("Mating ISO 286 class, to report minimum and maximum clearance"),
     },
   },
-  wrap((args: { path: string; kind: "distance" | "edgeLength" | "radius"; entityIdA: string; entityIdB?: string; nominal: number; tolerancePlus: number; toleranceMinus?: number }) =>
+  wrap((args: { path: string; kind: "distance" | "edgeLength" | "radius"; entityIdA: string; entityIdB?: string; nominal: number; tolerancePlus?: number; toleranceMinus?: number; fit?: string; mateFit?: string }) =>
     checkToleranceTool(ctx, args)
   )
 );
@@ -2710,6 +2741,21 @@ server.registerTool(
 );
 
 server.registerTool(
+  "import_variables",
+  {
+    description:
+      "Import named variables from table text: CSV (header name, value|expression, unit, comment; or headerless name,expression[,unit|comment]) or a JSON array of {name, expr, unit?, comment?}. A unit (mm cm m in ft deg rad) converts a plain number. Without apply:true nothing is written: the reply lists what would be added, changed (old and new expression), left alone and rejected. Existing variables not in the text are kept.",
+    inputSchema: {
+      path: modelPath,
+      text: z.string().max(200000).describe("The CSV or JSON text"),
+      format: z.enum(["csv", "json"]).optional().describe("Guessed from the text when omitted"),
+      apply: z.boolean().optional().describe("Write the changes; default is a preview"),
+    },
+  },
+  wrap((args: { path: string; text: string; format?: "csv" | "json"; apply?: boolean }) => importVariables(args))
+);
+
+server.registerTool(
   "set_configuration",
   {
     description:
@@ -3020,12 +3066,13 @@ server.registerTool(
       tolerance: z
         .object({
           nominal: z.number(),
-          plus: z.number(),
+          plus: z.number().optional(),
           minus: z.number().optional(),
           measured: z.number(),
+          fit: z.string().optional(),
         })
         .optional()
-        .describe("Tolerance band (minus defaults to plus); allowances are magnitudes, so all must be >= 0"),
+        .describe("Tolerance band: plus/minus magnitudes >= 0 (minus defaults to plus), or an ISO 286 `fit` class (e.g. H7) whose limits are filled in from the nominal size in mm"),
       label: z.string().optional().describe("Optional user note"),
     },
   },
@@ -3042,7 +3089,7 @@ server.registerTool(
       surfaces?: string[];
       lines?: string[];
       points?: string[];
-      tolerance?: { nominal: number; plus: number; minus?: number; measured: number };
+      tolerance?: { nominal: number; plus?: number; minus?: number; measured: number; fit?: string };
       label?: string;
     }) => pinAnnotation(args)
   )
@@ -3676,6 +3723,36 @@ server.registerTool(
     },
   },
   wrap((args: { zipPath: string; outputPath: string }) => loadPreprocessTool(args))
+);
+
+server.registerTool(
+  "find_waterline",
+  {
+    description:
+      "Find the horizontal plane at which a B-rep body floats upright: the height where the volume below it displaces the body's weight in water. Give massKg, or bodyDensity (kg/m³) for a solid body. Reports draught, waterline height, displaced volume and its centre (mm, mm³), a splitByPlane op for the wetted part, or that it sinks with the missing volume. Refuses a body with an inner void. Read-only; tilt and stability are not considered.",
+    inputSchema: {
+      path: modelPath,
+      massKg: z.number().positive().optional().describe("Weight of the body as a mass in kg"),
+      bodyDensity: z.number().positive().optional().describe("Density of a solid body in kg/m³, instead of massKg"),
+      waterDensity: z.number().positive().optional().describe("kg/m³, default 1000"),
+      up: z.enum(["x", "y", "z"]).optional().describe("Vertical axis, default z"),
+    },
+  },
+  wrap((args: { path: string; massKg?: number; bodyDensity?: number; waterDensity?: number; up?: "x" | "y" | "z" }) => findWaterlineTool(ctx, args))
+);
+
+server.registerTool(
+  "find_variable_range",
+  {
+    description:
+      "Search how far one variable can move from its current value before an edit op stops applying, the number of solids changes, or a Part loses every entity. Reports the last working value, the first failing value and why, for both directions. Read-only: nothing is written. Only the nearest limit is found.",
+    inputSchema: {
+      path: modelPath,
+      variable: z.string().describe("Name of a document variable"),
+      maxRebuilds: z.number().int().min(2).max(60).optional().describe("Model rebuilds to spend, default 24"),
+    },
+  },
+  wrap((args: { path: string; variable: string; maxRebuilds?: number }) => findVariableRangeTool(ctx, args))
 );
 
 server.registerTool(

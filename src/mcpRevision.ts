@@ -41,6 +41,7 @@ export const REVISION_GUARDED_TOOLS: Readonly<Record<string, SidecarKind>> = {
   move_edit_op: "edits",
   set_edit_op_state: "edits",
   set_variables: "edits",
+  import_variables: "edits",
   set_configuration: "edits",
   set_part: "parts",
   set_named_pose: "parts",

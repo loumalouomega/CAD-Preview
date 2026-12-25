@@ -7653,10 +7653,15 @@ test("parameters table: reorder is refused across a dependency, import reports t
     input.dispatchEvent(new Event("change"));
   });
   await sleep(500);
+  const preview = await page.evaluate(() => [...document.querySelectorAll("#variables-import-list li")].map((li) => li.textContent));
+  assert(preview.length === 5 && preview[0] === "add A = 1", `the import is previewed before anything changes (got ${preview.join(" | ")})`);
+  assert((await page.evaluate(() => document.querySelectorAll(".variable-row").length)) === 2, "a preview writes nothing");
+  await page.evaluate(() => document.getElementById("variables-import-confirm").click());
+  await sleep(300);
   const after = await page.evaluate(() => [...document.querySelectorAll(".variable-row .variable-name")].map((i) => i.value));
   assert(after.join() === "L,W,A,B,C,D", `four valid rows imported, the invalid one dropped (got ${after})`);
   const status = await page.evaluate(() => document.getElementById("status")?.textContent ?? "");
-  assert(/1 rejected/.test(status) && /row 3/.test(status), `the rejected row is reported (status: ${status})`);
+  assert(/4 added/.test(status) && /1 rejected/.test(status) && preview.some((l) => l.startsWith("row 3 rejected")), `the rejected row is reported (status: ${status})`);
   // Favourite pins to the top of the view but not the evaluation order.
   await page.evaluate(() => [...document.querySelectorAll(".variable-row")].find((r) => r.querySelector(".variable-name").value === "D").querySelector(".variable-star").click());
   await sleep(300);

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { VariablesModel } from "./variablesModel";
+import { importVariableRows } from "../editVariables";
 
 describe("VariablesModel", () => {
   it("load replaces without firing onChange", () => {
@@ -107,12 +108,11 @@ describe("VariablesModel parameters-table operations", () => {
     expect(m.list().map((v) => v.name)).toEqual(["L", "L3", "W"]);
   });
 
-  it("importRows appends accepted rows and reports the rest", () => {
+  it("applyImport updates in place and appends, as one change", () => {
     const { m, onChange } = seed();
-    const res = m.importRows([{ name: "H", expr: "W*2" }, { name: "L", expr: "1" }]);
-    expect(res.accepted.map((v) => v.name)).toEqual(["H"]);
-    expect(res.rejected).toHaveLength(1);
-    expect(m.size).toBe(3);
+    m.applyImport(importVariableRows(m.list(), [{ name: "H", expr: "W*2" }, { name: "L", expr: "1" }]));
+    expect(m.list().map((v) => v.name)).toEqual(["L", "W", "H"]);
+    expect(m.list()[0].expr).toBe("1");
     expect(onChange).toHaveBeenCalledTimes(1);
   });
 
