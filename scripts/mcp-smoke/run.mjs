@@ -5173,6 +5173,10 @@ try {
   await call("export_drawing_sheet", { path: model, outputPath: sheetPlain });
   await call("export_drawing_sheet", { path: model, outputPath: sheetDet, deterministic: true });
   await call("export_drawing_sheet", { path: model, outputPath: sheetDated, deterministic: true, date: "2026-01-02" });
+  const sheetPdfOut = path.join(dir, "sheet.pdf");
+  await call("export_drawing_sheet", { path: model, outputPath: sheetPdfOut, format: "pdf", paper: "A3", holeCallouts: true, deterministic: true });
+  const pdfText = fs.readFileSync(sheetPdfOut, "utf8");
+  assert(pdfText.startsWith("%PDF-1.4") && pdfText.includes("/MediaBox [0 0 1190.5512 841.8898]") && pdfText.endsWith("%%EOF\n"), `an A3 sheet exports as a 420 x 297 mm PDF page`);
   const today = new Date().toISOString().slice(0, 10);
   assert(fs.readFileSync(sheetPlain, "utf8").includes(`Date ${today}`), "an ordinary sheet prints today's date in the title block");
   assert(!/Date \d{4}-/.test(fs.readFileSync(sheetDet, "utf8")), "a deterministic sheet prints no export date");

@@ -31,7 +31,7 @@ describe("resolveSheetSettings", () => {
     expect(s.fields).toEqual({ author: "Me", material: "Steel" });
   });
   it("falls back with warnings, never throws, except when no view survives", () => {
-    const s = resolveSheetSettings({ views: ["front", "nope", "front"], paper: "B5", projection: "second", scale: "huge", format: "pdf" }, undefined, { title: "x" });
+    const s = resolveSheetSettings({ views: ["front", "nope", "front"], paper: "B5", projection: "second", scale: "huge", format: "png" }, undefined, { title: "x" });
     expect(s.views).toHaveLength(1);
     expect([s.paper, s.projection, s.scale, s.format]).toEqual(["fit", "first", undefined, "svg"]);
     expect(s.warnings.join(" ")).toMatch(/Unknown view "nope".*repeated.*Unknown format.*Unknown paper.*Unknown projection.*Invalid scale/s);
