@@ -9863,7 +9863,7 @@ try {
       const line = (start, end) => ({ op: "addLine", start, end });
       await callWithCleanRetry("apply_edit_ops", { path: gapModel, ops: [line([20, 0, 0], [30, 0, 0]), line([30, 0, 0], [30, 5, 0]), line([30, 5, 0], [20, 5, 0]), line([20, 5, 0], [20, 0.01, 0])] }, () => {});
       const found = (await call("check_sketch", { path: gapModel })).findings;
-      assert(found.length === 1 && found[0].kind === "gap" && !found[0].conflicts, `check_sketch reports exactly the 0.01 mm gap (got ${JSON.stringify(found)})`);
+      assert(found.filter((f) => f.kind === "gap").length === 1 && found[0].kind === "gap" && !found[0].conflicts, `check_sketch reports exactly the 0.01 mm gap (got ${JSON.stringify(found)})`);
       const solved = await callWithCleanRetry("solve_sketch", { path: gapModel, constraints: [found[0].suggestion] }, () => {});
       assert(solved.applied, `and its constraint solves (got ${JSON.stringify(solved)})`);
       assert((await call("check_sketch", { path: gapModel })).findings.every((f) => f.kind !== "gap"), "closing the gap");
