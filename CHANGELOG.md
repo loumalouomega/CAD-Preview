@@ -23,6 +23,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 
 ### Fixed
 
+- A section plane that runs along mesh edges (for example through the middle of a drilled block) is hatched; it used to come out empty.
 - A tolerance band on a length can no longer be pinned while the readout is in inches or metres, which compared the typed numbers with millimetres.
 - Saving a model a second time no longer empties its Parts, annotations and layers: only the edits baked by that save are applied when their faces are matched.
 - Parts no longer go missing from a mesh export after a non-uniform scale followed by a split; a volume that still cannot be matched is named in the warnings.
