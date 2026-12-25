@@ -5471,6 +5471,23 @@ try {
     const held = (await call("get_state", { path: partModel })).parts.find((p) => p.name === "Held");
     assert(held?.surfaces.length === 3, `save ${pass} keeps the Part's three faces (got ${JSON.stringify(held?.surfaces)})`);
   }
+  // After a non-uniform scale both halves of a split report the whole shape's
+  // bounding box; their Parts must still be exported.
+  const splitModel = path.join(dir, "block-scaled-split.stp");
+  fs.copyFileSync(path.join(ROOT, "examples", "STP", "block.stp"), splitModel);
+  await call("apply_edit_ops", {
+    path: splitModel,
+    ops: [
+      { op: "scale", targets: ["solid-0"], center: [0, 0, 0], factors: [6, 1, 1] },
+      { op: "splitByPlane", targets: ["solid-0"], planePoint: [0, 0, 0], planeNormal: [1, 0, 0], keep: "both" },
+    ],
+  });
+  await call("set_part", { path: splitModel, name: "A", volumes: ["solid-0"] });
+  await call("set_part", { path: splitModel, name: "B", volumes: ["solid-1"] });
+  const splitOut = path.join(dir, "block-scaled-split.mdpa");
+  await call("export_mesh", { path: splitModel, format: "mdpaElements", outputPath: splitOut });
+  const splitParts = fs.readFileSync(splitOut, "utf8").match(/Begin SubModelPart \w+/g);
+  assert(splitParts?.length === 2, `scale then split keeps both volume Parts (got ${JSON.stringify(splitParts)})`);
   // Headless `save_model` rewrites `.bak` on every call (unlike the
   // interactive one-deep backup): after the second save it holds the
   // once-saved bytes, so a third save could still rewind exactly one step.

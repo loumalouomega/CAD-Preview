@@ -229,7 +229,7 @@ CAD-Preview moved from `GPL-2.0-or-later` to `GPL-3.0-or-later` on 2026-09-24. B
 
 | Wave | Outcome | Start with | Exit signal |
 | --- | --- | --- | --- |
-| Upkeep (1.1–1.4) | The base stays honest, verified and doc-synced | Parts emptied by a second save (1.2), then Parts lost after a scale and split (1.3) and the export overflow (1.4); verification-debt burn-down (1.1, 10 open claims) | The three defects each have a regression test; verification debt stays ratcheted and drops only by closure |
+| Upkeep (1.1) | The base stays honest, verified and doc-synced | Verification-debt burn-down (1.1, 10 open claims) | Verification debt stays ratcheted and drops only by closure |
 | Ready product work (2.1–2.43) | High-value user & agent workflows on shipped kernels | Cantilever cross-repo check (2.1); additional UI locales (2.2); open FreeCAD documents (2.3), then its dependents (2.10, 2.12); drawing-sheet items (2.4–2.7, 2.19–2.23) in any order; extrude both ways (2.14) and picked-point patterns (2.17) as short modelling wins; frame joints (2.18) with standard sections (2.9); hex-readiness check (2.24), then the shape it verifies (2.25); Parts on a revised file (2.28); chart of feature sizes (2.33) as a short win; swept stacks (2.32) after 2.24; variable range (2.35), then a working fillet size (2.36), which can reuse its search; saved design rules (2.34); load areas on a face (2.37), because every load and support benefits; wall layers that fit (2.41) as a short win; structured stepped and ring faces (2.38) after 2.24 | Each ships with unit/smoke/webview coverage and MCP + interactive parity |
 | Geometry & meshing probes (3.1–3.8, 4.2–4.4) | Decide the hypotheses from the FreeCAD, SALOME and second PrePoMax reviews; track failed probes with revival gates | History-derived references (3.2), because every stored reference benefits; FreeCAD FEM set-ups (3.1) after 2.3; XAO (3.5), because KKSS needs it to bring in SALOME studies; matching an existing mesh (3.7) before fitted blocks (3.8), which is the larger bet; edge divisions that agree (4.4) before quads that follow the shape (4.3), which needs a new WASM build; quality-driven local repair loop (4.2, failed) | Each probe passes its discriminating gate and moves to Section 2 or Non-goals |
 | Platform probes & remainders (5.1–5.3) | Close cross-repo contracts and improve large-assembly latency | Part rename/delete carry-over check (5.1, KKSS); shared design-layer adoption (5.2, sibling/KKSS + icon polish); progressive large-assembly tessellation probe (5.3) | Cross-repo checks verified; progressive loading gate decided |
@@ -251,35 +251,6 @@ These are outcome groupings, not release numbers. Independent small items can sh
   - **External network, hardware, or third-party client gated (5):** `standard-parts-thumbnails` (live `api.step.parts` fetch + airplane-mode fallback), `touchpad-real-trackpad` (physical precision trackpad), `contribution-templates-and-durable-referen` (GitHub web rendering), `coded-mcp-errors-client` (third-party MCP client), `mcp-vscode-registration` (live VS Code agent mode).
 - **Closure rule:** do **not** force closures from these 10 by rewording. Close an entry only by either (a) adding a harness seam that decides an objective clause (leaving any subjective feel residual in the note), or (b) recording a dated real-environment F5 / external verification pass.
 - **Done when:** the unresolved count keeps falling **by closure** (not by rewording), and every new feature lands with zero unbudgeted verification gaps.
-
-#### 1.2 Saving a model twice empties its Parts {#save-rebind-replays-baked-ops}
-
-*Area: Geometry. Effort: S.*
-
-- **Symptom:** the second `save_model` on a B-rep file silently drops every id from Parts, annotations and layers whose geometry the saved ops moved. The first save is correct.
-- **Reproduction (at `bc2ee26`, headless):** on `examples/STP/block.stp`, give a Part `face-0`, `face-1` and `face-2`. Apply a `translate` by `[5, 0, 0]` and call `save_model`: the Part keeps its three faces. Apply the same `translate` and save again: the Part has no faces. The tool reports no warning about it.
-- **Likely cause:** `save_model` (`src/mcpTools.ts`) and the viewer's save (`src/provider.ts`) pass the full op list to `rebindPartsAcrossSave` together with the pre-save bytes, which already contain the ops saved earlier. Those ops are applied a second time, so no old signature matches. The viewer path was read, not run.
-- **Fix direction:** pass only the ops after the previous `bakedThrough` watermark for the old side.
-- **Done when:** a test saves twice through both paths and the Part keeps its faces.
-
-#### 1.3 A non-uniform scale followed by a split loses volume Parts {#nonuniform-scale-split-parts}
-
-*Area: Geometry, Meshing. Effort: S–M.*
-
-- **Symptom:** the exported mesh has no SubModelParts, and `export_mesh` returns no warning.
-- **Reproduction (at `bc2ee26`, headless):** on `examples/STP/block.stp`, apply `scale` with factors `[6, 1, 1]` about the origin, then `splitByPlane` at `x = 0` keeping both sides. Name `solid-0` and `solid-1` as two Parts and export `mdpaElements`: neither Part is in the file. The split reports both solids.
-- **What works:** the split alone, the non-uniform scale alone, a uniform scale or a translation before the split, and the scale after the split all keep both Parts.
-- **Not yet known:** why. Start by checking how the volume Parts resolve against the solids of a `BRepBuilderAPI_GTransform` result after a split.
-- **Done when:** the case above exports both SubModelParts, and a volume Part that cannot be resolved is named in the export warnings.
-
-#### 1.4 MDPA export overflows the call stack on a large Part {#mdpa-export-stack-overflow}
-
-*Area: Formats. Effort: S.*
-
-- **Symptom:** the export fails with `Maximum call stack size exceeded`.
-- **Reproduction (at `bc2ee26`):** call `writeMdpa` with one group of 150,000 node tags. 100,000 succeeds.
-- **Likely cause:** `writeMdpa` (`src/mdpaWriter.ts`) still spreads `writeSubModelPartBlock(...)` into `lines.push` for each group, while the other blocks use `pushAll`.
-- **Done when:** a test writes a Part with several hundred thousand entries.
 
 ### 2. Ready product work {#tier-1-—-ready-product-work}
 

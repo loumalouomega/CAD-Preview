@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 ### Fixed
 
 - Saving a model a second time no longer empties its Parts, annotations and layers: only the edits baked by that save are applied when their faces are matched.
+- Parts no longer go missing from a mesh export after a non-uniform scale followed by a split; a volume that still cannot be matched is named in the warnings.
 - Exporting MDPA with a very large Part no longer fails with "Maximum call stack size exceeded".
 
 ### Added
