@@ -363,3 +363,14 @@ describe("writeMdpa on a large mesh", () => {
     expect(text.split("\n").filter((l) => /^\d+ \d/.test(l)).length).toBe(n);
   });
 });
+
+describe("writeMdpa — large Parts", () => {
+  it("writes a SubModelPart with several hundred thousand nodes", () => {
+    const nodes = Array.from({ length: 400_000 }, (_, i) => ({ tag: i + 1, x: i, y: 0, z: 0 }));
+    const text = writeMdpa(
+      { nodes, volumeCells: [], surfaceCells: [], groups: [{ name: "Big", volumeCellIndices: [], surfaceCellIndices: [], extraNodeTags: nodes.map((n) => n.tag) }] },
+      "elements"
+    );
+    expect(text).toContain("    400000");
+  });
+});

@@ -178,6 +178,9 @@ export const PART_ROLES = [
   "contact-secondary",
   "far-field",
   "free",
+  // Topology optimisation: material that must stay, or space that must stay empty.
+  "keep-solid",
+  "keep-empty",
 ] as const;
 
 export type PartRole = (typeof PART_ROLES)[number];

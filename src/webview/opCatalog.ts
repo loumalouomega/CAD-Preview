@@ -289,7 +289,7 @@ function describeOpBase(op: EditOp): string {
     }
     case "extrude": return (op as any).upToFace
       ? `Extrude ${profileLabel(op)} → ${(op as any).upToFace as string}${thinLabel(op)}`
-      : `Extrude ${profileLabel(op)} ×${(op as any).length as number}${thinLabel(op)}`;
+      : `Extrude ${profileLabel(op)} ×${(op as any).length as number}${(op as any).symmetric ? " symmetric" : (op as any).length2 ? ` +${(op as any).length2 as number} back` : ""}${thinLabel(op)}`;
     case "rib": {
       const r = op as Extract<EditOp, { op: "rib" }>;
       return `Rib ${r.spineEdges.length} → ${r.upTo}${thinLabel(op)}`;

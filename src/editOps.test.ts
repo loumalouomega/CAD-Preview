@@ -1188,3 +1188,17 @@ describe("point references on curve ops", () => {
     expect(getVec3Slot(op, "points[9]")).toBeNull();
   });
 });
+
+describe("validateEditOp extrude sides", () => {
+  const op = (extra: Record<string, unknown>) =>
+    validateEditOp({ op: "extrude", profile: "face-1", dir: [0, 0, 1], length: 5, ...extra });
+
+  it("keeps symmetric or a back length, and refuses both or neither sense", () => {
+    expect(op({ symmetric: true })).toMatchObject({ symmetric: true });
+    expect(op({ length2: 2 })).toMatchObject({ length2: 2 });
+    expect(op({ symmetric: false })).not.toHaveProperty("symmetric");
+    expect(op({ symmetric: true, length2: 2 })).toBeNull();
+    expect(op({ length2: 0 })).toBeNull();
+    expect(op({ length: undefined, upToFace: "face-2", symmetric: true })).toBeNull();
+  });
+});
