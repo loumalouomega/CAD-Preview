@@ -2611,5 +2611,10 @@
   "Copy the selected volumes to these points": "Copiar los volúmenes seleccionados a estos puntos",
   "Pattern at Points": "Patrón en puntos",
   "point-3, point-7": "point-3, point-7",
-  "⠿ At {0} point{1}": "⠿ En {0} punto{1}"
+  "⠿ At {0} point{1}": "⠿ En {0} punto{1}",
+  "Check the layers fit": "Comprobar que las capas caben",
+  "Compare the layers' total height with half the thickness measured from the surface.": "Compara la altura total de las capas con la mitad del espesor medido desde la superficie.",
+  "Layers {0} mm high do not fit {1}% of the measured surface. {2} mm fits everywhere measured.": "Capas de {0} mm de altura no caben en el {1}% de la superficie medida. {2} mm caben en toda la zona medida.",
+  "Layers {0} mm high fit; up to {1} mm fits everywhere measured.": "Las capas de {0} mm de altura caben; hasta {1} mm caben en toda la zona medida.",
+  "No wall thickness could be measured.": "No se pudo medir ningún espesor de pared."
 }

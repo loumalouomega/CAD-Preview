@@ -158,7 +158,7 @@ import { compileParametricScript } from "./parametricScript";
 import { routeFile, COMPARABLE_MESH_FORMATS, DISPLAY_ONLY_MESH_FORMATS, displayOnlyMeshMessage, MESHIO_FORMATS, ambiguityCaveatFor, type CadFormat, type FileRoute, type MeshParseFormat } from "./fileRouter";
 import { resolveExternalBuffers, type GltfExternalBuffers } from "./gltfParser";
 import { exportTargetsFor, isBRepExportTarget, EXPORT_EXTENSION, MESH_SAVE_IN_PLACE_FORMATS, SAVE_IN_PLACE_FORMATS } from "./exportTargets";
-import {
+import { prismTotalHeight,
   DEFAULT_MESH_OPTIONS,
   MAX_REFINEMENT_REGIONS,
   SIZE_MAX_SENTINEL,
@@ -9400,8 +9400,12 @@ export async function estimateMeshBudgetTool(ctx: ToolContext, params: { path: s
   let wallLayers: Awaited<ReturnType<typeof checkWallLayers>> | undefined;
   // Only layers that grow into the part can run out of room.
   if (layers && options.dimension === 3 && (options.engine === "meshcad" || layers.reverse)) {
-    const totalHeight = layers.growth === 1 ? layers.firstHeight * layers.numLayers : (layers.firstHeight * (layers.growth ** layers.numLayers - 1)) / (layers.growth - 1);
-    wallLayers = await ctx.pipeline.checkWallLayers(ctx.extensionPath, input, totalHeight);
+    const totalHeight = prismTotalHeight(layers);
+    wallLayers = await ctx.pipeline.checkWallLayers(
+      ctx.extensionPath,
+      input.kind === "brep" ? { kind: "brep", bytes: input.stepBytes, format: "step", ops: [] } : { kind: "stl", bytes: input.stlBytes },
+      totalHeight
+    );
     if (wallLayers.tooThinShare > 0) {
       warnings.push(
         `Wall layers ${Number(totalHeight.toPrecision(4))} mm high do not fit ${(100 * wallLayers.tooThinShare).toFixed(1)}% of the measured surface; ${Number(wallLayers.fittingTotalHeight!.toPrecision(4))} mm fits everywhere measured.`

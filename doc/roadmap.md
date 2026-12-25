@@ -745,9 +745,9 @@ These are outcome groupings, not release numbers. Independent small items can sh
 *Area: Meshing. Effort: S.*
 
 - **Outcome:** a warning before generating that the requested wall layers are thicker than the space they grow into.
-- **Shipped:** `estimate_mesh_budget` reports the share of the surface that is too thin and a total height that fits, for inward 3-D prism layers.
-- **What remains:** the same figures in the FE Mesh panel, with the thin area marked in the view; and a comparison with the shortfall reported after meshing.
-- **Done when:** the warning shows in the panel and agrees with the shortfall reported after meshing on the fixtures used for prism layers.
+- **Shipped:** `estimate_mesh_budget` and **Check the layers fit** in the FE Mesh panel report the share of the surface that is too thin and a total height that fits, for inward 3-D prism layers.
+- **What remains:** mark the thin area in the view; and a comparison with the shortfall reported after meshing.
+- **Done when:** the thin area is marked and the warning agrees with the shortfall reported after meshing on the fixtures used for prism layers.
 
 #### 2.42 Can these parts come apart? {#parts-come-apart}
 

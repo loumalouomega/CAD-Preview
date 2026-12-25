@@ -1,4 +1,4 @@
-import { SIZE_MAX_SENTINEL, DEFAULT_PRISM_LAYERS, PRISM_LAYERS_LIMIT, validateMeshPrismLayers, DEFAULT_MESH_OPTIONS, boundaryLayerPlan, validateMeshBoundaryLayer, validateMeshGrading, validateMeshStructured, validateMeshSwept, octreeSummary, octreeMeshSummary, meshcadSummary, meshioppSummary, validateMpcVariables, OCTREE_MAX_LEVEL_LIMIT, OCTREE_MESH_LEVELS_LIMIT, MAX_MDPA_RANKS, regionOutsideBounds, type MdpaPartitionMethod, MESHCAD_SMOOTH_LIMIT, type OctreeStats, type OctreeMeshStats, type MeshCadStats, type MeshioppStats, type MeshOptions, type MeshGrading, type MeshStructured, type MeshBoundaryLayer, type MeshSwept } from "../meshOptions";
+import { SIZE_MAX_SENTINEL, DEFAULT_PRISM_LAYERS, PRISM_LAYERS_LIMIT, validateMeshPrismLayers, prismTotalHeight, DEFAULT_MESH_OPTIONS, boundaryLayerPlan, validateMeshBoundaryLayer, validateMeshGrading, validateMeshStructured, validateMeshSwept, octreeSummary, octreeMeshSummary, meshcadSummary, meshioppSummary, validateMpcVariables, OCTREE_MAX_LEVEL_LIMIT, OCTREE_MESH_LEVELS_LIMIT, MAX_MDPA_RANKS, regionOutsideBounds, type MdpaPartitionMethod, MESHCAD_SMOOTH_LIMIT, type OctreeStats, type OctreeMeshStats, type MeshCadStats, type MeshioppStats, type MeshOptions, type MeshGrading, type MeshStructured, type MeshBoundaryLayer, type MeshSwept } from "../meshOptions";
 import type { QualitySummary } from "../meshQuality";
 import type { BoundaryLayerAchieved } from "../boundaryLayerMeasurement";
 import { describeGateCheck, type QualityGateResult } from "../meshQualityGate";
@@ -103,6 +103,8 @@ export interface MeshingError {
 }
 
 export interface MeshingPanelCallbacks {
+  /** Measure whether prism layers of this total height fit inside the part. */
+  onCheckLayersFit: (totalHeight: number) => void;
   /** A form control changed; the wiring merges the patch into the model and re-generates/persists. */
   onOptionsChange: (patch: Partial<MeshOptions>) => void;
   /** A part's target mesh size changed in the "Part sizes" section (`undefined` = inherit global). */
@@ -225,6 +227,11 @@ const ALGORITHM_3D: Array<[number, string]> = [
 const ADAPT_NONE = "__no_adapt__";
 
 export class MeshingPanel {
+  /** Shows the answer to "Check the layers fit". */
+  showLayersFit(text: string): void {
+    this.layersFitText.textContent = text;
+  }
+
   private readonly body: HTMLElement;
   private readonly statusEl: HTMLElement;
   private readonly qualityEl: HTMLElement;
@@ -324,6 +331,8 @@ export class MeshingPanel {
   private readonly prismEnabledCheckbox: HTMLInputElement;
   private readonly prismHeightInput: HTMLInputElement;
   private readonly prismLayersInput: HTMLInputElement;
+  private readonly layersFitButton: HTMLButtonElement;
+  private readonly layersFitText: HTMLDivElement;
   private readonly prismGrowthInput: HTMLInputElement;
   private readonly sizeMapBtn: HTMLButtonElement;
   private readonly sizeMapClearBtn: HTMLButtonElement;
@@ -1555,6 +1564,25 @@ export class MeshingPanel {
     for (const el of [this.prismEnabledCheckbox, this.prismHeightInput, this.prismLayersInput, this.prismGrowthInput]) {
       el.addEventListener("change", emitPrism);
     }
+    this.layersFitButton = document.createElement("button");
+    this.layersFitButton.type = "button";
+    this.layersFitButton.className = "meshing-reset";
+    this.layersFitButton.textContent = "Check the layers fit";
+    this.layersFitButton.title = "Compare the layers' total height with half the thickness measured from the surface.";
+    this.layersFitText = document.createElement("div");
+    this.layersFitText.className = "meshing-note";
+    this.layersFitText.setAttribute("role", "status");
+    this.layersFitButton.addEventListener("click", () => {
+      const layers = validateMeshPrismLayers({
+        firstHeight: Number(this.prismHeightInput.value),
+        numLayers: Number(this.prismLayersInput.value),
+        growth: Number(this.prismGrowthInput.value),
+      });
+      if (!layers) return;
+      this.layersFitText.textContent = "Measuring…";
+      cb.onCheckLayersFit(prismTotalHeight(layers));
+    });
+    form.append(this.layersFitButton, this.layersFitText);
 
     const resetBtn = document.createElement("button");
     resetBtn.type = "button";
@@ -2257,6 +2285,9 @@ export class MeshingPanel {
     this.prismHeightInput.disabled = !prismOn;
     this.prismLayersInput.disabled = !prismOn;
     this.prismGrowthInput.disabled = !prismOn;
+    this.layersFitButton.disabled = !prismOn;
+    // A result for other layers would mislead.
+    this.layersFitText.textContent = "";
     this.refreshSizeMapStatus();
 
     this.syncSlider();

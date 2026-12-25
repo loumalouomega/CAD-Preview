@@ -2638,6 +2638,7 @@ function refreshCrinkle(): void {
   viewer.setCrinkleOverlay(soup.length > 0 ? buildColorFieldOverlay(soup, values, 0, 1) : null);
 }
 
+let wallFitRequestId: string | null = null;
 const meshingPanel = new MeshingPanel(document.getElementById("meshing-panel")!, {
   onOptionsChange: (patch) => meshingModel.update(patch),
   // Same store the Parts panel edits — one Part.meshSize, two mirrored inputs.
@@ -2646,6 +2647,10 @@ const meshingPanel = new MeshingPanel(document.getElementById("meshing-panel")!,
   onPartMeshStructured: (index, structured) => partsModel.setMeshStructured(index, structured),
   onPartMeshSwept: (index, swept) => partsModel.setMeshSwept(index, swept),
   onPartMeshBoundaryLayer: (index, layer) => partsModel.setMeshBoundaryLayer(index, layer),
+  onCheckLayersFit: async (totalHeight) => {
+    wallFitRequestId = `${Date.now()}-${Math.random()}`;
+    post({ type: "wallFitRequest", requestId: wallFitRequestId, totalHeight, stl: await currentStlIfMeshSource() });
+  },
   onDeviation: async (tolerance) => {
     const requestId = `${Date.now()}-${Math.random()}`;
     meshDeviationRequestId = requestId;
@@ -10071,6 +10076,23 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
       qualityGateRequestId = null;
       meshingPanel.renderGateMessage(msg.message);
       break;
+    case "wallFitResult": {
+      if (msg.requestId !== wallFitRequestId) break;
+      wallFitRequestId = null;
+      const fit = msg.fit;
+      if (!fit || fit.fittingTotalHeight === null) {
+        meshingPanel.showLayersFit(msg.error ?? "No wall thickness could be measured.");
+      } else {
+        const height = Number(fit.totalHeight.toPrecision(4));
+        const fits = Number(fit.fittingTotalHeight.toPrecision(4));
+        meshingPanel.showLayersFit(
+          fit.tooThinShare > 0
+            ? `Layers ${height} mm high do not fit ${(100 * fit.tooThinShare).toFixed(1)}% of the measured surface. ${fits} mm fits everywhere measured.`
+            : `Layers ${height} mm high fit; up to ${fits} mm fits everywhere measured.`
+        );
+      }
+      break;
+    }
     case "printabilityResult": {
       if (msg.requestId !== printabilityRequestId) break; // stale — a newer check/load superseded it
       printabilityRequestId = null;

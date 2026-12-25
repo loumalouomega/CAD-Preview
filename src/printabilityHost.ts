@@ -12,7 +12,6 @@ import { TESSELLATION_PRESETS } from "./tessellationQuality";
 import { weldTriangleSoup, weldedMeshToStlBytes, type WeldedMesh } from "./meshComponents";
 import { parseToWeldedMesh } from "./meshParse";
 import type { CompareSource } from "./modelDiffHost";
-import type { MeshGenerationInput } from "./gmshService";
 import { analyzeSurfaceMesh } from "./meshioService";
 import { refineSoup, sharpEdges, wallLayerFit, type WallLayerFit } from "./wallLayerFit";
 import { analyzePrintability, overhangFlags, type Axis, type PrintabilityOptions, type PrintabilityReport } from "./printability";
@@ -94,8 +93,8 @@ export async function checkPrintability(
 const WALL_LAYER_TRIANGLES = 100_000;
 
 /** Whether wall layers of this total height fit inside the part, measured from its surface. */
-export async function checkWallLayers(extensionPath: string, input: MeshGenerationInput, totalHeight: number): Promise<WallLayerFit> {
-  const mesh = await meshOf(extensionPath, input.kind === "brep" ? { kind: "brep", bytes: input.stepBytes, format: "step", ops: [] } : { kind: "stl", bytes: input.stlBytes });
+export async function checkWallLayers(extensionPath: string, source: CompareSource, totalHeight: number): Promise<WallLayerFit> {
+  const mesh = await meshOf(extensionPath, source);
   const soup: number[] = [];
   let diagonal = 0;
   const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];

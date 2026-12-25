@@ -2611,5 +2611,10 @@
   "Copy the selected volumes to these points": "Copy the selected volumes to these points",
   "Pattern at Points": "Pattern at Points",
   "point-3, point-7": "point-3, point-7",
-  "⠿ At {0} point{1}": "⠿ At {0} point{1}"
+  "⠿ At {0} point{1}": "⠿ At {0} point{1}",
+  "Check the layers fit": "Check the layers fit",
+  "Compare the layers' total height with half the thickness measured from the surface.": "Compare the layers' total height with half the thickness measured from the surface.",
+  "Layers {0} mm high do not fit {1}% of the measured surface. {2} mm fits everywhere measured.": "Layers {0} mm high do not fit {1}% of the measured surface. {2} mm fits everywhere measured.",
+  "Layers {0} mm high fit; up to {1} mm fits everywhere measured.": "Layers {0} mm high fit; up to {1} mm fits everywhere measured.",
+  "No wall thickness could be measured.": "No wall thickness could be measured."
 }

@@ -1015,6 +1015,8 @@ export type HostToWebview =
    * triangle: 1 = needs support). */
   | { type: "printabilityResult"; requestId: string; report: PrintabilityReport; up: Axis; positions: string; values: string }
   | { type: "printabilityError"; requestId: string; message: string }
+  /** Whether prism layers of the requested height fit; `error` replaces `fit` when it could not be measured. */
+  | { type: "wallFitResult"; requestId: string; fit?: import("./wallLayerFit").WallLayerFit; error?: string }
   /** Draft (roadmap "Draft and undercut analysis"): the facts report plus the per-corner
    * draft angle in degrees as the overlay field (base64 Float32 positions, 9 per
    * triangle; values, 3 per triangle). */
@@ -1498,6 +1500,8 @@ export type WebviewToHost =
   | { type: "sheetRequest"; requestId: string; kFactor: number }
   /** Symmetry panel check: principal-plane reflection ratios host-side (B-rep only). */
   | { type: "symmetryRequest"; requestId: string }
+  /** FE Mesh panel "Check the layers fit": `stl` as for printabilityRequest. */
+  | { type: "wallFitRequest"; requestId: string; totalHeight: number; stl?: string }
   | { type: "printabilityRequest"; requestId: string; process?: string; plate?: string; up: Axis; overhangLimitDeg?: number; stl?: string }
   /** Parametric variable sweep (Variables panel): evaluate volume/bbox across 1-D overrides without mutating sidecars. */
   | {
