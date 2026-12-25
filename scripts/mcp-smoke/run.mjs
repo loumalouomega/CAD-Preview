@@ -5460,6 +5460,51 @@ try {
     saveState2.bakedThrough === 2 && saveState2.edits.length === 2,
     `the second save advances the watermark to 2 (got bakedThrough=${saveState2.bakedThrough}, edits=${saveState2.edits.length})`
   );
+  // A Part must survive a second save: only the newly baked ops may be
+  // applied to the old side of the rebind.
+  const partModel = path.join(dir, "block-for-save-parts.stp");
+  fs.copyFileSync(path.join(ROOT, "examples", "STP", "block.stp"), partModel);
+  await call("set_part", { path: partModel, name: "Held", surfaces: ["face-0", "face-1", "face-2"] });
+  for (const pass of [1, 2]) {
+    await call("apply_edit_ops", { path: partModel, ops: [{ op: "translate", targets: ["solid-0"], vec: [5, 0, 0] }] });
+    await call("save_model", { path: partModel });
+    const held = (await call("get_state", { path: partModel })).parts.find((p) => p.name === "Held");
+    assert(held?.surfaces.length === 3, `save ${pass} keeps the Part's three faces (got ${JSON.stringify(held?.surfaces)})`);
+  }
+  // Both-ways extrude: the sketch face is consumed and the volumes are exact.
+  for (const [sides, extra] of [[{ symmetric: true }, 1000], [{ length2: 5 }, 1500]]) {
+    const twoWay = path.join(dir, `block-two-way-${extra}.stp`);
+    fs.copyFileSync(path.join(ROOT, "examples", "STP", "block.stp"), twoWay);
+    await call("apply_edit_ops", {
+      path: twoWay,
+      ops: [
+        { op: "addRectangleProfile", center: [50, 0, 0], normal: [0, 0, 1], up: [0, 1, 0], width: 10, height: 10 },
+        { op: "extrude", profile: "face-6", dir: [0, 0, 1], length: 10, ...sides },
+      ],
+    });
+    const mass = await call("get_mass_properties", { path: twoWay });
+    assert(Math.abs(mass.volume - 60 - extra) < 1e-6, `extrude ${JSON.stringify(sides)} adds ${extra} (got ${mass.volume - 60})`);
+    const loaded = await call("load_model", { path: twoWay });
+    assert(loaded.solids.every((x) => x.faceIds.length === 6) && loaded.solids.length === 2, "two-sided extrude leaves no sketch face behind");
+  }
+
+  // After a non-uniform scale both halves of a split report the whole shape's
+  // bounding box; their Parts must still be exported.
+  const splitModel = path.join(dir, "block-scaled-split.stp");
+  fs.copyFileSync(path.join(ROOT, "examples", "STP", "block.stp"), splitModel);
+  await call("apply_edit_ops", {
+    path: splitModel,
+    ops: [
+      { op: "scale", targets: ["solid-0"], center: [0, 0, 0], factors: [6, 1, 1] },
+      { op: "splitByPlane", targets: ["solid-0"], planePoint: [0, 0, 0], planeNormal: [1, 0, 0], keep: "both" },
+    ],
+  });
+  await call("set_part", { path: splitModel, name: "A", volumes: ["solid-0"] });
+  await call("set_part", { path: splitModel, name: "B", volumes: ["solid-1"] });
+  const splitOut = path.join(dir, "block-scaled-split.mdpa");
+  await call("export_mesh", { path: splitModel, format: "mdpaElements", outputPath: splitOut });
+  const splitParts = fs.readFileSync(splitOut, "utf8").match(/Begin SubModelPart \w+/g);
+  assert(splitParts?.length === 2, `scale then split keeps both volume Parts (got ${JSON.stringify(splitParts)})`);
   // Headless `save_model` rewrites `.bak` on every call (unlike the
   // interactive one-deep backup): after the second save it holds the
   // once-saved bytes, so a third save could still rewind exactly one step.

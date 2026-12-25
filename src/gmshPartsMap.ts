@@ -5,6 +5,7 @@ import { getOcct, readShape, wrapOcctFault } from "./occtService";
 import { resetGmsh } from "./gmshService";
 import { collectFaces, collectSolids, collectVertices, bboxCenter, bboxExtent } from "./occtOperations";
 import { enumerateEdges } from "./edgeEnumeration";
+import { surfacePropertiesAdaptive, volumePropertiesAdaptive } from "./brepGProp";
 import { addBoundaryLayerField, addConstantField, addDistanceThresholdField, addGrowthField, addPostViewField, addRegionField, setBackgroundMin } from "./gmshSizingFields";
 import { addFreeEntitiesToGmshModel, type FreeEntitySpec } from "./gmshEmbed";
 import { balanceEdgeCounts } from "./structuredBalance";
@@ -166,6 +167,42 @@ export async function applyPartsToGmshModel(
       const tag = matchNearest(bboxCenter(oc, s, cleanup), gmshCandidates.get(3) ?? [], tol);
       if (tag !== null) solidIdToTag.set(`solid-${i}`, tag);
     }
+    // A bounding box is not always the entity's own: after a non-uniform scale
+    // the faces are splines, and a solid cut from one reports the box of the
+    // whole uncut shape, so both halves look alike. What the box left open is
+    // matched by centre of mass and size instead.
+    const massCandidates = new Map<number, Array<{ tag: number; center: Vec3; size: Vec3 }>>();
+    const matchByMass = (dim: 1 | 2 | 3, shape: unknown): number | null => {
+      let candidates = massCandidates.get(dim);
+      if (!candidates) {
+        candidates = (gmshCandidates.get(dim) ?? []).map(({ tag }) => {
+          const c = gmsh.model.occ.getCenterOfMass(dim, tag) as { x: number; y: number; z: number };
+          const m = (gmsh.model.occ.getMass(dim, tag) as { mass: number }).mass;
+          return { tag, center: [c.x, c.y, c.z] as Vec3, size: [Math.abs(m) ** (1 / dim), 0, 0] as Vec3 };
+        });
+        massCandidates.set(dim, candidates);
+      }
+      const props = new oc.GProp_GProps_1();
+      cleanup.push(props);
+      if (dim === 3) volumePropertiesAdaptive(oc, shape, props);
+      else if (dim === 2) surfacePropertiesAdaptive(oc, shape, props);
+      else oc.BRepGProp.LinearProperties(shape, props, false, false);
+      const c = props.CentreOfMass();
+      cleanup.push(c);
+      return matchNearestBBox([c.X(), c.Y(), c.Z()], [Math.abs(props.Mass()) ** (1 / dim), 0, 0], candidates, tol);
+    };
+    for (const i of neededFaceIdx) {
+      if (faceIdToTag.has(`face-${i}`) || !faces[i]) continue;
+      const tag = matchByMass(2, faces[i]);
+      if (tag !== null) faceIdToTag.set(`face-${i}`, tag);
+    }
+    for (const i of neededSolidIdx) {
+      if (solidIdToTag.has(`solid-${i}`) || !solids[i]) continue;
+      const tag = matchByMass(3, solids[i]);
+      if (tag !== null) solidIdToTag.set(`solid-${i}`, tag);
+      else warnings?.push(`solid-${i} could not be matched to a meshed volume; the Parts that name it miss it.`);
+    }
+
     const pointIdToTag = new Map<string, number>();
     for (const i of neededPointIdx) {
       const v = vertices[i];

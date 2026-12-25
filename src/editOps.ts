@@ -120,7 +120,11 @@ export interface PickSpec { pick?: RegionPick; }
  * so a miss (terminator behind the profile) or a parallel direction skips
  * gracefully rather than building a wrong solid.
  */
-export interface ExtrudeOp extends ThinSpec, ProfileOperand { op: "extrude"; dir: Vec3; length?: number; upToFace?: string; }
+export interface ExtrudeOp extends ThinSpec, ProfileOperand { op: "extrude"; dir: Vec3; length?: number; upToFace?: string;
+  /** A second length the opposite way from `dir` (with `length` only). */
+  length2?: number;
+  /** `length` is the total, centred on the profile (excludes `length2`). */
+  symmetric?: boolean; }
 /** Revolve a selected profile `angleDeg` about the axis (`axisPoint`, `axisDir`). */
 export interface RevolveOp extends ThinSpec, ProfileOperand { op: "revolve"; axisPoint: Vec3; axisDir: Vec3; angleDeg: number; }
 /** Sweep a selected profile along a selected path edge. */
@@ -1173,9 +1177,13 @@ function validateEditOpCore(raw: unknown): EditOp | null {
       const hasUpToFace = o.upToFace !== undefined;
       if (hasLength === hasUpToFace) return null;
       if (!(profile && dir && thin && pick)) return null;
+      const symmetric = o.symmetric === true;
+      const hasLength2 = o.length2 !== undefined;
+      if ((symmetric || hasLength2) && (!hasLength || (symmetric && hasLength2))) return null;
+      if (hasLength2 && !(isFiniteNumber(o.length2) && o.length2 > 0)) return null;
       if (hasLength) {
         return isFiniteNumber(o.length)
-          ? { op: "extrude", ...profile, dir, length: o.length, ...thin, ...pick }
+          ? { op: "extrude", ...profile, dir, length: o.length, ...(symmetric ? { symmetric } : {}), ...(hasLength2 ? { length2: o.length2 as number } : {}), ...thin, ...pick }
           : null;
       }
       const upToFace = asFaceId(o.upToFace);

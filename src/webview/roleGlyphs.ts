@@ -43,6 +43,10 @@ export function roleGlyphKind(role: PartRole): RoleGlyphKind {
     case "contact-primary":
     case "contact-secondary":
       return "interface";
+    case "keep-solid":
+      return "support";
+    case "keep-empty":
+      return "wall";
   }
 }
 
@@ -68,6 +72,10 @@ export function roleGlyphColor(role: PartRole): number {
     case "far-field":
     case "free":
       return 0x14b8a6;
+    case "keep-solid":
+      return 0x65a30d;
+    case "keep-empty":
+      return 0x78716c;
   }
 }
 
