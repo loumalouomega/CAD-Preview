@@ -721,7 +721,7 @@ These are outcome groupings, not release numbers. Independent small items can sh
 
 - **Outcome:** a warning before generating that the requested wall layers are thicker than the space they grow into.
 - **Evidence today:** layers that do not fit are shrunk, and this is reported only after the mesh is made. `measure_mesh_thickness` can already measure the local thickness. SimWB keeps all layers together under half the local thickness.
-- **First increment:** add up the layer heights and compare them with half the thickness measured from each surface triangle. Show the share of the surface that is too thin, mark it in the view and offer a total height that fits.
+- **First increment:** add up the layer heights and compare them with half the thickness measured from each surface triangle. Show the share of the surface that is too thin, mark it in the view and offer a total height that fits. *(Pure check `src/wallLayersFit.ts` + tests shipped; viewer highlight and `estimate_mesh_budget` wiring remain.)*
 - **First test:** a plate 2 mm thick with layers of 1.5 mm per side is flagged over its two large faces. With 0.8 mm per side it is not.
 - **Failure case:** near sharp edges the measured thickness goes to zero and would flag every part. Leave out triangles next to sharp edges, and say how many were left out.
 - **Parity:** the same figures in the mesh estimate that agents read before generating.
