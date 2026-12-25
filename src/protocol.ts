@@ -17,6 +17,11 @@ import type { ClipBoxState, ClipPlaneState } from "./webview/clipping";
 import type { PaneLayoutId } from "./webview/viewerPanes";
 import type { StandardPart } from "./stepPartsService";
 import type { MeshHealthReport } from "./meshHeal";
+import type { MeshDiagnosis, MeshRepairResult } from "./meshRepairService";
+import type { MeshRepairOptions } from "./meshRepairOptions";
+
+/** What the Repair panel shows after a repair: `MeshRepairResult` without the bytes, plus where they were saved. */
+export type MeshRepairReport = Omit<MeshRepairResult, "stlBytes"> & { savedTo: string };
 import type { MeshRegionFit } from "./fitMapping";
 import type { PrimitiveReport } from "./primitiveReport";
 import type { BrepHealthReport } from "./brepHealthReport";
@@ -974,6 +979,12 @@ export type HostToWebview =
   | { type: "measureExactError"; requestId: string; message: string }
   | { type: "meshHealResult"; requestId: string; report: MeshHealthReport }
   | { type: "meshHealError"; requestId: string; message: string }
+  | { type: "meshDiagnoseResult"; requestId: string; diagnosis: MeshDiagnosis }
+  | { type: "meshDiagnoseError"; requestId: string; message: string }
+  | { type: "meshRepairResult"; requestId: string; result: MeshRepairReport }
+  | { type: "meshRepairError"; requestId: string; message: string }
+  /** The save dialog was dismissed: nothing ran, nothing was written. */
+  | { type: "meshRepairCancelled"; requestId: string }
   /** Mesh-ops panel (roadmap Tier 1 "Mesh-operations panel"): one declarative
    * meshio++ operation applied to the current meshio++-imported source and
    * written to a new file via the shared save flow. Mirrors
@@ -1360,6 +1371,10 @@ export type WebviewToHost =
    * closed. */
   | { type: "fitMeshToCadButtonClicked" }
   | { type: "repairMeshButtonClicked" }
+  /** Repair panel: diagnose the open mesh source's surface (read-only, meshio++ 22 `diagnose`); answered by `meshDiagnoseResult`/`meshDiagnoseError`. Sent automatically when a mesh source opens. */
+  | { type: "meshDiagnoseRequest"; requestId: string }
+  /** Repair panel: run the repair ladder and save the result as a NEW STL (the host asks where); answered by `meshRepairResult`/`meshRepairError`/`meshRepairCancelled`. */
+  | { type: "meshRepairRequest"; requestId: string; options?: MeshRepairOptions }
   /** B-rep Health panel's **Rebuild valid solid…** button: one-shot export of the edited B-rep as a new valid STEP via skin + fTetWild + fitCad (host owns save dialog; never overwrites the source). */
   | { type: "rebuildBrepButtonClicked" }
   /** Primitives panel (Tier 1 "Primitive-recognition panel"): one-shot

@@ -131,6 +131,8 @@ export const KERNELS_BY_FUNCTION: Record<keyof DocumentPipeline, readonly Kernel
   fitMeshRegion: NONE, // pure TypeScript over triangles — no WASM at all
   promoteMeshToBrep: O,
   repairMesh: ["ftetwild", "gmsh"],
+  diagnoseMeshSurface: M,
+  repairMeshSurface: M,
   exportSvgSilhouette: O,
   exportDrawingSheet: O,
   buildPrimitivesFile: O,

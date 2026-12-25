@@ -31,6 +31,7 @@
  * independently collapsible inside it.
  */
 export const COLLAPSIBLE_PANELS: readonly { readonly panel: string; readonly header: string }[] = [
+  { panel: "repair-panel", header: "repair-header" },
   { panel: "tree-panel", header: "tree-header" },
   { panel: "parts-panel", header: "parts-header" },
   { panel: "layers-panel", header: "layers-header" },

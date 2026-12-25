@@ -27,6 +27,8 @@ import {
   fitMeshToCadTool,
   meshCadSurfaceTool,
   repairMeshTool,
+  diagnoseMeshTool,
+  repairMeshSurfaceTool,
   inspectMeshioFieldsTool,
   checkMeshConformityTool,
   checkTetrahedraTool,
@@ -559,6 +561,27 @@ const FAKE_REPAIR_RESULT = {
   elementCount: 99,
 };
 
+const FAKE_DIAGNOSIS = {
+  verdict: "repairable" as const,
+  numTriangles: 10,
+  numComponents: 1,
+  watertight: false,
+  defects: [{ kind: "holes" as const, count: 1, markers: [0, 0, 5] }],
+  minAngleDeg: 45,
+  skipped: [],
+  warnings: [],
+};
+
+const FAKE_SURFACE_REPAIR = {
+  stlBytes: new TextEncoder().encode("solid surface\nendsolid surface"),
+  before: FAKE_DIAGNOSIS,
+  after: { ...FAKE_DIAGNOSIS, verdict: "clean" as const, watertight: true, defects: [] },
+  steps: [{ round: 1, step: "fill_holes", detail: "holes filled 1", defectsRemain: false }],
+  rounds: 1,
+  fullyRepaired: true,
+  warnings: [],
+};
+
 const FAKE_REBUILD_RESULT = {
   stepBytes: new TextEncoder().encode("ISO-10303-21;REBUILT"),
   report: {
@@ -832,6 +855,8 @@ function fakePipeline(overrides: Partial<Pipeline> = {}): Pipeline {
     })),
     promoteMeshToBrep: vi.fn(async () => FAKE_PROMOTE_RESULT),
     repairMesh: vi.fn(async () => FAKE_REPAIR_RESULT),
+    diagnoseMeshSurface: vi.fn(async () => FAKE_DIAGNOSIS),
+    repairMeshSurface: vi.fn(async () => FAKE_SURFACE_REPAIR),
     convertToStlBoundary: vi.fn(async () => new TextEncoder().encode("solid x\nendsolid x\n")),
     convertToStlBoundaryWithRegions: vi.fn(async () => ({ stlBytes: new TextEncoder().encode("solid x\nendsolid x\n") })),
     exportViaMeshio: vi.fn(async () => ({ bytes: new TextEncoder().encode("fake-meshio-bytes") })),
@@ -2802,6 +2827,33 @@ describe("fit_mesh_to_cad", () => {
     const result = await fitMeshToCadTool(c, { path: stlModel, outputPath: path.join(dir, "x.step") });
     expect(result.warnings.some((w) => /not baked in/i.test(w))).toBe(true);
     expect(c.pipeline.fitMeshToCad).toHaveBeenCalled();
+  });
+});
+
+describe("diagnose_mesh / repair_mesh_surface", () => {
+  it("diagnoses an STL source through the pipeline without writing anything", async () => {
+    const c = ctx();
+    const d = await diagnoseMeshTool(c, { path: stlModel });
+    expect(c.pipeline.diagnoseMeshSurface).toHaveBeenCalledWith(dir, expect.any(Uint8Array), "stl", undefined, { checkIntersections: undefined });
+    expect(d.verdict).toBe("repairable");
+    expect(d.defects[0].kind).toBe("holes");
+  });
+
+  it("repairs an STL source into a new file and reports before/after", async () => {
+    const c = ctx();
+    const outputPath = path.join(dir, "surface-repaired.stl");
+    const r = await repairMeshSurfaceTool(c, { path: stlModel, outputPath, options: { fallback: "local" } });
+    expect(c.pipeline.repairMeshSurface).toHaveBeenCalledWith(dir, expect.any(Uint8Array), "stl", undefined, { fallback: "local" });
+    expect(r.fullyRepaired).toBe(true);
+    expect(r.after.verdict).toBe("clean");
+    expect(await fs.readFile(outputPath)).toEqual(Buffer.from(FAKE_SURFACE_REPAIR.stlBytes));
+  });
+
+  it("refuses to overwrite the source and refuses a B-rep source", async () => {
+    const c = ctx();
+    await expect(repairMeshSurfaceTool(c, { path: stlModel, outputPath: stlModel })).rejects.toThrow();
+    await expect(diagnoseMeshTool(c, { path: stpModel })).rejects.toThrow(/B-rep/);
+    expect(c.pipeline.repairMeshSurface).not.toHaveBeenCalled();
   });
 });
 

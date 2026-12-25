@@ -1088,6 +1088,8 @@ async function populateMeshedModel(
     const { mshText, stats } = await octreeMeshVolume(stlBytes, {
       output: options.octreeMeshOutput,
       hexGrading: options.octreeMeshHexGrading,
+      hexBalance: options.octreeMeshHexBalance,
+      hexRetries: options.octreeMeshHexRetries,
       maxSize: options.octreeMeshMaxSize,
       levels: options.octreeMeshLevels,
     });

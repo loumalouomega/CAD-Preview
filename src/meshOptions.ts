@@ -199,6 +199,9 @@ export const OCTREE_MESH_OUTPUTS: readonly OctreeMeshOutput[] = ["tet", "hex"];
 /** Hexahedral octree-mesh grading (meshio++ 17.23): one grid at the skin's size, or the octree's own grading through dual transition schemes. */
 export type OctreeMeshHexGrading = "uniform" | "graded";
 export const OCTREE_MESH_HEX_GRADINGS: readonly OctreeMeshHexGrading[] = ["uniform", "graded"];
+/** Graded hexahedral octree 2:1 balance (meshio++ 23.0.0): across faces/edges/corners (`"strong"`, default) or faces only (`"weak"`). */
+export type OctreeMeshHexBalance = "strong" | "weak";
+export const OCTREE_MESH_HEX_BALANCES: readonly OctreeMeshHexBalance[] = ["strong", "weak"];
 
 /** Most `meshcadSmoothIterations` offered. */
 export const MESHCAD_SMOOTH_LIMIT = 100;
@@ -281,6 +284,8 @@ export interface OctreeMeshStats {
   numFeatureChains: number;
   numFeatureChainsMissed: number;
   numWarpRefused: number;
+  /** meshio++ 23.0.0: how many alternate grids were tried when a hex had scaled Jacobian under 0.2. */
+  numHexRetries?: number;
   /** meshio++ 19.0 volume-fix counters (tet output); absent from older results. */
   volumeFix?: OctreeMeshVolumeFix;
   /** meshio++'s own warnings, verbatim. */
@@ -475,6 +480,10 @@ export interface MeshOptions {
    * (fewer cells); absent means `"uniform"`. Optional and omitted when uniform
    * so a sidecar stays byte-stable. */
   octreeMeshHexGrading?: OctreeMeshHexGrading;
+  /** Graded hexahedral octree 2:1 balance (meshio++ 23.0.0); absent means `"strong"`. */
+  octreeMeshHexBalance?: OctreeMeshHexBalance;
+  /** Hexahedral output (meshio++ 23.0.0): other grids tried when a hex has scaled Jacobian < 0.2 (upstream default 4). */
+  octreeMeshHexRetries?: number;
   /** Octree-mesh: largest leaf edge in mm; `0` = automatic (one eighth of the
    * skin's bounding-box diagonal). meshio++'s own default is far finer (a
    * 10 mm cube becomes 516k tets), so the engine never passes "unset". Only
@@ -1183,6 +1192,8 @@ export function validateMeshOptions(raw: unknown): MeshOptions | null {
   const prismLayers = validateMeshPrismLayers(o.prismLayers);
   if (prismLayers !== undefined) out.prismLayers = prismLayers;
   if (o.octreeMeshHexGrading === "graded") out.octreeMeshHexGrading = "graded";
+  if (o.octreeMeshHexBalance === "weak") out.octreeMeshHexBalance = "weak";
+  if (isFiniteNumber(o.octreeMeshHexRetries) && o.octreeMeshHexRetries >= 0) out.octreeMeshHexRetries = Math.floor(o.octreeMeshHexRetries);
   if (isFiniteNumber(o.mdpaRanks) && o.mdpaRanks >= 2) out.mdpaRanks = Math.min(MAX_MDPA_RANKS, Math.round(o.mdpaRanks));
   if (MDPA_PARTITION_METHODS.includes(o.mdpaPartitionMethod as MdpaPartitionMethod) && o.mdpaPartitionMethod !== "auto") {
     out.mdpaPartitionMethod = o.mdpaPartitionMethod as MdpaPartitionMethod;

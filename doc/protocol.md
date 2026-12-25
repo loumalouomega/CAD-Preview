@@ -1689,12 +1689,21 @@ Sent whenever a field in the open Edits-panel op form changes (and once when the
 { "type": "meshHealRequest", "requestId": "1234-0.56" }
 ```
 
+### `meshDiagnoseRequest` / `meshRepairRequest`
+
+Sent by the **Repair Mesh** panel (`src/webview/repairPanel.ts`, the first sidebar section for a host-parseable mesh source — STL/OBJ/PLY/glTF/Collada/AMF/USD/VRML/FBX). `meshDiagnoseRequest` runs automatically when a mesh opens and on **Check the mesh again**; the host replies with `meshDiagnoseResult` (a `MeshDiagnosis` with verdict `clean | repairable | defective`, triangle/component counts, watertight flag, and defect rows each carrying up to 200 marker xyz triples) or `meshDiagnoseError`. `meshRepairRequest` carries optional `MeshRepairOptions` (`closeLargeHoles`, `resolveSelfIntersections`, `removeIslands`, `fillStyle`, `fallback`, `weldTolerance`). The host opens a save dialog first (a dismissed dialog replies with `meshRepairCancelled` and runs nothing), runs meshio++ 22's `repairLadder`, writes a **new** STL (never overwriting the source), and replies with `meshRepairResult` (before/after diagnoses, step summaries, `fullyRepaired`, `savedTo`, warnings) or `meshRepairError`.
+
+```json
+{ "type": "meshDiagnoseRequest", "requestId": "1234-0.56" }
+{ "type": "meshRepairRequest", "requestId": "1234-0.57", "options": { "fallback": "none" } }
+```
+
 ### `meshioOpsRequest`
 
 Sent when the FE Mesh panel's Mesh-ops **Run op…** button is clicked — only reachable for a meshio++-imported source (the section hides itself for B-rep and native-mesh documents, mirroring `transform_mesh`'s own MCP-tool gate; OpenFOAM case markers are additionally refused host-side). `ops` is a one-element array of `MeshioOpSpec` (`src/meshioOps.ts`: `MeshioOpSpec`, one operation per Run, not the multi-op lists `transform_mesh` accepts. The host validates each entry, runs `runMeshioOps` against the currently-open document's own bytes (+ companions), and writes the result to a NEW file via the shared save flow — the source is never modified. Replies with `meshioOpsResult`/`meshioOpsError`, correlated via `requestId` like every other request/response pair in this file.
 
 ```json
-{ "type": "meshioOpsRequest", "requestId": "1234-0.56", "ops": [{ "op": "<one of clean|decimate|smooth|subdivide|refine|agglomerate|convertCells|tetToPoly|polyToTet|optimizeVolume|adaptVolume|adapt|discretizeLevelset|untangle|prepareMetric|morph|convexHull|delaunay2d|convertCoordinates|estimateNormals|reconstructSurface|geodesicDistance|parameterize|laplacianEigenmodes|flipNormals|removeIslands|offsetSurface|thicken|hollow|clip|autoAlign|silhouette|thickness|colorize|exaggerate|filterPoints|subsamplePoints|denoiseSurface|repair|smoothField|extractSkeleton|deformFfd|deformRbf>" }] }
+{ "type": "meshioOpsRequest", "requestId": "1234-0.56", "ops": [{ "op": "<one of clean|decimate|smooth|subdivide|refine|agglomerate|convertCells|tetToPoly|polyToTet|optimizeVolume|adaptVolume|adapt|discretizeLevelset|untangle|prepareMetric|morph|convexHull|delaunay2d|convertCoordinates|estimateNormals|reconstructSurface|geodesicDistance|parameterize|laplacianEigenmodes|flipNormals|removeIslands|offsetSurface|thicken|hollow|clip|autoAlign|silhouette|thickness|colorize|exaggerate|filterPoints|subsamplePoints|denoiseSurface|repair|smoothField|extractSkeleton|deformFfd|deformRbf|adaptSurface|delaunay3d>" }] }
 ```
 
 ### `fitRegionRequest`

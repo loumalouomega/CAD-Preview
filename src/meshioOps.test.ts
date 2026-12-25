@@ -2,11 +2,32 @@ import { describe, expect, it } from "vitest";
 import { MESHIO_OP_IDS, MESHIO_OP_LABELS, validateMeshioOpSpec } from "./meshioOps";
 
 describe("meshioOps", () => {
-  it("covers the forty-three transform_mesh operations", () => {
+  it("covers the forty-five transform_mesh operations", () => {
     expect([...MESHIO_OP_IDS].sort()).toEqual(
-      ["adapt", "adaptVolume", "agglomerate", "clean", "convertCells", "convertCoordinates", "convexHull", "decimate", "delaunay2d", "discretizeLevelset", "estimateNormals", "geodesicDistance", "laplacianEigenmodes", "morph", "optimizeVolume", "parameterize", "polyToTet", "prepareMetric", "reconstructSurface", "refine", "smooth", "subdivide", "tetToPoly", "untangle", "flipNormals", "removeIslands", "offsetSurface", "thicken", "hollow", "clip", "autoAlign", "silhouette", "thickness", "colorize", "exaggerate", "filterPoints", "subsamplePoints", "denoiseSurface", "repair", "smoothField", "extractSkeleton", "deformFfd", "deformRbf"].sort()
+      ["adapt", "adaptSurface", "adaptVolume", "agglomerate", "clean", "convertCells", "convertCoordinates", "convexHull", "decimate", "delaunay2d", "delaunay3d", "discretizeLevelset", "estimateNormals", "geodesicDistance", "laplacianEigenmodes", "morph", "optimizeVolume", "parameterize", "polyToTet", "prepareMetric", "reconstructSurface", "refine", "smooth", "subdivide", "tetToPoly", "untangle", "flipNormals", "removeIslands", "offsetSurface", "thicken", "hollow", "clip", "autoAlign", "silhouette", "thickness", "colorize", "exaggerate", "filterPoints", "subsamplePoints", "denoiseSurface", "repair", "smoothField", "extractSkeleton", "deformFfd", "deformRbf"].sort()
     );
     for (const id of MESHIO_OP_IDS) expect(MESHIO_OP_LABELS[id].length).toBeGreaterThan(0);
+  });
+
+  it("validates meshio++ 23.0.0 adaptSurface, delaunay2d and delaunay3d options", () => {
+    expect(validateMeshioOpSpec({ op: "adaptSurface", hmin: 1, hmax: 5, hgrad: 1.5, sizing: "geometry", minAngle: 20, hausd: 0.1 })).toEqual({
+      op: "adaptSurface",
+      hmin: 1,
+      hmax: 5,
+      hgrad: 1.5,
+      sizing: "geometry",
+      minAngle: 20,
+      hausd: 0.1,
+    });
+    expect(validateMeshioOpSpec({ op: "delaunay2d", maxSize: 4, minAngle: 20, alpha: 10, constraints: true, maxPoints: 500.9 })).toEqual({
+      op: "delaunay2d",
+      maxSize: 4,
+      minAngle: 20,
+      alpha: 10,
+      constraints: true,
+      maxPoints: 500,
+    });
+    expect(validateMeshioOpSpec({ op: "delaunay3d", alpha: 25 })).toEqual({ op: "delaunay3d", alpha: 25 });
   });
 
   it("accepts a bare op with no params", () => {
