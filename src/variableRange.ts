@@ -69,3 +69,79 @@ export async function searchVariableRange(
   const lower = await search(-1, total - rebuilds);
   return { lower, upper, rebuilds };
 }
+
+/** What a rebuild produced, as far as a range search cares. */
+export interface ProbedModel {
+  skipped: string[];
+  solids: number;
+  ids: Set<string>;
+}
+
+/** Reads {@link ProbedModel} off a B-rep load; `issues` are the expression errors at this value. */
+export function probedModel(
+  result: {
+    opOutcomes: Array<{ index: number; kind: string; applied: boolean; suppressed?: boolean; diagnostic?: string }>;
+    groups: Array<{ id: string; faces: Array<{ faceId: string }> }>;
+    edges: Array<{ edgeId: string }>;
+    points: Array<{ pointId: string }>;
+  },
+  issues: string[]
+): ProbedModel {
+  return {
+    skipped: [
+      ...result.opOutcomes.filter((o) => !o.applied && !o.suppressed).map((o) => `#${o.index} (${o.kind}) — ${o.diagnostic ?? "did not apply"}`),
+      ...issues.filter((i) => i.includes("invalid")),
+    ],
+    solids: result.groups.length,
+    ids: new Set<string>([
+      ...result.groups.flatMap((g) => [g.id, ...g.faces.map((f) => f.faceId)]),
+      ...result.edges.map((e) => e.edgeId),
+      ...result.points.map((p) => p.pointId),
+    ]),
+  };
+}
+
+export interface RangePart {
+  name: string;
+  volumes: string[];
+  surfaces: string[];
+  lines: string[];
+  points: string[];
+}
+
+/**
+ * The range of one variable, judged against the model at its current value: a
+ * value fails when an operation is skipped, the number of solids changes, or a
+ * Part loses every entity. `probe` rebuilds the model and writes nothing.
+ */
+export async function variableRangeOf(
+  current: number,
+  parts: RangePart[],
+  probe: (value: number) => Promise<ProbedModel>,
+  maxRebuilds?: number
+): Promise<VariableRange> {
+  const base = await probe(current);
+  if (base.skipped.length) throw new Error(`The model does not rebuild cleanly at the current value ${current}: ${base.skipped.join("; ")}`);
+  const kept = parts
+    .map((p) => ({ name: p.name, ids: [...p.volumes, ...p.surfaces, ...p.lines, ...p.points] }))
+    .filter((p) => p.ids.some((id) => base.ids.has(id)));
+  return searchVariableRange(
+    current,
+    async (value) => {
+      try {
+        const model = await probe(value);
+        if (model.skipped.length) return model.skipped.join("; ");
+        if (model.solids !== base.solids) return `the number of solids changes from ${base.solids} to ${model.solids}`;
+        const lost = kept.filter((p) => !p.ids.some((id) => model.ids.has(id))).map((p) => p.name);
+        return lost.length ? `Part(s) lose every entity: ${lost.join(", ")}` : null;
+      } catch (err) {
+        if (err instanceof RangeSearchCancelled) throw err;
+        return err instanceof Error ? err.message : String(err);
+      }
+    },
+    maxRebuilds
+  );
+}
+
+/** Thrown by a `probe` to abandon the search. */
+export class RangeSearchCancelled extends Error {}

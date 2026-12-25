@@ -2632,5 +2632,11 @@
   "⠿ Along path s={0}": "⠿ En recorrido s={0}",
   "⠿ Along path ×{0}": "⠿ En recorrido ×{0}",
   "Capture the selected edge, or a smooth run of edges, as the sweep path, freeing the rest of the selection to be the profile": "Captura la arista seleccionada, o una serie suave de aristas, como recorrido del barrido, y deja el resto de la selección como perfil",
-  "Select one edge, or a connected smooth run of edges (Line mode), to capture as the sweep path.": "Seleccione una arista, o una serie suave y conectada de aristas (modo Línea), para capturarla como recorrido del barrido."
+  "Select one edge, or a connected smooth run of edges (Line mode), to capture as the sweep path.": "Seleccione una arista, o una serie suave y conectada de aristas (modo Línea), para capturarla como recorrido del barrido.",
+  "Find the range this variable works over": "Buscar el intervalo en el que funciona esta variable",
+  "A range search is already running.": "Ya hay una búsqueda de intervalo en curso.",
+  "{0} or lower": "{0} o menos",
+  "{0} or higher": "{0} o más",
+  "{0} ({1} fails: {2})": "{0} (falla en {1}: {2})",
+  "Works from {0} to {1}": "Funciona desde {0} hasta {1}"
 }

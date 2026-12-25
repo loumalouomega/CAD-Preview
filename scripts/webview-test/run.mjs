@@ -8539,6 +8539,25 @@ test("variable sweep: Run posts variableSweepRequest, Cancel posts variableSweep
   assert(cancels.length === 1, `Cancel posts variableSweepCancel (got ${JSON.stringify(cancels)})`);
 });
 
+test("variable range: the row button asks the host and the answer shows under the row until the model changes", async (page) => {
+  await populate(page);
+  const edits = (value) => ({ type: "edits", ops: [{ op: "addBox", center: [0, 0, 0], size: [10, 10, 10], exprs: { "size[0]": "L" } }], variables: [{ name: "L", expr: value }], bakedThrough: 0 });
+  await post(page, edits("10"));
+  await sleep(150);
+  await page.evaluate(() => (window.__sent.length = 0));
+  await page.evaluate(() => document.querySelector(".variable-range-btn").click());
+  const [req] = await sentOf(page, "variableRangeRequest");
+  assert(req?.variable === "L", `the button posts variableRangeRequest (got ${JSON.stringify(req)})`);
+  await post(page, { type: "variableRangeResult", requestId: req.requestId, current: 10, lower: { lastWorking: 2, failsAt: 1.99, reason: "#0 (fillet) did not apply" }, upper: { lastWorking: 40 } });
+  await sleep(100);
+  const line = await page.evaluate(() => document.querySelector(".variable-range")?.textContent ?? "");
+  assert(line === "Works from 2 (1.99 fails: #0 (fillet) did not apply) to 40 or higher", `the range shows under the row (got ${JSON.stringify(line)})`);
+  if (process.env.RANGE_SHOT_DIR) await page.screenshot({ path: path.join(process.env.RANGE_SHOT_DIR, "variable-range.png") });
+  await post(page, edits("12"));
+  await sleep(150);
+  assert(await page.evaluate(() => document.querySelector(".variable-range") === null), "a changed model drops the old range");
+});
+
 async function openFilletForm(page) {
   const status = await runModeFilter(page, "line", "longestN", "1");
   assert(/matched 1 of \d+/.test(status), `precondition: one edge is selected (got ${JSON.stringify(status)})`);

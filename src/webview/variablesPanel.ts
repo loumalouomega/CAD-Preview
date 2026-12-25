@@ -30,6 +30,8 @@ export interface VariablesPanelCallbacks {
   /** Optional host-backed parametric variable sweep runner. */
   onRunSweep?: (req: { name: string; min: number; max: number; steps: number; points: Array<{ index: number; overrides: Record<string, number> }> }) => void;
   onCancelSweep?: () => void;
+  /** Ask the host how far this variable can move. */
+  onFindRange?: (name: string) => void;
   report: (text: string, isError: boolean) => void;
 }
 
@@ -57,6 +59,9 @@ export class VariablesPanel {
   private lastSweepRows: SweepRow[] = [];
   private lastSweepAxisName = "";
   private knownVarNames: string[] = [];
+  /** One line of range text under a variable, dropped when the model changes. */
+  private readonly ranges = new Map<string, string>();
+  private modelSignature = "";
   /** Variables whose Used-by disclosure is open (survives the full re-render). */
   private readonly openUsedBy = new Set<string>();
 
@@ -161,6 +166,19 @@ export class VariablesPanel {
     } else {
       this.cb.report(`Prepared ${format.toUpperCase()} sweep table (${this.lastSweepRows.length} rows).`, false);
     }
+  }
+
+  /** Ranges found for another model are no longer true. Call before {@link render}. */
+  setModelSignature(signature: string): void {
+    if (signature !== this.modelSignature) this.ranges.clear();
+    this.modelSignature = signature;
+  }
+
+  setRange(name: string, text: string): void {
+    this.ranges.set(name, text);
+    this.cb.onRefresh();
+    // The Edits section is short: the answer may land below its visible part.
+    this.body.querySelector(`.variable-range[data-for="${name}"]`)?.scrollIntoView({ block: "nearest" });
   }
 
   setSweepBusy(busy: boolean): void {
@@ -299,6 +317,14 @@ export class VariablesPanel {
     order.sort((a, b) => Number(!!b.v.favourite) - Number(!!a.v.favourite) || a.index - b.index);
     for (const { v, index } of order) {
       this.body.appendChild(this.buildRow(v, index, values, errors, usage, vars.length, vars));
+      const range = this.ranges.get(v.name);
+      if (range !== undefined) {
+        const line = document.createElement("div");
+        line.className = "variable-range";
+        line.dataset.for = v.name;
+        line.textContent = range;
+        this.body.appendChild(line);
+      }
       const u = usage.get(v.name) ?? EMPTY_USAGE;
       if (this.openUsedBy.has(v.name) && (u.ops.length > 0 || u.variables.length > 0)) this.body.appendChild(this.buildUsedBy(v.name, u));
     }
@@ -454,6 +480,14 @@ export class VariablesPanel {
       });
       row.appendChild(toggle);
     }
+
+    const rangeBtn = document.createElement("button");
+    rangeBtn.className = "variable-range-btn";
+    rangeBtn.textContent = "↔";
+    rangeBtn.title = "Find the range this variable works over";
+    rangeBtn.setAttribute("aria-label", rangeBtn.title);
+    rangeBtn.addEventListener("click", () => this.cb.onFindRange?.(v.name));
+    row.appendChild(rangeBtn);
 
     for (const [delta, glyph] of [[-1, "▲"], [1, "▼"]] as const) {
       const mv = document.createElement("button");
