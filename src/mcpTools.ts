@@ -134,6 +134,7 @@ import {
   type SweepMetric,
   type SweepRow,
 } from "./variableSweep";
+import { searchVariableRange } from "./variableRange";
 import { diffOverlayFromModelDiff, type DiffOverlayPlan } from "./modelDiffOverlay";
 import {
   findConfiguration,
@@ -277,14 +278,16 @@ import { mergeSheetTemplates, type SheetTemplate } from "./sheetTemplates";
 import type { TitleBlockFields } from "./drawingSheet";
 import type { analyzePassages } from "./passageAnalysisHost";
 import type { checkPrintability, checkWallLayers } from "./printabilityHost";
-import type { checkDraft } from "./draftAnalysisHost";
+import type { checkDraft, weldedSourceMesh } from "./draftAnalysisHost";
+import { findWaterline, shellVolumes, type UpAxis } from "./waterline";
 import { resolvePlate, resolveProcess } from "./processLimits";
 import type { Axis, BuildPlate } from "./printability";
 import type { measureMeshDeviation } from "./meshDeviationHost";
 import type { bakeMeshEdits } from "./meshEditBake";
 import type { decodeGltfGeometry } from "./gltfDecode";
 import type { convertScadViaWasm, renderScadTextSvg } from "./scadWasmService";
-import type { findSmallFeatures } from "./smallFeatureHost";
+import type { findSmallFeatures, measureEntitySizes } from "./smallFeatureHost";
+import { sizeHistogram } from "./featureSizes";
 import type { findInterfaces } from "./interfaceDetection";
 import { DEFAULT_INTERFACE_MAX_FACE_PAIRS, DEFAULT_INTERFACE_TOLERANCE, type InterfaceReport } from "./interfaces";
 import { estimateMeshBudget, budgetWarning, type MeshBudget } from "./meshBudget";
@@ -442,6 +445,7 @@ export interface Pipeline {
   computeBom: typeof computeBom;
   computeHoleTable: typeof computeHoleTable;
   findSmallFeatures: typeof findSmallFeatures;
+  measureEntitySizes: typeof measureEntitySizes;
   getEntityFacts: typeof getEntityFacts;
   hitTest: typeof hitTest;
   measureEntities: typeof measureEntities;
@@ -509,6 +513,7 @@ export interface Pipeline {
   checkPrintability: typeof checkPrintability;
   checkWallLayers: typeof checkWallLayers;
   checkDraft: typeof checkDraft;
+  weldedSourceMesh: typeof weldedSourceMesh;
   measureMeshDeviation: typeof measureMeshDeviation;
   bakeMeshEdits: typeof bakeMeshEdits;
   decodeGltfGeometry: typeof decodeGltfGeometry;
@@ -1800,6 +1805,23 @@ export async function generateHoleTableTool(
  * claim and no automatic defeature; `defeature` still takes picked faces.
  * B-rep sources only.
  */
+/** How large the edges, faces or solids are, before choosing a mesh size. Read-only. */
+export async function featureSizesTool(ctx: ToolContext, params: { path: string; entity: "edge" | "face" | "solid"; binsPerDecade?: number }) {
+  const route = requireRoute(params.path);
+  if (route.strategy !== "occt") throw new Error(`feature_sizes reads a B-rep source (got ${route.format}).`);
+  const warnings: string[] = [];
+  const src = await readOcctSource(ctx, params.path, route, warnings);
+  if (!src.ok) throw new Error(src.reason);
+  const { ops } = await readEditsResolved(params.path);
+  const facts = await ctx.pipeline.measureEntitySizes(ctx.extensionPath, src.bytes, src.format as BRepFormat, ops, params.entity);
+  return {
+    entity: params.entity,
+    unit: { edge: "mm", face: "mm²", solid: "mm³" }[params.entity],
+    ...sizeHistogram(facts, params.binsPerDecade),
+    warnings,
+  };
+}
+
 export async function findSmallFeaturesTool(
   ctx: ToolContext,
   params: { path: string; sizeMax?: number }
@@ -5086,6 +5108,59 @@ export async function checkPrintabilityTool(
  * baked and `face-N` ids kept; mesh: pending edits baked). No verdict: the
  * caller states `minDraftDeg`.
  */
+/** Where a B-rep body floats upright, from its weight. Facts only; nothing is written. */
+export async function findWaterlineTool(
+  ctx: ToolContext,
+  params: { path: string; massKg?: number; bodyDensity?: number; waterDensity?: number; up?: UpAxis }
+) {
+  const route = requireRoute(params.path);
+  if (route.strategy !== "occt") throw new Error(`find_waterline needs a B-rep source (got ${route.format}).`);
+  if ((params.massKg === undefined) === (params.bodyDensity === undefined)) {
+    throw new Error("Give exactly one of massKg (the weight) or bodyDensity (kg/m³ of a solid body).");
+  }
+  const waterDensity = params.waterDensity ?? 1000;
+  if (!(waterDensity > 0)) throw new Error("waterDensity must be positive (kg/m³).");
+  const warnings: string[] = [];
+  const { ops } = await readEditsResolved(params.path);
+  const src = await readOcctSource(ctx, params.path, route, warnings);
+  if (!src.ok) throw new Error(src.reason);
+  const mesh = await ctx.pipeline.weldedSourceMesh(ctx.extensionPath, { kind: "brep", bytes: src.bytes, format: src.format as BRepFormat, ops });
+  const shells = shellVolumes(mesh);
+  if (shells.some((v) => v < 0)) {
+    throw new Error("The body has an inner void, so it would displace only its own material. Ask for the outer volume first (fill the cavity), then give the real mass with massKg.");
+  }
+  const up = params.up ?? "z";
+  const bodyVolume = shells.reduce((sum, v) => sum + v, 0);
+  // mm³ of water whose mass equals the weight.
+  const required = params.massKg !== undefined ? (params.massKg / waterDensity) * 1e9 : (params.bodyDensity! / waterDensity) * bodyVolume;
+  const result = findWaterline(mesh, up, required);
+  const size = [0, 1, 2].map((d) => {
+    let low = Infinity;
+    let high = -Infinity;
+    for (let i = d; i < mesh.positions.length; i += 3) {
+      low = Math.min(low, mesh.positions[i]);
+      high = Math.max(high, mesh.positions[i]);
+    }
+    return high - low;
+  });
+  if (bodyVolume < 0.15 * size[0] * size[1] * size[2]) {
+    warnings.push("The solid fills less than 15% of its bounding box. A hull modelled as a thin open shell displaces only its own material; model its outer volume to float it.");
+  }
+  const planePoint: [number, number, number] = [0, 0, 0];
+  const planeNormal: [number, number, number] = [0, 0, 0];
+  planeNormal["xyz".indexOf(up)] = 1;
+  if (result.waterlineHeight !== undefined) planePoint["xyz".indexOf(up)] = result.waterlineHeight;
+  return {
+    format: route.format,
+    up,
+    waterDensity,
+    ...result,
+    ...(result.floats ? { splitOp: { op: "splitByPlane", targets: "<solid ids>", planePoint, planeNormal, keep: "both" } } : {}),
+    warnings,
+    note: "Volumes in mm³, lengths in mm, from the fine tessellation. The body keeps the orientation it was drawn in: tilt and stability are not considered.",
+  };
+}
+
 export async function checkDraftTool(
   ctx: ToolContext,
   params: {
@@ -11874,6 +11949,64 @@ export async function convertScadTool(
  * runs inside `variableOverridesScope` so existing pipelines re-resolve the
  * stored ops with temporary variable overrides.
  */
+/** Rebuilds the model in memory at the current overrides and says what did not hold. Writes nothing. */
+async function probeModel(ctx: ToolContext, modelPath: string, route: FileRoute) {
+  const parsed = await readEditsRaw(modelPath);
+  const overrides = variableOverridesScope.getStore()?.overrides ?? {};
+  const vars = parsed.variables.map((v) => (v.name in overrides ? { ...v, expr: String(overrides[v.name]) } : { ...v }));
+  const issues = resolveEditOps(parsed.ops, evaluateVariables(vars).values).issues.filter((i) => i.includes("invalid"));
+  const { ops } = await readEditsResolved(modelPath);
+  const src = await readOcctSource(ctx, modelPath, route, []);
+  if (!src.ok) throw new Error(src.reason);
+  const result = await ctx.pipeline.loadBRep(ctx.extensionPath, src.bytes, src.format as BRepFormat, ops);
+  const skipped = [
+    ...result.opOutcomes.filter((o) => !o.applied && !o.suppressed).map((o) => `#${o.index} (${o.kind}) — ${o.diagnostic ?? "did not apply"}`),
+    ...issues,
+  ];
+  const ids = new Set<string>([
+    ...result.groups.flatMap((g) => [g.id, ...g.faces.map((f) => f.faceId)]),
+    ...result.edges.map((e) => e.edgeId),
+    ...result.points.map((p) => p.pointId),
+  ]);
+  return { skipped, solids: result.groups.length, ids };
+}
+
+export async function findVariableRangeTool(ctx: ToolContext, params: { path: string; variable: string; maxRebuilds?: number }) {
+  const route = requireRoute(params.path);
+  if (route.strategy !== "occt") throw new Error(`Finding a variable's range needs a B-rep source (got ${route.format}).`);
+  const { variables } = await readEditsRaw(params.path);
+  const variable = variables.find((v) => v.name === params.variable);
+  if (!variable) throw new Error(`Unknown variable '${params.variable}'.`);
+  const current = evaluateVariables(variables.map((v) => ({ ...v }))).values[params.variable];
+  const at = (value: number) => variableOverridesScope.run({ overrides: { [params.variable]: value } }, () => probeModel(ctx, params.path, route));
+  const base = await at(current);
+  if (base.skipped.length) throw new Error(`The model does not rebuild cleanly at the current value ${current}: ${base.skipped.join("; ")}`);
+  const parts = (await readParts(params.path))
+    .map((p) => ({ name: p.name, ids: [...p.volumes, ...p.surfaces, ...p.lines, ...p.points] }))
+    .filter((p) => p.ids.some((id) => base.ids.has(id)));
+  const range = await searchVariableRange(
+    current,
+    async (value) => {
+      try {
+        const probe = await at(value);
+        if (probe.skipped.length) return probe.skipped.join("; ");
+        if (probe.solids !== base.solids) return `the number of solids changes from ${base.solids} to ${probe.solids}`;
+        const lost = parts.filter((p) => !p.ids.some((id) => probe.ids.has(id))).map((p) => p.name);
+        return lost.length ? `Part(s) lose every entity: ${lost.join(", ")}` : null;
+      } catch (err) {
+        return err instanceof Error ? err.message : String(err);
+      }
+    },
+    params.maxRebuilds
+  );
+  return {
+    variable: params.variable,
+    current,
+    ...range,
+    note: "Only the nearest limit on each side was searched; values further out were not tried. An end without failsAt held as far as it was tried.",
+  };
+}
+
 export async function sweepVariablesTool(
   ctx: ToolContext,
   params: {
@@ -11938,6 +12071,8 @@ export async function sweepVariablesTool(
           if (metrics.includes("volume")) row.volume = mp.volume ?? null;
           if (metrics.includes("mass")) row.mass = mp.massGrams ?? null;
         }
+        const { skipped } = await probeModel(lane, modelPath, route);
+        if (skipped.length) row.skipped = skipped;
         if (wantBbox) {
           const loaded = await loadModel(lane, { path: modelPath });
           const bb = loaded.bbox;

@@ -71,6 +71,7 @@ import {
   frameCutListTool,
   generateHoleTableTool,
   findSmallFeaturesTool,
+  featureSizesTool,
   inspectEntity,
   measureTool,
   measureExactTool,
@@ -157,6 +158,7 @@ import {
   importVariables,
   setConfiguration,
   sweepVariablesTool,
+  findVariableRangeTool,
   configurationScope,
   setPart,
   setPlane,
@@ -184,6 +186,7 @@ import {
   analyzePassagesTool,
   checkPrintabilityTool,
   checkDraftTool,
+  findWaterlineTool,
   measureMeshDeviationTool,
   saveSheetTemplate,
   listSheetTemplates,
@@ -747,6 +750,20 @@ server.registerTool(
     inputSchema: { path: modelPath },
   },
   wrap((args: { path: string }) => generateHoleTableTool(ctx, args))
+);
+
+server.registerTool(
+  "feature_sizes",
+  {
+    description:
+      "Histogram of edge lengths (mm), face areas (mm²) or solid volumes (mm³) of a B-rep on a logarithmic scale: non-empty bins with their count, smallest and largest value and entity ids, plus ids with no measurable size. Use it before choosing a mesh size; pass a bin's ids to set_part to group them. Read-only.",
+    inputSchema: {
+      path: modelPath,
+      entity: z.enum(["edge", "face", "solid"]),
+      binsPerDecade: z.number().int().min(1).max(100).optional().describe("Default 20"),
+    },
+  },
+  wrap((args: { path: string; entity: "edge" | "face" | "solid"; binsPerDecade?: number }) => featureSizesTool(ctx, args))
 );
 
 server.registerTool(
@@ -3655,6 +3672,36 @@ server.registerTool(
     },
   },
   wrap((args: { zipPath: string; outputPath: string }) => loadPreprocessTool(args))
+);
+
+server.registerTool(
+  "find_waterline",
+  {
+    description:
+      "Find the horizontal plane at which a B-rep body floats upright: the height where the volume below it displaces the body's weight in water. Give massKg, or bodyDensity (kg/m³) for a solid body. Reports draught, waterline height, displaced volume and its centre (mm, mm³), a splitByPlane op for the wetted part, or that it sinks with the missing volume. Refuses a body with an inner void. Read-only; tilt and stability are not considered.",
+    inputSchema: {
+      path: modelPath,
+      massKg: z.number().positive().optional().describe("Weight of the body as a mass in kg"),
+      bodyDensity: z.number().positive().optional().describe("Density of a solid body in kg/m³, instead of massKg"),
+      waterDensity: z.number().positive().optional().describe("kg/m³, default 1000"),
+      up: z.enum(["x", "y", "z"]).optional().describe("Vertical axis, default z"),
+    },
+  },
+  wrap((args: { path: string; massKg?: number; bodyDensity?: number; waterDensity?: number; up?: "x" | "y" | "z" }) => findWaterlineTool(ctx, args))
+);
+
+server.registerTool(
+  "find_variable_range",
+  {
+    description:
+      "Search how far one variable can move from its current value before an edit op stops applying, the number of solids changes, or a Part loses every entity. Reports the last working value, the first failing value and why, for both directions. Read-only: nothing is written. Only the nearest limit is found.",
+    inputSchema: {
+      path: modelPath,
+      variable: z.string().describe("Name of a document variable"),
+      maxRebuilds: z.number().int().min(2).max(60).optional().describe("Model rebuilds to spend, default 24"),
+    },
+  },
+  wrap((args: { path: string; variable: string; maxRebuilds?: number }) => findVariableRangeTool(ctx, args))
 );
 
 server.registerTool(
