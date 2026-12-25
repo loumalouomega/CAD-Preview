@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 
 ### Added
 
+- Extrude takes a taper angle (`taperDeg`): walls lean away from the profile, on one or both sides.
 - The Variables panel shows the range a variable works over (the ↔ button on its row).
 - Sweep follows several connected edges as one path, when they meet without sharp corners.
 - `check_sketch` reports what a profile is missing: ends that nearly meet, lines nearly on an axis, nearly equal sizes and zero-length curves, each with the constraint that would fix it.

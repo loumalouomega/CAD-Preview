@@ -5492,6 +5492,24 @@ try {
     assert(loaded.solids.every((x) => x.faceIds.length === 6) && loaded.solids.length === 2, "two-sided extrude leaves no sketch face behind");
   }
 
+  // Tapered extrude: the frustum volume is exact, and a taper that would close
+  // the profile is refused with the angle that works.
+  {
+    const tapered = path.join(dir, "block-taper.stp");
+    fs.copyFileSync(path.join(ROOT, "examples", "STP", "block.stp"), tapered);
+    const square = { op: "addRectangleProfile", center: [50, 0, 0], normal: [0, 0, 1], up: [0, 1, 0], width: 20, height: 20 };
+    const pull = { op: "extrude", profile: "face-6", dir: [0, 0, 1], length: 10 };
+    const report = await call("apply_edit_ops", { path: tapered, ops: [square, { ...pull, taperDeg: 60 }] });
+    const skipped = report.opOutcomes?.find((o) => o.kind === "extrude" && !o.applied) ?? report.outcomes?.find((o) => !o.applied);
+    assert(/closes the profile/.test(JSON.stringify(report)), `a closing taper is refused (got ${JSON.stringify(skipped ?? report)})`);
+    fs.rmSync(`${tapered}.edits.json`);
+    await call("apply_edit_ops", { path: tapered, ops: [square, { ...pull, taperDeg: 5 }] });
+    const top = 20 - 20 * Math.tan((5 * Math.PI) / 180);
+    const expected = (10 / 3) * (400 + top * top + 20 * top);
+    const mass = await call("get_mass_properties", { path: tapered });
+    assert(Math.abs(mass.volume - 60 - expected) < 1e-6, `tapered extrude adds the frustum ${expected} (got ${mass.volume - 60})`);
+  }
+
   // After a non-uniform scale both halves of a split report the whole shape's
   // bounding box; their Parts must still be exported.
   const splitModel = path.join(dir, "block-scaled-split.stp");
