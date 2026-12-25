@@ -15,6 +15,7 @@
  * opt-in `save_model` tool (every other writer still refuses it via
  * `assertNotSourcePath`).
  */
+import { pipeTeeParts, pipeTeePartsNote } from "./pipeTeeParts";
 import * as fs from "fs/promises";
 import * as fsSync from "fs";
 import * as path from "path";
@@ -1003,6 +1004,19 @@ async function maybeAutoCreateMidSurfaceParts(
     return parts.length;
   } catch {
     return 0;
+  }
+}
+
+/** A pipe tee that is the last replayed op gets its wall, ends and bore as Parts, into an empty sidecar only. */
+async function maybeAutoCreatePipeTeeParts(modelPath: string, lastOp: EditOp | undefined, groups: BRepResult["groups"]): Promise<string[]> {
+  try {
+    if (lastOp?.op !== "addPipeTee" || (await readParts(modelPath)).length > 0) return [];
+    const specs = pipeTeeParts(lastOp, groups.flatMap((g) => g.faces));
+    if (specs.length === 0) return [];
+    await writeParts(modelPath, specs.map((s, i) => ({ id: randomUUID(), name: s.name, color: PART_COLORS[i % PART_COLORS.length], volumes: [], surfaces: s.surfaces, lines: [], points: [] })));
+    return specs.map((s) => s.name);
+  } catch {
+    return [];
   }
 }
 
@@ -5922,6 +5936,7 @@ export async function applyEditOps(
   let notApplied = 0;
   let midFactsForAuto: import("./midSurface").MidSurfaceOpFact[] | undefined;
   let midTailLength = 0;
+  let teeForAuto: { op: EditOp | undefined; groups: BRepResult["groups"] } | undefined;
   if (!params.dryRun && accepted.length > 0 && route.strategy === "occt") {
     // Re-tessellate so the agent sees the post-replay entity inventory —
     // topology-changing ops renumber face-N/edge-N ids. Without an openscad
@@ -5941,6 +5956,7 @@ export async function applyEditOps(
         midFactsForAuto = result.midSurfaceFacts;
         midTailLength = tailOps.length;
       }
+      teeForAuto = { op: tailOps[tailOps.length - 1], groups: result.groups };
       await writebackPointRefs(modelPath, resolvedNewOps, current.variables, current.bakedThrough, result, warnings);
       // "Accepted" meant it passed validation — the replay outcome is what
       // actually happened. Merge each not-applied op's diagnostic/hint into its
@@ -5981,6 +5997,10 @@ export async function applyEditOps(
   if (!params.dryRun && midFactsForAuto) {
     const created = await maybeAutoCreateMidSurfaceParts(modelPath, midFactsForAuto, midTailLength - 1);
     if (created > 0) warnings.push(midSurfacePartsNote(created));
+  }
+  if (teeForAuto) {
+    const names = await maybeAutoCreatePipeTeeParts(modelPath, teeForAuto.op, teeForAuto.groups);
+    if (names.length > 0) warnings.push(pipeTeePartsNote(names.length));
   }
 
   return {

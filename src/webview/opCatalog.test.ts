@@ -35,6 +35,7 @@ const REPRESENTATIVE_OPS: Record<EditOpKind, EditOp> = {
   addCone: { op: "addCone", center: [0, 0, 0], axis: [0, 0, 1], radius1: 5, radius2: 0, height: 10 },
   addTorus: { op: "addTorus", center: [0, 0, 0], axis: [0, 0, 1], majorRadius: 10, minorRadius: 2 },
   addPrism: { op: "addPrism", center: [0, 0, 0], axis: [0, 0, 1], radius: 5, sides: 6, height: 10 },
+  addPipeTee: { op: "addPipeTee", start: [0, 0, 0], end: [60, 0, 0], branchEnd: [30, 0, 25], radius: 10, thickness: 2, branchRadius: 7, branchThickness: 1.5, junction: "sharp" },
   addWedge: { op: "addWedge", center: [0, 0, 0], axis: [0, 0, 1], up: [1, 0, 0], dx: 10, dy: 6, dz: 4, ltx: 3 },
   addHole: { op: "addHole", targets: ["solid-0"], position: [0, 0, 10], axis: [0, 0, -1], radius: 2, depth: 5 },
   addCounterboreHole: { op: "addCounterboreHole", targets: ["solid-0"], position: [0, 0, 10], axis: [0, 0, -1], radius: 2, depth: 5, cbRadius: 4, cbDepth: 2 },

@@ -1,0 +1,15 @@
+% Op icon: pipe tee - run and branch neutral, the three open ends carry the accent.
+\documentclass[tikz,border=2mm]{standalone}
+\usetikzlibrary{arrows.meta,calc,shapes.geometric}
+\begin{document}
+\begin{tikzpicture}[line width=1.3pt, line cap=round, line join=round, >=Stealth, x=1mm,y=1mm]
+  \fill[gray!70] (-9,-7) rectangle (9,1);
+  \fill[gray!70] (-4,1) rectangle (4,9);
+  \draw[thick] (-9,-7) -- (9,-7);
+  \draw[thick] (-9,1) -- (-4,1) -- (-4,9);
+  \draw[thick] (9,1) -- (4,1) -- (4,9);
+  \draw[thick, fill=blue] (-9,-3) ellipse (1.8 and 4);
+  \draw[thick, fill=blue] (9,-3) ellipse (1.8 and 4);
+  \draw[thick, fill=blue] (0,9) ellipse (4 and 1.6);
+\end{tikzpicture}
+\end{document}

@@ -50,6 +50,7 @@ export const OP_PARAM_DOCS: Record<EditOpKind, string> = {
   addSphere: '{center: [x,y,z], radius: n>0}',
   addCylinder: '{center: [x,y,z] (base), axis: [x,y,z], radius: n>0, height: n>0}',
   addCone: '{center: [x,y,z] (base), axis: [x,y,z], radius1: n>0, radius2: n>=0 (0 = apex), height: n>0}',
+  addPipeTee: '{start: [x,y,z], end: [x,y,z] (the run\'s two ends), branchEnd: [x,y,z] (the branch leaves the run\'s axis towards it), radius: n>0 (outer), thickness: n>0 (< radius), branchRadius: n>0 (< radius), branchThickness: n>0 (< branchRadius), junction?: "sharp"|"chamfer"|"fillet", junctionSize?: n>0 (required unless sharp), endThickness?: n>0 (< thickness), branchEndThickness?: n>0 (< branchThickness), endLength?: n>0 (required with either: the outer wall tapers over it, for butt welding)} — B-rep only; a new hollow tee body',
   addTorus: '{center: [x,y,z], axis: [x,y,z], majorRadius: n>0, minorRadius: n>0 (< majorRadius)}',
   addPrism: '{center: [x,y,z] (base), axis: [x,y,z], radius: n>0 (circumradius, or apothem when circumscribed), sides: int>=3, height: n>0, circumscribed?: boolean}',
 

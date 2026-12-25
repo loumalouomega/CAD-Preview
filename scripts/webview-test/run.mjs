@@ -11014,6 +11014,20 @@ test("colour by field: non-scalar arrays are disabled up front; a pick posts a r
   assert((await frameSignature(page)).hash !== before.hash, "the model is recoloured by the overlay");
 });
 
+test("colour by field: setColorField picks like the picker does, and answers with the choices", async (page) => {
+  await loadFieldMesh(page);
+  await post(page, { type: "setColorField", requestId: "a", field: "Temperature" });
+  const picked = await lastSent(page, "colorFieldSelection");
+  assert(picked?.ok === true && picked.kind === "point", `a known field is picked (got ${JSON.stringify(picked)})`);
+  assert((await lastSent(page, "colorFieldRequest"))?.field === "Temperature", "its values are asked for");
+  await post(page, { type: "setColorField", requestId: "b", field: "Grad" });
+  const refused = await lastSent(page, "colorFieldSelection");
+  assert(refused?.ok === false && eq(refused.available.map((a) => a.field), ["Temperature", "cell_tags"]), `a vector array is refused with the choices (got ${JSON.stringify(refused)})`);
+  await post(page, { type: "setColorField", requestId: "c", field: "" });
+  const value = await page.evaluate(() => document.querySelector("#vc-colorfield-select").value);
+  assert(value === "" && (await lastSent(page, "colorFieldSelection"))?.ok === true, "an empty field clears the colouring");
+});
+
 test("colour by field: a failed pick clears the overlay and legend, not just the dropdown", async (page) => {
   await loadFieldMesh(page);
   const base = await frameSignature(page);
