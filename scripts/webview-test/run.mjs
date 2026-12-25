@@ -5818,7 +5818,7 @@ const RIBBON_GROUPS = {
   view: ["Navigate", "Display", "Show", "Layout", "Markup", "Capture"],
   model: ["Primitives", "Sketch", "Features", "Modify", "Combine", "Arrange"],
   inspect: ["Measure", "Analysis"],
-  mesh: ["FE mesh", "Repair & fit", "Surface"],
+  mesh: ["Repair", "FE mesh", "Repair & fit", "Surface"],
   export: ["Model", "Drawings", "Mesh"],
 };
 
