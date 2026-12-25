@@ -829,7 +829,7 @@ Returns `undefined` for unrecognized extensions (the extension never opens those
 | `.obj`          | `three`  | `obj`    |
 | `.ply`          | `three`  | `ply`    |
 | `.gltf`, `.glb` | `three`  | `gltf`   |
-| `.3mf`          | `three`  | `3mf` (display-only on the host's triangle-soup path; meshio++ boundary for meshing/compare/mass) |
+| `.3mf`          | `three`  | `3mf` (no direct triangle parser; panels and tools read the meshio++ boundary) |
 | `.dae`          | `three`  | `dae` (viewer + host parser; import-only) |
 | `.amf`          | `three`  | `amf` (viewer + host parser; import-only) |
 | `.usd` `.usda` `.usdc` `.usdz` | `three` | `usd` (viewer + host parser; import-only) |

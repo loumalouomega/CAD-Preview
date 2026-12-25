@@ -36,7 +36,7 @@ export type PanelOpId =
   // GEOMETRY 2D — build from selection
   | "buildSurface" | "fillSurface" | "edgeSlot" | "filletProfile"
   // GEOMETRY 3D — primitives
-  | "addBox" | "addSphere" | "addCylinder" | "addCone" | "addTorus" | "addPrism" | "addWedge"
+  | "addBox" | "addSphere" | "addCylinder" | "addCone" | "addTorus" | "addPrism" | "addWedge" | "addPipeTee"
   // GEOMETRY 3D — holes (subtractive: cut into the selected volumes)
   | "addHole" | "addCounterboreHole" | "addCountersinkHole"
   // GEOMETRY 3D — build from selection
@@ -137,6 +137,7 @@ export const OP_CATALOG: {
         entry("addCylinder", "Cylinder", ["addCylinder"]),
         entry("addCone", "Cone", ["addCone"]),
         entry("addTorus", "Torus", ["addTorus"]),
+        entry("addPipeTee", "Pipe tee", ["addPipeTee"]),
         entry("addPrism", "Prism", ["addPrism"]),
         entry("addWedge", "Wedge", ["addWedge"]),
       ],
@@ -319,6 +320,7 @@ function describeOpBase(op: EditOp): string {
     case "addSphere": return `+ Sphere r=${op.radius}`;
     case "addCylinder": return `+ Cylinder r=${op.radius} h=${op.height}`;
     case "addCone": return `+ Cone r1=${op.radius1} r2=${op.radius2} h=${op.height}`;
+    case "addPipeTee": return `+ Pipe tee r=${op.radius}/${op.branchRadius} ${op.junction}`;
     case "addTorus": return `+ Torus R=${op.majorRadius} r=${op.minorRadius}`;
     case "addPrism": return `+ ${op.sides}-gon Prism r=${op.radius} h=${op.height}`;
     case "addWedge": return `+ Wedge ${op.dx}×${op.dy}×${op.dz}`;
@@ -447,6 +449,7 @@ export function referencedEntities(op: EditOp): string[] {
     case "addCylinder":
     case "addCone":
     case "addTorus":
+    case "addPipeTee":
     case "addPrism":
     case "addWedge":
     case "addCircleProfile":

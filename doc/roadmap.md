@@ -167,7 +167,7 @@ Read the public [SALOME](https://github.com/SalomePlatform) modules for geometry
 | --- | --- |
 | GEOM `check_compound_of_blocks.doc`, `propagate_operation.doc` | [Hex-readiness check](#hex-readiness) (2.24) |
 | GEOM `creating_divideddisk.doc`, `creating_dividedcylinder.doc`: square and hexagonal patterns | [Disks and cylinders divided for hexahedra](#divided-cylinders) (2.25) |
-| GEOM `creating_pipetshape.doc` | [Pipe tee with chamfer or fillet](#pipe-tee) (2.26) |
+| GEOM `creating_pipetshape.doc` | Parts and thinner ends for the pipe tee: shipped |
 | SHAPER macro `pipeNetwork`: a text file of nodes, connections and bends | [Pipe network from a table](#pipe-network) (2.27) |
 | GEOM `transfer_data.doc`: names and materials copied to matching sub-shapes | [Keep Parts when the model file is revised](#parts-on-revision) (2.28) |
 | SHAPER `sketchDrawer.rst` | [Editable sketch from a flat face](#sketch-from-face) (2.29) |
@@ -230,7 +230,7 @@ CAD-Preview moved from `GPL-2.0-or-later` to `GPL-3.0-or-later` on 2026-09-24. B
 | Wave | Outcome | Start with | Exit signal |
 | --- | --- | --- | --- |
 | Upkeep (1.1–1.4) | The base stays honest, verified and doc-synced | Parts emptied by a second save (1.2), then Parts lost after a scale and split (1.3) and the export overflow (1.4); verification-debt burn-down (1.1, 10 open claims) | The three defects each have a regression test; verification debt stays ratcheted and drops only by closure |
-| Ready product work (2.1–2.43) | High-value user & agent workflows on shipped kernels | Cantilever cross-repo check (2.1); additional UI locales (2.2); open FreeCAD documents (2.3), then its dependents (2.10, 2.12); drawing-sheet items (2.4–2.7, 2.19–2.23) in any order; extrude both ways (2.14) and picked-point patterns (2.17) as short modelling wins; frame joints (2.18) with standard sections (2.9); hex-readiness check (2.24), then the shapes it verifies (2.25, 2.26); Parts on a revised file (2.28); chart of feature sizes (2.33) as a short win; swept stacks (2.32) after 2.24; variable range (2.35), then a working fillet size (2.36), which can reuse its search; saved design rules (2.34); load areas on a face (2.37), because every load and support benefits; wall layers that fit (2.41) as a short win; structured stepped and ring faces (2.38) after 2.24 | Each ships with unit/smoke/webview coverage and MCP + interactive parity |
+| Ready product work (2.1–2.43) | High-value user & agent workflows on shipped kernels | Cantilever cross-repo check (2.1); additional UI locales (2.2); open FreeCAD documents (2.3), then its dependents (2.10, 2.12); drawing-sheet items (2.4–2.7, 2.19–2.23) in any order; extrude both ways (2.14) and picked-point patterns (2.17) as short modelling wins; frame joints (2.18) with standard sections (2.9); hex-readiness check (2.24), then the shape it verifies (2.25); Parts on a revised file (2.28); chart of feature sizes (2.33) as a short win; swept stacks (2.32) after 2.24; variable range (2.35), then a working fillet size (2.36), which can reuse its search; saved design rules (2.34); load areas on a face (2.37), because every load and support benefits; wall layers that fit (2.41) as a short win; structured stepped and ring faces (2.38) after 2.24 | Each ships with unit/smoke/webview coverage and MCP + interactive parity |
 | Geometry & meshing probes (3.1–3.8, 4.2–4.4) | Decide the hypotheses from the FreeCAD, SALOME and second PrePoMax reviews; track failed probes with revival gates | History-derived references (3.2), because every stored reference benefits; FreeCAD FEM set-ups (3.1) after 2.3; XAO (3.5), because KKSS needs it to bring in SALOME studies; matching an existing mesh (3.7) before fitted blocks (3.8), which is the larger bet; edge divisions that agree (4.4) before quads that follow the shape (4.3), which needs a new WASM build; quality-driven local repair loop (4.2, failed) | Each probe passes its discriminating gate and moves to Section 2 or Non-goals |
 | Platform probes & remainders (5.1–5.3) | Close cross-repo contracts and improve large-assembly latency | Part rename/delete carry-over check (5.1, KKSS); shared design-layer adoption (5.2, sibling/KKSS + icon polish); progressive large-assembly tessellation probe (5.3) | Cross-repo checks verified; progressive loading gate decided |
 | Strategic (6.1–6.2) | Remove the OCCT 7.4 ceiling; settle kinematic authoring scope | Self-built OCCT WASM (6.1, unscheduled: no OCCT checkout); kinematic-mates authoring scope decision (6.2 — checking-only shipped) | Suites pass unchanged against new OCCT build; kinematic authoring either admitted or closed to Rejected scope |
@@ -311,7 +311,6 @@ These are outcome groupings, not release numbers. Independent small items can sh
 | 2.23 | [Save drawing sheets as PDF](#sheet-pdf) | Drawings | S | — |
 | 2.24 | [Hex-readiness check](#hex-readiness) | Meshing | M | Shipped structured and swept Parts |
 | 2.25 | [Disks and cylinders divided for hexahedra](#divided-cylinders) | Geometry, Meshing | M | 2.24 to verify the result |
-| 2.26 | [Pipe tee with chamfer or fillet](#pipe-tee) | Geometry | M | 2.24 for the later split into blocks |
 | 2.27 | [Pipe network from a table](#pipe-network) | Geometry | M | 2.15 for runs with several legs |
 | 2.28 | [Keep Parts when the model file is revised](#parts-on-revision) | Geometry, Ecosystem | M | Shipped rebinding |
 | 2.29 | [Editable sketch from a flat face](#sketch-from-face) | Geometry | M | Shipped sketch constraints |
@@ -612,19 +611,6 @@ These are outcome groupings, not release numbers. Independent small items can sh
 - **Failure case:** a core so large or small that it folds a block is refused with the allowed range. Booleans applied afterwards can destroy the blocks, so the check has to be run again; the panel says so.
 - **Parity:** the option is part of the edit operation, so `apply_edit_ops` carries it.
 - **Done when:** both patterns mesh as hexahedra at three densities, and their worst-element quality is recorded side by side.
-
-#### 2.26 Pipe tee with chamfer or fillet {#pipe-tee}
-
-*Area: Geometry. Effort: M.*
-
-- **Outcome:** build the most common pressure-piping part in one step.
-- **Evidence today:** a tee takes two hollow cylinders, a union, a bore cut and a fillet on an edge found by hand. GEOM offers it as one shape: radius, thickness and length for each pipe, a chamfer or a fillet at the junction, thinner ends, and an optional split into blocks.
-- **First increment:** one operation for the tee with sharp, chamfered or filleted junction, placed by the three end points. Create Parts for the wall, the three ends and the inner surface, ready for boundary conditions. Thinner ends come second.
-- **First test:** a sharp tee's volume equals the same tee built from existing cylinders and booleans, and the inner surface is one connected region.
-- **Failure case:** a branch as wide as the main pipe, or a fillet larger than the space beside the junction, is refused with the limiting size. The junction is never left sharp without saying so.
-- **Parity:** a new edit operation, available to `apply_edit_ops` and the dialog alike.
-- **Out of scope for the first increment:** the split into blocks. It follows once 2.24 can check it.
-- **Done when:** sharp, chamfered and filleted tees survive save, reload and variable changes with their Parts intact.
 
 #### 2.27 Pipe network from a table {#pipe-network}
 

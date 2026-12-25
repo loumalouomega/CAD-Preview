@@ -1,4 +1,5 @@
 import { setupPanelNavigation } from "./panelNavigation";
+import { planPipeTee } from "../pipeTee";
 import * as THREE from "three";
 import { isKernelFailureMessage } from "../issueDraft";
 import { Viewer } from "./viewer";
@@ -2973,6 +2974,27 @@ function resetColorFieldSelection(): void {
   viewer.setColorFieldOverlay(null);
 }
 
+/** The embedder's `setColorField`: picks in the same selector a person uses, so
+ * the fetch, the legend and the reset rules are the picker's own. */
+function selectColorField(field: string, kind?: "point" | "cell"): { ok: boolean; field?: string; kind?: "point" | "cell"; available: Array<{ field: string; kind: "point" | "cell" }>; reason?: string } {
+  const sel = document.getElementById("vc-colorfield-select") as HTMLSelectElement | null;
+  const options = Array.from(sel?.options ?? []).filter((o) => o.value !== "" && !o.disabled);
+  const read = (value: string) => {
+    const at: "point" | "cell" = value.startsWith("point:") ? "point" : "cell";
+    return { field: value.slice(at.length + 1), kind: at };
+  };
+  const available = options.map((o) => read(o.value));
+  if (!sel || (field !== "" && available.length === 0)) return { ok: false, available, reason: "this model has no field to colour by" };
+  const match = field === "" ? undefined : options.find((o) => {
+    const at = read(o.value);
+    return at.field === field && (kind === undefined || at.kind === kind);
+  });
+  if (field !== "" && !match) return { ok: false, available, reason: "no scalar field of that name" };
+  sel.value = match?.value ?? "";
+  sel.dispatchEvent(new Event("change"));
+  return { ok: true, available, ...(match ? read(match.value) : {}) };
+}
+
 function setupColorFieldControls(): void {
   const sel = document.getElementById("vc-colorfield-select") as HTMLSelectElement | null;
   sel?.addEventListener("change", () => {
@@ -4647,6 +4669,7 @@ function tintForPanelOp(id: PanelOpId, wrapVariant?: "emboss" | "engrave" | "sta
     case "addTorus":
     case "addPrism":
     case "addWedge":
+    case "addPipeTee":
     case "extrude":
     case "revolve":
     case "sweep":
@@ -5651,6 +5674,21 @@ function buildOpForPanelCore(id: PanelOpId, rawDraft: Record<string, unknown>): 
       if (d.radius <= 0 || d.height <= 0) return { error: "Radius and height must be positive." };
       if (!Number.isInteger(d.sides) || d.sides < 3) return { error: "Sides must be an integer ≥ 3." };
       return { op: withExprs({ op: id, center: d.center, axis: d.axis, radius: d.radius, sides: d.sides, height: d.height }) };
+    case "addPipeTee": {
+      const op = {
+        op: id, start: d.start, end: d.end, branchEnd: d.branchEnd, radius: d.radius, thickness: d.thickness,
+        branchRadius: d.branchRadius, branchThickness: d.branchThickness, junction: d.junction,
+        ...(d.junction === "sharp" ? {} : { junctionSize: d.junctionSize }),
+        ...(d.endThickness > 0 ? { endThickness: d.endThickness } : {}),
+        ...(d.branchEndThickness > 0 ? { branchEndThickness: d.branchEndThickness } : {}),
+        ...(d.endThickness > 0 || d.branchEndThickness > 0 ? { endLength: d.endLength } : {}),
+      } as const;
+      if (!(d.thickness > 0 && d.thickness < d.radius && d.branchThickness > 0 && d.branchThickness < d.branchRadius)) return { error: "Each wall must be positive and below its radius." };
+      if (d.junction !== "sharp" && !(d.junctionSize > 0)) return { error: "Blend size must be positive." };
+      const plan = planPipeTee(op);
+      if (typeof plan === "string") return { error: plan };
+      return { op: withExprs(op) };
+    }
     case "addWedge":
       if (d.dx <= 0 || d.dy <= 0 || d.dz <= 0) return { error: "Wedge sizes must be positive." };
       if (d.ltx < 0) return { error: "Top X extent must be ≥ 0." };
@@ -10349,6 +10387,10 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
       post({ type: "runCommandResult", requestId: msg.requestId, id: msg.id, ...res });
       break;
     }
+
+    case "setColorField":
+      post({ type: "colorFieldSelection", requestId: msg.requestId, ...selectColorField(msg.field, msg.kind) });
+      break;
 
     case "setCamera":
       applyingSetCamera = true;

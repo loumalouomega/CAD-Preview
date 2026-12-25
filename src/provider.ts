@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import { pipeTeeParts, pipeTeePartsNote, type TeePartSpec } from "./pipeTeeParts";
 import { effectiveOrigins, originRecordPath, serializeOriginRecord } from "./partOrigins";
 import { modelOrigins } from "./partOriginsFile";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -46,7 +47,7 @@ import {
   type SelectorSynthesizeResultEntry,
 } from "./protocol";
 import type { CadFormat, FileRoute, MeshParseFormat } from "./fileRouter";
-import { COMPARABLE_MESH_FORMATS, DISPLAY_ONLY_MESH_FORMATS, ambiguityCaveatFor, displayOnlyMeshMessage, matchExtension } from "./fileRouter";
+import { COMPARABLE_MESH_FORMATS, DISPLAY_ONLY_MESH_FORMATS, ambiguityCaveatFor, displayOnlyMeshMessage, hasPanelTriangles, matchExtension } from "./fileRouter";
 import { bundledProcessLimitsPath, parseProcessLimits, resolvePlate, resolveProcess, type ProcessLimitsLibrary } from "./processLimits";
 import { onScadDependencies, resolveEffectiveSource } from "./scadService";
 import { buildPartsFromCsgColors, csgColorPartsNote, type CsgColorGroup } from "./csgColorParts";
@@ -454,6 +455,18 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
   private readonly scopedPipelines = new Map<string, ScopedPipeline>();
   private readonly meshingJobScope = new AsyncLocalStorage<MeshingJobScope>();
   private readonly meshingJobs = new Map<string, MeshingJobScope>();
+
+  /**
+   * The triangle bytes a panel works on: the file itself, or, for 3MF, the
+   * millimetre STL boundary meshio++ extracts (as the headless tools do).
+   */
+  private async readHostMesh(uri: vscode.Uri, format: CadFormat): Promise<{ bytes: Uint8Array; format: MeshParseFormat; external?: GltfExternalBuffers }> {
+    const bytes = await vscode.workspace.fs.readFile(uri);
+    if (format === "3mf") {
+      return { bytes: await this.docPipeline(uri).convertToStlBoundary(bytes, "3mf", path.basename(uri.fsPath), []), format: "stl" };
+    }
+    return { bytes, format: format as MeshParseFormat, external: await resolveGltfBuffersFor(uri, format, bytes, this.decodeGltf) };
+  }
 
   /** The owner-scoped pipeline for one document (memoized; dropped on dispose). */
   private docPipeline(uri: vscode.Uri): ScopedPipeline {
@@ -1815,6 +1828,23 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
       }
     };
 
+    /** A pipe tee that is the last op gets its wall, ends and bore as Parts, into an empty sidecar only. */
+    const autoCreatePipeTeeParts = async (specs: readonly TeePartSpec[] | undefined): Promise<void> => {
+      if (!specs || specs.length === 0) return;
+      try {
+        await partsHydration;
+        if (currentParts.length > 0 || (await readParts(document.uri)).length > 0) return;
+        const parts: Part[] = specs.map((s, i) => ({ id: randomUUID(), name: s.name, color: PALETTE[i % PALETTE.length], volumes: [], surfaces: s.surfaces, lines: [], points: [] }));
+        currentParts = parts;
+        await writeParts(document.uri, parts);
+        revisions.noteSynced("parts", await diskFingerprint("parts"));
+        post({ type: "parts", parts });
+        post({ type: "status", text: pipeTeePartsNote(parts.length) });
+      } catch (err) {
+        post({ type: "status", text: `Could not create pipe tee Parts: ${(err as Error).message}` });
+      }
+    };
+
     /**
      * Roadmap "Read PMI, layers, materials and colours from STEP" (layers/
      * materials increment) — the interactive twin of `mcpTools.ts`'s
@@ -1894,6 +1924,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
               await autoCreateCsgColorParts(outcome?.csgColors);
               await autoCreateStepLayerParts(outcome?.stepLayerFacts);
               await autoCreateMidSurfaceParts(outcome?.midSurfaceFact);
+              await autoCreatePipeTeeParts(outcome?.teeParts);
             }
           );
         } else {
@@ -1901,6 +1932,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
             await autoCreateCsgColorParts(outcome?.csgColors);
             await autoCreateStepLayerParts(outcome?.stepLayerFacts);
             await autoCreateMidSurfaceParts(outcome?.midSurfaceFact);
+            await autoCreatePipeTeeParts(outcome?.teeParts);
           });
         }
       }
@@ -4185,16 +4217,14 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
 
       if (msg.type === "meshHealRequest") {
         try {
-          if (!route || !COMPARABLE_MESH_FORMATS.has(route.format)) {
+          if (!route || !hasPanelTriangles(route.format)) {
             throw new Error(
               route && route.strategy === "three"
                 ? displayOnlyMeshMessage(route.format, "a mesh healability check")
                 : "Mesh healability check requires a host-parseable mesh source (STL/OBJ/PLY/glTF/Collada/AMF/USD/VRML/FBX)."
             );
           }
-          const bytes = await vscode.workspace.fs.readFile(document.uri);
-          const sourceFormat = route.format as MeshParseFormat;
-          const external = await resolveGltfBuffersFor(document.uri, route.format, bytes, this.decodeGltf);
+          const { bytes, format: sourceFormat, external } = await this.readHostMesh(document.uri, route.format);
           try {
             const report = await docPipeline.checkMeshHealth(
               this.context.extensionPath,
@@ -4315,21 +4345,15 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
 
       if (msg.type === "fitRegionRequest") {
         try {
-          if (!route || !COMPARABLE_MESH_FORMATS.has(route.format)) {
+          if (!route || !hasPanelTriangles(route.format)) {
             throw new Error(
               route && route.strategy === "three"
                 ? displayOnlyMeshMessage(route.format, "region fitting")
                 : "Region fitting requires a host-parseable mesh source (STL/OBJ/PLY/glTF/Collada/AMF/USD/VRML/FBX)."
             );
           }
-          const bytes = await vscode.workspace.fs.readFile(document.uri);
-          const fit = await docPipeline.fitMeshRegion(
-            bytes,
-            route.format as MeshParseFormat,
-            msg.point,
-            {},
-            await resolveGltfBuffersFor(document.uri, route.format, bytes, this.decodeGltf)
-          );
+          const mesh = await this.readHostMesh(document.uri, route.format);
+          const fit = await docPipeline.fitMeshRegion(mesh.bytes, mesh.format, msg.point, {}, mesh.external);
           post({ type: "fitRegionResult", requestId: msg.requestId, fit });
         } catch (err) {
           post({ type: "fitRegionError", requestId: msg.requestId, message: (err as Error).message });
@@ -4463,7 +4487,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
               ops: replayTail(effectiveEdits(), currentBakedThrough),
             };
           } else {
-            if (DISPLAY_ONLY_MESH_FORMATS.has(route.format)) throw new Error(displayOnlyMeshMessage(route.format, "a draft check"));
+            if (DISPLAY_ONLY_MESH_FORMATS.has(route.format) && !hasPanelTriangles(route.format)) throw new Error(displayOnlyMeshMessage(route.format, "a draft check"));
             if (!msg.stl) throw new Error("No mesh geometry available: missing STL data.");
             source = { kind: "stl", bytes: Buffer.from(msg.stl, "base64") };
           }
@@ -4795,7 +4819,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
               ops: replayTail(effectiveEdits(), currentBakedThrough),
             };
           } else {
-            if (DISPLAY_ONLY_MESH_FORMATS.has(route.format)) throw new Error(displayOnlyMeshMessage(route.format, "a printability check"));
+            if (DISPLAY_ONLY_MESH_FORMATS.has(route.format) && !hasPanelTriangles(route.format)) throw new Error(displayOnlyMeshMessage(route.format, "a printability check"));
             // The webview serialises the DISPLAYED (edited) mesh, so pending mesh edits are already in it.
             if (!msg.stl) throw new Error("No mesh geometry available: missing STL data.");
             source = { kind: "stl", bytes: Buffer.from(msg.stl, "base64") };
@@ -4949,7 +4973,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
      */
     bakedThrough = 0,
     bakedKinds: EditOpKind[] = []
-  ): Promise<{ csgColors: CsgColorGroup[] | undefined; stepLayerFacts: XcafLayerFactsReport | null; midSurfaceFact: MidSurfaceOpFact | undefined } | undefined> {
+  ): Promise<{ csgColors: CsgColorGroup[] | undefined; stepLayerFacts: XcafLayerFactsReport | null; midSurfaceFact: MidSurfaceOpFact | undefined; teeParts?: TeePartSpec[] } | undefined> {
     try {
       post({ type: "status", text: `Loading ${format.toUpperCase()} kernel…` });
       progress?.report({ message: `Loading ${format.toUpperCase()} kernel…` });
@@ -5115,7 +5139,9 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
       }
       // `.csg`/`.scad` colour groups (undefined for every other source): the
       // caller decides whether to turn them into Parts.
-      return { csgColors: result.csgColors, stepLayerFacts, midSurfaceFact: latestMidFact };
+      const lastOp = ops[ops.length - 1];
+      const teeParts = lastOp?.op === "addPipeTee" ? pipeTeeParts(lastOp, result.groups.flatMap((g) => g.faces)) : undefined;
+      return { csgColors: result.csgColors, stepLayerFacts, midSurfaceFact: latestMidFact, teeParts };
     } catch (err) {
       if (generation !== genHolder.current) return; // superseded or cancelled — see doc comment above
       if (err instanceof JobCancelledError) return; // this document's kernel work was cancelled (Cancel, or the tab closed)
@@ -5884,7 +5910,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
    * callers.
    */
   private async handlePromoteToBrep(uri: vscode.Uri, route: FileRoute, post: (msg: HostToWebview) => void, mergeFacets = false): Promise<void> {
-    if (!COMPARABLE_MESH_FORMATS.has(route.format)) {
+    if (!hasPanelTriangles(route.format)) {
       post({
         type: "error",
         message:
@@ -5894,7 +5920,6 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
       });
       return;
     }
-    const meshFormat = route.format as MeshParseFormat;
 
     const picked = await vscode.window.showQuickPick(
       [...BREP_FORMATS].map((format) => ({
@@ -5913,8 +5938,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
       EXPORT_EXTENSION[picked.format],
       EXPORT_LABEL[picked.format],
       async (_saveUri) => {
-        const sourceBytes = await vscode.workspace.fs.readFile(uri);
-        const external = await resolveGltfBuffersFor(uri, meshFormat, sourceBytes, this.decodeGltf);
+        const { bytes: sourceBytes, format: meshFormat, external } = await this.readHostMesh(uri, route.format);
         const pipeline = this.docPipeline(uri);
         // The options argument is only passed when merging, so a plain promote is byte-identical to before.
         const result = mergeFacets
@@ -5944,7 +5968,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
    * since an invalid solid is still written and must be stated as such.
    */
   private async handleFitMeshToCad(uri: vscode.Uri, route: FileRoute, post: (msg: HostToWebview) => void): Promise<void> {
-    if (!COMPARABLE_MESH_FORMATS.has(route.format)) {
+    if (!hasPanelTriangles(route.format)) {
       post({
         type: "error",
         message:
@@ -5954,7 +5978,6 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
       });
       return;
     }
-    const meshFormat = route.format as MeshParseFormat;
 
     // How hard to try: the default leaves a rough (optimizer or scan) skin mostly
     // faceted; refining the patches first is the measured fix. A dismissed pick writes nothing.
@@ -5987,12 +6010,12 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
 
     try {
       this.assertMeshingJobActive();
-      const sourceBytes = await vscode.workspace.fs.readFile(uri);
+      const mesh = await this.readHostMesh(uri, route.format);
       const result = await this.docPipeline(uri).fitMeshToCad(
-        sourceBytes,
-        meshFormat,
+        mesh.bytes,
+        mesh.format,
         { ...level.level.options },
-        await resolveGltfBuffersFor(uri, meshFormat, sourceBytes, this.decodeGltf)
+        await resolveGltfBuffersFor(uri, mesh.format, mesh.bytes, this.decodeGltf)
       );
       this.assertMeshingJobActive();
       await vscode.workspace.fs.writeFile(saveUri, result.stepBytes);
@@ -6181,7 +6204,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
    * it" precedent every other Mesh Health action follows).
    */
   private async handleRepairMesh(uri: vscode.Uri, route: FileRoute, post: (msg: HostToWebview) => void): Promise<void> {
-    if (!COMPARABLE_MESH_FORMATS.has(route.format)) {
+    if (!hasPanelTriangles(route.format)) {
       post({
         type: "error",
         message:
@@ -6191,19 +6214,18 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
       });
       return;
     }
-    const meshFormat = route.format as MeshParseFormat;
 
     await this.promptSaveAndWrite(
       uri,
       "stl",
       "STL",
       async (_saveUri) => {
-        const sourceBytes = await vscode.workspace.fs.readFile(uri);
+        const mesh = await this.readHostMesh(uri, route.format);
         const result = await this.docPipeline(uri).repairMesh(
           this.context.extensionPath,
-          sourceBytes,
-          meshFormat,
-          await resolveGltfBuffersFor(uri, meshFormat, sourceBytes, this.decodeGltf),
+          mesh.bytes,
+          mesh.format,
+          mesh.external,
           await readMeshOptions(uri)
         );
         return result.stlBytes;

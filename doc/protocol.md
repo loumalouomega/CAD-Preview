@@ -1960,6 +1960,7 @@ Additive messages for embedders hosting the viewer alongside other panels:
 - `runCommand { id, requestId? }` → `runCommandResult { requestId?, id, ok, reason? }`.
 - `selectionChanged { counts, parts, sample }` (debounced 80 ms): entity counts by `EntityType`, owning Part names, and up to 16 `{ entityType, entityId }` entries.
 - `panelFocused { panelId }`: emitted when an expanded sidebar `.side-section` receives focus or a click (stable ids listed in `doc/webview-api.md`).
+- `setColorField { requestId?, field, kind? }` → `colorFieldSelection { requestId?, ok, field?, kind?, available, reason? }`: colours a meshio++ source by a scalar point or cell field, as the **Colour by field** picker does; an empty `field` clears it. `available` lists the fields that can be picked, so an unknown name is answered with the choices.
 - `cameraChanged { camera }` (debounced 100 ms) and `setCamera { camera }` (`{ position, target, up, orthographic }` in model units).
 
 ## Parametric Variable Sweep

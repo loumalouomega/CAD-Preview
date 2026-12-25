@@ -231,6 +231,16 @@ export interface AddCylinderOp { op: "addCylinder"; center: Vec3; axis: Vec3; ra
 /** Add a cone/frustum (`radius1` base, `radius2` top — 0 for a sharp apex) with base at `center` along `axis`. */
 export interface AddConeOp { op: "addCone"; center: Vec3; axis: Vec3; radius1: number; radius2: number; height: number; }
 /** Add a torus of `majorRadius`/`minorRadius` centred at `center`, ring normal `axis`. */
+/** A hollow pipe tee placed by the three end points: the run from `start` to
+ *  `end`, the branch from the run's axis to `branchEnd`. Radii are outer. The
+ *  junction of the outer walls is sharp, chamfered or filleted. B-rep only. */
+export interface AddPipeTeeOp {
+  op: "addPipeTee"; start: Vec3; end: Vec3; branchEnd: Vec3;
+  radius: number; thickness: number; branchRadius: number; branchThickness: number;
+  junction: "sharp" | "chamfer" | "fillet"; junctionSize?: number;
+  /** Thinner walls for butt welding: the outer wall tapers over `endLength` to this thickness. */
+  endThickness?: number; branchEndThickness?: number; endLength?: number;
+}
 export interface AddTorusOp { op: "addTorus"; center: Vec3; axis: Vec3; majorRadius: number; minorRadius: number; }
 /** Add a regular `sides`-gon prism of circumradius `radius`/`height` with base at `center` along `axis`. When `circumscribed` is true, `radius` is the apothem (distance to each flat side). */
 export interface AddPrismOp { op: "addPrism"; center: Vec3; axis: Vec3; radius: number; sides: number; height: number; circumscribed?: boolean; }
@@ -381,7 +391,8 @@ export type EditOp = (
   | ExtrudeOp | RevolveOp | SweepOp | LoftOp
   | ExplodeOp | MateOp
    | ShellOp | DraftOp | DefeatureOp | UnifySameDomainOp | MidSurfaceOp | SplitByPlaneOp | SplitFaceOp | SectionOp | RibOp | WrapOp | FrameMembersOp
-  | AddBoxOp | AddSphereOp | AddCylinderOp | AddConeOp | AddTorusOp | AddPrismOp
+  | AddBoxOp | AddSphereOp | AddCylinderOp | AddConeOp | AddPipeTeeOp
+  | AddTorusOp | AddPrismOp
   | AddWedgeOp | AddHoleOp | AddCounterboreHoleOp | AddCountersinkHoleOp
   | AddCircleProfileOp | AddRectangleProfileOp | AddPolygonProfileOp
   | AddEllipseProfileOp | AddRoundedRectangleProfileOp | AddSlotProfileOp | AddTrapezoidProfileOp
@@ -528,7 +539,7 @@ export const QUERYABLE_OPERAND_FIELDS: Record<EditOpKind, readonly string[]> = {
   wrap: ["profile", "targets"],
   frameMembers: ["edgeIds"],
   addBox: [], addSphere: [], addCylinder: [], addCone: [], addTorus: [], addPrism: [],
-  addWedge: [], addHole: ["targets"], addCounterboreHole: ["targets"], addCountersinkHole: ["targets"],
+  addWedge: [], addPipeTee: [], addHole: ["targets"], addCounterboreHole: ["targets"], addCountersinkHole: ["targets"],
   addCircleProfile: [], addRectangleProfile: [], addPolygonProfile: [],
   addEllipseProfile: [], addRoundedRectangleProfile: [], addSlotProfile: [], addTrapezoidProfile: [],
   addPoint: [], addLine: [], addArc: [],
@@ -594,7 +605,7 @@ export const TOPOLOGY_CHANGING_OPS: ReadonlySet<EditOpKind> = new Set([
   "boolean", "fillet", "chamfer", "extrude", "revolve", "sweep", "loft",
   "shell", "draft", "defeature", "unifySameDomain", "midSurface", "splitByPlane", "splitFace", "section", "rib", "wrap", "frameMembers",
   "addBox", "addSphere", "addCylinder", "addCone", "addTorus", "addPrism",
-  "addWedge", "addHole", "addCounterboreHole", "addCountersinkHole",
+  "addWedge", "addPipeTee", "addHole", "addCounterboreHole", "addCountersinkHole",
   "addCircleProfile", "addRectangleProfile", "addPolygonProfile",
   "addEllipseProfile", "addRoundedRectangleProfile", "addSlotProfile", "addTrapezoidProfile",
   "addPoint", "addLine", "addArc",
@@ -608,7 +619,7 @@ export const TOPOLOGY_CHANGING_OPS: ReadonlySet<EditOpKind> = new Set([
 export const BREP_ONLY_OPS: ReadonlySet<EditOpKind> = new Set([
   "fillet", "chamfer", "extrude", "revolve", "sweep", "loft", "mate",
   "shell", "draft", "defeature", "unifySameDomain", "midSurface", "splitByPlane", "splitFace", "section", "rib", "wrap", "frameMembers",
-  "addWedge",
+  "addWedge", "addPipeTee",
   "addCircleProfile", "addRectangleProfile", "addPolygonProfile",
   "addEllipseProfile", "addRoundedRectangleProfile", "addSlotProfile", "addTrapezoidProfile",
   "addPoint", "addLine", "addArc",
@@ -1529,6 +1540,25 @@ function validateEditOpCore(raw: unknown): EditOp | null {
         && isPositive(o.height)
         ? { op: "addCone", center, axis, radius1: o.radius1, radius2: o.radius2, height: o.height }
         : null;
+    }
+    case "addPipeTee": {
+      const start = asVec3(o.start), end = asVec3(o.end), branchEnd = asVec3(o.branchEnd);
+      const junction = o.junction === undefined ? "sharp" : o.junction;
+      if (junction !== "sharp" && junction !== "chamfer" && junction !== "fillet") return null;
+      if (!start || !end || !branchEnd) return null;
+      if (!isPositive(o.radius) || !isPositive(o.thickness) || !isPositive(o.branchRadius) || !isPositive(o.branchThickness)) return null;
+      if (!(o.thickness < o.radius) || !(o.branchThickness < o.branchRadius)) return null;
+      if (junction !== "sharp" && !isPositive(o.junctionSize)) return null;
+      const ends = [o.endThickness, o.branchEndThickness, o.endLength];
+      if (ends.some((n) => n !== undefined && !isPositive(n))) return null;
+      return {
+        op: "addPipeTee", start, end, branchEnd, radius: o.radius, thickness: o.thickness,
+        branchRadius: o.branchRadius, branchThickness: o.branchThickness, junction,
+        ...(junction !== "sharp" ? { junctionSize: o.junctionSize as number } : {}),
+        ...(o.endThickness !== undefined ? { endThickness: o.endThickness as number } : {}),
+        ...(o.branchEndThickness !== undefined ? { branchEndThickness: o.branchEndThickness as number } : {}),
+        ...(o.endLength !== undefined ? { endLength: o.endLength as number } : {}),
+      };
     }
     case "addTorus": {
       const center = asVec3(o.center);
