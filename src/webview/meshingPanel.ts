@@ -103,6 +103,8 @@ export interface MeshingError {
 }
 
 export interface MeshingPanelCallbacks {
+  /** Remove the marking of where the layers do not fit. */
+  onClearLayersFit: () => void;
   /** Measure whether prism layers of this total height fit inside the part. */
   onCheckLayersFit: (totalHeight: number) => void;
   /** A form control changed; the wiring merges the patch into the model and re-generates/persists. */
@@ -228,8 +230,9 @@ const ADAPT_NONE = "__no_adapt__";
 
 export class MeshingPanel {
   /** Shows the answer to "Check the layers fit". */
-  showLayersFit(text: string): void {
+  showLayersFit(text: string, marked = false): void {
     this.layersFitText.textContent = text;
+    this.layersFitClear.hidden = !marked;
   }
 
   private readonly body: HTMLElement;
@@ -333,6 +336,9 @@ export class MeshingPanel {
   private readonly prismLayersInput: HTMLInputElement;
   private readonly layersFitButton: HTMLButtonElement;
   private readonly layersFitText: HTMLDivElement;
+  private readonly layersFitClear: HTMLButtonElement;
+  private layersFitShownFor = "";
+  private readonly clearLayersFit: () => void;
   private readonly prismGrowthInput: HTMLInputElement;
   private readonly sizeMapBtn: HTMLButtonElement;
   private readonly sizeMapClearBtn: HTMLButtonElement;
@@ -1564,6 +1570,7 @@ export class MeshingPanel {
     for (const el of [this.prismEnabledCheckbox, this.prismHeightInput, this.prismLayersInput, this.prismGrowthInput]) {
       el.addEventListener("change", emitPrism);
     }
+    this.clearLayersFit = () => cb.onClearLayersFit();
     this.layersFitButton = document.createElement("button");
     this.layersFitButton.type = "button";
     this.layersFitButton.className = "meshing-reset";
@@ -1582,7 +1589,16 @@ export class MeshingPanel {
       this.layersFitText.textContent = "Measuring…";
       cb.onCheckLayersFit(prismTotalHeight(layers));
     });
-    form.append(this.layersFitButton, this.layersFitText);
+    this.layersFitClear = document.createElement("button");
+    this.layersFitClear.type = "button";
+    this.layersFitClear.className = "meshing-reset";
+    this.layersFitClear.textContent = "Clear the marking";
+    this.layersFitClear.hidden = true;
+    this.layersFitClear.addEventListener("click", () => {
+      this.layersFitClear.hidden = true;
+      cb.onClearLayersFit();
+    });
+    form.append(this.layersFitButton, this.layersFitText, this.layersFitClear);
 
     const resetBtn = document.createElement("button");
     resetBtn.type = "button";
@@ -2287,7 +2303,11 @@ export class MeshingPanel {
     this.prismGrowthInput.disabled = !prismOn;
     this.layersFitButton.disabled = !prismOn;
     // A result for other layers would mislead.
-    this.layersFitText.textContent = "";
+    if (this.layersFitShownFor !== JSON.stringify(options.prismLayers)) {
+      this.showLayersFit("");
+      this.layersFitShownFor = JSON.stringify(options.prismLayers);
+      this.clearLayersFit();
+    }
     this.refreshSizeMapStatus();
 
     this.syncSlider();

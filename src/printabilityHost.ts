@@ -93,7 +93,12 @@ export async function checkPrintability(
 const WALL_LAYER_TRIANGLES = 100_000;
 
 /** Whether wall layers of this total height fit inside the part, measured from its surface. */
-export async function checkWallLayers(extensionPath: string, source: CompareSource, totalHeight: number): Promise<WallLayerFit> {
+export async function checkWallLayers(
+  extensionPath: string,
+  source: CompareSource,
+  totalHeight: number,
+  withOverlay = false
+): Promise<WallLayerFit & { overlay?: { positions: Float32Array; values: Float32Array } }> {
   const mesh = await meshOf(extensionPath, source);
   const soup: number[] = [];
   let diagonal = 0;
@@ -118,5 +123,8 @@ export async function checkWallLayers(extensionPath: string, source: CompareSour
     const v = welded.indices[i] * 3;
     corners.push(welded.positions[v], welded.positions[v + 1], welded.positions[v + 2]);
   }
-  return wallLayerFit(corners, values, sharpEdges(soup), totalHeight);
+  const thin: number[] = [];
+  const fit = wallLayerFit(corners, values, sharpEdges(soup), totalHeight, thin);
+  if (!withOverlay) return fit;
+  return { ...fit, overlay: { positions: Float32Array.from(corners), values: Float32Array.from({ length: thin.length * 3 }, (_, k) => thin[Math.floor(k / 3)]) } };
 }

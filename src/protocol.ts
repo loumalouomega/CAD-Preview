@@ -1016,7 +1016,7 @@ export type HostToWebview =
   | { type: "printabilityResult"; requestId: string; report: PrintabilityReport; up: Axis; positions: string; values: string }
   | { type: "printabilityError"; requestId: string; message: string }
   /** Whether prism layers of the requested height fit; `error` replaces `fit` when it could not be measured. */
-  | { type: "wallFitResult"; requestId: string; fit?: import("./wallLayerFit").WallLayerFit; error?: string }
+  | { type: "wallFitResult"; requestId: string; fit?: import("./wallLayerFit").WallLayerFit; error?: string; positions?: string; values?: string }
   /** Draft (roadmap "Draft and undercut analysis"): the facts report plus the per-corner
    * draft angle in degrees as the overlay field (base64 Float32 positions, 9 per
    * triangle; values, 3 per triangle). */

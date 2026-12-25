@@ -87,11 +87,14 @@ export function wallLayerFit(
   soup: ArrayLike<number>,
   thickness: ArrayLike<number>,
   sharp: ReadonlyArray<[number[], number[]]>,
-  totalHeight: number
+  totalHeight: number,
+  /** When given, receives one flag per triangle: 1 where the layers do not fit. */
+  thin?: number[]
 ): WallLayerFit {
   let measuredArea = 0, tooThinArea = 0, excluded = 0, unmeasured = 0;
   let least = Infinity;
   for (let t = 0, i = 0; t < soup.length; t += 9, i++) {
+    thin?.push(0);
     const centre = [0, 1, 2].map((k) => (soup[t + k] + soup[t + 3 + k] + soup[t + 6 + k]) / 3);
     if (sharp.some((edge) => distanceToSegment(centre, edge) < 2 * totalHeight)) {
       excluded++;
@@ -106,7 +109,10 @@ export function wallLayerFit(
     const v = [soup[t + 6] - soup[t], soup[t + 7] - soup[t + 1], soup[t + 8] - soup[t + 2]];
     const area = 0.5 * Math.hypot(u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]);
     measuredArea += area;
-    if (d < 2 * totalHeight * (1 - 1e-6)) tooThinArea += area;
+    if (d < 2 * totalHeight * (1 - 1e-6)) {
+      tooThinArea += area;
+      if (thin) thin[i] = 1;
+    }
     least = Math.min(least, d / 2);
   }
   return {
