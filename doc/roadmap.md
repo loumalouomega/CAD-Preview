@@ -620,12 +620,11 @@ These are outcome groupings, not release numbers. Independent small items can sh
 *Area: Interface, Meshing. Effort: S.*
 
 - **Outcome:** see how large the edges, faces and solids of a model are before choosing a mesh size, and turn any range into a Part.
-- **Evidence today:** the small-feature report lists what falls below one threshold, and selection rules can filter faces by area. Nothing shows the whole distribution, and no rule selects edges by length. GEOM's *Shape Statistics* plots edge lengths, face areas and solid volumes, and creates one group per interval.
-- **First increment:** a histogram with a logarithmic size axis for edges, faces or solids, with the current mesh size marked. Clicking a bar highlights its entities, and a button saves them as a Part.
-- **First test:** a 10 × 20 × 30 box shows four edges at each of the three lengths. After a 1 mm fillet on one edge, the new short arcs appear in a bar of their own.
-- **Failure case:** entities with no measurable size are counted beside the chart, never placed in the lowest bar. The bar totals always add up to the entity count.
-- **Parity:** one read-only tool returns the intervals, counts and entity IDs.
-- **Done when:** the counts match the model on the compat files, and a Part made from a bar holds exactly the highlighted entities.
+- **Evidence today:** `feature_sizes` returns the intervals, counts and entity IDs. Nothing in the editor shows them.
+- **First increment:** a chart of those bins with the current mesh size marked. Clicking a bar highlights its entities, and a button saves them as a Part.
+- **First test:** after a 1 mm fillet on one edge of a box, the new short arcs appear in a bar of their own.
+- **Failure case:** entities with no measurable size are counted beside the chart, and the bar totals add up to the entity count.
+- **Done when:** a Part made from a bar holds exactly the highlighted entities.
 
 #### 2.34 Design rules that stay with the model {#saved-design-rules}
 

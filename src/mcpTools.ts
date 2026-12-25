@@ -286,7 +286,8 @@ import type { measureMeshDeviation } from "./meshDeviationHost";
 import type { bakeMeshEdits } from "./meshEditBake";
 import type { decodeGltfGeometry } from "./gltfDecode";
 import type { convertScadViaWasm, renderScadTextSvg } from "./scadWasmService";
-import type { findSmallFeatures } from "./smallFeatureHost";
+import type { findSmallFeatures, measureEntitySizes } from "./smallFeatureHost";
+import { sizeHistogram } from "./featureSizes";
 import type { findInterfaces } from "./interfaceDetection";
 import { DEFAULT_INTERFACE_MAX_FACE_PAIRS, DEFAULT_INTERFACE_TOLERANCE, type InterfaceReport } from "./interfaces";
 import { estimateMeshBudget, budgetWarning, type MeshBudget } from "./meshBudget";
@@ -444,6 +445,7 @@ export interface Pipeline {
   computeBom: typeof computeBom;
   computeHoleTable: typeof computeHoleTable;
   findSmallFeatures: typeof findSmallFeatures;
+  measureEntitySizes: typeof measureEntitySizes;
   getEntityFacts: typeof getEntityFacts;
   hitTest: typeof hitTest;
   measureEntities: typeof measureEntities;
@@ -1803,6 +1805,23 @@ export async function generateHoleTableTool(
  * claim and no automatic defeature; `defeature` still takes picked faces.
  * B-rep sources only.
  */
+/** How large the edges, faces or solids are, before choosing a mesh size. Read-only. */
+export async function featureSizesTool(ctx: ToolContext, params: { path: string; entity: "edge" | "face" | "solid"; binsPerDecade?: number }) {
+  const route = requireRoute(params.path);
+  if (route.strategy !== "occt") throw new Error(`feature_sizes reads a B-rep source (got ${route.format}).`);
+  const warnings: string[] = [];
+  const src = await readOcctSource(ctx, params.path, route, warnings);
+  if (!src.ok) throw new Error(src.reason);
+  const { ops } = await readEditsResolved(params.path);
+  const facts = await ctx.pipeline.measureEntitySizes(ctx.extensionPath, src.bytes, src.format as BRepFormat, ops, params.entity);
+  return {
+    entity: params.entity,
+    unit: { edge: "mm", face: "mm²", solid: "mm³" }[params.entity],
+    ...sizeHistogram(facts, params.binsPerDecade),
+    warnings,
+  };
+}
+
 export async function findSmallFeaturesTool(
   ctx: ToolContext,
   params: { path: string; sizeMax?: number }

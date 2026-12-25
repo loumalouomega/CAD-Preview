@@ -56,6 +56,7 @@ export const KERNELS_BY_FUNCTION: Record<keyof DocumentPipeline, readonly Kernel
   computeBom: O,
   computeHoleTable: O,
   findSmallFeatures: O,
+  measureEntitySizes: O,
   getEntityFacts: O,
   hitTest: O,
   measureEntities: O,

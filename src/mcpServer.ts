@@ -71,6 +71,7 @@ import {
   frameCutListTool,
   generateHoleTableTool,
   findSmallFeaturesTool,
+  featureSizesTool,
   inspectEntity,
   measureTool,
   measureExactTool,
@@ -749,6 +750,20 @@ server.registerTool(
     inputSchema: { path: modelPath },
   },
   wrap((args: { path: string }) => generateHoleTableTool(ctx, args))
+);
+
+server.registerTool(
+  "feature_sizes",
+  {
+    description:
+      "Histogram of edge lengths (mm), face areas (mm²) or solid volumes (mm³) of a B-rep on a logarithmic scale: non-empty bins with their count, smallest and largest value and entity ids, plus ids with no measurable size. Use it before choosing a mesh size; pass a bin's ids to set_part to group them. Read-only.",
+    inputSchema: {
+      path: modelPath,
+      entity: z.enum(["edge", "face", "solid"]),
+      binsPerDecade: z.number().int().min(1).max(100).optional().describe("Default 20"),
+    },
+  },
+  wrap((args: { path: string; entity: "edge" | "face" | "solid"; binsPerDecade?: number }) => featureSizesTool(ctx, args))
 );
 
 server.registerTool(
