@@ -175,6 +175,7 @@ import {
   findSymmetryTool,
   cutSymmetryHalfTool,
   solveSketchTool,
+  checkSketchTool,
   sketchDimensionTool,
   trimExtendSketchTool,
   generateMeshTool,
@@ -3163,6 +3164,16 @@ server.registerTool(
     },
   },
   wrap((args: { path: string; planeIndex?: number }) => cutSymmetryHalfTool(ctx, args))
+);
+
+server.registerTool(
+  "check_sketch",
+  {
+    description:
+      "What a sketch is missing before it will close: ends that nearly meet, lines nearly horizontal or vertical, nearly equal lengths and radii, and zero-length curves, within `tolerance` (mm, default 0.05). Each finding carries the constraint that would fix it (pass it to solve_sketch with the existing ones), marked `conflicts` when it fights them. Read-only; polyline ends are reported without a suggestion.",
+    inputSchema: { path: modelPath, tolerance: z.number().positive().optional() },
+  },
+  wrap((args: { path: string; tolerance?: number }) => checkSketchTool(ctx, args))
 );
 
 server.registerTool(

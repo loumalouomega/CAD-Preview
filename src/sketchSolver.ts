@@ -185,7 +185,7 @@ export function gpAx2Basis(normalRaw: Vec3): { normal: Vec3; xAxis: Vec3; yAxis:
 }
 
 /** Fits a plane through the referenced points / curve normals, or returns an error reason. */
-function derivePlaneFrame(points: readonly PointBuild[], normals: readonly Vec3[]): { frame: PlaneFrame } | { error: string } {
+export function derivePlaneFrame(points: ReadonlyArray<{ x: number; y: number; z: number }>, normals: readonly Vec3[]): { frame: PlaneFrame } | { error: string } {
   const first = points[0];
   const firstPt: Vec3 = [first.x, first.y, first.z];
   let maxPointDist = 0;

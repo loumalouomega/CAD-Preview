@@ -2429,7 +2429,7 @@ export class EditsPanel {
     const set = document.createElement("button");
     set.className = "compose-apply";
     set.textContent = "Set path";
-    set.title = "Capture the selected edge as the sweep path, freeing the rest of the selection to be the profile";
+    set.title = "Capture the selected edge, or a smooth run of edges, as the sweep path, freeing the rest of the selection to be the profile";
     set.addEventListener("click", () => {
       this.sweepPath = this.cb.onCaptureSweepPath();
       render();

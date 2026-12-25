@@ -8,6 +8,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 
 ### Added
 
+- Sweep follows several connected edges as one path, when they meet without sharp corners.
+- `check_sketch` reports what a profile is missing: ends that nearly meet, lines nearly on an axis, nearly equal sizes and zero-length curves, each with the constraint that would fix it.
 - Drawing sheets save as PDF: one vector page at true paper size, from the sheet form or `export_drawing_sheet`.
 - Pattern along Path copies solids along connected edges, by count or by spacing, optionally turning each copy with the path (`patternPath`).
 - `check_hex_readiness` says which solids can take structured hexahedra, why the others cannot, and which edges must share a division count.
