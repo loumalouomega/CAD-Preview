@@ -278,7 +278,8 @@ import { mergeSheetTemplates, type SheetTemplate } from "./sheetTemplates";
 import type { TitleBlockFields } from "./drawingSheet";
 import type { analyzePassages } from "./passageAnalysisHost";
 import type { checkPrintability, checkWallLayers } from "./printabilityHost";
-import type { checkDraft } from "./draftAnalysisHost";
+import type { checkDraft, weldedSourceMesh } from "./draftAnalysisHost";
+import { findWaterline, shellVolumes, type UpAxis } from "./waterline";
 import { resolvePlate, resolveProcess } from "./processLimits";
 import type { Axis, BuildPlate } from "./printability";
 import type { measureMeshDeviation } from "./meshDeviationHost";
@@ -510,6 +511,7 @@ export interface Pipeline {
   checkPrintability: typeof checkPrintability;
   checkWallLayers: typeof checkWallLayers;
   checkDraft: typeof checkDraft;
+  weldedSourceMesh: typeof weldedSourceMesh;
   measureMeshDeviation: typeof measureMeshDeviation;
   bakeMeshEdits: typeof bakeMeshEdits;
   decodeGltfGeometry: typeof decodeGltfGeometry;
@@ -5087,6 +5089,59 @@ export async function checkPrintabilityTool(
  * baked and `face-N` ids kept; mesh: pending edits baked). No verdict: the
  * caller states `minDraftDeg`.
  */
+/** Where a B-rep body floats upright, from its weight. Facts only; nothing is written. */
+export async function findWaterlineTool(
+  ctx: ToolContext,
+  params: { path: string; massKg?: number; bodyDensity?: number; waterDensity?: number; up?: UpAxis }
+) {
+  const route = requireRoute(params.path);
+  if (route.strategy !== "occt") throw new Error(`find_waterline needs a B-rep source (got ${route.format}).`);
+  if ((params.massKg === undefined) === (params.bodyDensity === undefined)) {
+    throw new Error("Give exactly one of massKg (the weight) or bodyDensity (kg/m³ of a solid body).");
+  }
+  const waterDensity = params.waterDensity ?? 1000;
+  if (!(waterDensity > 0)) throw new Error("waterDensity must be positive (kg/m³).");
+  const warnings: string[] = [];
+  const { ops } = await readEditsResolved(params.path);
+  const src = await readOcctSource(ctx, params.path, route, warnings);
+  if (!src.ok) throw new Error(src.reason);
+  const mesh = await ctx.pipeline.weldedSourceMesh(ctx.extensionPath, { kind: "brep", bytes: src.bytes, format: src.format as BRepFormat, ops });
+  const shells = shellVolumes(mesh);
+  if (shells.some((v) => v < 0)) {
+    throw new Error("The body has an inner void, so it would displace only its own material. Ask for the outer volume first (fill the cavity), then give the real mass with massKg.");
+  }
+  const up = params.up ?? "z";
+  const bodyVolume = shells.reduce((sum, v) => sum + v, 0);
+  // mm³ of water whose mass equals the weight.
+  const required = params.massKg !== undefined ? (params.massKg / waterDensity) * 1e9 : (params.bodyDensity! / waterDensity) * bodyVolume;
+  const result = findWaterline(mesh, up, required);
+  const size = [0, 1, 2].map((d) => {
+    let low = Infinity;
+    let high = -Infinity;
+    for (let i = d; i < mesh.positions.length; i += 3) {
+      low = Math.min(low, mesh.positions[i]);
+      high = Math.max(high, mesh.positions[i]);
+    }
+    return high - low;
+  });
+  if (bodyVolume < 0.15 * size[0] * size[1] * size[2]) {
+    warnings.push("The solid fills less than 15% of its bounding box. A hull modelled as a thin open shell displaces only its own material; model its outer volume to float it.");
+  }
+  const planePoint: [number, number, number] = [0, 0, 0];
+  const planeNormal: [number, number, number] = [0, 0, 0];
+  planeNormal["xyz".indexOf(up)] = 1;
+  if (result.waterlineHeight !== undefined) planePoint["xyz".indexOf(up)] = result.waterlineHeight;
+  return {
+    format: route.format,
+    up,
+    waterDensity,
+    ...result,
+    ...(result.floats ? { splitOp: { op: "splitByPlane", targets: "<solid ids>", planePoint, planeNormal, keep: "both" } } : {}),
+    warnings,
+    note: "Volumes in mm³, lengths in mm, from the fine tessellation. The body keeps the orientation it was drawn in: tilt and stability are not considered.",
+  };
+}
+
 export async function checkDraftTool(
   ctx: ToolContext,
   params: {

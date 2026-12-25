@@ -171,7 +171,7 @@ Read the public [SALOME](https://github.com/SalomePlatform) modules for geometry
 | SHAPER macro `pipeNetwork`: a text file of nodes, connections and bends | [Pipe network from a table](#pipe-network) (2.27) |
 | GEOM `transfer_data.doc`: names and materials copied to matching sub-shapes | [Keep Parts when the model file is revised](#parts-on-revision) (2.28) |
 | SHAPER `sketchDrawer.rst` | [Editable sketch from a flat face](#sketch-from-face) (2.29) |
-| GEOM `archimede.doc` | [Waterline and displaced volume](#waterline) (2.30) |
+| GEOM `archimede.doc` | Waterline and displaced volume (shipped) |
 | SHAPER `FiltersPlugin`: `RelativeToSolid`, `OppositeToEdge` | [Select by solid and by opposite edge](#select-by-solid) (2.31) |
 | GEOM `src/XAO`, SHAPER's XAO import and export | [Open and export XAO](#open-xao) (3.5) |
 | `top_ii_vol`: volume meshes from `.xyz` terrain points | [Terrain surface from a point grid](#terrain-surface) (3.6) |
@@ -283,7 +283,6 @@ These are outcome groupings, not release numbers. Independent small items can sh
 | 2.27 | [Pipe network from a table](#pipe-network) | Geometry | M | 2.15 for runs with several legs |
 | 2.28 | [Keep Parts when the model file is revised](#parts-on-revision) | Geometry, Ecosystem | M | Shipped rebinding |
 | 2.29 | [Editable sketch from a flat face](#sketch-from-face) | Geometry | M | Shipped sketch constraints |
-| 2.30 | [Waterline and displaced volume](#waterline) | Geometry | S–M | — |
 | 2.31 | [Select by solid and by opposite edge](#select-by-solid) | Interface | S–M | Shipped selector rules |
 | 2.32 | [Swept hexahedra through a stack of solids](#stacked-sweeps) | Meshing | M | 2.24 to find the stacks |
 | 2.33 | [Chart of feature sizes](#size-chart) | Interface, Meshing | S | Shipped small-feature report |
@@ -590,19 +589,6 @@ These are outcome groupings, not release numbers. Independent small items can sh
 - **Parity:** the result is an ordinary sketch operation, so MCP and scripts read it as such.
 - **Not the same as [model edges in a sketch](#sketch-model-edges) (2.16):** that keeps a live reference to the model, this deliberately keeps none.
 - **Done when:** the source file can be removed and the sketch still rebuilds and accepts a changed dimension.
-
-#### 2.30 Waterline and displaced volume {#waterline}
-
-*Area: Geometry. Effort: S–M.*
-
-- **Outcome:** see how deep a hull or float sits for a given weight, and mesh the wetted part.
-- **Evidence today:** plane cuts, volumes and centres of mass are all available, but nothing finds the plane. GEOM's Archimede command does, from weight, water density and a mesh deflection.
-- **First increment:** search for the height at which the volume below a horizontal plane equals weight divided by density. Report draught, displaced volume and its centre, and offer the plane to the existing split.
-- **First test:** a box with half the density of water floats at half its height, and a horizontal cylinder of the same density at its axis.
-- **Failure case:** a body too heavy to float is reported as sinking, with the missing volume. A hull modelled as a thin shell displaces only its own material, so an open or hollow body asks for the outer volume first.
-- **Parity:** a facts-only MCP tool; the cut uses the existing split operation.
-- **Out of scope:** tilt and stability. The body keeps the orientation it was drawn in, and the result says so.
-- **Done when:** both reference cases agree within the stated tolerance, in millimetre and metre models.
 
 #### 2.31 Select by solid and by opposite edge {#select-by-solid}
 

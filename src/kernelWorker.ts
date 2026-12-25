@@ -82,7 +82,7 @@ import { buildPrimitivesFile } from "./primitiveWrite";
 import { exportTessellatedStl } from "./tessellationExport";
 import { analyzePassages } from "./passageAnalysisHost";
 import { checkPrintability, checkWallLayers } from "./printabilityHost";
-import { checkDraft } from "./draftAnalysisHost";
+import { checkDraft, weldedSourceMesh } from "./draftAnalysisHost";
 import { measureMeshDeviation } from "./meshDeviationHost";
 import { bakeMeshEdits } from "./meshEditBake";
 import { decodeGltfGeometry } from "./gltfDecode";
@@ -253,6 +253,7 @@ const handlers: Record<keyof DocumentPipeline, Handler> = {
   checkPrintability: checkPrintability as Handler,
   checkWallLayers: checkWallLayers as Handler,
   checkDraft: checkDraft as Handler,
+  weldedSourceMesh: weldedSourceMesh as Handler,
   measureMeshDeviation: measureMeshDeviation as Handler,
   bakeMeshEdits: bakeMeshEdits as Handler,
   decodeGltfGeometry: decodeGltfGeometry as Handler,

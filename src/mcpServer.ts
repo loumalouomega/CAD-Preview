@@ -185,6 +185,7 @@ import {
   analyzePassagesTool,
   checkPrintabilityTool,
   checkDraftTool,
+  findWaterlineTool,
   measureMeshDeviationTool,
   saveSheetTemplate,
   listSheetTemplates,
@@ -3656,6 +3657,22 @@ server.registerTool(
     },
   },
   wrap((args: { zipPath: string; outputPath: string }) => loadPreprocessTool(args))
+);
+
+server.registerTool(
+  "find_waterline",
+  {
+    description:
+      "Find the horizontal plane at which a B-rep body floats upright: the height where the volume below it displaces the body's weight in water. Give massKg, or bodyDensity (kg/m³) for a solid body. Reports draught, waterline height, displaced volume and its centre (mm, mm³), a splitByPlane op for the wetted part, or that it sinks with the missing volume. Refuses a body with an inner void. Read-only; tilt and stability are not considered.",
+    inputSchema: {
+      path: modelPath,
+      massKg: z.number().positive().optional().describe("Weight of the body as a mass in kg"),
+      bodyDensity: z.number().positive().optional().describe("Density of a solid body in kg/m³, instead of massKg"),
+      waterDensity: z.number().positive().optional().describe("kg/m³, default 1000"),
+      up: z.enum(["x", "y", "z"]).optional().describe("Vertical axis, default z"),
+    },
+  },
+  wrap((args: { path: string; massKg?: number; bodyDensity?: number; waterDensity?: number; up?: "x" | "y" | "z" }) => findWaterlineTool(ctx, args))
 );
 
 server.registerTool(

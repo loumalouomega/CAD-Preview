@@ -24,6 +24,11 @@ export interface CheckDraftOptions extends Omit<DraftOptions, "faceIds"> {
   overlay?: boolean;
 }
 
+/** The welded triangle mesh of a source, edits baked in. */
+export async function weldedSourceMesh(extensionPath: string, source: CompareSource): Promise<WeldedMesh> {
+  return (await meshOf(extensionPath, source)).mesh;
+}
+
 async function meshOf(extensionPath: string, source: CompareSource): Promise<{ mesh: WeldedMesh; faceIds?: string[] }> {
   if (source.kind !== "brep") {
     return { mesh: await parseToWeldedMesh(source.bytes, source.kind, source.kind === "gltf" ? source.externalBuffers : undefined) };

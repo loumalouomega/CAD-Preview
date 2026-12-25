@@ -135,6 +135,7 @@ export const KERNELS_BY_FUNCTION: Record<keyof DocumentPipeline, readonly Kernel
   exportTessellatedStl: O,
   analyzePassages: O,
   checkDraft: O, // OCCT only for a B-rep source — listed by what it DEFINITELY touches
+  weldedSourceMesh: O,
   checkPrintability: O,
   checkWallLayers: O, // OCCT only for a B-rep source — listed by what it DEFINITELY touches
   measureMeshDeviation: G, // OCCT only for a B-rep reference — listed by what it DEFINITELY touches
