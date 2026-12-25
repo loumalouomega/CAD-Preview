@@ -3185,13 +3185,16 @@ server.registerTool(
       path: modelPath,
       constraints: z.array(z.looseObject({})).optional().describe("Constraint list to solve instead of the sidecar's (validated like ops; malformed entries dropped and reported)"),
       dryRun: z.boolean().optional().describe("Report only — do not persist solved numbers (default false)"),
+      analyze: z.boolean().optional().describe("Read-only missing-constraint check within tolerance (never modifies ops or constraints)"),
+      tolerance: z.number().positive().optional().describe("Linear tolerance in mm for analyze mode (default 0.05)"),
+      angleToleranceDeg: z.number().positive().lt(45).optional().describe("Angle tolerance in degrees for horizontal/vertical detection in analyze mode (default 1)"),
       drag: z.object({
         point: z.object({ op: z.number().int().nonnegative(), at: z.enum(["start", "end", "position", "center", "focus"]) }),
         target: z.tuple([z.number(), z.number(), z.number()]),
       }).optional().describe("Temporarily fix one sketch point at the projected target and solve the remaining geometry"),
     },
   },
-  wrap((args: { path: string; constraints?: Array<Record<string, unknown>>; dryRun?: boolean; drag?: unknown }) => solveSketchTool(ctx, args))
+  wrap((args: { path: string; constraints?: Array<Record<string, unknown>>; dryRun?: boolean; analyze?: boolean; tolerance?: number; angleToleranceDeg?: number; drag?: unknown }) => solveSketchTool(ctx, args))
 );
 
 server.registerTool(

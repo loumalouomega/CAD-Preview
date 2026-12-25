@@ -23,6 +23,7 @@
 
 import { drawingBounds, viewBasis, type DimensionDrawing, type DimensionSource, type Vec3 } from "./svgSilhouette";
 import { hatchLoops, loopArea, type SectionMark } from "./drawingSection";
+import { hatchLoopsWithPattern, type HatchPattern } from "./sectionHatch";
 
 export type Pt2 = [number, number];
 export type Segment2 = [Pt2, Pt2];
@@ -42,6 +43,8 @@ export interface SectionCutInput {
    * unclosed boundary.
    */
   loops: Pt2[][];
+  /** Optional material/Part hatch pattern; omitted keeps the default 45° / 1.5 mm hatch. */
+  hatchPattern?: HatchPattern;
 }
 
 /** Centre marks + leader callouts for the holes whose axis is this view's line of sight. */
@@ -467,7 +470,9 @@ export function layoutSheet(inputs: ReadonlyArray<SheetViewInput>, options: Shee
             // Hatch spacing is SHEET millimetres, not model units: the whole
             // point of a drafting hatch is that it reads the same on an A4
             // sheet whether the part is 10 mm or 10 m.
-            hatch: hatchLoops(fill, { angleDeg: 45, spacing: 1.5 }),
+            hatch: m.input.section.hatchPattern
+              ? hatchLoopsWithPattern(fill, m.input.section.hatchPattern)
+              : hatchLoops(fill, { angleDeg: 45, spacing: 1.5 }),
             loopCount: loops.filter((loop) => loop.length >= 3).length,
           };
         })()
