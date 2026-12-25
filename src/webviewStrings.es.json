@@ -2599,5 +2599,6 @@
   "Pipe tee": "Te de tubería",
   "Run end": "Final del tubo",
   "Run start": "Inicio del tubo",
-  "Sharp": "Viva"
+  "Sharp": "Viva",
+  "For topology optimisation; recorded in the handoff file, no effect in Mesh yet": "Para optimización topológica; se guarda en el archivo de entrega, sin efecto en Mesh todavía"
 }

@@ -784,12 +784,9 @@ These are outcome groupings, not release numbers. Independent small items can sh
 *Area: Ecosystem. Effort: S.*
 
 - **Outcome:** mark the bolt holes that must stay solid and the space for a tool that must stay empty, together with the model.
-- **Evidence today:** Parts already carry a role, such as fixed or loaded, into the handoff file, but the list of roles has nothing for optimisation. SimWB lets the user add closed shapes as **keep solid** or **keep empty**.
-- **First increment:** two new roles for solid Parts, shown in the Parts panel and written to the handoff file.
-- **First test:** a bracket with two marked rings around its holes reaches Mesh with both SubModelParts and their roles, and existing files stay byte-identical.
-- **Failure case:** a solid marked keep-empty that also carries a load or support is refused, and the conflict is named.
-- **Parity:** `set_part` accepts the new roles.
-- **Done when:** Mesh reads the roles as suggestions, as it does for the others. Until Mesh can use them, the panel says that they have no effect yet.
+- **Shipped:** the `keep-solid` and `keep-empty` Part roles, saved with the model and written to the handoff file.
+- **What remains:** refuse a keep-empty solid that also carries a load or support, naming the conflict; have Mesh read the two roles as suggestions, and until then keep saying they have no effect.
+- **Done when:** Mesh reads the roles as suggestions, as it does for the others.
 
 ### Probe-gated — establish feasibility before estimating
 

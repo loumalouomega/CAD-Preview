@@ -244,6 +244,8 @@ export class PartsPanel {
       const o = document.createElement("option");
       o.value = r;
       o.textContent = r;
+      // Recorded only: Mesh does not yet read these two.
+      if (r === "keep-solid" || r === "keep-empty") o.title = "For topology optimisation; recorded in the handoff file, no effect in Mesh yet";
       role.appendChild(o);
     }
     role.value = part.role ?? "";

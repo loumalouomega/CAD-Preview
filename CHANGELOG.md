@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 
 ## [Unreleased]
 
+### Added
+
+- Parts can be marked **keep-solid** or **keep-empty** for topology optimisation. The roles are saved and written to the handoff file; Mesh does not use them yet.
+
 ### Fixed
 
 - Saving a model a second time no longer empties its Parts, annotations and layers: only the edits baked by that save are applied when their faces are matched.
