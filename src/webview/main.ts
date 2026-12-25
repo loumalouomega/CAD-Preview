@@ -67,6 +67,7 @@ import { replayTail } from "../editsSidecar";
 import { resolvePlaneRefs } from "../planeRefs";
 import { parseFieldPath, setNumericField, getNumericField } from "../paramExpr";
 import { annotatedLabelText, evaluateToleranceBand, type AnnotatedTolerance } from "../toleranceBand";
+import { isoFitLimits } from "../isoFits";
 import { MeshingModel } from "./meshingModel";
 import { MeshingPanel } from "./meshingPanel";
 import { MassPropertiesPanel, type MassPropertiesDisplay } from "./massPropertiesPanel";
@@ -6930,9 +6931,16 @@ function readTolField(id: string): number | null {
  * only Nominal was filled so the caller can say so instead of silently
  * ignoring the user's intent.
  */
-function readToleranceFields(): { band?: AnnotatedTolerance; incomplete: boolean } {
+function readToleranceFields(): { band?: AnnotatedTolerance; incomplete: boolean; problem?: string } {
   const nominal = readTolField("measure-tol-nominal");
   if (nominal === null) return { incomplete: false };
+  // The frozen measurement and the ISO tables are in millimetres, so a length
+  // band typed beside an inch or metre readout would compare the wrong numbers.
+  if (lastMeasurement && lastMeasurement.tool !== "angle" && currentDisplayUnit !== "mm") {
+    return { incomplete: true, problem: "Switch the units to mm to pin a tolerance band" };
+  }
+  const fit = (document.getElementById("measure-tol-fit") as HTMLInputElement | null)?.value.trim();
+  if (fit) return fitToleranceBand(nominal, fit);
   const plus = readTolField("measure-tol-plus");
   if (plus === null || plus < 0) {
     return { incomplete: true };
@@ -6940,6 +6948,22 @@ function readToleranceFields(): { band?: AnnotatedTolerance; incomplete: boolean
   const minus = readTolField("measure-tol-minus") ?? plus;
   if (minus < 0 || !lastMeasurement) return { incomplete: true };
   return { band: { nominal, plus, minus, measured: lastMeasurement.result.value }, incomplete: false };
+}
+
+/** The band an ISO 286 class gives. */
+function fitToleranceBand(nominal: number, fit: string): { band?: AnnotatedTolerance; incomplete: boolean; problem?: string } {
+  if (!lastMeasurement) return { incomplete: true };
+  if (lastMeasurement.tool === "angle") return { incomplete: true, problem: "A fit class applies to lengths, not angles" };
+  if (readTolField("measure-tol-plus") !== null || readTolField("measure-tol-minus") !== null) {
+    return { incomplete: true, problem: "Use either a fit class or + and −, not both" };
+  }
+  try {
+    const limits = isoFitLimits(nominal, fit);
+    const band = { nominal, plus: limits.upper, minus: 0 - limits.lower, fit: limits.fit, measured: lastMeasurement.result.value };
+    return { band, incomplete: false };
+  } catch (error) {
+    return { incomplete: true, problem: (error as Error).message };
+  }
 }
 
 let annotationIdCounter = 0;
@@ -7114,9 +7138,10 @@ function setupMeasureControls(): void {
     if (!annotation) return;
     // A half-filled band (Nominal without +) still pins — but says so rather
     // than silently dropping the user's intent.
-    const { incomplete } = readToleranceFields();
+    const { incomplete, problem } = readToleranceFields();
     annotationsModel.push(annotation);
-    setStatus(incomplete && !annotation.tolerance ? "Pinned without a tolerance band — fill Nominal and +" : "Pinned measurement");
+    const missing = problem ? `Pinned without a tolerance band. ${problem}` : "Pinned without a tolerance band — fill Nominal and +";
+    setStatus(incomplete && !annotation.tolerance ? missing : "Pinned measurement");
   });
 
   exactBtn?.addEventListener("click", () => {

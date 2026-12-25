@@ -4375,7 +4375,7 @@ button.edit-report:hover { text-decoration: underline; }
   display: flex;
   align-items: center;
   gap: 6px;
-  max-width: min(40vw, 420px);
+  max-width: min(60vw, 520px);
 }
 
 #measure-readout {
@@ -4383,6 +4383,7 @@ button.edit-report:hover { text-decoration: underline; }
   border-radius: var(--ui-r-xs);
   background: var(--vscode-editorWidget-background, rgba(30, 30, 30, 0.85));
   text-align: right;
+  white-space: nowrap;
   font-size: var(--ui-fs-sm);
   color: var(--vscode-foreground, #ccc);
   opacity: 0.9;

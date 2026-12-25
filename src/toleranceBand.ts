@@ -14,10 +14,13 @@
 export interface ToleranceBand {
   /** Nominal (target) value, same unit as the measurement being checked. */
   nominal: number;
-  /** Allowed deviation above nominal (≥ 0). */
+  /** Upper limit is `nominal + plus`. Hand-typed bands use `plus` ≥ 0; an ISO
+   * 286 class may lie wholly to one side of nominal (negative `plus`). */
   plus: number;
-  /** Allowed deviation below nominal (≥ 0); symmetric ± when equal to `plus`. */
+  /** Lower limit is `nominal − minus`; symmetric ± when equal to `plus`. */
   minus: number;
+  /** ISO 286 class the limits came from (e.g. "H7"), printed with them. */
+  fit?: string;
 }
 
 /** A {@link ToleranceBand} carrying the frozen raw numeric measurement it was
@@ -53,6 +56,8 @@ export function evaluateToleranceBand(measured: number, band: ToleranceBand): To
 /** `"±0.05"` for a symmetric band, `"+0.1/−0.05"` for an asymmetric one. */
 export function formatToleranceBand(band: ToleranceBand): string {
   if (band.plus === band.minus) return `±${Number(band.plus.toPrecision(6))}`;
+  const signed = (v: number): string => `${v < 0 ? "−" : "+"}${Number(Math.abs(v).toPrecision(6))}`;
+  if (band.plus < 0 || band.minus < 0) return `${signed(band.plus)}/${signed(0 - band.minus)}`;
   return `+${Number(band.plus.toPrecision(6))}/−${Number(band.minus.toPrecision(6))}`;
 }
 
@@ -68,5 +73,6 @@ export function annotatedLabelText(text: string, tolerance?: Partial<AnnotatedTo
   const { nominal, plus, minus } = tolerance;
   if (nominal === undefined || plus === undefined || minus === undefined) return text;
   if (![nominal, plus, minus].every((v) => typeof v === "number" && Number.isFinite(v))) return text;
-  return `${text} [${Number(nominal.toPrecision(6))} ${formatToleranceBand({ nominal, plus, minus })}]`;
+  const fit = typeof tolerance.fit === "string" ? `${tolerance.fit} ` : "";
+  return `${text} [${Number(nominal.toPrecision(6))} ${fit}${formatToleranceBand({ nominal, plus, minus })}]`;
 }

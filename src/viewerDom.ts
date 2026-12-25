@@ -807,7 +807,8 @@ export function viewerBodyHtml(): string {
     <span id="measure-readout"></span>
     <button id="measure-exact-btn" title="Recompute at exact B-rep precision (a host round trip, vs. the instant triangulated approximation above)" hidden>${icon("generate")} Exact</button>
     <span id="measure-tol-group" hidden>
-      <label class="measure-tol-field">nom <input type="text" inputmode="decimal" id="measure-tol-nominal" placeholder="nominal" title="Nominal value for a tolerance band on the pinned annotation (same unit as the readout; leave blank to pin without a band)"></label>
+      <label class="measure-tol-field">nom <input type="text" inputmode="decimal" id="measure-tol-nominal" placeholder="nominal" title="Nominal value for a tolerance band on the pinned annotation (mm for lengths, degrees for angles; leave blank to pin without a band)"></label>
+      <label class="measure-tol-field">fit <input type="text" id="measure-tol-fit" placeholder="H7" title="ISO 286 class such as H7 or g6, instead of + and −. Nominal is then the size in mm"></label>
       <label class="measure-tol-field">+ <input type="text" inputmode="decimal" id="measure-tol-plus" placeholder="+" title="Allowed deviation above nominal (defaults symmetric when − is blank)"></label>
       <label class="measure-tol-field">− <input type="text" inputmode="decimal" id="measure-tol-minus" placeholder="−" title="Allowed deviation below nominal (blank = same as +)"></label>
     </span>

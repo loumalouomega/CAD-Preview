@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 
 ### Added
 
+- **ISO 286 fits**: the Measure panel's **fit** field and `pin_annotation` accept a class such as `H7` or `g6` and fill in the limits, and `check_tolerance` takes `fit` and `mateFit` to report a pairing's clearance.
 - `estimate_mesh_budget` warns when the requested wall layers are too high for the part, before meshing, and gives a total height that fits. The FE Mesh panel has **Check the layers fit** for the same, and marks the thin area.
 - **Pattern at Points** copies the selected volumes to each listed point, given as coordinates or point ids, keeping their orientation.
 - **Extrude** can go both ways: **Symmetric** centres the length on the sketch, and **Back** adds a second length the other way.
@@ -15,6 +16,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 
 ### Fixed
 
+- A tolerance band on a length can no longer be pinned while the readout is in inches or metres, which compared the typed numbers with millimetres.
 - Saving a model a second time no longer empties its Parts, annotations and layers: only the edits baked by that save are applied when their faces are matched.
 - Parts no longer go missing from a mesh export after a non-uniform scale followed by a split; a volume that still cannot be matched is named in the warnings.
 - Exporting MDPA with a very large Part no longer fails with "Maximum call stack size exceeded".

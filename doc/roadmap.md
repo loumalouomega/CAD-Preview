@@ -129,7 +129,7 @@ Read [FreeCAD](https://github.com/FreeCAD/FreeCAD) at `85822bc` (LGPL-2.1-or-lat
 | Source evidence | Opportunity here |
 | --- | --- |
 | A `.FCStd` file is a zip holding `Document.xml` and one `.brp` per shape | [Open FreeCAD documents](#open-freecad-documents) (2.3) |
-| `TechDraw/TechDrawTools/TaskHoleShaftFit.py` | [ISO 286 fits](#iso-286-fits) (2.4) |
+| `TechDraw/TechDrawTools/TaskHoleShaftFit.py` | ISO 286 fits (shipped) |
 | `TechDraw/App/DrawViewBalloon.h`, `DrawBrokenView.h`, `DrawWeldSymbol.h`; `TechDraw/Gui/TaskSurfaceFinishSymbols.cpp` | [Balloons and parts list](#sheet-balloons) (2.5), [broken views](#broken-views) (2.6), [weld and surface-finish symbols](#sheet-symbols) (2.7) |
 | `Sketcher/App/SketchAnalysis.h` | [Sketch check for missing constraints](#sketch-missing-constraints) (2.8) |
 | `BIM/Presets/profiles.csv`: 1,268 named sections | [Standard steel sections](#standard-steel-sections) (2.9) |
@@ -230,7 +230,7 @@ CAD-Preview moved from `GPL-2.0-or-later` to `GPL-3.0-or-later` on 2026-09-24. B
 | Wave | Outcome | Start with | Exit signal |
 | --- | --- | --- | --- |
 | Upkeep (1.1) | The base stays honest, verified and doc-synced | Verification-debt burn-down (1.1, 10 open claims) | Verification debt stays ratcheted and drops only by closure |
-| Ready product work (2.1–2.43) | High-value user & agent workflows on shipped kernels | Cantilever cross-repo check (2.1); additional UI locales (2.2); open FreeCAD documents (2.3), then its dependents (2.10, 2.12); drawing-sheet items (2.4–2.7, 2.19–2.23) in any order; extrude both ways (2.14) as a short modelling win; frame joints (2.18) with standard sections (2.9); hex-readiness check (2.24), then the shape it verifies (2.25); Parts on a revised file (2.28); chart of feature sizes (2.33) as a short win; swept stacks (2.32) after 2.24; variable range (2.35), then a working fillet size (2.36), which can reuse its search; saved design rules (2.34); load areas on a face (2.37), because every load and support benefits; wall layers that fit (2.41) as a short win; structured stepped and ring faces (2.38) after 2.24 | Each ships with unit/smoke/webview coverage and MCP + interactive parity |
+| Ready product work (2.1–2.43) | High-value user & agent workflows on shipped kernels | Cantilever cross-repo check (2.1); additional UI locales (2.2); open FreeCAD documents (2.3), then its dependents (2.10, 2.12); drawing-sheet items (2.5–2.7, 2.19–2.23) in any order; extrude both ways (2.14) as a short modelling win; frame joints (2.18) with standard sections (2.9); hex-readiness check (2.24), then the shape it verifies (2.25); Parts on a revised file (2.28); chart of feature sizes (2.33) as a short win; swept stacks (2.32) after 2.24; variable range (2.35), then a working fillet size (2.36), which can reuse its search; saved design rules (2.34); load areas on a face (2.37), because every load and support benefits; wall layers that fit (2.41) as a short win; structured stepped and ring faces (2.38) after 2.24 | Each ships with unit/smoke/webview coverage and MCP + interactive parity |
 | Geometry & meshing probes (3.1–3.8, 4.2–4.4) | Decide the hypotheses from the FreeCAD, SALOME and second PrePoMax reviews; track failed probes with revival gates | History-derived references (3.2), because every stored reference benefits; FreeCAD FEM set-ups (3.1) after 2.3; XAO (3.5), because KKSS needs it to bring in SALOME studies; matching an existing mesh (3.7) before fitted blocks (3.8), which is the larger bet; edge divisions that agree (4.4) before quads that follow the shape (4.3), which needs a new WASM build; quality-driven local repair loop (4.2, failed) | Each probe passes its discriminating gate and moves to Section 2 or Non-goals |
 | Platform probes & remainders (5.1–5.3) | Close cross-repo contracts and improve large-assembly latency | Part rename/delete carry-over check (5.1, KKSS); shared design-layer adoption (5.2, sibling/KKSS + icon polish); progressive large-assembly tessellation probe (5.3) | Cross-repo checks verified; progressive loading gate decided |
 | Strategic (6.1–6.2) | Remove the OCCT 7.4 ceiling; settle kinematic authoring scope | Self-built OCCT WASM (6.1, unscheduled: no OCCT checkout); kinematic-mates authoring scope decision (6.2 — checking-only shipped) | Suites pass unchanged against new OCCT build; kinematic authoring either admitted or closed to Rejected scope |
@@ -261,7 +261,6 @@ These are outcome groupings, not release numbers. Independent small items can sh
 | 2.1 | [Canonical worked example for the simulation tutorial](#canonical-worked-example-for-the-simulation-tutorial) | Ecosystem | S | VSCode-MDPA-Preview + KKSS |
 | 2.2 | [Additional UI locales beyond Spanish](#additional-ui-locales) | Interface, Platform | S / locale | Shipped l10n gates |
 | 2.3 | [Open FreeCAD documents](#open-freecad-documents) | Formats | M | Shipped `.brep` route |
-| 2.4 | [ISO 286 hole and shaft fits](#iso-286-fits) | Drawings | S | — |
 | 2.5 | [Balloons and parts list on drawing sheets](#sheet-balloons) | Drawings | S–M | Shipped BOM |
 | 2.6 | [Broken views for long parts](#broken-views) | Drawings | M | — |
 | 2.7 | [Weld and surface-finish symbols](#sheet-symbols) | Drawings | M | — |
@@ -328,18 +327,6 @@ These are outcome groupings, not release numbers. Independent small items can sh
 - **Failure case:** a document with no stored shapes (eight in the library) says so by name. A linked external document that is missing is listed, never silently skipped. State plainly that feature history is not imported and cannot be edited.
 - **Parity:** `load_model`, `list_workspace_models` and every B-rep tool inherit the route; `describe_capabilities` lists it. Read-only: `.FCStd` is never an export target.
 - **Done when:** `npm run compat` opens a FreeCAD document from 0.15, 0.18 and 1.x, and edits persist to sidecars exactly as for STEP.
-
-#### 2.4 ISO 286 hole and shaft fits {#iso-286-fits}
-
-*Area: Drawings. Effort: S.*
-
-- **Outcome:** type `H7` or `g6` instead of working out ± limits by hand.
-- **Evidence today:** `check_tolerance`, pinned measurements and sheet dimensions accept a numeric band only (`toleranceBand.ts`); there is no fit table. FreeCAD's `TaskHoleShaftFit.py` shows the workflow: choose a pairing, read whether it is loose, snug or press.
-- **First increment:** a pure table for the common classes, giving `plus` and `minus` from nominal size and class, plus the minimum and maximum clearance of a hole/shaft pair. Extend `ToleranceBand` so it can hold signed limits: `g6` lies entirely below nominal, and both fields must be ≥ 0 today.
-- **First test:** Ø20 H7/g6 gives a hole of +0.021/0 and a shaft of −0.007/−0.020, so clearance runs from 0.007 to 0.041 mm.
-- **Failure case:** an unknown class, or a size outside the table, is refused by name rather than rounded to a neighbour.
-- **Parity:** `check_tolerance` and `pin_annotation` gain an optional `fit`; the sheet prints class and limits together.
-- **Done when:** limits match the published standard for every admitted class at both ends of each size range.
 
 #### 2.5 Balloons and parts list on drawing sheets {#sheet-balloons}
 

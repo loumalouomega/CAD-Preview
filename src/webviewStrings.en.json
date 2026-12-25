@@ -1215,7 +1215,7 @@
   "Nodes": "Nodes",
   "Nodes per meshed edge of this part's entities (integer ≥ 2)": "Nodes per meshed edge of this part's entities (integer ≥ 2)",
   "Nodes: {0} · Elements: {1}{2}{3}{4}{5}{6}": "Nodes: {0} · Elements: {1}{2}{3}{4}{5}{6}",
-  "Nominal value for a tolerance band on the pinned annotation (same unit as the readout; leave blank to pin without a band)": "Nominal value for a tolerance band on the pinned annotation (same unit as the readout; leave blank to pin without a band)",
+  "Nominal value for a tolerance band on the pinned annotation (mm for lengths, degrees for angles; leave blank to pin without a band)": "Nominal value for a tolerance band on the pinned annotation (mm for lengths, degrees for angles; leave blank to pin without a band)",
   "Non-manifold edges": "Non-manifold edges",
   "None": "None",
   "None (uniform)": "None (uniform)",
@@ -2617,5 +2617,10 @@
   "No wall thickness could be measured.": "No wall thickness could be measured.",
   "Clear the marking": "Clear the marking",
   "Layers {0} mm high do not fit {1}% of the measured surface (marked in yellow). {2} mm fits everywhere measured.": "Layers {0} mm high do not fit {1}% of the measured surface (marked in yellow). {2} mm fits everywhere measured.",
-  "Layers {0} mm high are within the wall thickness everywhere measured (up to {1} mm). The mesher can still shrink them near edges and corners.": "Layers {0} mm high are within the wall thickness everywhere measured (up to {1} mm). The mesher can still shrink them near edges and corners."
+  "Layers {0} mm high are within the wall thickness everywhere measured (up to {1} mm). The mesher can still shrink them near edges and corners.": "Layers {0} mm high are within the wall thickness everywhere measured (up to {1} mm). The mesher can still shrink them near edges and corners.",
+  "ISO 286 class such as H7 or g6, instead of + and −. Nominal is then the size in mm": "ISO 286 class such as H7 or g6, instead of + and −. Nominal is then the size in mm",
+  "A fit class applies to lengths, not angles": "A fit class applies to lengths, not angles",
+  "Switch the units to mm to pin a tolerance band": "Switch the units to mm to pin a tolerance band",
+  "Use either a fit class or + and −, not both": "Use either a fit class or + and −, not both",
+  "Pinned without a tolerance band. {0}": "Pinned without a tolerance band. {0}"
 }
