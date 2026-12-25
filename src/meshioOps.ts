@@ -60,6 +60,9 @@ export const MESHIO_OP_IDS = [
   "extractSkeleton",
   "deformFfd",
   "deformRbf",
+  // meshio++ 23 surface adaptation & 3D Delaunay
+  "adaptSurface",
+  "delaunay3d",
 ] as const;
 
 export type MeshioOpId = (typeof MESHIO_OP_IDS)[number];
@@ -228,6 +231,16 @@ export interface MeshioOpSpec {
   kernel?: string;
   polynomial?: boolean;
   regularization?: number;
+  /** `adaptSurface` (meshio++ 23): gradation ratio and sizing mode (`"geometry"` or `"input"`). */
+  hgrad?: number;
+  sizing?: "geometry" | "input";
+  /** `adaptSurface` / `delaunay2d` (meshio++ 23): minimum triangle angle in degrees. */
+  minAngle?: number;
+  /** `delaunay2d` / `delaunay3d` (meshio++ 23): circumradius cutoff (`alpha`), refinement size (`maxSize`), keep `line` edges (`constraints`), and point cap (`maxPoints`). */
+  maxSize?: number;
+  alpha?: number;
+  constraints?: boolean;
+  maxPoints?: number;
 }
 
 /** Short human-readable label per operation, for the panel `<select>`. */
@@ -275,6 +288,8 @@ export const MESHIO_OP_LABELS: Record<MeshioOpId, string> = {
   extractSkeleton: "Extract a curve skeleton",
   deformFfd: "Free-form deformation (FFD)",
   deformRbf: "Radial-basis deformation (RBF)",
+  adaptSurface: "Adapt surface (graded remesh keeping features)",
+  delaunay3d: "Delaunay tetrahedralization (3D points)",
 };
 
 /** Ops whose result is a derived mesh or a data array rather than an edit of the source's cells. */
@@ -551,6 +566,19 @@ export function validateMeshioOpSpec(raw: unknown): MeshioOpSpec | null {
   if (typeof r.polynomial === "boolean") spec.polynomial = r.polynomial;
   const regularization = nonNegative(r.regularization);
   if (regularization !== undefined) spec.regularization = regularization;
+  // meshio++ 23 adaptSurface / delaunay2d / delaunay3d
+  const hgrad = positive(r.hgrad);
+  if (hgrad !== undefined) spec.hgrad = hgrad;
+  if (r.sizing === "geometry" || r.sizing === "input") spec.sizing = r.sizing;
+  const minAngle = nonNegative(r.minAngle);
+  if (minAngle !== undefined) spec.minAngle = minAngle;
+  const maxSize = positive(r.maxSize);
+  if (maxSize !== undefined) spec.maxSize = maxSize;
+  const alpha = positive(r.alpha);
+  if (alpha !== undefined) spec.alpha = alpha;
+  if (typeof r.constraints === "boolean") spec.constraints = r.constraints;
+  const maxPoints = nonNegative(r.maxPoints);
+  if (maxPoints !== undefined) spec.maxPoints = Math.floor(maxPoints);
   // Ops that cannot run without one specific argument are refused up front, like discretizeLevelset.
   if ((op === "offsetSurface" || op === "thicken" || op === "hollow") && spec.distance === undefined) return null;
   if (op === "clip" && (spec.normal === undefined || spec.origin === undefined)) return null;

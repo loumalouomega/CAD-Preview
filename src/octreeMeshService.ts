@@ -1,6 +1,6 @@
 import { getMeshio, wrapMeshioFault } from "./meshioService";
 import { octreeToMsh41, type OctreeBlock } from "./octreeService";
-import type { OctreeMeshHexGrading, OctreeMeshOutput, OctreeMeshStats } from "./meshOptions";
+import type { OctreeMeshHexBalance, OctreeMeshHexGrading, OctreeMeshOutput, OctreeMeshStats } from "./meshOptions";
 
 export type { OctreeMeshStats };
 
@@ -28,6 +28,10 @@ export interface OctreeMeshParams {
   output: OctreeMeshOutput;
   /** Hexahedral output only (meshio++ 17.23): `"graded"` keeps the octree's grading; default uniform. */
   hexGrading?: OctreeMeshHexGrading;
+  /** Graded hexahedral output only (meshio++ 23.0.0): `"weak"` balances faces only; default strong. */
+  hexBalance?: OctreeMeshHexBalance;
+  /** Hexahedral output only (meshio++ 23.0.0): alternate grids tried when a hex has scaled Jacobian < 0.2. */
+  hexRetries?: number;
   /** Largest leaf edge in mm; 0 = automatic (see {@link octreeMeshSizes}). */
   maxSize: number;
   /** Refinement levels below `maxSize` (smallest leaf = maxSize / 2^levels). */
@@ -130,6 +134,8 @@ export async function octreeMeshRawFromSkin(skin: OctreeSkin, params: OctreeMesh
       maxSize,
       minSize,
       ...(params.output === "hex" && params.hexGrading === "graded" ? { hexGrading: "graded" } : {}),
+      ...(params.output === "hex" && params.hexGrading === "graded" && params.hexBalance === "weak" ? { hexBalance: "weak" } : {}),
+      ...(params.output === "hex" && params.hexRetries !== undefined ? { hexRetries: params.hexRetries } : {}),
       maxCells: OCTREE_MESH_MAX_LEAVES,
       maxTets: OCTREE_MESH_MAX_CELLS,
     });
@@ -157,6 +163,7 @@ export async function octreeMeshRawFromSkin(skin: OctreeSkin, params: OctreeMesh
         numFeatureChains: r.numFeatureChains,
         numFeatureChainsMissed: r.numFeatureChainsMissed,
         numWarpRefused: r.numWarpRefused,
+        ...(r.numHexRetries !== undefined ? { numHexRetries: r.numHexRetries } : {}),
         ...(params.output === "tet"
           ? {
               volumeFix: {

@@ -34,6 +34,8 @@ const MESHIO_18_1_OPS: ReadonlySet<MeshioOpId> = new Set<MeshioOpId>([
   // meshio++ 21 scan cleanup + repair + field/deformation/skeleton ops
   "filterPoints", "subsamplePoints", "denoiseSurface", "repair",
   "smoothField", "extractSkeleton", "deformFfd", "deformRbf",
+  // meshio++ 23
+  "adaptSurface", "delaunay3d",
 ]);
 
 /** Which `meshOpsExtra` rows each operation shows. */

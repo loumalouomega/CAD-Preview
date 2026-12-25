@@ -931,10 +931,34 @@ export async function runMeshioOps(
             break;
           }
           case "delaunay2d": {
-            const r = m.delaunay2d(mesh);
+            const o: Record<string, unknown> = {};
+            for (const key of ["maxSize", "minAngle", "alpha", "constraints", "maxPoints"] as const) if (spec[key] !== undefined) o[key] = spec[key];
+            const r = Object.keys(o).length > 0 ? m.delaunay2d(mesh, o) : m.delaunay2d(mesh);
             mesh = r.mesh;
-            steps.push({ op: spec.op, applied: true, detail: `${r.numTriangles} triangles, ${r.numBoundary} boundary points, ${r.numDuplicates} duplicate point(s) left out` });
+            steps.push({ op: spec.op, applied: true, detail: `${r.numTriangles} triangles, ${r.numBoundary} boundary points, ${r.numDuplicates} duplicate point(s) left out${r.numAdded ? `, ${r.numAdded} added` : ""}${r.numConstraintEdges ? `, ${r.numConstraintEdges} constraint edge(s)` : ""}` });
             if (r.numDuplicates > 0) warnings.push(`delaunay2d: ${r.numDuplicates} point(s) coincide in x, y with an earlier one and are in no triangle.`);
+            for (const w of r.warnings ?? []) warnings.push(`delaunay2d: ${w}`);
+            break;
+          }
+          case "delaunay3d": {
+            const o: Record<string, unknown> = {};
+            if (spec.alpha !== undefined) o.alpha = spec.alpha;
+            const r = Object.keys(o).length > 0 ? m.delaunay3d(mesh, o) : m.delaunay3d(mesh);
+            mesh = r.mesh;
+            steps.push({ op: spec.op, applied: true, detail: `${r.numTetrahedra} tetrahedra, ${r.numHullFacets} hull facet(s), volume ${Number(r.volume).toPrecision(6)}` });
+            if (r.numDuplicates > 0) warnings.push(`delaunay3d: ${r.numDuplicates} duplicate point(s) left out.`);
+            for (const w of r.warnings ?? []) warnings.push(`delaunay3d: ${w}`);
+            break;
+          }
+          case "adaptSurface": {
+            const o: Record<string, unknown> = {};
+            for (const key of ["hmin", "hmax", "hgrad", "hausd", "hausdRelative", "sizeArray", "sizing", "minAngle", "featureAngle", "cornerAngle", "maxNormalDeviation", "preserveBoundary", "preserveFeatures", "maxIterations", "collapse", "split", "swap", "smooth"] as const) {
+              if (spec[key] !== undefined) o[key] = spec[key];
+            }
+            const r = m.adaptSurface(mesh, o);
+            mesh = r.mesh;
+            steps.push({ op: spec.op, applied: true, detail: `${r.numTrianglesBefore} → ${r.numTrianglesAfter} triangles, min angle ${Number(r.minAngleBefore).toFixed(1)}° → ${Number(r.minAngleAfter).toFixed(1)}°, max deviation ${Number(r.maxDeviation).toExponential(2)}` });
+            for (const w of r.warnings ?? []) warnings.push(`adaptSurface: ${w}`);
             break;
           }
           case "convertCoordinates": {
