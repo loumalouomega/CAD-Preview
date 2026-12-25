@@ -152,7 +152,7 @@ Read [FreeCAD](https://github.com/FreeCAD/FreeCAD) at `85822bc` (LGPL-2.1-or-lat
 | --- | --- |
 | `PartDesign/App/FeaturePad.cpp`, `FeaturePipe.cpp` | [Extrude both ways, with taper](#extrude-both-ways) (2.14), [sweep along several edges](#multi-edge-sweep) (2.15) |
 | `Sketcher/App/SketchObject.cpp`: external geometry | [Model edges in a sketch](#sketch-model-edges) (2.16) |
-| `Draft/draftobjects/pointarray.py` | Pattern at picked points: shipped (`patternPoints`) |
+| `Draft/draftobjects/pointarray.py` | Pattern at Points (shipped) |
 | `BIM/ArchTruss.py` | [Joints with three or more members](#multi-member-joints) (2.18) |
 | `TechDraw/Gui/CommandExtensionDims.cpp`, `TechDraw/App/DrawComplexSection.cpp`, `TechDraw/PAT/`, `TechDraw/Gui/PagePrinter.h` | [Dimension chains](#sheet-dimension-chains) (2.19), [stepped sections](#stepped-sections) (2.20), [section hatching](#section-hatching) (2.21), [PDF sheets](#sheet-pdf) (2.23) |
 | `Assembly/CommandCreateView.py` | [Exploded view on a sheet](#exploded-sheet-view) (2.22) |
@@ -230,7 +230,7 @@ CAD-Preview moved from `GPL-2.0-or-later` to `GPL-3.0-or-later` on 2026-09-24. B
 | Wave | Outcome | Start with | Exit signal |
 | --- | --- | --- | --- |
 | Upkeep (1.1) | The base stays honest, verified and doc-synced | Verification-debt burn-down (1.1, 10 open claims) | Verification debt stays ratcheted and drops only by closure |
-| Ready product work (2.1–2.43) | High-value user & agent workflows on shipped kernels | Cantilever cross-repo check (2.1); additional UI locales (2.2); open FreeCAD documents (2.3), then its dependents (2.10, 2.12); drawing-sheet items (2.4–2.7, 2.19–2.23) in any order; extrude both ways (2.14) and picked-point patterns (2.17) as short modelling wins; frame joints (2.18) with standard sections (2.9); hex-readiness check (2.24), then the shape it verifies (2.25); Parts on a revised file (2.28); chart of feature sizes (2.33) as a short win; swept stacks (2.32) after 2.24; variable range (2.35), then a working fillet size (2.36), which can reuse its search; saved design rules (2.34); load areas on a face (2.37), because every load and support benefits; wall layers that fit (2.41) as a short win; structured stepped and ring faces (2.38) after 2.24 | Each ships with unit/smoke/webview coverage and MCP + interactive parity |
+| Ready product work (2.1–2.43) | High-value user & agent workflows on shipped kernels | Cantilever cross-repo check (2.1); additional UI locales (2.2); open FreeCAD documents (2.3), then its dependents (2.10, 2.12); drawing-sheet items (2.4–2.7, 2.19–2.23) in any order; extrude both ways (2.14) as a short modelling win; frame joints (2.18) with standard sections (2.9); hex-readiness check (2.24), then the shape it verifies (2.25); Parts on a revised file (2.28); chart of feature sizes (2.33) as a short win; swept stacks (2.32) after 2.24; variable range (2.35), then a working fillet size (2.36), which can reuse its search; saved design rules (2.34); load areas on a face (2.37), because every load and support benefits; wall layers that fit (2.41) as a short win; structured stepped and ring faces (2.38) after 2.24 | Each ships with unit/smoke/webview coverage and MCP + interactive parity |
 | Geometry & meshing probes (3.1–3.8, 4.2–4.4) | Decide the hypotheses from the FreeCAD, SALOME and second PrePoMax reviews; track failed probes with revival gates | History-derived references (3.2), because every stored reference benefits; FreeCAD FEM set-ups (3.1) after 2.3; XAO (3.5), because KKSS needs it to bring in SALOME studies; matching an existing mesh (3.7) before fitted blocks (3.8), which is the larger bet; edge divisions that agree (4.4) before quads that follow the shape (4.3), which needs a new WASM build; quality-driven local repair loop (4.2, failed) | Each probe passes its discriminating gate and moves to Section 2 or Non-goals |
 | Platform probes & remainders (5.1–5.3) | Close cross-repo contracts and improve large-assembly latency | Part rename/delete carry-over check (5.1, KKSS); shared design-layer adoption (5.2, sibling/KKSS + icon polish); progressive large-assembly tessellation probe (5.3) | Cross-repo checks verified; progressive loading gate decided |
 | Strategic (6.1–6.2) | Remove the OCCT 7.4 ceiling; settle kinematic authoring scope | Self-built OCCT WASM (6.1, unscheduled: no OCCT checkout); kinematic-mates authoring scope decision (6.2 — checking-only shipped) | Suites pass unchanged against new OCCT build; kinematic authoring either admitted or closed to Rejected scope |
@@ -719,12 +719,9 @@ These are outcome groupings, not release numbers. Independent small items can sh
 *Area: Meshing. Effort: S.*
 
 - **Outcome:** a warning before generating that the requested wall layers are thicker than the space they grow into.
-- **Evidence today:** layers that do not fit are shrunk, and this is reported only after the mesh is made. `measure_mesh_thickness` can already measure the local thickness. SimWB keeps all layers together under half the local thickness.
-- **First increment:** add up the layer heights and compare them with half the thickness measured from each surface triangle. Show the share of the surface that is too thin, mark it in the view and offer a total height that fits. *(Pure check `src/wallLayersFit.ts` + tests shipped; viewer highlight and `estimate_mesh_budget` wiring remain.)*
-- **First test:** a plate 2 mm thick with layers of 1.5 mm per side is flagged over its two large faces. With 0.8 mm per side it is not.
-- **Failure case:** near sharp edges the measured thickness goes to zero and would flag every part. Leave out triangles next to sharp edges, and say how many were left out.
-- **Parity:** the same figures in the mesh estimate that agents read before generating.
-- **Done when:** the warning agrees with the shortfall reported after meshing on the fixtures used for prism layers.
+- **Shipped:** `estimate_mesh_budget` and **Check the layers fit** in the FE Mesh panel report the share of the surface that is too thin and a total height that fits, for inward 3-D prism layers; the panel marks the thin area in the view.
+- **What remains:** make the warning agree with the shortfall after meshing. It checks wall thickness only: on `block.stp` (at least 3 mm thick) 1.45 mm layers pass, while the Mesh-CAD engine's thickest layer comes out at 0.72 mm, with front crossings at edges and corners.
+- **Done when:** the two agree on the fixtures used for prism layers.
 
 #### 2.42 Can these parts come apart? {#parts-come-apart}
 

@@ -387,9 +387,11 @@ export interface AlignOp { op: "align"; targets: string[]; axis: "x" | "y" | "z"
 /** Linear array: `count` total instances of the targets (the original plus `count - 1` new copies), each `spacing` apart along `direction`. */
 export interface PatternLinearOp { op: "patternLinear"; targets: string[]; direction: Vec3; spacing: number; count: number; }
 /** Circular array: `count` total instances of the targets (the original plus `count - 1` new copies), `angleDeg` apart about the axis through `axisPoint` along `axisDir`, or the mid-axis of `midaxisOf` (two cylindrical faces or two parallel line edges — both required, mutually exclusive with the inline pair). */
+/** A point: coordinates, or the id of an existing `point-N`, read at replay so the copy follows it. */
+export type PatternPoint = Vec3 | string;
+export interface PatternPointsOp { op: "patternPoints"; targets: string[]; base: PatternPoint; points: PatternPoint[]; }
+export const MAX_PATTERN_POINTS = 1000;
 export interface PatternCircularOp { op: "patternCircular"; targets: string[]; axisPoint?: Vec3; axisDir?: Vec3; midaxisOf?: [string, string]; angleDeg: number; count: number; }
-/** Point-driven array: copy `targets` from `basePoint` to each destination coordinate in `points` or vertex `pointIds` (`point-N`), keeping orientation fixed. Duplicate destinations are used once and reported. */
-export interface PatternPointsOp { op: "patternPoints"; targets: string[]; basePoint: Vec3; points?: Vec3[]; pointIds?: string[]; }
 
 export type EditOp = (
   | TranslateOp | RotateOp | ScaleOp | MirrorOp
@@ -552,7 +554,7 @@ export const QUERYABLE_OPERAND_FIELDS: Record<EditOpKind, readonly string[]> = {
   addPolyline: [], addThreePointArc: [], addSpline: [], addBezier: [], addEllipseArc: [], addHelix: [], addParametricCurve: [],
   addEdgeSlot: ["edge"],
   addSurfaceFromLines: ["edges"], addVolumeFromSurfaces: ["faces"], filletProfile: ["edges"], addSurfaceFilling: ["edges"],
-  align: ["targets"], patternLinear: ["targets"], patternCircular: ["targets"], patternPoints: ["targets", "pointIds"],
+  align: ["targets"], patternLinear: ["targets"], patternCircular: ["targets"], patternPoints: ["targets"],
   drill: ["targets", "profile", "profileEdges"],
 };
 
@@ -1810,33 +1812,12 @@ function validateEditOpCore(raw: unknown): EditOp | null {
     }
     case "patternPoints": {
       const targets = asIdArray(o.targets);
-      const basePoint = asVec3(o.basePoint);
-      if (!targets || !basePoint) return null;
-      let points: Vec3[] | undefined;
-      if (o.points !== undefined) {
-        if (!Array.isArray(o.points)) return null;
-        points = [];
-        for (const p of o.points) {
-          const v = asVec3(p);
-          if (!v) return null;
-          points.push(v);
-        }
-      }
-      let pointIds: string[] | undefined;
-      if (o.pointIds !== undefined) {
-        const ids = asIdArray(o.pointIds);
-        if (!ids) return null;
-        pointIds = ids;
-      }
-      const total = (points?.length ?? 0) + (pointIds?.length ?? 0);
-      if (total === 0) return null;
-      return {
-        op: "patternPoints",
-        targets,
-        basePoint,
-        ...(points && points.length > 0 ? { points } : {}),
-        ...(pointIds && pointIds.length > 0 ? { pointIds } : {}),
-      };
+      const point = (v: unknown): PatternPoint | null => (typeof v === "string" ? (/^point-\d+$/.test(v) ? v : null) : asVec3(v));
+      const base = point(o.base);
+      const points = Array.isArray(o.points) && o.points.length > 0 && o.points.length <= MAX_PATTERN_POINTS ? o.points.map(point) : null;
+      return targets && base !== null && points && points.every((p) => p !== null)
+        ? { op: "patternPoints", targets, base, points: points as PatternPoint[] }
+        : null;
     }
     case "patternCircular": {
       const targets = asIdArray(o.targets);

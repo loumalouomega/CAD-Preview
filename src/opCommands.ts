@@ -88,8 +88,8 @@ export const OP_PARAM_DOCS: Record<EditOpKind, string> = {
   filletProfile: '{edges: [edgeId, edgeId] (two adjacent straight or circular-arc segments — in one sketch wire, or in two wires sharing only the corner endpoint, e.g. an addLine plus an addArc — they meet at the corner), radius: n>0 (arc fillet) XOR chamfer: n>0 (bevel; distance along edges[0]), chamfer2?: n>0 (distance along edges[1]; chamfer only)}. Trims both segments and inserts the arc/bevel inside the same wire, so an extrude afterwards has the analytic area; apply once per corner. Radius/chamfer must be shorter than the adjacent segments (skipped with a diagnostic otherwise); straight or circular segments only (splines refuse)',
   align: '{targets: solidId[], axis: "x"|"y"|"z", extent: "min"|"center"|"max", to: n}',
   patternLinear: '{targets: solidId[], direction: [x,y,z], spacing: n!=0, count: int>=2 (total instances, incl. original)}',
+  patternPoints: '{targets: solidId[], base: [x,y,z]|"point-N", points: ([x,y,z]|"point-N")[] — one translated copy per point, moved by point − base, orientation fixed; a point-N is read at replay so the copy follows it}',
   patternCircular: '{targets: solidId[], axisPoint?: [x,y,z], axisDir?: [x,y,z], midaxisOf?: [faceId|edgeId, faceId|edgeId] (parallel cylinder axes or straight edges — XOR with axisPoint/axisDir), angleDeg: n, count: int>=2 (total instances, incl. original)}',
-  patternPoints: '{targets: solidId[], basePoint: [x,y,z], points?: [x,y,z][], pointIds?: pointId[] (at least one destination across points/pointIds; orientation fixed; duplicates used once)}',
   drill: '{targets: solidId[], profile: faceId | profileEdges: edgeId[] (exactly one), pick?: "outer"|"all"|region indices (0 = outer boundary, 1..N = inner loops in order — omitted = face as modeled, holes preserved), dir: [x,y,z], length: n XOR upToFace: faceId (planar terminator; length derived by plane distance, single-region profiles only)}',
 };
 

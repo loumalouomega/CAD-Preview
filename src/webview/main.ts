@@ -2638,6 +2638,13 @@ function refreshCrinkle(): void {
   viewer.setCrinkleOverlay(soup.length > 0 ? buildColorFieldOverlay(soup, values, 0, 1) : null);
 }
 
+let wallFitRequestId: string | null = null;
+let wallFitOverlayShown = false;
+function clearWallFitOverlay(): void {
+  wallFitRequestId = null;
+  if (wallFitOverlayShown) viewer.setColorFieldOverlay(null);
+  wallFitOverlayShown = false;
+}
 const meshingPanel = new MeshingPanel(document.getElementById("meshing-panel")!, {
   onOptionsChange: (patch) => meshingModel.update(patch),
   // Same store the Parts panel edits — one Part.meshSize, two mirrored inputs.
@@ -2646,6 +2653,11 @@ const meshingPanel = new MeshingPanel(document.getElementById("meshing-panel")!,
   onPartMeshStructured: (index, structured) => partsModel.setMeshStructured(index, structured),
   onPartMeshSwept: (index, swept) => partsModel.setMeshSwept(index, swept),
   onPartMeshBoundaryLayer: (index, layer) => partsModel.setMeshBoundaryLayer(index, layer),
+  onClearLayersFit: () => clearWallFitOverlay(),
+  onCheckLayersFit: async (totalHeight) => {
+    wallFitRequestId = `${Date.now()}-${Math.random()}`;
+    post({ type: "wallFitRequest", requestId: wallFitRequestId, totalHeight, stl: await currentStlIfMeshSource() });
+  },
   onDeviation: async (tolerance) => {
     const requestId = `${Date.now()}-${Math.random()}`;
     meshDeviationRequestId = requestId;
@@ -4679,6 +4691,7 @@ function tintForPanelOp(id: PanelOpId, wrapVariant?: "emboss" | "engrave" | "sta
     case "frameMembers":
     case "patternLinear":
     case "patternCircular":
+    case "patternPoints":
       return "add";
     case "booleanSubtract":
     case "booleanIntersect":
@@ -5476,6 +5489,13 @@ function buildOpForPanelCore(id: PanelOpId, rawDraft: Record<string, unknown>): 
     case "align":
       if (selVolumes.length === 0) return { error: "Select one or more volumes (Vol mode) before aligning." };
       return { op: withExprs({ op: "align", targets: selVolumes, axis: d.axis, extent: d.extent, to: d.to }) };
+    case "patternPoints": {
+      if (selVolumes.length === 0) return { error: "Select one or more volumes (Vol mode) before patterning." };
+      if (d.points.length === 0) return { error: "Add at least one point, as coordinates or as an id such as point-3." };
+      const bad = d.points.find((p: unknown) => typeof p === "string" && !/^point-\d+$/.test(p));
+      if (bad) return { error: `"${bad}" is not a point id (expected point-N).` };
+      return { op: withExprs({ op: "patternPoints", targets: selVolumes, base: d.base, points: d.points }) };
+    }
     case "patternLinear":
     case "patternCircular": {
       if (selVolumes.length === 0) return { error: "Select one or more volumes (Vol mode) before patterning." };
@@ -9053,6 +9073,8 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
         for (const id of msg.guideIds ?? []) guideEntityIds.add(id); // construction geometry: dimmed, refused as feature operands
         viewer.setGuideIds(msg.guideIds ?? []);
         setMeshHealthEligibility(null); // B-rep sources have nothing to heal
+        clearWallFitOverlay(); // it marks the geometry before this edit
+        meshingPanel.showLayersFit("");
         if (printabilityOverlayShown) {
           viewer.setColorFieldOverlay(null); // the flags describe the geometry before this edit
           printabilityOverlayShown = false;
@@ -10063,6 +10085,31 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
       qualityGateRequestId = null;
       meshingPanel.renderGateMessage(msg.message);
       break;
+    case "wallFitResult": {
+      if (msg.requestId !== wallFitRequestId) break;
+      wallFitRequestId = null;
+      const fit = msg.fit;
+      if (!fit || fit.fittingTotalHeight === null) {
+        meshingPanel.showLayersFit(msg.error ?? "No wall thickness could be measured.");
+      } else {
+        clearWallFitOverlay();
+        if (msg.positions && msg.values) {
+          // 1 where the layers do not fit, 0 elsewhere: the two ends of the ramp.
+          viewer.setColorFieldOverlay(buildColorFieldOverlay(decodeF32Local(msg.positions), decodeF32Local(msg.values), 0, 1));
+          wallFitOverlayShown = true;
+          printabilityOverlayShown = draftOverlayShown = deviationOverlayShown = curvatureOverlayShown = false;
+        }
+        const height = Number(fit.totalHeight.toPrecision(4));
+        const fits = Number(fit.fittingTotalHeight.toPrecision(4));
+        meshingPanel.showLayersFit(
+          fit.tooThinShare > 0
+            ? `Layers ${height} mm high do not fit ${(100 * fit.tooThinShare).toFixed(1)}% of the measured surface (marked in yellow). ${fits} mm fits everywhere measured.`
+            : `Layers ${height} mm high are within the wall thickness everywhere measured (up to ${fits} mm). The mesher can still shrink them near edges and corners.`,
+          wallFitOverlayShown
+        );
+      }
+      break;
+    }
     case "printabilityResult": {
       if (msg.requestId !== printabilityRequestId) break; // stale — a newer check/load superseded it
       printabilityRequestId = null;

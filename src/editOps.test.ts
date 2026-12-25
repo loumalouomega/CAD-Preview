@@ -1189,23 +1189,6 @@ describe("point references on curve ops", () => {
   });
 });
 
-describe("patternPoints validation (roadmap 2.17)", () => {
-  it("accepts coordinate points, pointIds, or both", () => {
-    expect(validateEditOp({ op: "patternPoints", targets: ["solid-0"], basePoint: [0, 0, 0], points: [[10, 0, 0], [0, 10, 0]] }))
-      .toEqual({ op: "patternPoints", targets: ["solid-0"], basePoint: [0, 0, 0], points: [[10, 0, 0], [0, 10, 0]] });
-    expect(validateEditOp({ op: "patternPoints", targets: ["solid-0"], basePoint: [0, 0, 0], pointIds: ["point-0", "point-1"] }))
-      .toEqual({ op: "patternPoints", targets: ["solid-0"], basePoint: [0, 0, 0], pointIds: ["point-0", "point-1"] });
-    expect(validateEditOp({ op: "patternPoints", targets: ["solid-0"], basePoint: [1, 2, 3], points: [[4, 5, 6]], pointIds: ["point-2"] }))
-      .toEqual({ op: "patternPoints", targets: ["solid-0"], basePoint: [1, 2, 3], points: [[4, 5, 6]], pointIds: ["point-2"] });
-  });
-
-  it("rejects empty destinations or malformed coordinates", () => {
-    expect(validateEditOp({ op: "patternPoints", targets: ["solid-0"], basePoint: [0, 0, 0] })).toBeNull();
-    expect(validateEditOp({ op: "patternPoints", targets: ["solid-0"], basePoint: [0, 0, 0], points: [] })).toBeNull();
-    expect(validateEditOp({ op: "patternPoints", targets: ["solid-0"], basePoint: [0, 0, 0], points: [[NaN, 0, 0]] })).toBeNull();
-  });
-});
-
 describe("validateEditOp extrude sides", () => {
   const op = (extra: Record<string, unknown>) =>
     validateEditOp({ op: "extrude", profile: "face-1", dir: [0, 0, 1], length: 5, ...extra });
@@ -1217,5 +1200,19 @@ describe("validateEditOp extrude sides", () => {
     expect(op({ symmetric: true, length2: 2 })).toBeNull();
     expect(op({ length2: 0 })).toBeNull();
     expect(op({ length: undefined, upToFace: "face-2", symmetric: true })).toBeNull();
+  });
+});
+
+describe("patternPoints", () => {
+  const op = { op: "patternPoints", targets: ["solid-0"], base: [0, 0, 0], points: [[1, 2, 3], "point-4"] };
+  it("accepts coordinates and point ids", () => {
+    expect(validateEditOp(op)).toEqual(op);
+    expect(validateEditOp({ ...op, base: "point-0" })).not.toBeNull();
+  });
+  it("refuses an empty list, another id kind or no target", () => {
+    expect(validateEditOp({ ...op, points: [] })).toBeNull();
+    expect(validateEditOp({ ...op, points: ["face-1"] })).toBeNull();
+    expect(validateEditOp({ ...op, base: [0, 0] })).toBeNull();
+    expect(validateEditOp({ ...op, targets: [] })).toBeNull();
   });
 });

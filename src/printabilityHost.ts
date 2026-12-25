@@ -9,9 +9,11 @@ import { getOcct, readShape, wrapOcctFault } from "./occtService";
 import { applyEditsBRep } from "./occtOperations";
 import { tessellateByGroup } from "./meshExtract";
 import { TESSELLATION_PRESETS } from "./tessellationQuality";
-import { weldTriangleSoup, type WeldedMesh } from "./meshComponents";
+import { weldTriangleSoup, weldedMeshToStlBytes, type WeldedMesh } from "./meshComponents";
 import { parseToWeldedMesh } from "./meshParse";
 import type { CompareSource } from "./modelDiffHost";
+import { analyzeSurfaceMesh } from "./meshioService";
+import { refineSoup, sharpEdges, wallLayerFit, type WallLayerFit } from "./wallLayerFit";
 import { analyzePrintability, overhangFlags, type Axis, type PrintabilityOptions, type PrintabilityReport } from "./printability";
 
 export interface PrintabilityResult {
@@ -85,4 +87,44 @@ export async function checkPrintability(
       values[t * 3 + k] = flags[t];
     }
   return { report, overlay: { up: overlayUp, positions, values } };
+}
+
+/** Most triangles sampled for the wall-layer check. */
+const WALL_LAYER_TRIANGLES = 100_000;
+
+/** Whether wall layers of this total height fit inside the part, measured from its surface. */
+export async function checkWallLayers(
+  extensionPath: string,
+  source: CompareSource,
+  totalHeight: number,
+  withOverlay = false
+): Promise<WallLayerFit & { overlay?: { positions: Float32Array; values: Float32Array } }> {
+  const mesh = await meshOf(extensionPath, source);
+  const soup: number[] = [];
+  let diagonal = 0;
+  const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < mesh.indices.length; i++) {
+    const v = mesh.indices[i] * 3;
+    for (let a = 0; a < 3; a++) {
+      const x = mesh.positions[v + a];
+      soup.push(x);
+      min[a] = Math.min(min[a], x);
+      max[a] = Math.max(max[a], x);
+    }
+  }
+  diagonal = Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]);
+  const fine = refineSoup(soup, diagonal / 40, WALL_LAYER_TRIANGLES);
+  const welded = weldTriangleSoup(new Float32Array(fine));
+  const result = await analyzeSurfaceMesh(weldedMeshToStlBytes(welded), { kind: "thickness", direction: "inward", perTriangle: true }, null);
+  const values = result.thickness?.values;
+  if (!values || values.length !== welded.indices.length / 3) throw new Error("The wall thickness could not be measured on every triangle.");
+  const corners: number[] = [];
+  for (let i = 0; i < welded.indices.length; i++) {
+    const v = welded.indices[i] * 3;
+    corners.push(welded.positions[v], welded.positions[v + 1], welded.positions[v + 2]);
+  }
+  const thin: number[] = [];
+  const fit = wallLayerFit(corners, values, sharpEdges(soup), totalHeight, thin);
+  if (!withOverlay) return fit;
+  return { ...fit, overlay: { positions: Float32Array.from(corners), values: Float32Array.from({ length: thin.length * 3 }, (_, k) => thin[Math.floor(k / 3)]) } };
 }

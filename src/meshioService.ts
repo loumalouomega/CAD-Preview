@@ -2182,6 +2182,8 @@ export type SurfaceAnalysisSpec =
       twoSided?: boolean;
       /** Skip triangles more edge-on to the ray than this many degrees. */
       maxNormalDeviation?: number;
+      /** Also return the distance of every triangle, in input order (NaN for a miss). */
+      perTriangle?: boolean;
       /** Measure toward a second surface instead of the mesh itself. */
       useOther?: boolean;
     }
@@ -2221,6 +2223,8 @@ export interface SurfaceAnalysisResult {
     method: string;
     p2: number | null;
     p95: number | null;
+    /** Present with `perTriangle`. */
+    values?: number[];
   };
   /** `intersections`. */
   intersections?: {
@@ -2250,6 +2254,13 @@ export interface SurfaceAnalysisResult {
 
 /** Largest index/segment payload returned inline; the true counts are always reported. */
 export const SURFACE_ANALYSIS_MAX_ENTRIES = 5000;
+
+/** The values of a cell-data array over every block, as plain numbers. */
+function perCell(mesh: unknown, name: string): number[] {
+  const data = (mesh as { cell_data?: Record<string, unknown> }).cell_data?.[name];
+  const blocks = Array.isArray(data) ? data : data ? [data] : [];
+  return blocks.flatMap((b) => Array.from(((b as { data?: ArrayLike<number> }).data ?? b) as ArrayLike<number>, Number));
+}
 
 export async function analyzeSurfaceMesh(
   stlBytes: Uint8Array,
@@ -2311,6 +2322,7 @@ export async function analyzeSurfaceMesh(
           method: typeof r.method === "string" ? r.method : "ray",
           p2: num(r.numHit) > 0 ? finite(r.p2) : null,
           p95: num(r.numHit) > 0 ? finite(r.p95) : null,
+          ...(spec.perTriangle ? { values: perCell(r.mesh, "thickness:distance") } : {}),
         },
         warnings: Array.isArray(r.warnings) ? (r.warnings as unknown[]).map(String) : [],
       };

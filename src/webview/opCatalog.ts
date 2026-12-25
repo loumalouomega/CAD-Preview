@@ -214,7 +214,7 @@ export const OP_CATALOG: {
         entry("align", "Align", ["align"]),
         entry("patternLinear", "Linear Pattern", ["patternLinear"], "P"),
         entry("patternCircular", "Circular Pattern", ["patternCircular"]),
-        entry("patternPoints", "Point Pattern", ["patternPoints"]),
+        entry("patternPoints", "Pattern at Points", ["patternPoints"]),
       ],
     },
   ],
@@ -352,8 +352,8 @@ function describeOpBase(op: EditOp): string {
     case "filletProfile": return op.radius !== undefined ? `◜ Round corner r=${op.radius}` : `◣ Chamfer corner d=${op.chamfer}${op.chamfer2 !== undefined ? `/${op.chamfer2}` : ""}`;
     case "align": return `⇥ Align ${op.targets.length} ${op.axis}:${op.extent}→${op.to}`;
     case "patternLinear": return `⠿ Linear ×${op.count} (${op.direction.join(",")}) s=${op.spacing}`;
+    case "patternPoints": return `⠿ At ${op.points.length} point${op.points.length === 1 ? "" : "s"}`;
     case "patternCircular": return `⠿ Circular ×${op.count} ${op.angleDeg}°`;
-    case "patternPoints": return `⠿ Points ×${(op.points?.length ?? 0) + (op.pointIds?.length ?? 0)}`;
   }
 }
 
@@ -384,12 +384,11 @@ export function referencedEntities(op: EditOp): string[] {
     case "align":
     case "patternLinear":
     case "patternCircular":
+    case "patternPoints":
     case "addHole":
     case "addCounterboreHole":
     case "addCountersinkHole":
       return [...op.targets];
-    case "patternPoints":
-      return [...op.targets, ...(op.pointIds ?? [])];
     case "drill":
       return [...op.targets, ...profileOperandIds(op)];
     case "mirror":

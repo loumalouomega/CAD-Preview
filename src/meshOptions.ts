@@ -157,6 +157,12 @@ export interface PrismFillStats {
  * non-object value is dropped (`undefined` = off), never a crash. Optional
  * fields are omitted when default so a sidecar stays byte-stable.
  */
+/** The height of a whole stack of prism layers. */
+export function prismTotalHeight(layers: MeshPrismLayers): number {
+  const { firstHeight, numLayers, growth } = layers;
+  return growth === 1 ? firstHeight * numLayers : (firstHeight * (growth ** numLayers - 1)) / (growth - 1);
+}
+
 export function validateMeshPrismLayers(raw: unknown): MeshPrismLayers | undefined {
   if (!raw || typeof raw !== "object") return undefined;
   const o = raw as Record<string, unknown>;

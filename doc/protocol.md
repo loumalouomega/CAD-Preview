@@ -562,6 +562,7 @@ type HostToWebview =
   | { type: 'smallFeaturesError'; requestId: string; message: string }
   | { type: 'printabilityResult'; requestId: string; report: PrintabilityReport; up: Axis; positions: string; values: string }
   | { type: 'printabilityError'; requestId: string; message: string }
+  | { type: 'wallFitResult'; requestId: string; fit?: WallLayerFit; error?: string; positions?: string; values?: string }
   | { type: 'passagesError'; requestId: string; message: string }
   | { type: 'meshDeviationResult'; requestId: string; report: DeviationReport; positions: string; distances: string; max: number }
   | { type: 'meshDeviationError'; requestId: string; message: string }
@@ -1295,6 +1296,7 @@ type WebviewToHost =
   | { type: 'passagesRequest'; requestId: string; targetCells: number }
   | { type: 'smallFeaturesRequest'; requestId: string; sizeMax?: number }
   | { type: 'printabilityRequest'; requestId: string; process?: string; plate?: string; up: Axis; overhangLimitDeg?: number; stl?: string }
+  | { type: 'wallFitRequest'; requestId: string; totalHeight: number; stl?: string }
   | { type: 'meshDeviationRequest'; requestId: string; tolerance: number; options: MeshOptions; stl?: string }
   | { type: 'decomposeExportClicked' }
   | { type: 'decomposeSaveMacroClicked' }
@@ -1722,6 +1724,10 @@ Sent from the Advanced ▸ **Small features** panel (the interactive half of `fi
 ```json
 { "type": "smallFeaturesRequest", "requestId": "1234-0.56", "sizeMax": 5 }
 ```
+
+### `wallFitRequest` / `wallFitResult`
+
+Sent by the FE Mesh panel's **Check the layers fit**. `totalHeight` is the prism layers' total height; `stl` is as for `printabilityRequest`. The reply carries either `fit` (the figures `estimate_mesh_budget` reports) or `error`. When some surface is too thin it also carries `positions` (per-corner xyz) and `values` (1 where the layers do not fit, 0 elsewhere) for the overlay.
 
 ### `printabilityRequest` / `printabilityResult` / `printabilityError`
 

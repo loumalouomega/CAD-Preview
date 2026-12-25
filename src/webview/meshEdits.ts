@@ -97,7 +97,7 @@ export function applyEditsMesh(
     const outcome: OpOutcome = { index, kind: op.op, applied: true };
     if (op.suppressed) {
       // Keep the id counters aligned so later `prim-K` / `pattern-K` ids don't shift.
-      if (op.op === "patternLinear" || op.op === "patternCircular") ctx.patternCount++;
+      if (op.op === "patternLinear" || op.op === "patternCircular" || op.op === "patternPoints") ctx.patternCount++;
       else if (op.op.startsWith("add") && op.op !== "addHole" && op.op !== "addCounterboreHole" && op.op !== "addCountersinkHole") ctx.primCount++;
       outcomes?.push({ index, kind: op.op, applied: false, suppressed: true, note: "suppressed" });
       continue;
@@ -156,7 +156,7 @@ function applyOneOpMesh(
     }
     return;
   }
-  if (op.op === "patternLinear" || op.op === "patternCircular") {
+  if (op.op === "patternLinear" || op.op === "patternCircular" || op.op === "patternPoints") {
     const result = applyMeshPattern(root, op, ctx.patternCount);
     ctx.patternCount = result.nextId;
     if (!result.applied) fail("no copies were added", "target node-N ids may not resolve, or count is 1 (a pattern's count INCLUDES the original)");
@@ -397,6 +397,19 @@ function applyMeshAlign(root: THREE.Object3D, op: Extract<EditOp, { op: "align" 
   return moved > 0;
 }
 
+/** Distinct non-zero moves of a point pattern, or null when it names point ids. */
+function meshPointOffsets(op: Extract<EditOp, { op: "patternPoints" }>): [number, number, number][] | null {
+  const base = op.base;
+  if (typeof base === "string" || op.points.some((p) => typeof p === "string")) return null;
+  const offsets: [number, number, number][] = [];
+  for (const p of op.points as [number, number, number][]) {
+    const offset: [number, number, number] = [p[0] - base[0], p[1] - base[1], p[2] - base[2]];
+    const same = (o: number[]) => Math.hypot(o[0] - offset[0], o[1] - offset[1], o[2] - offset[2]) < 1e-9;
+    if (!same([0, 0, 0]) && !offsets.some(same)) offsets.push(offset);
+  }
+  return offsets;
+}
+
 /**
  * Linear/circular array: for each resolved target, clones it (`Object3D.clone
  * (true)` — geometry/materials shared by reference, only the transform is
@@ -410,11 +423,17 @@ function applyMeshAlign(root: THREE.Object3D, op: Extract<EditOp, { op: "align" 
  */
 function applyMeshPattern(
   root: THREE.Object3D,
-  op: Extract<EditOp, { op: "patternLinear" | "patternCircular" }>,
+  op: Extract<EditOp, { op: "patternLinear" | "patternCircular" | "patternPoints" }>,
   nextId: number
 ): { nextId: number; applied: boolean } {
+  // Point ids name vertices of a B-rep; a mesh source has coordinates only.
+  const offsets = op.op === "patternPoints" ? meshPointOffsets(op) : [];
+  if (offsets === null) return { nextId, applied: false };
+  const count = op.op === "patternPoints" ? offsets.length + 1 : op.count;
   const transformAt: (k: number) => THREE.Matrix4 =
-    op.op === "patternLinear"
+    op.op === "patternPoints"
+      ? (k: number) => new THREE.Matrix4().makeTranslation(offsets[k - 1][0], offsets[k - 1][1], offsets[k - 1][2])
+      : op.op === "patternLinear"
       ? (() => {
           const dir = new THREE.Vector3(...op.direction);
           if (dir.lengthSq() === 0) return () => new THREE.Matrix4();
@@ -430,7 +449,7 @@ function applyMeshPattern(
 
   let added = 0;
   for (const target of resolveMeshTargets(root, op.targets)) {
-    for (let k = 1; k < op.count; k++) {
+    for (let k = 1; k < count; k++) {
       const clone = target.clone(true);
       clone.applyMatrix4(transformAt(k));
       clone.userData.groupId = `pattern-${nextId++}`;
