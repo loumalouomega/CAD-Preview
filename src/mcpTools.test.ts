@@ -4280,6 +4280,25 @@ describe("save_model (Tier 0 Phase 3)", () => {
     expect(bad.warnings.some((w: string) => /Could not rebind/.test(w))).toBe(true);
   });
 
+  it("passes only the unbaked op tail to rebindPartsAcrossSave on a second save", async () => {
+    await fs.writeFile(stpModel, "STEP-SOURCE");
+    const op1 = { op: "addBox", center: [0, 0, 0], size: [1, 1, 1] } as unknown as EditOp;
+    const op2 = { op: "addBox", center: [5, 0, 0], size: [1, 1, 1] } as unknown as EditOp;
+    await writeEdits(stpModel, [op1], [], 0);
+    const c = ctx();
+    const realRebind = c.pipeline.rebindPartsAcrossSave as ReturnType<typeof vi.fn>;
+    await saveModelTool(c, { path: stpModel });
+    expect(realRebind).toHaveBeenCalledTimes(1);
+    expect(realRebind.mock.calls[0][3]).toEqual([op1]);
+
+    await writeEdits(stpModel, [op1, op2], [], 1);
+    realRebind.mockClear();
+    await saveModelTool(c, { path: stpModel });
+    expect(realRebind).toHaveBeenCalledTimes(1);
+    expect(realRebind.mock.calls[0][3]).toEqual([op2]);
+    expect(realRebind.mock.calls[0][6]).toEqual([]);
+  });
+
   it("refuses glTF/meshio/CAD-text sources with a clear message", async () => {
     const c = ctx();
     await expect(saveModelTool(c, { path: gltfModel })).rejects.toThrow(/glTF has no same-format writer/i);

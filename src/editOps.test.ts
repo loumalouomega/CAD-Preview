@@ -1189,6 +1189,20 @@ describe("point references on curve ops", () => {
   });
 });
 
+describe("validateEditOp extrude taper", () => {
+  const op = (extra: Record<string, unknown>) =>
+    validateEditOp({ op: "extrude", profile: "face-1", dir: [0, 0, 1], length: 5, ...extra });
+
+  it("keeps a taper with a length, and refuses it elsewhere", () => {
+    expect(op({ taperDeg: 5, symmetric: true })).toMatchObject({ taperDeg: 5, symmetric: true });
+    expect(op({ taperDeg: -5 })).toMatchObject({ taperDeg: -5 });
+    expect(op({ taperDeg: 0 })).toBeNull();
+    expect(op({ taperDeg: 89 })).toBeNull();
+    expect(op({ taperDeg: 5, thin: 1 })).toBeNull();
+    expect(op({ taperDeg: 5, length: undefined, upToFace: "face-2" })).toBeNull();
+  });
+});
+
 describe("validateEditOp extrude sides", () => {
   const op = (extra: Record<string, unknown>) =>
     validateEditOp({ op: "extrude", profile: "face-1", dir: [0, 0, 1], length: 5, ...extra });

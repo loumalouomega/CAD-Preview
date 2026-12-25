@@ -44,6 +44,36 @@ describe("clipTrianglesToPlane", () => {
   });
 });
 
+describe("a cut that runs along mesh edges", () => {
+  // An octahedron cut at its equator: no triangle crosses the plane.
+  const positions = new Float32Array([1, 0, 0, -1, 0, 0, 0, 0, 1, 0, 0, -1, 0, 1, 0, 0, -1, 0]);
+  const indices = new Uint32Array([0, 4, 2, 2, 4, 1, 1, 4, 3, 3, 4, 0, 2, 5, 0, 1, 5, 2, 3, 5, 1, 0, 5, 3]);
+
+  it("still finds the closed loop, from either side", () => {
+    for (const flip of [false, true]) {
+      const cut = clipTrianglesToPlane(positions, indices, undefined, { origin: [0, 0, 0], normal: [0, 1, 0], flip });
+      expect(cut.crossed).toBe(true);
+      const loops = buildCutLoops(cut.cutSegments, 1e-6);
+      expect(loops).toHaveLength(1);
+      expect(loops[0].closed).toBe(true);
+      expect(loops[0].points).toHaveLength(4);
+    }
+  });
+
+  it("joins a corner on the plane to the crossing on the far edge", () => {
+    // A square face fanned from a mid-edge point lying on the plane.
+    const square = new Float32Array([0, 0, 0, 1, 1, 0, 1, -1, 0, 0, -1, 0, 0, 1, 0]);
+    const cut = clipTrianglesToPlane(square, new Uint32Array([0, 2, 1, 0, 3, 2, 0, 1, 4]), undefined, { origin: [0, 0, 0], normal: [0, 1, 0] });
+    expect(cut.cutSegments.map((seg) => seg.map((p) => p[0]))).toContainEqual([0, 1]);
+  });
+
+  it("is still a miss when the plane only touches the surface", () => {
+    const top = clipTrianglesToPlane(POSITIONS, INDICES, undefined, { origin: [0, 1, 0], normal: [0, 1, 0] });
+    expect(top.cutSegments).toEqual([]);
+    expect(top.crossed).toBe(false);
+  });
+});
+
 describe("hatchLoops", () => {
   it("fills a square and leaves a square hole unhatched", async () => {
     const outer: Array<[number, number]> = [[0, 0], [4, 0], [4, 4], [0, 4]];

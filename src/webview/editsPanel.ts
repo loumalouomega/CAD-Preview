@@ -39,7 +39,7 @@ export type BooleanKind = "union" | "subtract" | "intersect";
 /** A feature-modeling op minus its profile/path operands (the wiring supplies those
  * from the selected faces/edges before pushing to the op-stack). */
 export type FeatureDraft = (
-  | { kind: "extrude"; dir: Vec3; length: number; length2?: number; symmetric?: boolean }
+  | { kind: "extrude"; dir: Vec3; length: number; length2?: number; symmetric?: boolean; taperDeg?: number }
   | { kind: "revolve"; axisPoint: Vec3; axisDir: Vec3; angleDeg: number }
   | { kind: "sweep" }
   | { kind: "loft"; smoothing?: boolean; takeoff?: { startDeg?: number; endDeg?: number } }
@@ -1432,13 +1432,14 @@ export class EditsPanel {
         f.appendChild(this.numField("length", "Length", 10));
         f.appendChild(this.numField("length2", "Back", 0));
         f.appendChild(this.boolField("symmetric", "Symmetric", false));
-        f.appendChild(this.hint("Back = a second length the other way (0 = none). Symmetric centres Length on the profile."));
+        f.appendChild(this.numField("taperDeg", "Taper °", 0));
+        f.appendChild(this.hint("Back = a second length the other way (0 = none). Symmetric centres Length on the profile. Taper narrows the walls away from the profile (negative widens)."));
         f.appendChild(this.terminatorRow());
         this.thinFields(f);
         f.appendChild(this.pickField());
         f.appendChild(this.hint("Regions = which enclosed areas of a multi-region profile to use: blank (face as modeled), all, or indices like 0,2 (0 = outer boundary)."));
         f.appendChild(this.queryRow());
-        this.applyButtonDraft("Apply", "Build the feature from the selected face", (): FeatureDraft => ({ kind: "extrude", dir: this.readVec("dir"), length: this.readNum("length"), length2: this.readNum("length2"), symmetric: this.readBool("symmetric"), ...this.readThin(), ...this.readPickRaw() }), (d) => this.cb.onApplyFeature(d));
+        this.applyButtonDraft("Apply", "Build the feature from the selected face", (): FeatureDraft => ({ kind: "extrude", dir: this.readVec("dir"), length: this.readNum("length"), length2: this.readNum("length2"), taperDeg: this.readNum("taperDeg"), symmetric: this.readBool("symmetric"), ...this.readThin(), ...this.readPickRaw() }), (d) => this.cb.onApplyFeature(d));
         break;
       case "revolve":
         f.appendChild(this.hint("Profile = selected face (Surf mode), or selected edges (Line mode)"));
@@ -2429,7 +2430,7 @@ export class EditsPanel {
     const set = document.createElement("button");
     set.className = "compose-apply";
     set.textContent = "Set path";
-    set.title = "Capture the selected edge as the sweep path, freeing the rest of the selection to be the profile";
+    set.title = "Capture the selected edge, or a smooth run of edges, as the sweep path, freeing the rest of the selection to be the profile";
     set.addEventListener("click", () => {
       this.sweepPath = this.cb.onCaptureSweepPath();
       render();

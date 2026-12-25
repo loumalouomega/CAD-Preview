@@ -109,13 +109,60 @@ export function clipTrianglesToPlane(
   plane: SectionPlane
 ): ClippedSectionMesh {
   const mod = cadCoreFor(Math.floor(indices.length / 3));
-  if (mod?.clipTrianglesToPlane) {
-    return wasmOrFallback(
-      () => clipTrianglesToPlaneWasm(mod, positions, indices, triangleFace, plane),
-      () => clipTrianglesToPlaneTs(positions, indices, triangleFace, plane)
-    );
+  const clipped = mod?.clipTrianglesToPlane
+    ? wasmOrFallback(
+        () => clipTrianglesToPlaneWasm(mod, positions, indices, triangleFace, plane),
+        () => clipTrianglesToPlaneTs(positions, indices, triangleFace, plane)
+      )
+    : clipTrianglesToPlaneTs(positions, indices, triangleFace, plane);
+  const along = cutThroughVertices(positions, indices, plane);
+  return along.length ? { ...clipped, cutSegments: [...clipped.cutSegments, ...along], crossed: true } : clipped;
+}
+
+/**
+ * The parts of the cut the clippers leave out, which report a segment only for
+ * a triangle with two edge crossings. A triangle with one corner on the plane
+ * and the others on opposite sides gives the segment from that corner. An edge
+ * lying in the plane belongs to the cut when the surface continues to one side
+ * of it and to the other.
+ */
+function cutThroughVertices(positions: Float32Array, indices: Uint32Array, plane: SectionPlane): Array<[Vec3, Vec3]> {
+  const n = normalize(plane.normal);
+  const min = [Infinity, Infinity, Infinity];
+  const max = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < positions.length; i++) {
+    min[i % 3] = Math.min(min[i % 3], positions[i]);
+    max[i % 3] = Math.max(max[i % 3], positions[i]);
   }
-  return clipTrianglesToPlaneTs(positions, indices, triangleFace, plane);
+  const diag = positions.length ? Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]) : 0;
+  const eps = Math.max(1e-9, diag * 1e-7);
+  const weld = 1 / eps;
+  const vertex = (i: number): Vec3 => [positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2]];
+  const distance = (p: Vec3): number => dot([p[0] - plane.origin[0], p[1] - plane.origin[1], p[2] - plane.origin[2]], n);
+
+  const through: Array<[Vec3, Vec3]> = [];
+  const edges = new Map<string, { a: Vec3; b: Vec3; above: boolean; below: boolean }>();
+  for (let t = 0; t + 2 < indices.length; t += 3) {
+    const ps = [vertex(indices[t]), vertex(indices[t + 1]), vertex(indices[t + 2])];
+    const ds = ps.map(distance);
+    const off = [0, 1, 2].filter((i) => Math.abs(ds[i]) > eps);
+    if (off.length === 2) {
+      const [i, j] = off;
+      if (ds[i] > 0 !== ds[j] > 0) through.push([ps[3 - i - j], lerp(ps[i], ps[j], ds[i] / (ds[i] - ds[j]))]);
+      continue;
+    }
+    if (off.length !== 1) continue;
+    const a = ps[(off[0] + 1) % 3], b = ps[(off[0] + 2) % 3];
+    const ka = keyFor(a, weld), kb = keyFor(b, weld);
+    if (ka === kb) continue;
+    const key = ka < kb ? `${ka}|${kb}` : `${kb}|${ka}`;
+    let edge = edges.get(key);
+    if (!edge) edges.set(key, (edge = { a, b, above: false, below: false }));
+    if (ds[off[0]] > 0) edge.above = true;
+    else edge.below = true;
+  }
+  for (const e of edges.values()) if (e.above && e.below) through.push([e.a, e.b]);
+  return through;
 }
 
 type ClippedHandle = WasmHandle & {

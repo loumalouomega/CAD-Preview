@@ -131,7 +131,7 @@ Read [FreeCAD](https://github.com/FreeCAD/FreeCAD) at `85822bc` (LGPL-2.1-or-lat
 | A `.FCStd` file is a zip holding `Document.xml` and one `.brp` per shape | [Open FreeCAD documents](#open-freecad-documents) (2.3) |
 | `TechDraw/TechDrawTools/TaskHoleShaftFit.py` | ISO 286 fits (shipped) |
 | `TechDraw/App/DrawViewBalloon.h`, `DrawBrokenView.h`, `DrawWeldSymbol.h`; `TechDraw/Gui/TaskSurfaceFinishSymbols.cpp` | [Balloons and parts list](#sheet-balloons) (2.5), [broken views](#broken-views) (2.6), [weld and surface-finish symbols](#sheet-symbols) (2.7) |
-| `Sketcher/App/SketchAnalysis.h` | [Sketch check for missing constraints](#sketch-missing-constraints) (2.8) |
+| `Sketcher/App/SketchAnalysis.h` | Sketch check for missing constraints: shipped (`src/sketchMissingConstraints.ts`) |
 | `BIM/Presets/profiles.csv`: 1,268 named sections | [Standard steel sections](#standard-steel-sections) (2.9) |
 | `Spreadsheet` and `App::VarSet` objects drive dimensions; 568 library documents carry a spreadsheet | [Import variables](#import-variables) (2.10) |
 | FreeCAD-library: 3,237 documents plus about 2,900 STEP files | [FreeCAD parts library](#freecad-parts-library) (2.12) and author and licence per Part (delivered) |
@@ -149,11 +149,10 @@ Read [FreeCAD](https://github.com/FreeCAD/FreeCAD) at `85822bc` (LGPL-2.1-or-lat
 
 | Source evidence | Opportunity here |
 | --- | --- |
-| `PartDesign/App/FeaturePad.cpp`, `FeaturePipe.cpp` | [Extrude both ways, with taper](#extrude-both-ways) (2.14), [sweep along several edges](#multi-edge-sweep) (2.15) |
+| `PartDesign/App/FeaturePad.cpp`, `FeaturePipe.cpp` | extrude both ways with taper (shipped), [sweep along several edges](#multi-edge-sweep) (2.15) |
 | `Sketcher/App/SketchObject.cpp`: external geometry | [Model edges in a sketch](#sketch-model-edges) (2.16) |
 | `Draft/draftobjects/pointarray.py` | Pattern at Points (shipped) |
 | `BIM/ArchTruss.py` | [Joints with three or more members](#multi-member-joints) (2.18) |
-| `TechDraw/Gui/CommandExtensionDims.cpp`, `TechDraw/App/DrawComplexSection.cpp`, `TechDraw/PAT/`, `TechDraw/Gui/PagePrinter.h` | [Dimension chains](#sheet-dimension-chains) (2.19), [stepped sections](#stepped-sections) (2.20), [section hatching](#section-hatching) (2.21), [PDF sheets](#sheet-pdf) (2.23) |
 | `Assembly/CommandCreateView.py` | [Exploded view on a sheet](#exploded-sheet-view) (2.22) |
 
 **Already shipped, so not proposed:** stepping through overlapping picks, named views, the exploded-view preview, switching edits off, extrude to a face, hole callouts with centre marks, and unit suffixes in expressions. **Considered and not adopted:** cutting plans for sheet and bar stock (manufacturing execution) and a material-cost column in the parts list (outside this tool's engineering scope).
@@ -229,7 +228,7 @@ CAD-Preview moved from `GPL-2.0-or-later` to `GPL-3.0-or-later` on 2026-09-24. B
 | Wave | Outcome | Start with | Exit signal |
 | --- | --- | --- | --- |
 | Upkeep (1.1) | The base stays honest, verified and doc-synced | Verification-debt burn-down (1.1, 10 open claims) | Verification debt stays ratcheted and drops only by closure |
-| Ready product work (2.1–2.43) | High-value user & agent workflows on shipped kernels | Cantilever cross-repo check (2.1); additional UI locales (2.2); open FreeCAD documents (2.3), then its dependents (2.10, 2.12); drawing-sheet items (2.5–2.7, 2.19–2.23) in any order; extrude both ways (2.14) as a short modelling win; frame joints (2.18) with standard sections (2.9); hex-readiness check (2.24), then the shape it verifies (2.25); Parts on a revised file (2.28); chart of feature sizes (2.33) as a short win; swept stacks (2.32) after 2.24; variable range (2.35), then a working fillet size (2.36), which can reuse its search; saved design rules (2.34); load areas on a face (2.37), because every load and support benefits; wall layers that fit (2.41) as a short win; structured stepped and ring faces (2.38) after 2.24 | Each ships with unit/smoke/webview coverage and MCP + interactive parity |
+| Ready product work (2.1–2.43) | High-value user & agent workflows on shipped kernels | Cantilever cross-repo check (2.1); additional UI locales (2.2); open FreeCAD documents (2.3), then its dependents (2.10, 2.12); drawing-sheet items (2.5–2.7, 2.19–2.23) in any order; frame joints (2.18) with standard sections (2.9); hex-readiness check (2.24), then the shape it verifies (2.25); Parts on a revised file (2.28); chart of feature sizes (2.33) as a short win; swept stacks (2.32) after 2.24; variable range (2.35), then a working fillet size (2.36), which can reuse its search; saved design rules (2.34); load areas on a face (2.37), because every load and support benefits; wall layers that fit (2.41) as a short win; structured stepped and ring faces (2.38) after 2.24 | Each ships with unit/smoke/webview coverage and MCP + interactive parity |
 | Geometry & meshing probes (3.1–3.8, 4.2–4.4) | Decide the hypotheses from the FreeCAD, SALOME and second PrePoMax reviews; track failed probes with revival gates | History-derived references (3.2), because every stored reference benefits; FreeCAD FEM set-ups (3.1) after 2.3; XAO (3.5), because KKSS needs it to bring in SALOME studies; matching an existing mesh (3.7) before fitted blocks (3.8), which is the larger bet; edge divisions that agree (4.4) before quads that follow the shape (4.3), which needs a new WASM build; quality-driven local repair loop (4.2, failed) | Each probe passes its discriminating gate and moves to Section 2 or Non-goals |
 | Platform probes & remainders (5.1–5.3) | Close cross-repo contracts and improve large-assembly latency | Part rename/delete carry-over check (5.1, KKSS); shared design-layer adoption (5.2, sibling/KKSS + icon polish); progressive large-assembly tessellation probe (5.3) | Cross-repo checks verified; progressive loading gate decided |
 | Strategic (6.1–6.2) | Remove the OCCT 7.4 ceiling; settle kinematic authoring scope | Self-built OCCT WASM (6.1, unscheduled: no OCCT checkout); kinematic-mates authoring scope decision (6.2 — checking-only shipped) | Suites pass unchanged against new OCCT build; kinematic authoring either admitted or closed to Rejected scope |
@@ -263,11 +262,9 @@ These are outcome groupings, not release numbers. Independent small items can sh
 | 2.5 | [Balloons and parts list on drawing sheets](#sheet-balloons) | Drawings | S–M | Shipped BOM |
 | 2.6 | [Broken views for long parts](#broken-views) | Drawings | M | — |
 | 2.7 | [Weld and surface-finish symbols](#sheet-symbols) | Drawings | M | — |
-| 2.8 | [Sketch check for missing constraints](#sketch-missing-constraints) | Geometry | S | Shipped sketch constraints |
 | 2.9 | [Standard steel sections for frames](#standard-steel-sections) | Geometry | M | Shipped `frameMembers` |
 | 2.10 | [Import variables from a FreeCAD document](#import-variables) | Interface | S | 2.3 for the FreeCAD half |
 | 2.12 | [FreeCAD parts library as a second source](#freecad-parts-library) | Ecosystem | M | 2.3 for documents without STEP |
-| 2.14 | [Extrude both ways, with taper](#extrude-both-ways) | Geometry | S | — |
 | 2.15 | [Sweep along several connected edges](#multi-edge-sweep) | Geometry | M | — |
 | 2.16 | [Use model edges in a sketch](#sketch-model-edges) | Geometry | M | Shipped sketch constraints; 3.2 improves it |
 | 2.18 | [Frames and trusses with three or more members at a joint](#multi-member-joints) | Geometry | M | Shipped `frameMembers`; pairs with 2.9 |
@@ -275,7 +272,6 @@ These are outcome groupings, not release numbers. Independent small items can sh
 | 2.20 | [Stepped section views](#stepped-sections) | Drawings | M | Shipped section views |
 | 2.21 | [Section hatching by material and Part](#section-hatching) | Drawings | S | — |
 | 2.22 | [Exploded assembly view on a sheet](#exploded-sheet-view) | Drawings | M | 2.5 for balloons |
-| 2.23 | [Save drawing sheets as PDF](#sheet-pdf) | Drawings | S | — |
 | 2.24 | [Hex-readiness check](#hex-readiness) | Meshing | M | Shipped structured and swept Parts |
 | 2.25 | [Disks and cylinders divided for hexahedra](#divided-cylinders) | Geometry, Meshing | M | 2.24 to verify the result |
 | 2.27 | [Pipe network from a table](#pipe-network) | Geometry | M | 2.15 for runs with several legs |
@@ -361,17 +357,16 @@ These are outcome groupings, not release numbers. Independent small items can sh
 - **Parity:** `pin_annotation` gains the two kinds. The symbols are notes only: they do not affect mass, meshing or a solver case.
 - **Done when:** the admitted symbols match ISO 2553 and ISO 21920-1 drawings side by side.
 
-#### 2.8 Sketch check for missing constraints {#sketch-missing-constraints}
+#### 2.8 Missing-constraint list in the Sketch panel {#sketch-missing-constraints}
 
 *Area: Geometry. Effort: S.*
 
-- **Outcome:** find out why a profile that looks closed will not extrude.
-- **Evidence today:** click-to-place sketching infers constraints for new entities, and `solve_sketch` reports degrees of freedom and conflicts. Nothing examines existing or imported geometry. FreeCAD's `SketchAnalysis` detects missing coincident, horizontal/vertical and equal constraints, plus degenerate geometry.
-- **First increment:** a read-only report within a given tolerance: endpoint pairs that nearly touch, lines nearly on an axis, nearly equal lengths and radii, and zero-length curves. Each row offers the constraint that would fix it.
-- **First test:** an imported DXF outline with one 0.01 mm gap reports exactly that pair; accepting the row closes it and the surface builds.
-- **Failure case:** suggestions are never applied automatically, and one that would conflict with an existing constraint is marked as such.
-- **Parity:** a dry-run mode on `solve_sketch` and a list in the Sketch panel.
-- **Done when:** the gap, axis, equality and degenerate cases each have a fixture.
+- **Outcome:** find out in the editor why a profile that looks closed will not extrude.
+- **Evidence today:** `check_sketch` reports near-gaps, near-axis lines, near-equal sizes and degenerate curves with the constraint that fixes each. Nothing shows the list in the editor.
+- **First increment:** the list in the Sketch panel, with a button per row that solves with that constraint. Rows that conflict are marked and have no button.
+- **First test:** accepting the row for a 0.01 mm gap closes it and the surface builds.
+- **Failure case:** suggestions are never applied without a click.
+- **Done when:** the gap, axis, equality and degenerate cases each show their row.
 
 #### 2.9 Standard steel sections for frames {#standard-steel-sections}
 
@@ -408,28 +403,16 @@ These are outcome groupings, not release numbers. Independent small items can sh
 - **Parity:** `search_standard_parts` and `download_standard_part` gain a `source`.
 - **Done when:** both sources share one results list, and the index can be regenerated from a script.
 
-#### 2.14 Extrude both ways, with taper {#extrude-both-ways}
-
-*Area: Geometry. Effort: S.*
-
-- **Outcome:** give moulded or cast walls their draft in the extrude step.
-- **Shipped:** `extrude` takes `symmetric` or a second `length2`, in the panel, MCP and scripts.
-- **What remains:** an optional taper angle per side (today taper needs a separate `draft`). Confirm on the live kernel how the tapered wall is built before choosing the call. A two-sided extrude of an edge-set profile leaves its sketch lines in place, as a thin one does.
-- **First test:** a 20 × 20 mm square extruded 10 mm at 5° matches the frustum volume formula.
-- **Failure case:** a taper that would close the profile before the end is refused with the largest angle that works. Taper on an open or holed profile is refused until it is tested.
-- **Done when:** a tapered extrusion has a volume check.
-
-#### 2.15 Sweep along several connected edges {#multi-edge-sweep}
+#### 2.15 Sharp corners in a sweep route {#multi-edge-sweep}
 
 *Area: Geometry. Effort: M.*
 
-- **Outcome:** sweep a pipe or seal along a real route, not one edge at a time.
-- **Evidence today:** `SweepOp.path` names a single edge. The kernel call behind it, `BRepOffsetAPI_MakePipe`, already takes a wire, and `rib` already accepts several spine edges. FreeCAD's pipe follows a chain of edges and offers corner choices (`FeaturePipe.cpp`: `Spine`, `Transition`).
-- **First increment:** accept an ordered or unordered set of connected edges that meet smoothly. Sharp corners come second, with a mitred corner first.
-- **First test:** a ring profile along line, arc, line gives section area times path length within 0.1%.
-- **Failure case:** unconnected or branching edges are named and refused. Until corners are supported, a sharp corner is refused with its position, and a bend tighter than the profile is refused as self-intersecting.
-- **Parity:** `path` accepts one id or several; rebinding must handle each edge separately.
-- **Done when:** open and closed smooth routes replay after an upstream edit.
+- **Outcome:** sweep a pipe or seal along a route with corners.
+- **Evidence today:** `sweep` follows several connected edges when they meet smoothly, open or closed; a sharp corner is refused with its position. A bend tighter than the profile is not checked and can give a self-intersecting solid.
+- **First increment:** mitred corners, and a refusal for a bend tighter than the profile.
+- **First test:** a ring profile round a right-angle corner gives section area times the centre-line length within 0.1%.
+- **Failure case:** a self-intersecting result is refused, not returned.
+- **Done when:** a mitred route replays after an upstream edit.
 
 #### 2.16 Use model edges in a sketch {#sketch-model-edges}
 
@@ -485,7 +468,7 @@ These are outcome groupings, not release numbers. Independent small items can sh
 
 - **Outcome:** tell neighbouring parts, and their materials, apart in an assembly section.
 - **Evidence today:** every cut face gets the same lines: `drawingSheet.ts` fixes them at 45° and 1.5 mm. FreeCAD reads standard `.PAT` pattern files.
-- **First increment:** give neighbouring Parts different angles or spacing, then a few original patterns chosen by the Part's material. Later, read a `.PAT` file the user selects.
+- **First increment:** give neighbouring Parts different angles or spacing, then a few original patterns chosen by the Part's material. Later, read a `.PAT` file the user selects. *(Pure `src/sectionHatch.ts` + `SectionCutInput.hatchPattern` in `src/drawingSheet.ts` shipped; automatic per-Part wiring in `export_drawing_sheet` and `.PAT` import remain.)*
 - **First test:** a section through a bolt, washer and plate shows three distinguishable hatches, identical in SVG and DXF.
 - **Failure case:** an unknown material keeps the plain hatch. A pattern too dense for the paper scale is widened and reported.
 - **Parity:** `export_drawing_sheet` option; default sheets stay byte-identical.
@@ -502,18 +485,6 @@ These are outcome groupings, not release numbers. Independent small items can sh
 - **Failure case:** a step naming a deleted Part is skipped and reported.
 - **Parity:** named steps are saved and listed like named poses; `export_drawing_sheet` accepts one.
 - **Done when:** balloons from 2.5 follow the exploded Parts.
-
-#### 2.23 Save drawing sheets as PDF {#sheet-pdf}
-
-*Area: Drawings. Effort: S.*
-
-- **Outcome:** send a drawing to someone who cannot open SVG or DXF.
-- **Evidence today:** sheets export to SVG and DXF only. FreeCAD writes PDF directly.
-- **First increment:** convert the finished sheet SVG to a vector PDF at true paper size, in the extension host. Choose a library whose licence is compatible with GPL-3.0-or-later and that needs no network or browser.
-- **First test:** an A3 sheet at 1:1: the page is 420 × 297 mm, and a 100 mm edge measures 100 mm.
-- **Failure case:** characters the embedded font lacks are named, not dropped. The export fails rather than turn the drawing into an image.
-- **Parity:** `export_drawing_sheet` gains a PDF format.
-- **Done when:** every sheet template round-trips its text and line weights, and repeated exports are identical.
 
 #### 2.24 Hex-readiness check in the editor {#hex-readiness}
 
@@ -622,14 +593,14 @@ These are outcome groupings, not release numbers. Independent small items can sh
 - **Parity:** one tool lists the rules with their current values and one edits them, so an agent can check its own work against the same list. The rules travel with the handoff to KKSS.
 - **Done when:** rules survive close and reopen, follow their entities through the edits that annotations already follow, and give the same values in the panel and through MCP.
 
-#### 2.35 Show a variable's range beside it {#variable-range}
+#### 2.35 Warn about sweep rows outside a variable's range {#variable-range}
 
 *Area: Modeling, MCP. Effort: S.*
 
-- **Outcome:** learn that `r` works from 1 to 9.9 mm without asking the assistant.
-- **Evidence today:** `find_variable_range` finds both ends and the reason, and sweep rows carry skipped operations. Nothing in the Variables panel calls it. Part loss is judged by entity IDs, so a Part whose entities are only renumbered is not noticed.
-- **First increment:** a button beside each variable that runs the search and shows both ends.
-- **Done when:** a KKSS geometry sweep can be warned about rows outside the range before it creates any studies.
+- **Outcome:** know before a geometry sweep which rows will break the model.
+- **Evidence today:** the Variables panel and `find_variable_range` show both ends and the reason, and sweep rows carry skipped operations. A KKSS geometry sweep does not ask. Part loss is judged by entity IDs, so a Part whose entities are only renumbered is not noticed.
+- **First increment:** KKSS checks the range before it creates any studies.
+- **Done when:** a KKSS geometry sweep warns about rows outside the range before it creates any studies.
 
 #### 2.36 Offer a fillet or chamfer size that works {#working-fillet-size}
 

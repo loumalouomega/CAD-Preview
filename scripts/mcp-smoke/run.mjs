@@ -384,7 +384,7 @@ try {
   assert(capsText.length > 100, "resources/read cad-preview://capabilities returns JSON text");
 
   const tools = (await request("tools/list", {})).tools.map((t) => t.name);
-  assert(tools.length === 149, `tools/list exposes 149 tools (got ${tools.length}: ${tools.join(", ")})`);
+  assert(tools.length === 150, `tools/list exposes 150 tools (got ${tools.length}: ${tools.join(", ")})`);
   for (const t of ["select_entities", "check_draft", "check_printability", "list_workspace_models", "check_interference_all", "check_pose_sweep", "recommended_mesh_size", "find_interfaces", "generate_bom", "frame_cut_list", "generate_hole_table", "find_small_features", "add_text", "render_ops_prefix", "check_tolerance", "inspect_meshio_fields", "pin_annotation", "import_svg", "import_dxf", "save_mesh_preset", "list_frame_profiles", "list_mesh_presets", "apply_mesh_preset", "compare_mesh_refinement", "export_tessellated_stl", "estimate_mesh_budget", "analyze_passages", "measure_mesh_deviation", "save_sheet_template", "list_sheet_templates", "batch_export", "check_handoff_manifest", "generate_prep_report", "job_status", "job_cancel", "check_brep_health", "list_scad_parameters", "convert_scad", "list_layers", "set_layer", "assign_layer", "segment_mesh_surface", "fit_mesh_to_cad", "mesh_cad_surface", "check_mesh_conformity", "find_mesh_intersections", "measure_mesh_thickness", "select_mesh_region", "analyze_surface_geometry", "mesh_adjacency", "register_meshes", "measure_mesh", "analyze_deviation", "register_landmarks", "find_symmetry_plane", "auto_align_scan", "mesh_sections", "mesh_silhouette", "fit_mesh_curves", "clip_mesh", "offset_mesh_surface", "flip_mesh_normals", "remove_mesh_islands", "shrinkwrap_mesh", "constrain_primitives", "write_step_elements", "profile_to_solid", "fit_cad_iterate", "project_to_cad", "grow_prism_layers", "iga_sample", "iga_refine", "iga_evaluate", "check_mesh_quality", "set_configuration", "naca_section", "wing_from_sections", "create_wake_region", "inspect_step_pmi", "extract_flow_volume", "check_curvature", "unfold_sheet_metal", "find_symmetry", "cut_to_symmetry_half", "solve_sketch", "sketch_dimension", "set_named_pose", "delete_named_pose", "set_joint", "delete_joint", "trim_extend_sketch", "rebuild_brep_from_surface", "show_preview"]) {
     assert(tools.includes(t), `tools/list exposes ${t}`);
   }
@@ -5173,6 +5173,10 @@ try {
   await call("export_drawing_sheet", { path: model, outputPath: sheetPlain });
   await call("export_drawing_sheet", { path: model, outputPath: sheetDet, deterministic: true });
   await call("export_drawing_sheet", { path: model, outputPath: sheetDated, deterministic: true, date: "2026-01-02" });
+  const sheetPdfOut = path.join(dir, "sheet.pdf");
+  await call("export_drawing_sheet", { path: model, outputPath: sheetPdfOut, format: "pdf", paper: "A3", holeCallouts: true, deterministic: true });
+  const pdfText = fs.readFileSync(sheetPdfOut, "utf8");
+  assert(pdfText.startsWith("%PDF-1.4") && pdfText.includes("/MediaBox [0 0 1190.5512 841.8898]") && pdfText.endsWith("%%EOF\n"), `an A3 sheet exports as a 420 x 297 mm PDF page`);
   const today = new Date().toISOString().slice(0, 10);
   assert(fs.readFileSync(sheetPlain, "utf8").includes(`Date ${today}`), "an ordinary sheet prints today's date in the title block");
   assert(!/Date \d{4}-/.test(fs.readFileSync(sheetDet, "utf8")), "a deterministic sheet prints no export date");
@@ -5486,6 +5490,24 @@ try {
     assert(Math.abs(mass.volume - 60 - extra) < 1e-6, `extrude ${JSON.stringify(sides)} adds ${extra} (got ${mass.volume - 60})`);
     const loaded = await call("load_model", { path: twoWay });
     assert(loaded.solids.every((x) => x.faceIds.length === 6) && loaded.solids.length === 2, "two-sided extrude leaves no sketch face behind");
+  }
+
+  // Tapered extrude: the frustum volume is exact, and a taper that would close
+  // the profile is refused with the angle that works.
+  {
+    const tapered = path.join(dir, "block-taper.stp");
+    fs.copyFileSync(path.join(ROOT, "examples", "STP", "block.stp"), tapered);
+    const square = { op: "addRectangleProfile", center: [50, 0, 0], normal: [0, 0, 1], up: [0, 1, 0], width: 20, height: 20 };
+    const pull = { op: "extrude", profile: "face-6", dir: [0, 0, 1], length: 10 };
+    const report = await call("apply_edit_ops", { path: tapered, ops: [square, { ...pull, taperDeg: 60 }] });
+    const skipped = report.opOutcomes?.find((o) => o.kind === "extrude" && !o.applied) ?? report.outcomes?.find((o) => !o.applied);
+    assert(/closes the profile/.test(JSON.stringify(report)), `a closing taper is refused (got ${JSON.stringify(skipped ?? report)})`);
+    fs.rmSync(`${tapered}.edits.json`);
+    await call("apply_edit_ops", { path: tapered, ops: [square, { ...pull, taperDeg: 5 }] });
+    const top = 20 - 20 * Math.tan((5 * Math.PI) / 180);
+    const expected = (10 / 3) * (400 + top * top + 20 * top);
+    const mass = await call("get_mass_properties", { path: tapered });
+    assert(Math.abs(mass.volume - 60 - expected) < 1e-6, `tapered extrude adds the frustum ${expected} (got ${mass.volume - 60})`);
   }
 
   // After a non-uniform scale both halves of a split report the whole shape's
@@ -9846,12 +9868,43 @@ try {
       fs.copyFileSync(path.join(ROOT, "examples", "STP", "block.stp"), pathModel);
       const before = await call("load_model", { path: pathModel });
       assert(before.solids.length === 1, "one block before patterning");
-      await callWithCleanRetry("apply_edit_ops", { path: pathModel, ops: [{ op: "addArc", center: [0, 0, 0], radius: 40, startAngleDeg: 0, endAngleDeg: 90 }] }, () => {});
+      await callWithCleanRetry("apply_edit_ops", { path: pathModel, ops: [{ op: "addArc", center: [0, 0, 0], normal: [0, 0, 1], radius: 40, startAngleDeg: 0, endAngleDeg: 90 }] }, () => {});
       const edges = (await call("feature_sizes", { path: pathModel, entity: "edge" })).bins.at(-1);
       assert(Math.abs(edges.max - 20 * Math.PI) < 1e-3, `the arc is the longest edge (got ${edges.max})`);
       await callWithCleanRetry("apply_edit_ops", { path: pathModel, ops: [{ op: "patternPath", targets: ["solid-0"], pathEdges: edges.ids, count: 4, align: true }] }, () => {});
       const after = await call("load_model", { path: pathModel });
       assert(after.solids.length === 4, `four instances along the arc (got ${JSON.stringify(after.solids)})`);
+    }
+    {
+      const gapModel = path.join(dir, "gap.stp");
+      fs.copyFileSync(path.join(ROOT, "examples", "STP", "block.stp"), gapModel);
+      const line = (start, end) => ({ op: "addLine", start, end });
+      await callWithCleanRetry("apply_edit_ops", { path: gapModel, ops: [line([20, 0, 0], [30, 0, 0]), line([30, 0, 0], [30, 5, 0]), line([30, 5, 0], [20, 5, 0]), line([20, 5, 0], [20, 0.01, 0])] }, () => {});
+      const found = (await call("check_sketch", { path: gapModel })).findings;
+      assert(found.filter((f) => f.kind === "gap").length === 1 && found[0].kind === "gap" && !found[0].conflicts, `check_sketch reports exactly the 0.01 mm gap (got ${JSON.stringify(found)})`);
+      const solved = await callWithCleanRetry("solve_sketch", { path: gapModel, constraints: [found[0].suggestion] }, () => {});
+      assert(solved.applied, `and its constraint solves (got ${JSON.stringify(solved)})`);
+      assert((await call("check_sketch", { path: gapModel })).findings.every((f) => f.kind !== "gap"), "closing the gap");
+    }
+    {
+      const routeModel = path.join(dir, "route.stp");
+      fs.copyFileSync(path.join(ROOT, "examples", "STP", "block.stp"), routeModel);
+      const route = [
+        { op: "addLine", start: [0, 20, 0], end: [10, 20, 0] },
+        { op: "addArc", center: [10, 25, 0], normal: [0, 0, 1], radius: 5, startAngleDeg: -90, endAngleDeg: 0 },
+        { op: "addLine", start: [15, 25, 0], end: [15, 35, 0] },
+        { op: "addCircleProfile", center: [0, 20, 0], normal: [1, 0, 0], radius: 1 },
+      ];
+      await callWithCleanRetry("apply_edit_ops", { path: routeModel, ops: route }, () => {});
+      const bins = (await call("feature_sizes", { path: routeModel, entity: "edge" })).bins;
+      const ids = (size) => bins.flatMap((b) => (Math.abs(b.min - size) < 1e-3 ? b.ids : []));
+      const faces = (await call("feature_sizes", { path: routeModel, entity: "face" })).bins.flatMap((b) => (Math.abs(b.min - Math.PI) < 1e-3 ? b.ids : []));
+      // The block's edges are 3, 4 and 5 long, so 10 and the quarter arc are the route's.
+      const spine = [...ids(10), ...ids((5 * Math.PI) / 2)];
+      await callWithCleanRetry("apply_edit_ops", { path: routeModel, ops: [{ op: "sweep", profile: faces[0], path: spine }] }, () => {});
+      const swept = (await call("feature_sizes", { path: routeModel, entity: "solid" })).bins.map((b) => b.max);
+      const expected = Math.PI * (20 + (5 * Math.PI) / 2);
+      assert(swept.some((v) => Math.abs(v - expected) < expected * 1e-3), `a ring swept along line, arc, line has area × length (expected ${expected}, got ${JSON.stringify({ swept, spine, faces })})`);
     }
     {
       const sizeModel = path.join(dir, "sizes.stp");

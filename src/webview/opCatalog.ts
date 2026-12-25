@@ -291,7 +291,7 @@ function describeOpBase(op: EditOp): string {
     }
     case "extrude": return (op as any).upToFace
       ? `Extrude ${profileLabel(op)} → ${(op as any).upToFace as string}${thinLabel(op)}`
-      : `Extrude ${profileLabel(op)} ×${(op as any).length as number}${(op as any).symmetric ? " symmetric" : (op as any).length2 ? ` +${(op as any).length2 as number} back` : ""}${thinLabel(op)}`;
+      : `Extrude ${profileLabel(op)} ×${(op as any).length as number}${(op as any).symmetric ? " symmetric" : (op as any).length2 ? ` +${(op as any).length2 as number} back` : ""}${(op as any).taperDeg ? ` taper ${(op as any).taperDeg as number}°` : ""}${thinLabel(op)}`;
     case "rib": {
       const r = op as Extract<EditOp, { op: "rib" }>;
       return `Rib ${r.spineEdges.length} → ${r.upTo}${thinLabel(op)}`;
@@ -305,7 +305,7 @@ function describeOpBase(op: EditOp): string {
       return `Frame ${f.edgeIds.length} × ${f.profile.section} ${f.profile.widthMm}×${f.profile.heightMm}${f.profile.section === "bar" ? "" : `×${f.profile.wallMm}`} (${f.corner ?? "mitre"})`;
     }
     case "revolve": return `Revolve ${profileLabel(op)} ${op.angleDeg}°${thinLabel(op)}`;
-    case "sweep": return `Sweep ${profileLabel(op)} → ${op.path}${thinLabel(op)}`;
+    case "sweep": return `Sweep ${profileLabel(op)} → ${[op.path, ...(op.pathMore ?? [])].join(", ")}${thinLabel(op)}`;
     case "loft": return `Loft ${(op.profiles ?? op.profileEdgeSets ?? []).length} profiles${(op as Extract<EditOp, { op: "loft" }>).smoothing ? " +smooth" : ""}${(op as Extract<EditOp, { op: "loft" }>).guides ? " +rail" : ""}${thinLabel(op)}`;
     case "explode": return `Explode ×${op.factor}`;
     case "mate": return `Mate ${op.faceA} → ${op.faceB}`;
@@ -431,7 +431,7 @@ export function referencedEntities(op: EditOp): string[] {
     case "revolve":
       return profileOperandIds(op);
     case "sweep":
-      return [...profileOperandIds(op), op.path];
+      return [...profileOperandIds(op), op.path, ...(op.pathMore ?? [])];
     case "loft": {
       const refs = op.profiles ? [...op.profiles] : (op.profileEdgeSets ?? []).flat();
       const g = (op as Extract<EditOp, { op: "loft" }>).guides;

@@ -124,11 +124,14 @@ export interface ExtrudeOp extends ThinSpec, ProfileOperand { op: "extrude"; dir
   /** A second length the opposite way from `dir` (with `length` only). */
   length2?: number;
   /** `length` is the total, centred on the profile (excludes `length2`). */
-  symmetric?: boolean; }
+  symmetric?: boolean;
+  /** Wall angle away from the profile; positive narrows, negative widens. */
+  taperDeg?: number; }
 /** Revolve a selected profile `angleDeg` about the axis (`axisPoint`, `axisDir`). */
 export interface RevolveOp extends ThinSpec, ProfileOperand { op: "revolve"; axisPoint: Vec3; axisDir: Vec3; angleDeg: number; }
 /** Sweep a selected profile along a selected path edge. */
-export interface SweepOp extends ThinSpec, ProfileOperand { op: "sweep"; path: string; }
+/** `path` is one edge; `pathMore` the further edges of a smooth connected route. */
+export interface SweepOp extends ThinSpec, ProfileOperand { op: "sweep"; path: string; pathMore?: string[]; }
 /**
  * Loft through 2+ selected profile sections. `profiles` (face ids) and
  * `profileEdgeSets` (one `edge-N` set per section) are mutually exclusive —
@@ -1188,9 +1191,11 @@ function validateEditOpCore(raw: unknown): EditOp | null {
       const hasLength2 = o.length2 !== undefined;
       if ((symmetric || hasLength2) && (!hasLength || (symmetric && hasLength2))) return null;
       if (hasLength2 && !(isFiniteNumber(o.length2) && o.length2 > 0)) return null;
+      const hasTaper = o.taperDeg !== undefined;
+      if (hasTaper && !(hasLength && o.thin === undefined && isFiniteNumber(o.taperDeg) && o.taperDeg !== 0 && Math.abs(o.taperDeg) < 89)) return null;
       if (hasLength) {
         return isFiniteNumber(o.length)
-          ? { op: "extrude", ...profile, dir, length: o.length, ...(symmetric ? { symmetric } : {}), ...(hasLength2 ? { length2: o.length2 as number } : {}), ...thin, ...pick }
+          ? { op: "extrude", ...profile, dir, length: o.length, ...(symmetric ? { symmetric } : {}), ...(hasLength2 ? { length2: o.length2 as number } : {}), ...(hasTaper ? { taperDeg: o.taperDeg as number } : {}), ...thin, ...pick }
           : null;
       }
       const upToFace = asFaceId(o.upToFace);
@@ -1210,9 +1215,11 @@ function validateEditOpCore(raw: unknown): EditOp | null {
       const thin = asThinSpec(o);
       const profile = asProfileOperand(o);
       const pick = asPick(o);
-      return profile && typeof o.path === "string" && thin && pick
-        ? { op: "sweep", ...profile, path: o.path, ...thin, ...pick }
-        : null;
+      // `path` may be given as a list; it is stored as the first edge plus the rest.
+      const edges = Array.isArray(o.path) ? asIdArray(o.path) : typeof o.path === "string" ? [o.path, ...(asIdArray(o.pathMore) ?? [])] : null;
+      if (!profile || !edges || !thin || !pick) return null;
+      const [path, ...more] = [...new Set(edges)];
+      return { op: "sweep", ...profile, path, ...(more.length ? { pathMore: more } : {}), ...thin, ...pick };
     }
     case "loft": {
       const hasFaces = o.profiles !== undefined;

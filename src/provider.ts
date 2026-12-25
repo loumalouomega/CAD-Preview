@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import { probedModel, variableRangeOf } from "./variableRange";
 import { pipeTeeParts, pipeTeePartsNote, type TeePartSpec } from "./pipeTeeParts";
 import { effectiveOrigins, originRecordPath, serializeOriginRecord } from "./partOrigins";
 import { modelOrigins } from "./partOriginsFile";
@@ -3404,6 +3405,33 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
         return;
       }
 
+      if (msg.type === "variableRangeRequest") {
+        try {
+          if (!route || route.strategy !== "occt") throw new Error("Finding a variable's range needs a B-rep source.");
+          const scadWarnings: string[] = [];
+          const src = await this.readOcctSource(document.uri, route.format, scadWarnings);
+          const vars = effectiveVariables(currentVariables, configState()).variables;
+          const ops = replayTail(currentEdits, currentBakedThrough);
+          const current = evaluateVariables(vars).values[msg.variable];
+          if (!Number.isFinite(current)) throw new Error(`Unknown variable '${msg.variable}'.`);
+          const { lower, upper } = await variableRangeOf(current, currentParts, async (value) => {
+            const overridden = vars.map((v) => (v.name === msg.variable ? { ...v, expr: String(value) } : v));
+            const resolved = resolveEditOps(ops, evaluateVariables(overridden).values);
+            const result = await docPipeline.loadBRep(
+              this.context.extensionPath,
+              src.bytes,
+              src.format as Extract<CadFormat, "step" | "iges" | "brep" | "csg">,
+              resolved.ops
+            );
+            return probedModel(result, resolved.issues);
+          });
+          post({ type: "variableRangeResult", requestId: msg.requestId, current, lower, upper });
+        } catch (err) {
+          post({ type: "variableRangeError", requestId: msg.requestId, message: (err as Error).message });
+        }
+        return;
+      }
+
       if (msg.type === "variableSweepCancel") {
         this.cancelledVariableSweeps.add(msg.requestId);
         return;
@@ -6786,7 +6814,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
     await this.promptSaveAndWrite(
       uri,
       format,
-      format === "dxf" ? "DXF Drawing" : "SVG Drawing",
+      format === "dxf" ? "DXF Drawing" : format === "pdf" ? "PDF Drawing" : "SVG Drawing",
       async () => {
         const source = await this.resolveDrawingCompareSource(uri, route, ops, bakedThrough, post);
         const result = await this.docPipeline(uri).exportDrawingSheet(this.context.extensionPath, source, {

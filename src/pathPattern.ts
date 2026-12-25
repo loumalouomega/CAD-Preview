@@ -74,9 +74,11 @@ function multiply(p: Quat, q: Quat): Quat {
 }
 
 /** Joins the edges end to end; a string says why they are not one path. */
-function chain(edges: PathEdge[], tol: number, near: Vec3): { runs: Vec3[][]; closed: boolean } | string {
+export function chainPath(edges: PathEdge[], tol: number, near: Vec3): { runs: Vec3[][]; order: number[]; closed: boolean } | string {
   const rest = edges.map((e) => e.points);
   let path = [rest.shift()!];
+  const order = [0];
+  const source = (p: Vec3[]) => edges.findIndex((e) => e.points === p);
   const head = () => path[0][0];
   const tail = () => path[path.length - 1][path[path.length - 1].length - 1];
   while (rest.length) {
@@ -84,10 +86,11 @@ function chain(edges: PathEdge[], tol: number, near: Vec3): { runs: Vec3[][]; cl
     if (i < 0) return "the path edges are not connected end to end";
     const [p] = rest.splice(i, 1);
     const [a, b] = [p[0], p[p.length - 1]];
-    if (dist(a, tail()) <= tol) path.push(p);
-    else if (dist(b, tail()) <= tol) path.push([...p].reverse());
-    else if (dist(b, head()) <= tol) path.unshift(p);
-    else path.unshift([...p].reverse());
+    const index = source(p);
+    if (dist(a, tail()) <= tol) (path.push(p), order.push(index));
+    else if (dist(b, tail()) <= tol) (path.push([...p].reverse()), order.push(index));
+    else if (dist(b, head()) <= tol) (path.unshift(p), order.unshift(index));
+    else (path.unshift([...p].reverse()), order.unshift(index));
   }
   const joints = path.flatMap((p) => [p[0], p[p.length - 1]]);
   if (joints.some((j) => joints.filter((k) => dist(j, k) <= tol).length > 2)) return "the path branches: more than two edge ends meet at one point";
@@ -98,15 +101,30 @@ function chain(edges: PathEdge[], tol: number, near: Vec3): { runs: Vec3[][]; cl
     flat.forEach((q, i) => {
       if (dist(q, near) < dist(flat[at], near)) at = i;
     });
-    return { runs: [[...flat.slice(at), ...flat.slice(0, at), flat[at]]], closed };
+    return { runs: [[...flat.slice(at), ...flat.slice(0, at), flat[at]]], order, closed };
   }
-  if (dist(tail(), near) < dist(head(), near)) path = path.reverse().map((p) => [...p].reverse());
-  return { runs: path, closed };
+  if (dist(tail(), near) < dist(head(), near)) {
+    path = path.reverse().map((p) => [...p].reverse());
+    order.reverse();
+  }
+  return { runs: path, order, closed };
+}
+
+/** Where the direction jumps along a polyline, or null when it is smooth. */
+export function sharpCorner(points: Vec3[], closed: boolean): Vec3 | null {
+  const loop = closed ? [...points, points[1]] : points;
+  for (let i = 1; i + 1 < loop.length; i++) {
+    const a = unit(sub(loop[i], loop[i - 1])), b = unit(sub(loop[i + 1], loop[i]));
+    if (Math.acos(Math.min(1, Math.max(-1, dot(a, b)))) > (CORNER_DEG * Math.PI) / 180) {
+      return loop[i].map((v) => Math.round(v * 1000) / 1000) as Vec3;
+    }
+  }
+  return null;
 }
 
 export function planPathPattern(edges: PathEdge[], request: PathRequest, tol: number): PathPlan | string {
   if (!edges.length || edges.some((e) => e.points.length < 2)) return "the path has no edge to follow";
-  const chained = chain(edges, tol, request.near);
+  const chained = chainPath(edges, tol, request.near);
   if (typeof chained === "string") return chained;
   const { closed } = chained;
   const points = chained.runs.flatMap((p, i) => (i ? p.slice(1) : p));
@@ -120,12 +138,8 @@ export function planPathPattern(edges: PathEdge[], request: PathRequest, tol: nu
   if (!(length > tol)) return "the path has no length";
 
   if (request.align) {
-    for (let i = 1; i < dirs.length; i++) {
-      if (Math.acos(Math.min(1, Math.max(-1, dot(dirs[i - 1], dirs[i])))) > (CORNER_DEG * Math.PI) / 180) {
-        const c = points[i].map((v) => Math.round(v * 1000) / 1000);
-        return `the path has a sharp corner at (${c.join(", ")}); turning copies need a smooth path`;
-      }
-    }
+    const corner = sharpCorner(points, false);
+    if (corner) return `the path has a sharp corner at (${corner.join(", ")}); turning copies need a smooth path`;
   }
 
   let spacing: number;

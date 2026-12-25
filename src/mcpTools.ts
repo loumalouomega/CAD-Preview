@@ -15,6 +15,7 @@
  * opt-in `save_model` tool (every other writer still refuses it via
  * `assertNotSourcePath`).
  */
+import { checkSketch } from "./sketchCheck";
 import { pipeTeeParts, pipeTeePartsNote } from "./pipeTeeParts";
 import * as fs from "fs/promises";
 import * as fsSync from "fs";
@@ -134,7 +135,7 @@ import {
   type SweepMetric,
   type SweepRow,
 } from "./variableSweep";
-import { searchVariableRange } from "./variableRange";
+import { probedModel, variableRangeOf } from "./variableRange";
 import { diffOverlayFromModelDiff, type DiffOverlayPlan } from "./modelDiffOverlay";
 import {
   findConfiguration,
@@ -8717,9 +8718,30 @@ export async function cutSymmetryHalfTool(
 // untouched. dryRun reports without persisting. The CAD source is never
 // written — only the edits sidecar.
 
+/** What a sketch is missing, with the constraint that would fix each case. Read-only. */
+export async function checkSketchTool(ctx: ToolContext, params: { path: string; tolerance?: number }) {
+  const modelPath = path.resolve(params.path);
+  requireRoute(modelPath);
+  const current = await readEditsResolved(modelPath);
+  const tolerance = params.tolerance ?? 0.05;
+  if (!(tolerance > 0)) throw new Error("tolerance must be a number above 0 (mm).");
+  const report = checkSketch(current.fullOps, current.sketchConstraints, tolerance);
+  // A suggestion that fights the existing constraints is marked, not offered as a fix.
+  const findings = [];
+  for (const finding of report.findings) {
+    let conflicts = false;
+    if (finding.suggestion && current.sketchConstraints.length > 0 && findings.length < 50) {
+      const solved = await ctx.pipeline.solveSketch?.({ ops: current.fullOps, constraints: [...current.sketchConstraints, finding.suggestion], values: documentValuesOf(current) });
+      conflicts = !!solved?.supported && (solved.report.conflicts.length > 0 || solved.report.status > 1);
+    }
+    findings.push({ ...finding, conflicts });
+  }
+  return { tolerance, entities: report.entities, findings, warnings: report.warnings };
+}
+
 export async function solveSketchTool(
   ctx: ToolContext,
-  params: { path: string; constraints?: unknown[]; dryRun?: boolean; drag?: unknown }
+  params: { path: string; constraints?: unknown[]; dryRun?: boolean; drag?: unknown; analyze?: boolean; tolerance?: number; angleToleranceDeg?: number }
 ) {
   const modelPath = path.resolve(params.path);
   requireRoute(modelPath);
@@ -8738,6 +8760,24 @@ export async function solveSketchTool(
     };
   }
   const constraints: SketchConstraint[] = supplied ?? current.sketchConstraints;
+  if (params.analyze) {
+    const { analyzeMissingSketchConstraints } = await import("./sketchMissingConstraints");
+    const missing = analyzeMissingSketchConstraints(current.fullOps, constraints, {
+      tolerance: params.tolerance,
+      angleToleranceDeg: params.angleToleranceDeg,
+    });
+    const described = constraints.map((c, index) => ({ index, description: describeSketchConstraint(c) }));
+    return {
+      supported: true as const,
+      mode: "analyze" as const,
+      constraints: described,
+      missing,
+      report: null,
+      skipped: [] as Array<{ index: number; reason: string }>,
+      applied: false,
+      warnings,
+    };
+  }
   let drag: { at: import("./sketchConstraints").SketchPointRef; target: Vec3 } | undefined;
   if (params.drag !== undefined) {
     const raw = params.drag as { point?: unknown; target?: unknown };
@@ -12024,35 +12064,17 @@ export async function convertScadTool(
   }
 }
 
-// ---------------------------------------------------------------------------
-// sweep_variables (roadmap "Parametric variable sweep and sensitivity table")
-
-/**
- * Read-only parametric sensitivity sweep over 1–2 numeric document variables
- * (capped at 32 evaluation points). Never mutates any sidecar — each point
- * runs inside `variableOverridesScope` so existing pipelines re-resolve the
- * stored ops with temporary variable overrides.
- */
 /** Rebuilds the model in memory at the current overrides and says what did not hold. Writes nothing. */
 async function probeModel(ctx: ToolContext, modelPath: string, route: FileRoute) {
   const parsed = await readEditsRaw(modelPath);
   const overrides = variableOverridesScope.getStore()?.overrides ?? {};
   const vars = parsed.variables.map((v) => (v.name in overrides ? { ...v, expr: String(overrides[v.name]) } : { ...v }));
-  const issues = resolveEditOps(parsed.ops, evaluateVariables(vars).values).issues.filter((i) => i.includes("invalid"));
+  const { issues } = resolveEditOps(parsed.ops, evaluateVariables(vars).values);
   const { ops } = await readEditsResolved(modelPath);
   const src = await readOcctSource(ctx, modelPath, route, []);
   if (!src.ok) throw new Error(src.reason);
   const result = await ctx.pipeline.loadBRep(ctx.extensionPath, src.bytes, src.format as BRepFormat, ops);
-  const skipped = [
-    ...result.opOutcomes.filter((o) => !o.applied && !o.suppressed).map((o) => `#${o.index} (${o.kind}) — ${o.diagnostic ?? "did not apply"}`),
-    ...issues,
-  ];
-  const ids = new Set<string>([
-    ...result.groups.flatMap((g) => [g.id, ...g.faces.map((f) => f.faceId)]),
-    ...result.edges.map((e) => e.edgeId),
-    ...result.points.map((p) => p.pointId),
-  ]);
-  return { skipped, solids: result.groups.length, ids };
+  return probedModel(result, issues);
 }
 
 export async function findVariableRangeTool(ctx: ToolContext, params: { path: string; variable: string; maxRebuilds?: number }) {
@@ -12062,25 +12084,10 @@ export async function findVariableRangeTool(ctx: ToolContext, params: { path: st
   const variable = variables.find((v) => v.name === params.variable);
   if (!variable) throw new Error(`Unknown variable '${params.variable}'.`);
   const current = evaluateVariables(variables.map((v) => ({ ...v }))).values[params.variable];
-  const at = (value: number) => variableOverridesScope.run({ overrides: { [params.variable]: value } }, () => probeModel(ctx, params.path, route));
-  const base = await at(current);
-  if (base.skipped.length) throw new Error(`The model does not rebuild cleanly at the current value ${current}: ${base.skipped.join("; ")}`);
-  const parts = (await readParts(params.path))
-    .map((p) => ({ name: p.name, ids: [...p.volumes, ...p.surfaces, ...p.lines, ...p.points] }))
-    .filter((p) => p.ids.some((id) => base.ids.has(id)));
-  const range = await searchVariableRange(
+  const range = await variableRangeOf(
     current,
-    async (value) => {
-      try {
-        const probe = await at(value);
-        if (probe.skipped.length) return probe.skipped.join("; ");
-        if (probe.solids !== base.solids) return `the number of solids changes from ${base.solids} to ${probe.solids}`;
-        const lost = parts.filter((p) => !p.ids.some((id) => probe.ids.has(id))).map((p) => p.name);
-        return lost.length ? `Part(s) lose every entity: ${lost.join(", ")}` : null;
-      } catch (err) {
-        return err instanceof Error ? err.message : String(err);
-      }
-    },
+    await readParts(params.path),
+    (value) => variableOverridesScope.run({ overrides: { [params.variable]: value } }, () => probeModel(ctx, params.path, route)),
     params.maxRebuilds
   );
   return {
@@ -12091,6 +12098,15 @@ export async function findVariableRangeTool(ctx: ToolContext, params: { path: st
   };
 }
 
+// ---------------------------------------------------------------------------
+// sweep_variables (roadmap "Parametric variable sweep and sensitivity table")
+
+/**
+ * Read-only parametric sensitivity sweep over 1–2 numeric document variables
+ * (capped at 32 evaluation points). Never mutates any sidecar — each point
+ * runs inside `variableOverridesScope` so existing pipelines re-resolve the
+ * stored ops with temporary variable overrides.
+ */
 export async function sweepVariablesTool(
   ctx: ToolContext,
   params: {
