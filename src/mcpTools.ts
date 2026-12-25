@@ -275,7 +275,7 @@ export { DEFAULT_SHEET_VIEWS };
 import { mergeSheetTemplates, type SheetTemplate } from "./sheetTemplates";
 import type { TitleBlockFields } from "./drawingSheet";
 import type { analyzePassages } from "./passageAnalysisHost";
-import type { checkPrintability } from "./printabilityHost";
+import type { checkPrintability, checkWallLayers } from "./printabilityHost";
 import type { checkDraft } from "./draftAnalysisHost";
 import { resolvePlate, resolveProcess } from "./processLimits";
 import type { Axis, BuildPlate } from "./printability";
@@ -506,6 +506,7 @@ export interface Pipeline {
   exportTessellatedStl: typeof exportTessellatedStl;
   analyzePassages: typeof analyzePassages;
   checkPrintability: typeof checkPrintability;
+  checkWallLayers: typeof checkWallLayers;
   checkDraft: typeof checkDraft;
   measureMeshDeviation: typeof measureMeshDeviation;
   bakeMeshEdits: typeof bakeMeshEdits;
@@ -9395,8 +9396,21 @@ export async function estimateMeshBudgetTool(ctx: ToolContext, params: { path: s
   const estimate = budgetFor(facts, options, parts);
   const over = budgetWarning(estimate, options.budgetElements);
   if (over) warnings.push(over);
+  const layers = options.prismLayers;
+  let wallLayers: Awaited<ReturnType<typeof checkWallLayers>> | undefined;
+  // Only layers that grow into the part can run out of room.
+  if (layers && options.dimension === 3 && (options.engine === "meshcad" || layers.reverse)) {
+    const totalHeight = layers.growth === 1 ? layers.firstHeight * layers.numLayers : (layers.firstHeight * (layers.growth ** layers.numLayers - 1)) / (layers.growth - 1);
+    wallLayers = await ctx.pipeline.checkWallLayers(ctx.extensionPath, input, totalHeight);
+    if (wallLayers.tooThinShare > 0) {
+      warnings.push(
+        `Wall layers ${Number(totalHeight.toPrecision(4))} mm high do not fit ${(100 * wallLayers.tooThinShare).toFixed(1)}% of the measured surface; ${Number(wallLayers.fittingTotalHeight!.toPrecision(4))} mm fits everywhere measured.`
+      );
+    }
+  }
   return {
     estimate,
+    ...(wallLayers ? { wallLayers } : {}),
     facts,
     options: { sizeMax: options.sizeMax, dimension: options.dimension, elementOrder: options.elementOrder, elementShape: options.elementShape, engine: options.engine, budgetElements: options.budgetElements ?? null },
     note: "An estimate from a calibrated empirical model — not a mesh. generate_mesh reports the actual counts.",
