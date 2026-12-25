@@ -19,13 +19,11 @@ describe("wall layer fit", () => {
 
   it("a box has no sharp edge; a thin wedge has one and its surroundings are left out", () => {
     expect(sharpEdges(box(1, 1, 1))).toEqual([]);
-    // Two faces meeting at about 11 degrees along the y axis.
-    const wedge = [
-      0, 0, 0, 10, 0, 0, 10, 5, 0, 0, 0, 0, 10, 5, 0, 0, 5, 0,
-      0, 0, 0, 0, 5, 0, 10, 5, 2, 0, 0, 0, 10, 5, 2, 10, 0, 2,
+    // Two faces meeting at about 11 degrees along the y axis, both wound outward.
+    const soup = [
+      0, 0, 0, 10, 5, 0, 10, 0, 0, 0, 0, 0, 0, 5, 0, 10, 5, 0,
+      0, 0, 0, 10, 0, 2, 10, 5, 2, 0, 0, 0, 10, 5, 2, 0, 5, 0,
     ];
-    const bottom = [wedge.slice(0, 9), wedge.slice(9, 18)].flatMap((t) => [...t.slice(0, 3), ...t.slice(6, 9), ...t.slice(3, 6)]);
-    const soup = [...bottom, ...wedge.slice(18)];
     const sharp = sharpEdges(soup);
     expect(sharp.length).toBeGreaterThan(0);
     const fine = refineSoup(soup, 0.5, 100_000);
