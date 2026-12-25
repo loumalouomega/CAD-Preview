@@ -2604,5 +2604,12 @@
   "Back": "Back",
   "Symmetric": "Symmetric",
   "Back = a second length the other way (0 = none). Symmetric centres Length on the profile.": "Back = a second length the other way (0 = none). Symmetric centres Length on the profile.",
-  "Choose Symmetric or a Back length, not both.": "Choose Symmetric or a Back length, not both."
+  "Choose Symmetric or a Back length, not both.": "Choose Symmetric or a Back length, not both.",
+  "\"{0}\" is not a point id (expected point-N).": "\"{0}\" is not a point id (expected point-N).",
+  "Add at least one point, as coordinates or as an id such as point-3.": "Add at least one point, as coordinates or as an id such as point-3.",
+  "Copies the selected volumes (Vol mode) to each point, moved by point − base": "Copies the selected volumes (Vol mode) to each point, moved by point − base",
+  "Copy the selected volumes to these points": "Copy the selected volumes to these points",
+  "Pattern at Points": "Pattern at Points",
+  "point-3, point-7": "point-3, point-7",
+  "⠿ At {0} point{1}": "⠿ At {0} point{1}"
 }

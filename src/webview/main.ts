@@ -4679,6 +4679,7 @@ function tintForPanelOp(id: PanelOpId, wrapVariant?: "emboss" | "engrave" | "sta
     case "frameMembers":
     case "patternLinear":
     case "patternCircular":
+    case "patternPoints":
       return "add";
     case "booleanSubtract":
     case "booleanIntersect":
@@ -5476,6 +5477,13 @@ function buildOpForPanelCore(id: PanelOpId, rawDraft: Record<string, unknown>): 
     case "align":
       if (selVolumes.length === 0) return { error: "Select one or more volumes (Vol mode) before aligning." };
       return { op: withExprs({ op: "align", targets: selVolumes, axis: d.axis, extent: d.extent, to: d.to }) };
+    case "patternPoints": {
+      if (selVolumes.length === 0) return { error: "Select one or more volumes (Vol mode) before patterning." };
+      if (d.points.length === 0) return { error: "Add at least one point, as coordinates or as an id such as point-3." };
+      const bad = d.points.find((p: unknown) => typeof p === "string" && !/^point-\d+$/.test(p));
+      if (bad) return { error: `"${bad}" is not a point id (expected point-N).` };
+      return { op: withExprs({ op: "patternPoints", targets: selVolumes, base: d.base, points: d.points }) };
+    }
     case "patternLinear":
     case "patternCircular": {
       if (selVolumes.length === 0) return { error: "Select one or more volumes (Vol mode) before patterning." };

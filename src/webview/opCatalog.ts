@@ -25,7 +25,7 @@ export type PanelOpId =
   // EDIT — modify
   | "shell" | "draft" | "defeature" | "unifySameDomain" | "midSurface" | "splitByPlane" | "splitFace" | "section" | "drill"
   // EDIT — assembly
-  | "explode" | "mate" | "align" | "patternLinear" | "patternCircular"
+  | "explode" | "mate" | "align" | "patternLinear" | "patternCircular" | "patternPoints"
   // GEOMETRY 2D — wireframe
   | "addPoint" | "addLine" | "addArc"
   // GEOMETRY 2D — curves
@@ -214,6 +214,7 @@ export const OP_CATALOG: {
         entry("align", "Align", ["align"]),
         entry("patternLinear", "Linear Pattern", ["patternLinear"], "P"),
         entry("patternCircular", "Circular Pattern", ["patternCircular"]),
+        entry("patternPoints", "Pattern at Points", ["patternPoints"]),
       ],
     },
   ],
@@ -351,6 +352,7 @@ function describeOpBase(op: EditOp): string {
     case "filletProfile": return op.radius !== undefined ? `◜ Round corner r=${op.radius}` : `◣ Chamfer corner d=${op.chamfer}${op.chamfer2 !== undefined ? `/${op.chamfer2}` : ""}`;
     case "align": return `⇥ Align ${op.targets.length} ${op.axis}:${op.extent}→${op.to}`;
     case "patternLinear": return `⠿ Linear ×${op.count} (${op.direction.join(",")}) s=${op.spacing}`;
+    case "patternPoints": return `⠿ At ${op.points.length} point${op.points.length === 1 ? "" : "s"}`;
     case "patternCircular": return `⠿ Circular ×${op.count} ${op.angleDeg}°`;
   }
 }
@@ -382,6 +384,7 @@ export function referencedEntities(op: EditOp): string[] {
     case "align":
     case "patternLinear":
     case "patternCircular":
+    case "patternPoints":
     case "addHole":
     case "addCounterboreHole":
     case "addCountersinkHole":

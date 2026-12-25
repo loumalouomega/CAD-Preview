@@ -2604,5 +2604,12 @@
   "Back": "Atrás",
   "Symmetric": "Simétrico",
   "Back = a second length the other way (0 = none). Symmetric centres Length on the profile.": "Atrás = una segunda longitud en sentido contrario (0 = ninguna). Simétrico centra la Longitud en el perfil.",
-  "Choose Symmetric or a Back length, not both.": "Elija Simétrico o una longitud Atrás, no ambas."
+  "Choose Symmetric or a Back length, not both.": "Elija Simétrico o una longitud Atrás, no ambas.",
+  "\"{0}\" is not a point id (expected point-N).": "\"{0}\" no es un ID de punto (se esperaba point-N).",
+  "Add at least one point, as coordinates or as an id such as point-3.": "Añada al menos un punto, por coordenadas o por ID, como point-3.",
+  "Copies the selected volumes (Vol mode) to each point, moved by point − base": "Copia los volúmenes seleccionados (modo Vol) a cada punto, desplazados en punto − base",
+  "Copy the selected volumes to these points": "Copiar los volúmenes seleccionados a estos puntos",
+  "Pattern at Points": "Patrón en puntos",
+  "point-3, point-7": "point-3, point-7",
+  "⠿ At {0} point{1}": "⠿ En {0} punto{1}"
 }
