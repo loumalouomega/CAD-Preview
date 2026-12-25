@@ -9846,7 +9846,7 @@ try {
       fs.copyFileSync(path.join(ROOT, "examples", "STP", "block.stp"), pathModel);
       const before = await call("load_model", { path: pathModel });
       assert(before.solids.length === 1, "one block before patterning");
-      await callWithCleanRetry("apply_edit_ops", { path: pathModel, ops: [{ op: "addArc", center: [0, 0, 0], radius: 40, startAngleDeg: 0, endAngleDeg: 90 }] }, () => {});
+      await callWithCleanRetry("apply_edit_ops", { path: pathModel, ops: [{ op: "addArc", center: [0, 0, 0], normal: [0, 0, 1], radius: 40, startAngleDeg: 0, endAngleDeg: 90 }] }, () => {});
       const edges = (await call("feature_sizes", { path: pathModel, entity: "edge" })).bins.at(-1);
       assert(Math.abs(edges.max - 20 * Math.PI) < 1e-3, `the arc is the longest edge (got ${edges.max})`);
       await callWithCleanRetry("apply_edit_ops", { path: pathModel, ops: [{ op: "patternPath", targets: ["solid-0"], pathEdges: edges.ids, count: 4, align: true }] }, () => {});
