@@ -157,6 +157,7 @@ import {
   importVariables,
   setConfiguration,
   sweepVariablesTool,
+  findVariableRangeTool,
   configurationScope,
   setPart,
   setPlane,
@@ -3655,6 +3656,20 @@ server.registerTool(
     },
   },
   wrap((args: { zipPath: string; outputPath: string }) => loadPreprocessTool(args))
+);
+
+server.registerTool(
+  "find_variable_range",
+  {
+    description:
+      "Search how far one variable can move from its current value before an edit op stops applying, the number of solids changes, or a Part loses every entity. Reports the last working value, the first failing value and why, for both directions. Read-only: nothing is written. Only the nearest limit is found.",
+    inputSchema: {
+      path: modelPath,
+      variable: z.string().describe("Name of a document variable"),
+      maxRebuilds: z.number().int().min(2).max(60).optional().describe("Model rebuilds to spend, default 24"),
+    },
+  },
+  wrap((args: { path: string; variable: string; maxRebuilds?: number }) => findVariableRangeTool(ctx, args))
 );
 
 server.registerTool(

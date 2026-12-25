@@ -196,7 +196,7 @@ These came from reading the existing tools together with the KKSS and Mesh roadm
 | Gap found here | Item |
 | --- | --- |
 | Checks are not saved with the model, and pinned values are frozen | [Design rules that stay with the model](#saved-design-rules) (2.34) |
-| A sweep row does not say when an operation was skipped | [Find how far a variable can go](#variable-range) (2.35) |
+| A sweep row does not say when an operation was skipped | [Show a variable's range beside it](#variable-range) (2.35) |
 | A failed fillet does not say which size or edge is the problem | [Offer a fillet or chamfer size that works](#working-fillet-size) (2.36) |
 
 ### Second ElmerStudio, PrePoMax and SimWB review — 2026-12-23 {#solver-apps-review}
@@ -288,7 +288,7 @@ These are outcome groupings, not release numbers. Independent small items can sh
 | 2.32 | [Swept hexahedra through a stack of solids](#stacked-sweeps) | Meshing | M | 2.24 to find the stacks |
 | 2.33 | [Chart of feature sizes](#size-chart) | Interface, Meshing | S | Shipped small-feature report |
 | 2.34 | [Design rules that stay with the model](#saved-design-rules) | Interface, MCP | M | Shipped measurement checks |
-| 2.35 | [Find how far a variable can go](#variable-range) | Modeling, MCP | S–M | Shipped variable sweep |
+| 2.35 | [Show a variable's range beside it](#variable-range) | Modeling, MCP | S–M | Shipped variable sweep |
 | 2.36 | [Offer a fillet or chamfer size that works](#working-fillet-size) | Modeling | S–M | Easier after 2.35 |
 | 2.37 | [Draw a load area on a face](#face-load-area) | Geometry | M | Shipped face split |
 | 2.38 | [Structured quads on stepped and ring-shaped faces](#stepped-structured-faces) | Meshing | M | 2.24 to find the faces |
@@ -653,16 +653,13 @@ These are outcome groupings, not release numbers. Independent small items can sh
 - **Parity:** one tool lists the rules with their current values and one edits them, so an agent can check its own work against the same list. The rules travel with the handoff to KKSS.
 - **Done when:** rules survive close and reopen, follow their entities through the edits that annotations already follow, and give the same values in the panel and through MCP.
 
-#### 2.35 Find how far a variable can go {#variable-range}
+#### 2.35 Show a variable's range beside it {#variable-range}
 
-*Area: Modeling, MCP. Effort: S–M.*
+*Area: Modeling, MCP. Effort: S.*
 
-- **Outcome:** learn that `r` works from 1 to 9.9 mm before a sweep or an optimiser finds out the hard way.
-- **Evidence today:** `sweep_variables` evaluates up to 32 chosen points. A row records an error only when the evaluation throws. An operation that is skipped at some value leaves a warning that the row does not carry, so the row can look normal.
-- **First increment:** first add skipped operations to the sweep rows. Then search outward from the current value of one variable, and narrow down to the first value where an operation is skipped, the number of solids changes, or a Part loses all its entities. Report both ends of the range and the reason for each.
-- **First test:** on a 10 × 20 × 30 box with a fillet of radius `r` on one 30 mm edge, the upper end is found just below 10 mm, and the reason names the fillet.
-- **Failure case:** the search finds the nearest limit only, so the report says that values further out were not tried. It never writes the variable, and stops at a fixed number of rebuilds with the range found so far.
-- **Parity:** one read-only tool, and a button beside the variable that calls it.
+- **Outcome:** learn that `r` works from 1 to 9.9 mm without asking the assistant.
+- **Evidence today:** `find_variable_range` finds both ends and the reason, and sweep rows carry skipped operations. Nothing in the Variables panel calls it. Part loss is judged by entity IDs, so a Part whose entities are only renumbered is not noticed.
+- **First increment:** a button beside each variable that runs the search and shows both ends.
 - **Done when:** a KKSS geometry sweep can be warned about rows outside the range before it creates any studies.
 
 #### 2.36 Offer a fillet or chamfer size that works {#working-fillet-size}

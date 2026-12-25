@@ -134,6 +134,7 @@ import {
   type SweepMetric,
   type SweepRow,
 } from "./variableSweep";
+import { searchVariableRange } from "./variableRange";
 import { diffOverlayFromModelDiff, type DiffOverlayPlan } from "./modelDiffOverlay";
 import {
   findConfiguration,
@@ -11874,6 +11875,64 @@ export async function convertScadTool(
  * runs inside `variableOverridesScope` so existing pipelines re-resolve the
  * stored ops with temporary variable overrides.
  */
+/** Rebuilds the model in memory at the current overrides and says what did not hold. Writes nothing. */
+async function probeModel(ctx: ToolContext, modelPath: string, route: FileRoute) {
+  const parsed = await readEditsRaw(modelPath);
+  const overrides = variableOverridesScope.getStore()?.overrides ?? {};
+  const vars = parsed.variables.map((v) => (v.name in overrides ? { ...v, expr: String(overrides[v.name]) } : { ...v }));
+  const issues = resolveEditOps(parsed.ops, evaluateVariables(vars).values).issues.filter((i) => i.includes("invalid"));
+  const { ops } = await readEditsResolved(modelPath);
+  const src = await readOcctSource(ctx, modelPath, route, []);
+  if (!src.ok) throw new Error(src.reason);
+  const result = await ctx.pipeline.loadBRep(ctx.extensionPath, src.bytes, src.format as BRepFormat, ops);
+  const skipped = [
+    ...result.opOutcomes.filter((o) => !o.applied && !o.suppressed).map((o) => `#${o.index} (${o.kind}) — ${o.diagnostic ?? "did not apply"}`),
+    ...issues,
+  ];
+  const ids = new Set<string>([
+    ...result.groups.flatMap((g) => [g.id, ...g.faces.map((f) => f.faceId)]),
+    ...result.edges.map((e) => e.edgeId),
+    ...result.points.map((p) => p.pointId),
+  ]);
+  return { skipped, solids: result.groups.length, ids };
+}
+
+export async function findVariableRangeTool(ctx: ToolContext, params: { path: string; variable: string; maxRebuilds?: number }) {
+  const route = requireRoute(params.path);
+  if (route.strategy !== "occt") throw new Error(`Finding a variable's range needs a B-rep source (got ${route.format}).`);
+  const { variables } = await readEditsRaw(params.path);
+  const variable = variables.find((v) => v.name === params.variable);
+  if (!variable) throw new Error(`Unknown variable '${params.variable}'.`);
+  const current = evaluateVariables(variables.map((v) => ({ ...v }))).values[params.variable];
+  const at = (value: number) => variableOverridesScope.run({ overrides: { [params.variable]: value } }, () => probeModel(ctx, params.path, route));
+  const base = await at(current);
+  if (base.skipped.length) throw new Error(`The model does not rebuild cleanly at the current value ${current}: ${base.skipped.join("; ")}`);
+  const parts = (await readParts(params.path))
+    .map((p) => ({ name: p.name, ids: [...p.volumes, ...p.surfaces, ...p.lines, ...p.points] }))
+    .filter((p) => p.ids.some((id) => base.ids.has(id)));
+  const range = await searchVariableRange(
+    current,
+    async (value) => {
+      try {
+        const probe = await at(value);
+        if (probe.skipped.length) return probe.skipped.join("; ");
+        if (probe.solids !== base.solids) return `the number of solids changes from ${base.solids} to ${probe.solids}`;
+        const lost = parts.filter((p) => !p.ids.some((id) => probe.ids.has(id))).map((p) => p.name);
+        return lost.length ? `Part(s) lose every entity: ${lost.join(", ")}` : null;
+      } catch (err) {
+        return err instanceof Error ? err.message : String(err);
+      }
+    },
+    params.maxRebuilds
+  );
+  return {
+    variable: params.variable,
+    current,
+    ...range,
+    note: "Only the nearest limit on each side was searched; values further out were not tried. An end without failsAt held as far as it was tried.",
+  };
+}
+
 export async function sweepVariablesTool(
   ctx: ToolContext,
   params: {
@@ -11938,6 +11997,8 @@ export async function sweepVariablesTool(
           if (metrics.includes("volume")) row.volume = mp.volume ?? null;
           if (metrics.includes("mass")) row.mass = mp.massGrams ?? null;
         }
+        const { skipped } = await probeModel(lane, modelPath, route);
+        if (skipped.length) row.skipped = skipped;
         if (wantBbox) {
           const loaded = await loadModel(lane, { path: modelPath });
           const bb = loaded.bbox;
