@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 
 ## [Unreleased]
 
+### Fixed
+
+- Saving a model a second time no longer empties its Parts, annotations and layers: only the edits baked by that save are applied when their faces are matched.
+- Exporting MDPA with a very large Part no longer fails with "Maximum call stack size exceeded".
+
 ### Added
 
 - A host can pick the colour-by-field quantity (`setColorField`), answered with the fields that can be picked.

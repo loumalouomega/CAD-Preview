@@ -5460,6 +5460,17 @@ try {
     saveState2.bakedThrough === 2 && saveState2.edits.length === 2,
     `the second save advances the watermark to 2 (got bakedThrough=${saveState2.bakedThrough}, edits=${saveState2.edits.length})`
   );
+  // A Part must survive a second save: only the newly baked ops may be
+  // applied to the old side of the rebind.
+  const partModel = path.join(dir, "block-for-save-parts.stp");
+  fs.copyFileSync(path.join(ROOT, "examples", "STP", "block.stp"), partModel);
+  await call("set_part", { path: partModel, name: "Held", surfaces: ["face-0", "face-1", "face-2"] });
+  for (const pass of [1, 2]) {
+    await call("apply_edit_ops", { path: partModel, ops: [{ op: "translate", targets: ["solid-0"], vec: [5, 0, 0] }] });
+    await call("save_model", { path: partModel });
+    const held = (await call("get_state", { path: partModel })).parts.find((p) => p.name === "Held");
+    assert(held?.surfaces.length === 3, `save ${pass} keeps the Part's three faces (got ${JSON.stringify(held?.surfaces)})`);
+  }
   // Headless `save_model` rewrites `.bak` on every call (unlike the
   // interactive one-deep backup): after the second save it holds the
   // once-saved bytes, so a third save could still rewind exactly one step.
