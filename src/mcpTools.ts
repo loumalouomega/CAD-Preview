@@ -8540,7 +8540,7 @@ export async function cutSymmetryHalfTool(
 
 export async function solveSketchTool(
   ctx: ToolContext,
-  params: { path: string; constraints?: unknown[]; dryRun?: boolean; drag?: unknown }
+  params: { path: string; constraints?: unknown[]; dryRun?: boolean; drag?: unknown; analyze?: boolean; tolerance?: number; angleToleranceDeg?: number }
 ) {
   const modelPath = path.resolve(params.path);
   requireRoute(modelPath);
@@ -8559,6 +8559,24 @@ export async function solveSketchTool(
     };
   }
   const constraints: SketchConstraint[] = supplied ?? current.sketchConstraints;
+  if (params.analyze) {
+    const { analyzeMissingSketchConstraints } = await import("./sketchMissingConstraints");
+    const missing = analyzeMissingSketchConstraints(current.fullOps, constraints, {
+      tolerance: params.tolerance,
+      angleToleranceDeg: params.angleToleranceDeg,
+    });
+    const described = constraints.map((c, index) => ({ index, description: describeSketchConstraint(c) }));
+    return {
+      supported: true as const,
+      mode: "analyze" as const,
+      constraints: described,
+      missing,
+      report: null,
+      skipped: [] as Array<{ index: number; reason: string }>,
+      applied: false,
+      warnings,
+    };
+  }
   let drag: { at: import("./sketchConstraints").SketchPointRef; target: Vec3 } | undefined;
   if (params.drag !== undefined) {
     const raw = params.drag as { point?: unknown; target?: unknown };

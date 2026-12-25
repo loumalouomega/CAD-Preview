@@ -131,7 +131,7 @@ Read [FreeCAD](https://github.com/FreeCAD/FreeCAD) at `85822bc` (LGPL-2.1-or-lat
 | A `.FCStd` file is a zip holding `Document.xml` and one `.brp` per shape | [Open FreeCAD documents](#open-freecad-documents) (2.3) |
 | `TechDraw/TechDrawTools/TaskHoleShaftFit.py` | ISO 286 fits: shipped (`src/iso286.ts`) |
 | `TechDraw/App/DrawViewBalloon.h`, `DrawBrokenView.h`, `DrawWeldSymbol.h`; `TechDraw/Gui/TaskSurfaceFinishSymbols.cpp` | [Balloons and parts list](#sheet-balloons) (2.5), [broken views](#broken-views) (2.6), [weld and surface-finish symbols](#sheet-symbols) (2.7) |
-| `Sketcher/App/SketchAnalysis.h` | [Sketch check for missing constraints](#sketch-missing-constraints) (2.8) |
+| `Sketcher/App/SketchAnalysis.h` | Sketch check for missing constraints: shipped (`src/sketchMissingConstraints.ts`) |
 | `BIM/Presets/profiles.csv`: 1,268 named sections | [Standard steel sections](#standard-steel-sections) (2.9) |
 | `Spreadsheet` and `App::VarSet` objects drive dimensions; 568 library documents carry a spreadsheet | [Import variables](#import-variables) (2.10) |
 | `Draft/draftobjects/patharray.py` | [Pattern along a path](#pattern-along-a-path) (2.11) |
@@ -264,7 +264,6 @@ These are outcome groupings, not release numbers. Independent small items can sh
 | 2.5 | [Balloons and parts list on drawing sheets](#sheet-balloons) | Drawings | S–M | Shipped BOM |
 | 2.6 | [Broken views for long parts](#broken-views) | Drawings | M | — |
 | 2.7 | [Weld and surface-finish symbols](#sheet-symbols) | Drawings | M | — |
-| 2.8 | [Sketch check for missing constraints](#sketch-missing-constraints) | Geometry | S | Shipped sketch constraints |
 | 2.9 | [Standard steel sections for frames](#standard-steel-sections) | Geometry | M | Shipped `frameMembers` |
 | 2.10 | [Import variables from a table](#import-variables) | Interface | S | 2.3 for the FreeCAD half |
 | 2.11 | [Pattern along a path](#pattern-along-a-path) | Geometry | S | — |
@@ -364,18 +363,6 @@ These are outcome groupings, not release numbers. Independent small items can sh
 - **Failure case:** when an edit removes the anchor, the symbol is flagged as detached and left off the sheet with a warning, never moved to a nearby edge.
 - **Parity:** `pin_annotation` gains the two kinds. The symbols are notes only: they do not affect mass, meshing or a solver case.
 - **Done when:** the admitted symbols match ISO 2553 and ISO 21920-1 drawings side by side.
-
-#### 2.8 Sketch check for missing constraints {#sketch-missing-constraints}
-
-*Area: Geometry. Effort: S.*
-
-- **Outcome:** find out why a profile that looks closed will not extrude.
-- **Evidence today:** click-to-place sketching infers constraints for new entities, and `solve_sketch` reports degrees of freedom and conflicts. Nothing examines existing or imported geometry. FreeCAD's `SketchAnalysis` detects missing coincident, horizontal/vertical and equal constraints, plus degenerate geometry.
-- **First increment:** a read-only report within a given tolerance: endpoint pairs that nearly touch, lines nearly on an axis, nearly equal lengths and radii, and zero-length curves. Each row offers the constraint that would fix it.
-- **First test:** an imported DXF outline with one 0.01 mm gap reports exactly that pair; accepting the row closes it and the surface builds.
-- **Failure case:** suggestions are never applied automatically, and one that would conflict with an existing constraint is marked as such.
-- **Parity:** a dry-run mode on `solve_sketch` and a list in the Sketch panel.
-- **Done when:** the gap, axis, equality and degenerate cases each have a fixture.
 
 #### 2.9 Standard steel sections for frames {#standard-steel-sections}
 
