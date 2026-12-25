@@ -34,7 +34,6 @@
   "3 Pts": "3 Pts",
   "3-Pt Arc": "3-Pt Arc",
   "3D algorithm": "3D algorithm",
-  "; {0} rejected — {1}{2}": "; {0} rejected — {1}{2}",
   "A Bézier needs 2+ control points.": "A Bézier needs 2+ control points.",
   "A bookmark named \"{0}\" already exists — use Replace on its row to overwrite it.": "A bookmark named \"{0}\" already exists — use Replace on its row to overwrite it.",
   "A bookmark named \"{0}\" already exists.": "A bookmark named \"{0}\" already exists.",
@@ -926,10 +925,8 @@
   "Import an SVG file's paths as standalone sketch polylines": "Import an SVG file's paths as standalone sketch polylines",
   "Import an SVG file's paths as standalone sketch polylines (Vol/Surf mode → Extrude to build a solid)": "Import an SVG file's paths as standalone sketch polylines (Vol/Surf mode → Extrude to build a solid)",
   "Import variables file": "Import variables file",
-  "Import variables from a CSV or JSON file (Name, Expression, Comment)": "Import variables from a CSV or JSON file (Name, Expression, Comment)",
   "Imported {0} entit{1} from DXF as sketch primitives.{2}": "Imported {0} entit{1} from DXF as sketch primitives.{2}",
   "Imported {0} path{1} from SVG as sketch polylines.{2}": "Imported {0} path{1} from SVG as sketch polylines.{2}",
-  "Imported {0} variable{1}": "Imported {0} variable{1}",
   "Import…": "Import…",
   "In folder \"{0}\" — click to move or clear": "In folder \"{0}\" — click to move or clear",
   "In selection box ×": "In selection box ×",
@@ -2350,7 +2347,6 @@
   "residual {0} ({1})": "residual {0} ({1})",
   "residual {0} mm": "residual {0} mm",
   "residual —": "residual —",
-  "row {0}: {1}": "row {0}: {1}",
   "s max must exceed s min.": "s max must exceed s min.",
   "sections: {0}": "sections: {0}",
   "sections: —": "sections: —",
@@ -2622,5 +2618,9 @@
   "A fit class applies to lengths, not angles": "A fit class applies to lengths, not angles",
   "Switch the units to mm to pin a tolerance band": "Switch the units to mm to pin a tolerance band",
   "Use either a fit class or + and −, not both": "Use either a fit class or + and −, not both",
-  "Pinned without a tolerance band. {0}": "Pinned without a tolerance band. {0}"
+  "Pinned without a tolerance band. {0}": "Pinned without a tolerance band. {0}",
+  "; {0} rejected": "; {0} rejected",
+  "Import preview": "Import preview",
+  "Import variables from a CSV or JSON file (Name, Expression or Value, Unit, Comment), after a preview": "Import variables from a CSV or JSON file (Name, Expression or Value, Unit, Comment), after a preview",
+  "Imported: {0} added, {1} changed{2}": "Imported: {0} added, {1} changed{2}"
 }

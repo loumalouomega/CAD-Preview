@@ -1,4 +1,4 @@
-import { canMoveVariable, importVariableRows, type ParamVariable, type VariableImportResult } from "../editVariables";
+import { applyVariableImport, canMoveVariable, type ParamVariable, type VariableImportResult } from "../editVariables";
 import { isValidVariableName } from "../paramExpr";
 
 /**
@@ -134,14 +134,11 @@ export class VariablesModel {
     return null;
   }
 
-  /** Appends validated rows; rejected rows are reported, never half-imported. */
-  importRows(rows: Array<{ name: string; expr: string; comment?: string }>): VariableImportResult {
-    const res = importVariableRows(this.vars, rows);
-    if (res.accepted.length) {
-      this.vars.push(...res.accepted);
-      this.onChange();
-    }
-    return res;
+  /** Applies a previewed import as one change: updates in place, additions appended. */
+  applyImport(plan: VariableImportResult): void {
+    if (!plan.added.length && !plan.updated.length) return;
+    this.vars = applyVariableImport(this.vars, plan);
+    this.onChange();
   }
 
   remove(index: number): void {

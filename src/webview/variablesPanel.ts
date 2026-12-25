@@ -60,6 +60,26 @@ export class VariablesPanel {
   /** Variables whose Used-by disclosure is open (survives the full re-render). */
   private readonly openUsedBy = new Set<string>();
 
+  private confirmImport: (() => void) | null = null;
+
+  /** Lists what a chosen file would do; `onConfirm` runs only on Import. */
+  showImportPreview(lines: string[], canImport: boolean, onConfirm: () => void): void {
+    const preview = document.getElementById("variables-import-preview");
+    const list = document.getElementById("variables-import-list");
+    if (!preview || !list) return;
+    list.replaceChildren(
+      ...lines.map((line) => {
+        const item = document.createElement("li");
+        item.textContent = line;
+        return item;
+      })
+    );
+    const confirm = document.getElementById("variables-import-confirm") as HTMLButtonElement | null;
+    if (confirm) confirm.disabled = !canImport;
+    this.confirmImport = onConfirm;
+    preview.hidden = false;
+  }
+
   constructor(section: HTMLElement, private readonly cb: VariablesPanelCallbacks) {
     this.body = section.querySelector("#variables-body")!;
     this.modelBody = section.querySelector("#model-params-body")!;
@@ -82,6 +102,16 @@ export class VariablesPanel {
       file.value = "";
       if (!f) return;
       void f.text().then((t) => this.cb.onImport(f.name, t));
+    });
+    const preview = section.querySelector<HTMLElement>("#variables-import-preview")!;
+    section.querySelector("#variables-import-confirm")!.addEventListener("click", () => {
+      preview.hidden = true;
+      this.confirmImport?.();
+      this.confirmImport = null;
+    });
+    section.querySelector("#variables-import-cancel")!.addEventListener("click", () => {
+      preview.hidden = true;
+      this.confirmImport = null;
     });
     section.querySelector("#variables-export-csv")!.addEventListener("click", () => this.cb.onExport("csv"));
     section.querySelector("#variables-export-json")!.addEventListener("click", () => this.cb.onExport("json"));

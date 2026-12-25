@@ -154,6 +154,7 @@ import {
   runSavedScript,
   saveParametricScript,
   setVariables,
+  importVariables,
   setConfiguration,
   sweepVariablesTool,
   configurationScope,
@@ -2669,6 +2670,21 @@ server.registerTool(
     },
   },
   wrap((args: { path: string; variables: Array<{ name: string; expr: string; comment?: string; favourite?: boolean }> }) => setVariables(args))
+);
+
+server.registerTool(
+  "import_variables",
+  {
+    description:
+      "Import named variables from table text: CSV (header name, value|expression, unit, comment; or headerless name,expression[,unit|comment]) or a JSON array of {name, expr, unit?, comment?}. A unit (mm cm m in ft deg rad) converts a plain number. Without apply:true nothing is written: the reply lists what would be added, changed (old and new expression), left alone and rejected. Existing variables not in the text are kept.",
+    inputSchema: {
+      path: modelPath,
+      text: z.string().max(200000).describe("The CSV or JSON text"),
+      format: z.enum(["csv", "json"]).optional().describe("Guessed from the text when omitted"),
+      apply: z.boolean().optional().describe("Write the changes; default is a preview"),
+    },
+  },
+  wrap((args: { path: string; text: string; format?: "csv" | "json"; apply?: boolean }) => importVariables(args))
 );
 
 server.registerTool(

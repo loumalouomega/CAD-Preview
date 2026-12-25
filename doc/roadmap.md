@@ -266,7 +266,7 @@ These are outcome groupings, not release numbers. Independent small items can sh
 | 2.7 | [Weld and surface-finish symbols](#sheet-symbols) | Drawings | M | — |
 | 2.8 | [Sketch check for missing constraints](#sketch-missing-constraints) | Geometry | S | Shipped sketch constraints |
 | 2.9 | [Standard steel sections for frames](#standard-steel-sections) | Geometry | M | Shipped `frameMembers` |
-| 2.10 | [Import variables from a table](#import-variables) | Interface | S | 2.3 for the FreeCAD half |
+| 2.10 | [Import variables from a FreeCAD document](#import-variables) | Interface | S | 2.3 for the FreeCAD half |
 | 2.11 | [Pattern along a path](#pattern-along-a-path) | Geometry | S | — |
 | 2.12 | [FreeCAD parts library as a second source](#freecad-parts-library) | Ecosystem | M | 2.3 for documents without STEP |
 | 2.14 | [Extrude both ways, with taper](#extrude-both-ways) | Geometry | S | — |
@@ -388,17 +388,15 @@ These are outcome groupings, not release numbers. Independent small items can sh
 - **Parity:** `list_frame_profiles`, `frame_cut_list` and the Frame form read the same kinds. Bundling the table needs the LGPL notice; importing the user's copy does not.
 - **Done when:** one frame using each new kind builds, meshes as beams and carries correct properties in the handoff manifest.
 
-#### 2.10 Import variables from a table {#import-variables}
+#### 2.10 Import variables from a FreeCAD document {#import-variables}
 
-*Area: Interface. Effort: S.*
+*Area: Interface. Effort: S. After 2.3.*
 
-- **Outcome:** bring dimensions from a spreadsheet into the Variables panel.
-- **Evidence today:** the panel exports CSV and JSON but imports neither. In the FreeCAD library, 568 of 3,237 documents carry a spreadsheet and 32 a `VarSet`.
-- **First increment:** read `name, value, unit` rows from CSV with a preview of what is added, changed or left alone. Once 2.3 lands, offer a FreeCAD document's spreadsheet aliases and `VarSet` properties in the same preview.
-- **First test:** `width, 2, in` becomes 50.8 mm, and an existing `width` shows its old and new values before anything is written.
-- **Failure case:** reserved names, duplicates and formulas this evaluator cannot read are listed row by row. Imported values do not drive a FreeCAD shape, because its history is not re-run, and the preview says so.
-- **Parity:** a headless import with the same preview, approval-gated like `set_variables`.
-- **Done when:** export followed by import reproduces the same variables.
+- **Outcome:** bring a FreeCAD document's dimensions into the Variables panel.
+- **Evidence today:** the panel and `import_variables` import CSV and JSON after a preview. In the FreeCAD library, 568 of 3,237 documents carry a spreadsheet and 32 a `VarSet`.
+- **First increment:** once 2.3 lands, offer the document's spreadsheet aliases and `VarSet` properties in the same preview.
+- **Failure case:** formulas this evaluator cannot read are listed row by row. Imported values do not drive a FreeCAD shape, because its history is not re-run, and the preview says so.
+- **Done when:** a document's aliases arrive with their names and values.
 
 #### 2.11 Pattern along a path {#pattern-along-a-path}
 

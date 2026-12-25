@@ -34,7 +34,6 @@
   "3 Pts": "3 pts",
   "3-Pt Arc": "Arco 3 pts",
   "3D algorithm": "Algoritmo 3D",
-  "; {0} rejected — {1}{2}": "; {0} rechazados — {1}{2}",
   "A Bézier needs 2+ control points.": "Una Bézier necesita 2 o más puntos de control.",
   "A bookmark named \"{0}\" already exists — use Replace on its row to overwrite it.": "Ya existe un marcador llamado \"{0}\" — usa Reemplazar en su fila para sobrescribirlo.",
   "A bookmark named \"{0}\" already exists.": "Ya existe un marcador llamado \"{0}\".",
@@ -926,10 +925,8 @@
   "Import an SVG file's paths as standalone sketch polylines": "Importar las rutas de un archivo SVG como polilíneas de croquis independientes",
   "Import an SVG file's paths as standalone sketch polylines (Vol/Surf mode → Extrude to build a solid)": "Importar las rutas de un archivo SVG como polilíneas de croquis independientes (modo Vol./Superficie → Extruir para crear un sólido)",
   "Import variables file": "Importar archivo de variables",
-  "Import variables from a CSV or JSON file (Name, Expression, Comment)": "Importar variables desde un archivo CSV o JSON (Nombre, Expresión, Comentario)",
   "Imported {0} entit{1} from DXF as sketch primitives.{2}": "Se importaron {0} entidad{1} desde DXF como primitivas de croquis.{2}",
   "Imported {0} path{1} from SVG as sketch polylines.{2}": "Se importaron {0} trayecto{1} desde SVG como polilíneas de croquis.{2}",
-  "Imported {0} variable{1}": "Se importaron {0} variable{1}",
   "Import…": "Importar…",
   "In folder \"{0}\" — click to move or clear": "En la carpeta \"{0}\": haz clic para mover o borrar",
   "In selection box ×": "En la caja de selección ×",
@@ -2350,7 +2347,6 @@
   "residual {0} ({1})": "residual {0} ({1})",
   "residual {0} mm": "residual {0} mm",
   "residual —": "residual —",
-  "row {0}: {1}": "fila {0}: {1}",
   "s max must exceed s min.": "s máx debe ser mayor que s mín.",
   "sections: {0}": "secciones: {0}",
   "sections: —": "secciones: —",
@@ -2622,5 +2618,9 @@
   "A fit class applies to lengths, not angles": "Una clase de ajuste se aplica a longitudes, no a ángulos",
   "Switch the units to mm to pin a tolerance band": "Cambia las unidades a mm para fijar una banda de tolerancia",
   "Use either a fit class or + and −, not both": "Usa una clase de ajuste o + y −, no ambos",
-  "Pinned without a tolerance band. {0}": "Fijada sin banda de tolerancia. {0}"
+  "Pinned without a tolerance band. {0}": "Fijada sin banda de tolerancia. {0}",
+  "; {0} rejected": "; {0} rechazadas",
+  "Import preview": "Vista previa de la importación",
+  "Import variables from a CSV or JSON file (Name, Expression or Value, Unit, Comment), after a preview": "Importar variables desde un archivo CSV o JSON (nombre, expresión o valor, unidad, comentario), tras una vista previa",
+  "Imported: {0} added, {1} changed{2}": "Importadas: {0} añadidas, {1} cambiadas{2}"
 }

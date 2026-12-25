@@ -62,7 +62,7 @@ import { ConfigTablePanel } from "./configTablePanel";
 import { evaluateEffective, applySuppression, findConfiguration } from "../configurations";
 import { VariablesPanel } from "./variablesPanel";
 import { collectVariableUsage, type VariableUsage } from "../variableUsage";
-import { evaluateVariables, resolveEditOps, dimensionIssues, parseVariablesCsv, parseVariablesJson, serializeVariablesCsv, serializeVariablesJson, promoteField } from "../editVariables";
+import { evaluateVariables, resolveEditOps, dimensionIssues, parseVariablesCsv, parseVariablesJson, describeVariableImport, serializeVariablesCsv, serializeVariablesJson, promoteField } from "../editVariables";
 import { replayTail } from "../editsSidecar";
 import { resolvePlaneRefs } from "../planeRefs";
 import { parseFieldPath, setNumericField, getNumericField } from "../paramExpr";
@@ -1164,17 +1164,15 @@ const variablesPanel = new VariablesPanel(document.getElementById("variables-sec
   onRefresh: () => renderEditsUi(),
   onMove: (index, delta) => variablesModel.move(index, delta),
   onImport: (fileName, text) => {
-    const res = /\.json$/i.test(fileName)
-      ? parseVariablesJson(text, variablesModel.list())
-      : parseVariablesCsv(text, variablesModel.list());
-    // Accepted rows are appended by the model (one change); rejected rows are all reported.
-    variablesModel.importRows(res.accepted.map((v) => ({ name: v.name, expr: v.expr, comment: v.comment })));
-    const bad = res.rejected.map((r) => `row ${r.row}: ${r.reason}`);
-    setStatus(
-      `Imported ${res.accepted.length} variable${res.accepted.length === 1 ? "" : "s"}` +
-        (bad.length ? `; ${bad.length} rejected — ${bad.slice(0, 3).join("; ")}${bad.length > 3 ? "; …" : ""}` : ""),
-      bad.length > 0
-    );
+    const parse = /\.json$/i.test(fileName) ? parseVariablesJson : parseVariablesCsv;
+    const plan = parse(text, variablesModel.list());
+    variablesPanel.showImportPreview(describeVariableImport(plan), plan.added.length + plan.updated.length > 0, () => {
+      // Parsed again: the list may have changed while the preview was open.
+      const current = parse(text, variablesModel.list());
+      variablesModel.applyImport(current);
+      const skipped = current.rejected.length ? `; ${current.rejected.length} rejected` : "";
+      setStatus(`Imported: ${current.added.length} added, ${current.updated.length} changed${skipped}`, current.rejected.length > 0);
+    });
   },
   onExport: (format) =>
     post({
