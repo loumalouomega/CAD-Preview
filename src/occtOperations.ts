@@ -619,7 +619,10 @@ function collectBucketForOp(oc: any, before: any, after: any, index: number, op:
           // on top of the start cap with an identical bbox. A min-dot rule
           // alone ties between them and picked the sketch — verified. The caps
           // are the only produced faces with an inner wire.
-          if (isThin && dot < firstDot && wireCountOf(oc, afterFaces[i], tmp) > 1) { firstDot = dot; firstIdx = i; }
+          // A two-sided extrude builds both caps fresh, so its start cap is the
+          // produced face furthest back.
+          const capCandidate = isThin ? wireCountOf(oc, afterFaces[i], tmp) > 1 : extrudeBackLength(op as Extract<EditOp, { op: "extrude" }>) > 0;
+          if (capCandidate && dot < firstDot) { firstDot = dot; firstIdx = i; }
         }
         // A THIN extrude's start cap is a band face built fresh for this op, so
         // it does not exist in `before` and the `IsSame(profileFace)` match
@@ -627,7 +630,7 @@ function collectBucketForOp(oc: any, before: any, after: any, index: number, op:
         // furthest BACK along `dir` — the mirror of the `endCap` max-dot rule —
         // otherwise the start annulus is silently misfiled under `side`.
         let thinStartIdx = -1;
-        if (!roles.startCap && isThin && firstIdx >= 0 && firstIdx !== bestIdx) {
+        if (!roles.startCap && firstIdx >= 0 && firstIdx !== bestIdx) {
           roles.startCap = [`face-${firstIdx}`];
           thinStartIdx = firstIdx;
         }
@@ -1639,13 +1642,42 @@ function featureModel(oc: any, shape: any, op: EditOp, cleanup: Array<{ delete()
     }
     return shape;
   }
+  // A two-sided extrude is built from a moved copy of its profile, so the
+  // sketch face has to be dropped here to be consumed like a plain extrude's.
+  let base = shape;
+  if (op.op === "extrude" && extrudeBackLength(op) > 0 && !thinSpecOf(op) && op.profile !== undefined) {
+    const sketch = collectFaces(oc, shape, cleanup)[faceIndex(op.profile)];
+    if (sketch) base = withoutFreeShape(oc, shape, sketch, cleanup);
+  }
   const comp = new oc.TopoDS_Compound();
   cleanup.push(comp);
   const builder = new oc.BRep_Builder();
   cleanup.push(builder);
   builder.MakeCompound(comp);
-  builder.Add(comp, shape);
+  builder.Add(comp, base);
   builder.Add(comp, solid);
+  return comp;
+}
+
+/** How far a two-sided extrude starts behind its profile; 0 for a one-sided one. */
+function extrudeBackLength(op: Extract<EditOp, { op: "extrude" }>): number {
+  if (op.length === undefined) return 0;
+  return op.symmetric ? op.length / 2 : (op.length2 ?? 0);
+}
+
+/** `shape` without one free sub-shape. Only compounds are descended, so a face of a solid stays. */
+function withoutFreeShape(oc: any, shape: any, drop: any, cleanup: Array<{ delete(): void }>): any {
+  const keep = <T extends { delete(): void }>(h: T): T => { cleanup.push(h); return h; };
+  if (shape.ShapeType() !== oc.TopAbs_ShapeEnum.TopAbs_COMPOUND) return shape;
+  const comp = keep(new oc.TopoDS_Compound());
+  const builder = keep(new oc.BRep_Builder());
+  builder.MakeCompound(comp);
+  const it = keep(new oc.TopoDS_Iterator_2(shape, true, true));
+  for (; it.More(); it.Next()) {
+    const child = keep(it.Value());
+    if (child.IsSame(drop)) continue;
+    builder.Add(comp, child.ShapeType() === oc.TopAbs_ShapeEnum.TopAbs_COMPOUND ? withoutFreeShape(oc, child, drop, cleanup) : child);
+  }
   return comp;
 }
 
@@ -3554,7 +3586,17 @@ function buildFeatureSolid(oc: any, shape: any, op: EditOp, cleanup: Array<{ del
           fail?.("extrusion has neither a usable length nor a resolvable up-to-face terminator");
           return null;
         }
-        const tool = prismsForFaces(oc, faces, op.dir, length, cleanup, fail);
+        const back = extrudeBackLength(op);
+        let starts = faces;
+        if (back > 0) {
+          const [dx, dy, dz] = op.dir;
+          const s = -back / (Math.hypot(dx, dy, dz) || 1);
+          const trsf = keep(new oc.gp_Trsf_1());
+          trsf.SetTranslation_1(keep(new oc.gp_Vec_4(dx * s, dy * s, dz * s)));
+          starts = faces.map((f) => oc.TopoDS.Face_1(keep(keep(new oc.BRepBuilderAPI_Transform_2(f, trsf, true)).Shape())));
+        }
+        const total = op.symmetric ? length : length + back;
+        const tool = prismsForFaces(oc, starts, op.dir, total, cleanup, fail);
         if (!tool) return null;
         return finishThin(oc, op, tool, cleanup);
       }

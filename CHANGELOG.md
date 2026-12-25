@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 
 ### Added
 
+- **Extrude** can go both ways: **Symmetric** centres the length on the sketch, and **Back** adds a second length the other way.
 - Parts can be marked **keep-solid** or **keep-empty** for topology optimisation. The roles are saved and written to the handoff file; Mesh does not use them yet.
 
 ### Fixed

@@ -5345,7 +5345,9 @@ function buildOpForPanelCore(id: PanelOpId, rawDraft: Record<string, unknown>): 
         if (guideEntityIds.has(extrudeTerminator)) return { error: `${extrudeTerminator} is guide (construction) geometry — guides are excluded from extrude terminators.` };
         return { op: withExprs({ op: "extrude", ...profile.operand, dir: d.dir, upToFace: extrudeTerminator, ...thinOf(d), ...pick }) };
       }
-      return { op: withExprs({ op: "extrude", ...profile.operand, dir: d.dir, length: d.length, ...thinOf(d), ...pick }) };
+      if (d.symmetric && d.length2) return { error: "Choose Symmetric or a Back length, not both." };
+      const sides = d.symmetric ? { symmetric: true } : d.length2 ? { length2: d.length2 } : {};
+      return { op: withExprs({ op: "extrude", ...profile.operand, dir: d.dir, length: d.length, ...sides, ...thinOf(d), ...pick }) };
     }
     case "revolve": {
       const profile = profileOperandFromSelection(selFaces, selEdges);

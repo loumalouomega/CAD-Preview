@@ -5471,6 +5471,23 @@ try {
     const held = (await call("get_state", { path: partModel })).parts.find((p) => p.name === "Held");
     assert(held?.surfaces.length === 3, `save ${pass} keeps the Part's three faces (got ${JSON.stringify(held?.surfaces)})`);
   }
+  // Both-ways extrude: the sketch face is consumed and the volumes are exact.
+  for (const [sides, extra] of [[{ symmetric: true }, 1000], [{ length2: 5 }, 1500]]) {
+    const twoWay = path.join(dir, `block-two-way-${extra}.stp`);
+    fs.copyFileSync(path.join(ROOT, "examples", "STP", "block.stp"), twoWay);
+    await call("apply_edit_ops", {
+      path: twoWay,
+      ops: [
+        { op: "addRectangleProfile", center: [50, 0, 0], normal: [0, 0, 1], up: [0, 1, 0], width: 10, height: 10 },
+        { op: "extrude", profile: "face-6", dir: [0, 0, 1], length: 10, ...sides },
+      ],
+    });
+    const mass = await call("get_mass_properties", { path: twoWay });
+    assert(Math.abs(mass.volume - 60 - extra) < 1e-6, `extrude ${JSON.stringify(sides)} adds ${extra} (got ${mass.volume - 60})`);
+    const loaded = await call("load_model", { path: twoWay });
+    assert(loaded.solids.every((x) => x.faceIds.length === 6) && loaded.solids.length === 2, "two-sided extrude leaves no sketch face behind");
+  }
+
   // After a non-uniform scale both halves of a split report the whole shape's
   // bounding box; their Parts must still be exported.
   const splitModel = path.join(dir, "block-scaled-split.stp");

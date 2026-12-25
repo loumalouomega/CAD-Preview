@@ -696,7 +696,7 @@
   "Extract flow volume…": "Extraer volumen de flujo…",
   "Extract the mid-surface sheet": "Extraer la lámina de superficie media",
   "Extrude": "Extrusión",
-  "Extrude {0} ×{1}{2}": "Extruir {0} ×{1}{2}",
+  "Extrude {0} ×{1}{2}{3}": "Extruir {0} ×{1}{2}{3}",
   "Extrude {0} → {1}{2}": "Extruir {0} → {1}{2}",
   "FE Mesh": "Malla FE",
   "FE mesh": "Malla FE",
@@ -2600,5 +2600,9 @@
   "Run end": "Final del tubo",
   "Run start": "Inicio del tubo",
   "Sharp": "Viva",
-  "For topology optimisation; recorded in the handoff file, no effect in Mesh yet": "Para optimización topológica; se guarda en el archivo de entrega, sin efecto en Mesh todavía"
+  "For topology optimisation; recorded in the handoff file, no effect in Mesh yet": "Para optimización topológica; se guarda en el archivo de entrega, sin efecto en Mesh todavía",
+  "Back": "Atrás",
+  "Symmetric": "Simétrico",
+  "Back = a second length the other way (0 = none). Symmetric centres Length on the profile.": "Atrás = una segunda longitud en sentido contrario (0 = ninguna). Simétrico centra la Longitud en el perfil.",
+  "Choose Symmetric or a Back length, not both.": "Elija Simétrico o una longitud Atrás, no ambas."
 }

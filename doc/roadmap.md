@@ -443,13 +443,12 @@ These are outcome groupings, not release numbers. Independent small items can sh
 
 *Area: Geometry. Effort: S.*
 
-- **Outcome:** extrude a sketch to both sides of its plane, and give moulded or cast walls their draft in the same step.
-- **Evidence today:** `ExtrudeOp` takes one direction with a length or an end face. Two-sided parts need two operations and a union, and taper needs a separate `draft`. FreeCAD's Pad has both (`SideType`, `Length2`, `TaperAngle`).
-- **First increment:** an optional second length and a **Symmetric** switch, then an optional taper angle per side. Confirm on the live kernel how the tapered wall is built before choosing the call.
-- **First test:** a 20 × 20 mm square extruded 10 mm at 5° matches the frustum volume formula, and a symmetric extrusion has its centroid on the sketch plane.
+- **Outcome:** give moulded or cast walls their draft in the extrude step.
+- **Shipped:** `extrude` takes `symmetric` or a second `length2`, in the panel, MCP and scripts.
+- **What remains:** an optional taper angle per side (today taper needs a separate `draft`). Confirm on the live kernel how the tapered wall is built before choosing the call. A two-sided extrude of an edge-set profile leaves its sketch lines in place, as a thin one does.
+- **First test:** a 20 × 20 mm square extruded 10 mm at 5° matches the frustum volume formula.
 - **Failure case:** a taper that would close the profile before the end is refused with the largest angle that works. Taper on an open or holed profile is refused until it is tested.
-- **Parity:** optional fields on the existing `extrude` op, so MCP, scripts and undo inherit them; older sidecars replay unchanged.
-- **Done when:** one-sided, symmetric, two-length and tapered extrusions each have a volume check.
+- **Done when:** a tapered extrusion has a volume check.
 
 #### 2.15 Sweep along several connected edges {#multi-edge-sweep}
 
