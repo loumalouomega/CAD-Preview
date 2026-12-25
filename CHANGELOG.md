@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 
 ### Added
 
+- Drawing sheets save as PDF: one vector page at true paper size, from the sheet form or `export_drawing_sheet`.
 - Pattern along Path copies solids along connected edges, by count or by spacing, optionally turning each copy with the path (`patternPath`).
 - `check_hex_readiness` says which solids can take structured hexahedra, why the others cannot, and which edges must share a division count.
 - `feature_sizes` shows how edge lengths, face areas or solid volumes are distributed, with the entity ids of each range.
@@ -22,6 +23,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 
 ### Fixed
 
+- A section plane that runs along mesh edges (for example through the middle of a drilled block) is hatched; it used to come out empty.
 - A tolerance band on a length can no longer be pinned while the readout is in inches or metres, which compared the typed numbers with millimetres.
 - Saving a model a second time no longer empties its Parts, annotations and layers: only the edits baked by that save are applied when their faces are matched.
 - Parts no longer go missing from a mesh export after a non-uniform scale followed by a split; a volume that still cannot be matched is named in the warnings.

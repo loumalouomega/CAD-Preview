@@ -2150,12 +2150,12 @@ server.registerTool(
   "export_drawing_sheet",
   {
     description:
-      "Write a multi-view DRAFTING SHEET to .svg or .dxf: several views of one model (default front, top, right, iso) at one shared scale, inside a frame with a title block (title, scale ratio, projection method, date, views). Views are technical drawings by default — visible edges solid, hidden edges dashed (SVG) / on a HIDDEN layer (DXF) — and are aligned orthographically: first-angle (ISO, default) puts the top view BELOW the front and the right view on its LEFT; third-angle (ASME) mirrors that. Pinned annotations are drawn once each, in the orthographic view where the measured line reads at true length. paper \"fit\" (default) sizes the sheet to the views at 1:1 (or `scale`); A4–A0 (landscape) picks the largest ISO 5455 standard scale that fits and warns if none does. No unit conversion: the scale is a real drawn-to-actual ratio in millimetres. Works for B-rep, host-parseable mesh and meshio++/3MF boundary sources (edits baked in for B-rep; meshio/3MF boundary surfaces bake pending mesh edits). Optional `sections` add full section views cut from the same tessellation — each names its parent view, is drawn looking along the plane normal with the cut loops hatched at 45° on a SECTION layer/group, and marks the cutting plane with arrows and the label in the parent; `viewSections` cuts a view in place instead. A section whose plane misses the model is refused by name. A review/illustration artifact — use measure_exact for dimensions you must rely on.",
+      "Write a multi-view DRAFTING SHEET to .svg, .dxf or .pdf: several views of one model (default front, top, right, iso) at one shared scale, inside a frame with a title block (title, scale ratio, projection method, date, views). Views are technical drawings by default — visible edges solid, hidden edges dashed (SVG) / on a HIDDEN layer (DXF) — and are aligned orthographically: first-angle (ISO, default) puts the top view BELOW the front and the right view on its LEFT; third-angle (ASME) mirrors that. Pinned annotations are drawn once each, in the orthographic view where the measured line reads at true length. paper \"fit\" (default) sizes the sheet to the views at 1:1 (or `scale`); A4–A0 (landscape) picks the largest ISO 5455 standard scale that fits and warns if none does. No unit conversion: the scale is a real drawn-to-actual ratio in millimetres. Works for B-rep, host-parseable mesh and meshio++/3MF boundary sources (edits baked in for B-rep; meshio/3MF boundary surfaces bake pending mesh edits). Optional `sections` add full section views cut from the same tessellation — each names its parent view, is drawn looking along the plane normal with the cut loops hatched at 45° on a SECTION layer/group, and marks the cutting plane with arrows and the label in the parent; `viewSections` cuts a view in place instead. A section whose plane misses the model is refused by name. A review/illustration artifact — use measure_exact for dimensions you must rely on.",
     inputSchema: {
       path: modelPath,
-      outputPath: z.string().describe("Absolute path to write (.svg or .dxf); must not be the source path"),
+      outputPath: z.string().describe("Absolute path to write (.svg, .dxf or .pdf); must not be the source path"),
       views: z.array(z.string()).optional().describe(`Named views in any order (default front, top, right, iso): ${NAMED_VIEW_NAMES.join(", ")}`),
-      format: z.enum(["svg", "dxf"]).optional(),
+      format: z.enum(["svg", "dxf", "pdf"]).optional().describe("pdf is one vector page at true paper size"),
       paper: z.enum(["fit", "A4", "A3", "A2", "A1", "A0"]).optional().describe('Default "fit"'),
       projection: z.enum(["first", "third"]).optional().describe('Default "first" (ISO)'),
       scale: z
@@ -2200,7 +2200,7 @@ server.registerTool(
       path: string;
       outputPath: string;
       views?: string[];
-      format?: "svg" | "dxf";
+      format?: "svg" | "dxf" | "pdf";
       paper?: string;
       projection?: string;
       scale?: number | string;

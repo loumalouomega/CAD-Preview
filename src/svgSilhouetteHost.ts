@@ -24,6 +24,7 @@
  * ReflectLines never could, and needs no WASM at all for those.
  */
 
+import { sheetPdf } from "./sheetPdf";
 import { getOcct, readShape, wrapOcctFault } from "./occtService";
 import { applyEditsBRep, collectFaces, faceSurfaceInfo } from "./occtOperations";
 import { extractHoles, groupHoleCallouts, type ConeFace, type CylinderFace } from "./holeCallouts";
@@ -578,7 +579,7 @@ export interface DrawingSheetOptions {
   /** Circular magnified detail callouts cropped from a parent view's projected segments. */
   detailViews?: SheetDetailSpec[];
   quality?: TessellationQuality;
-  format?: "svg" | "dxf";
+  format?: "svg" | "dxf" | "pdf";
   annotations?: DimensionSource[];
   /** Technical drawing (default) or outline-only views. */
   hiddenLines?: boolean;
@@ -608,7 +609,7 @@ export interface DrawingSheetOptions {
 
 export interface DrawingSheetResult {
   content: string;
-  format: "svg" | "dxf";
+  format: "svg" | "dxf" | "pdf";
   width: number;
   height: number;
   scale: number;
@@ -1152,8 +1153,13 @@ export async function exportDrawingSheet(
   });
   warnings.push(...layout.warnings);
 
-  const format = options.format === "dxf" ? "dxf" : "svg";
-  const content = format === "dxf" ? sheetDxf(layout, { title: options.title, fitted: await fitSheetArcs(layout) }).dxf : sheetSvg(layout, { title: options.title });
+  const format = options.format === "dxf" || options.format === "pdf" ? options.format : "svg";
+  const content =
+    format === "dxf"
+      ? sheetDxf(layout, { title: options.title, fitted: await fitSheetArcs(layout) }).dxf
+      : format === "pdf"
+        ? sheetPdf(sheetSvg(layout, { title: options.title }))
+        : sheetSvg(layout, { title: options.title });
   const placedByName = new Map(layout.views.map((v) => [v.name, v]));
   const sections = builtSections.map((built) => {
     const placed = placedByName.get(`section-${built.spec.id}`);

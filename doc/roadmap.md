@@ -153,7 +153,6 @@ Read [FreeCAD](https://github.com/FreeCAD/FreeCAD) at `85822bc` (LGPL-2.1-or-lat
 | `Sketcher/App/SketchObject.cpp`: external geometry | [Model edges in a sketch](#sketch-model-edges) (2.16) |
 | `Draft/draftobjects/pointarray.py` | Pattern at Points (shipped) |
 | `BIM/ArchTruss.py` | [Joints with three or more members](#multi-member-joints) (2.18) |
-| `TechDraw/Gui/CommandExtensionDims.cpp`, `TechDraw/App/DrawComplexSection.cpp`, `TechDraw/PAT/`, `TechDraw/Gui/PagePrinter.h` | [Dimension chains](#sheet-dimension-chains) (2.19), [stepped sections](#stepped-sections) (2.20), [section hatching](#section-hatching) (2.21), [PDF sheets](#sheet-pdf) (2.23) |
 | `Assembly/CommandCreateView.py` | [Exploded view on a sheet](#exploded-sheet-view) (2.22) |
 
 **Already shipped, so not proposed:** stepping through overlapping picks, named views, the exploded-view preview, switching edits off, extrude to a face, hole callouts with centre marks, and unit suffixes in expressions. **Considered and not adopted:** cutting plans for sheet and bar stock (manufacturing execution) and a material-cost column in the parts list (outside this tool's engineering scope).
@@ -275,7 +274,6 @@ These are outcome groupings, not release numbers. Independent small items can sh
 | 2.20 | [Stepped section views](#stepped-sections) | Drawings | M | Shipped section views |
 | 2.21 | [Section hatching by material and Part](#section-hatching) | Drawings | S | — |
 | 2.22 | [Exploded assembly view on a sheet](#exploded-sheet-view) | Drawings | M | 2.5 for balloons |
-| 2.23 | [Save drawing sheets as PDF](#sheet-pdf) | Drawings | S | — |
 | 2.24 | [Hex-readiness check](#hex-readiness) | Meshing | M | Shipped structured and swept Parts |
 | 2.25 | [Disks and cylinders divided for hexahedra](#divided-cylinders) | Geometry, Meshing | M | 2.24 to verify the result |
 | 2.27 | [Pipe network from a table](#pipe-network) | Geometry | M | 2.15 for runs with several legs |
@@ -502,18 +500,6 @@ These are outcome groupings, not release numbers. Independent small items can sh
 - **Failure case:** a step naming a deleted Part is skipped and reported.
 - **Parity:** named steps are saved and listed like named poses; `export_drawing_sheet` accepts one.
 - **Done when:** balloons from 2.5 follow the exploded Parts.
-
-#### 2.23 Save drawing sheets as PDF {#sheet-pdf}
-
-*Area: Drawings. Effort: S.*
-
-- **Outcome:** send a drawing to someone who cannot open SVG or DXF.
-- **Evidence today:** sheets export to SVG and DXF only. FreeCAD writes PDF directly.
-- **First increment:** convert the finished sheet SVG to a vector PDF at true paper size, in the extension host. Choose a library whose licence is compatible with GPL-3.0-or-later and that needs no network or browser.
-- **First test:** an A3 sheet at 1:1: the page is 420 × 297 mm, and a 100 mm edge measures 100 mm.
-- **Failure case:** characters the embedded font lacks are named, not dropped. The export fails rather than turn the drawing into an image.
-- **Parity:** `export_drawing_sheet` gains a PDF format.
-- **Done when:** every sheet template round-trips its text and line weights, and repeated exports are identical.
 
 #### 2.24 Hex-readiness check in the editor {#hex-readiness}
 

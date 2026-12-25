@@ -78,7 +78,7 @@ export interface SheetSettingsInput {
 
 export interface ResolvedSheetSettings {
   views: Array<{ name: string; direction: Vec3; up?: Vec3 }>;
-  format: "svg" | "dxf";
+  format: "svg" | "dxf" | "pdf";
   paper: PaperSize;
   projection: ProjectionMethod;
   scale: number | undefined;
@@ -146,8 +146,8 @@ export function resolveSheetSettings(
   if (views.length === 0) throw new Error("No usable view was given — a drawing sheet needs at least one named view.");
 
   const rawFormat = pick("format");
-  const format = rawFormat === "dxf" ? "dxf" : "svg";
-  if (rawFormat != null && rawFormat !== "svg" && rawFormat !== "dxf") warnings.push(`Unknown format "${rawFormat}" — valid: svg, dxf. Falling back to "svg".`);
+  const format = rawFormat === "dxf" || rawFormat === "pdf" ? rawFormat : "svg";
+  if (rawFormat != null && rawFormat !== format) warnings.push(`Unknown format "${rawFormat}" — valid: svg, dxf, pdf. Falling back to "svg".`);
 
   let paper: PaperSize = "fit";
   const rawPaper = pick("paper");
