@@ -810,6 +810,8 @@ export function applyOneOp(oc: any, shape: any, op: EditOp, cleanup: Array<{ del
       return alignSolids(oc, shape, op, cleanup, fail);
     case "patternLinear":
       return patternLinear(oc, shape, op, cleanup, fail);
+    case "patternPoints":
+      return patternPoints(oc, shape, op, cleanup, fail);
     case "patternCircular":
       return patternCircular(oc, shape, op as any, cleanup, fail);
     default:
@@ -1099,6 +1101,92 @@ export function patternLinear(oc: any, shape: any, op: Extract<EditOp, { op: "pa
     return rigid(oc, t, cleanup)(s);
   };
   return patternSolids(oc, shape, op.targets, op.count, copyAt, cleanup, fail);
+}
+
+/**
+ * One translated copy of the targets per point, each moved by point − base
+ * with its orientation kept. A repeated point (or the base itself) is used
+ * once, and copies that share volume are named rather than merged.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function patternPoints(oc: any, shape: any, op: Extract<EditOp, { op: "patternPoints" }>, cleanup: Array<{ delete(): void }>, fail?: OutcomeFail): any {
+  let vertices: Vec3[] | undefined;
+  const at = (ref: Vec3 | string): Vec3 | null => {
+    if (typeof ref !== "string") return ref;
+    vertices ??= collectVertices(oc, shape, cleanup).map((v) => {
+      const p = oc.BRep_Tool.Pnt(v);
+      const out: Vec3 = [p.X(), p.Y(), p.Z()];
+      p.delete();
+      return out;
+    });
+    return vertices[Number(ref.slice("point-".length))] ?? null;
+  };
+  const base = at(op.base);
+  const targets = op.points.map(at);
+  const missing = [op.base, ...op.points].filter((ref, i) => [base, ...targets][i] === null);
+  if (!base || missing.length > 0) {
+    fail?.(`${missing.join(", ")} does not exist at this step`, "point ids are positional; check the inventory, or use raw coordinates");
+    return shape;
+  }
+  const tol = pointMatchTolerance(oc, shape, cleanup);
+  const places: Array<{ offset: Vec3; name: string }> = [];
+  const skipped: string[] = [];
+  (targets as Vec3[]).forEach((p, i) => {
+    const offset: Vec3 = [p[0] - base[0], p[1] - base[1], p[2] - base[2]];
+    const name = `point #${i + 1}`;
+    const same = (o: Vec3) => Math.hypot(o[0] - offset[0], o[1] - offset[1], o[2] - offset[2]) <= tol;
+    if (same([0, 0, 0]) || places.some((q) => same(q.offset))) skipped.push(name);
+    else places.push({ offset, name });
+  });
+  if (places.length === 0) {
+    fail?.("every point lies on the base point, so there is nothing to copy");
+    return shape;
+  }
+  if (skipped.length > 0) fail?.note?.(`repeated or on the base point, used once: ${skipped.join(", ")}`);
+  const copies: Array<{ shape: any; name: string }> = [];
+  const copyAt = (s: any, k: number): any => {
+    const t = new oc.gp_Trsf_1();
+    cleanup.push(t);
+    t.SetTranslation_1(vec(oc, places[k - 1].offset));
+    const copy = rigid(oc, t, cleanup)(s);
+    copies.push({ shape: copy, name: places[k - 1].name });
+    return copy;
+  };
+  const out = patternSolids(oc, shape, op.targets, places.length + 1, copyAt, cleanup, fail);
+  const overlaps = overlappingPairs(oc, copies, cleanup);
+  if (overlaps.length > 0) fail?.note?.(`copies overlap and are kept apart, not merged: ${overlaps.join("; ")}`);
+  return out;
+}
+
+/** Axis-aligned bounding box. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function bounds(oc: any, shape: any, cleanup: Array<{ delete(): void }>): { min: Vec3; max: Vec3 } {
+  const box = new oc.Bnd_Box_1();
+  cleanup.push(box);
+  oc.BRepBndLib.Add(shape, box, false);
+  const lo = box.CornerMin();
+  const hi = box.CornerMax();
+  cleanup.push(lo, hi);
+  return { min: [lo.X(), lo.Y(), lo.Z()], max: [hi.X(), hi.Y(), hi.Z()] };
+}
+
+/** Pairs of copies that share volume, checked only where their boxes meet. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function overlappingPairs(oc: any, copies: Array<{ shape: any; name: string }>, cleanup: Array<{ delete(): void }>): string[] {
+  const boxes = copies.map((c) => bounds(oc, c.shape, cleanup));
+  const found: string[] = [];
+  for (let i = 0; i < copies.length && found.length < 5; i++) {
+    for (let j = i + 1; j < copies.length && found.length < 5; j++) {
+      if ([0, 1, 2].some((d) => boxes[i].max[d] <= boxes[j].min[d] || boxes[j].max[d] <= boxes[i].min[d])) continue;
+      const common = new oc.BRepAlgoAPI_Common_3(copies[i].shape, copies[j].shape);
+      cleanup.push(common);
+      const props = new oc.GProp_GProps_1();
+      cleanup.push(props);
+      oc.BRepGProp.VolumeProperties_1(common.Shape(), props, false, false, false);
+      if (props.Mass() > 1e-9) found.push(`${copies[i].name} and ${copies[j].name}`);
+    }
+  }
+  return found;
 }
 
 /** Circular array: `op.count` total instances (the original plus `count - 1`

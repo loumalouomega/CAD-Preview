@@ -158,7 +158,7 @@ import { compileParametricScript } from "./parametricScript";
 import { routeFile, COMPARABLE_MESH_FORMATS, DISPLAY_ONLY_MESH_FORMATS, displayOnlyMeshMessage, MESHIO_FORMATS, ambiguityCaveatFor, type CadFormat, type FileRoute, type MeshParseFormat } from "./fileRouter";
 import { resolveExternalBuffers, type GltfExternalBuffers } from "./gltfParser";
 import { exportTargetsFor, isBRepExportTarget, EXPORT_EXTENSION, MESH_SAVE_IN_PLACE_FORMATS, SAVE_IN_PLACE_FORMATS } from "./exportTargets";
-import {
+import { prismTotalHeight,
   DEFAULT_MESH_OPTIONS,
   MAX_REFINEMENT_REGIONS,
   SIZE_MAX_SENTINEL,
@@ -275,7 +275,7 @@ export { DEFAULT_SHEET_VIEWS };
 import { mergeSheetTemplates, type SheetTemplate } from "./sheetTemplates";
 import type { TitleBlockFields } from "./drawingSheet";
 import type { analyzePassages } from "./passageAnalysisHost";
-import type { checkPrintability } from "./printabilityHost";
+import type { checkPrintability, checkWallLayers } from "./printabilityHost";
 import type { checkDraft } from "./draftAnalysisHost";
 import { resolvePlate, resolveProcess } from "./processLimits";
 import type { Axis, BuildPlate } from "./printability";
@@ -509,6 +509,7 @@ export interface Pipeline {
   exportTessellatedStl: typeof exportTessellatedStl;
   analyzePassages: typeof analyzePassages;
   checkPrintability: typeof checkPrintability;
+  checkWallLayers: typeof checkWallLayers;
   checkDraft: typeof checkDraft;
   measureMeshDeviation: typeof measureMeshDeviation;
   bakeMeshEdits: typeof bakeMeshEdits;
@@ -9460,8 +9461,25 @@ export async function estimateMeshBudgetTool(ctx: ToolContext, params: { path: s
   const estimate = budgetFor(facts, options, parts);
   const over = budgetWarning(estimate, options.budgetElements);
   if (over) warnings.push(over);
+  const layers = options.prismLayers;
+  let wallLayers: Awaited<ReturnType<typeof checkWallLayers>> | undefined;
+  // Only layers that grow into the part can run out of room.
+  if (layers && options.dimension === 3 && (options.engine === "meshcad" || layers.reverse)) {
+    const totalHeight = prismTotalHeight(layers);
+    wallLayers = await ctx.pipeline.checkWallLayers(
+      ctx.extensionPath,
+      input.kind === "brep" ? { kind: "brep", bytes: input.stepBytes, format: "step", ops: [] } : { kind: "stl", bytes: input.stlBytes },
+      totalHeight
+    );
+    if (wallLayers.tooThinShare > 0) {
+      warnings.push(
+        `Wall layers ${Number(totalHeight.toPrecision(4))} mm high do not fit ${(100 * wallLayers.tooThinShare).toFixed(1)}% of the measured surface; ${Number(wallLayers.fittingTotalHeight!.toPrecision(4))} mm fits everywhere measured.`
+      );
+    }
+  }
   return {
     estimate,
+    ...(wallLayers ? { wallLayers } : {}),
     facts,
     options: { sizeMax: options.sizeMax, dimension: options.dimension, elementOrder: options.elementOrder, elementShape: options.elementShape, engine: options.engine, budgetElements: options.budgetElements ?? null },
     note: "An estimate from a calibrated empirical model — not a mesh. generate_mesh reports the actual counts.",

@@ -144,6 +144,12 @@ describe("applyEditsMesh patterns", () => {
     expect(cs).toEqual([[0, 0, 0], [5, 0, 0], [10, 0, 0], [15, 0, 0]]);
   });
 
+  it("patternPoints moves a copy to each distinct point", () => {
+    const root = singleBox();
+    applyEditsMesh(root, [{ op: "patternPoints", targets: ["node-1"], base: [1, 0, 0], points: [[6, 0, 0], [1, 4, 0], [6, 0, 0], [1, 0, 0]] }]);
+    expect(centers(root).sort((a, b) => a[0] - b[0] || a[1] - b[1])).toEqual([[0, 0, 0], [0, 4, 0], [5, 0, 0]]);
+  });
+
   it("patternLinear tags copies with unique pattern-{K} ids, never reusing the original's node id", () => {
     const root = singleBox();
     applyEditsMesh(root, [{ op: "patternLinear", targets: ["node-1"], direction: [1, 0, 0], spacing: 1, count: 3 }]);

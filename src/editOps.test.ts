@@ -1202,3 +1202,17 @@ describe("validateEditOp extrude sides", () => {
     expect(op({ length: undefined, upToFace: "face-2", symmetric: true })).toBeNull();
   });
 });
+
+describe("patternPoints", () => {
+  const op = { op: "patternPoints", targets: ["solid-0"], base: [0, 0, 0], points: [[1, 2, 3], "point-4"] };
+  it("accepts coordinates and point ids", () => {
+    expect(validateEditOp(op)).toEqual(op);
+    expect(validateEditOp({ ...op, base: "point-0" })).not.toBeNull();
+  });
+  it("refuses an empty list, another id kind or no target", () => {
+    expect(validateEditOp({ ...op, points: [] })).toBeNull();
+    expect(validateEditOp({ ...op, points: ["face-1"] })).toBeNull();
+    expect(validateEditOp({ ...op, base: [0, 0] })).toBeNull();
+    expect(validateEditOp({ ...op, targets: [] })).toBeNull();
+  });
+});
