@@ -129,7 +129,7 @@ Read [FreeCAD](https://github.com/FreeCAD/FreeCAD) at `85822bc` (LGPL-2.1-or-lat
 | Source evidence | Opportunity here |
 | --- | --- |
 | A `.FCStd` file is a zip holding `Document.xml` and one `.brp` per shape | [Open FreeCAD documents](#open-freecad-documents) (2.3) |
-| `TechDraw/TechDrawTools/TaskHoleShaftFit.py` | ISO 286 fits: shipped (`src/iso286.ts`) |
+| `TechDraw/TechDrawTools/TaskHoleShaftFit.py` | ISO 286 fits (shipped) |
 | `TechDraw/App/DrawViewBalloon.h`, `DrawBrokenView.h`, `DrawWeldSymbol.h`; `TechDraw/Gui/TaskSurfaceFinishSymbols.cpp` | [Balloons and parts list](#sheet-balloons) (2.5), [broken views](#broken-views) (2.6), [weld and surface-finish symbols](#sheet-symbols) (2.7) |
 | `Sketcher/App/SketchAnalysis.h` | Sketch check for missing constraints: shipped (`src/sketchMissingConstraints.ts`) |
 | `BIM/Presets/profiles.csv`: 1,268 named sections | [Standard steel sections](#standard-steel-sections) (2.9) |
@@ -230,7 +230,7 @@ CAD-Preview moved from `GPL-2.0-or-later` to `GPL-3.0-or-later` on 2026-09-24. B
 | Wave | Outcome | Start with | Exit signal |
 | --- | --- | --- | --- |
 | Upkeep (1.1) | The base stays honest, verified and doc-synced | Verification-debt burn-down (1.1, 10 open claims) | Verification debt stays ratcheted and drops only by closure |
-| Ready product work (2.1–2.43) | High-value user & agent workflows on shipped kernels | Cantilever cross-repo check (2.1); additional UI locales (2.2); open FreeCAD documents (2.3), then its dependents (2.10, 2.12); drawing-sheet items (2.4–2.7, 2.19–2.23) in any order; extrude both ways (2.14) as a short modelling win; frame joints (2.18) with standard sections (2.9); hex-readiness check (2.24), then the shape it verifies (2.25); Parts on a revised file (2.28); chart of feature sizes (2.33) as a short win; swept stacks (2.32) after 2.24; variable range (2.35), then a working fillet size (2.36), which can reuse its search; saved design rules (2.34); load areas on a face (2.37), because every load and support benefits; wall layers that fit (2.41) as a short win; structured stepped and ring faces (2.38) after 2.24 | Each ships with unit/smoke/webview coverage and MCP + interactive parity |
+| Ready product work (2.1–2.43) | High-value user & agent workflows on shipped kernels | Cantilever cross-repo check (2.1); additional UI locales (2.2); open FreeCAD documents (2.3), then its dependents (2.10, 2.12); drawing-sheet items (2.5–2.7, 2.19–2.23) in any order; extrude both ways (2.14) as a short modelling win; frame joints (2.18) with standard sections (2.9); hex-readiness check (2.24), then the shape it verifies (2.25); Parts on a revised file (2.28); chart of feature sizes (2.33) as a short win; swept stacks (2.32) after 2.24; variable range (2.35), then a working fillet size (2.36), which can reuse its search; saved design rules (2.34); load areas on a face (2.37), because every load and support benefits; wall layers that fit (2.41) as a short win; structured stepped and ring faces (2.38) after 2.24 | Each ships with unit/smoke/webview coverage and MCP + interactive parity |
 | Geometry & meshing probes (3.1–3.8, 4.2–4.4) | Decide the hypotheses from the FreeCAD, SALOME and second PrePoMax reviews; track failed probes with revival gates | History-derived references (3.2), because every stored reference benefits; FreeCAD FEM set-ups (3.1) after 2.3; XAO (3.5), because KKSS needs it to bring in SALOME studies; matching an existing mesh (3.7) before fitted blocks (3.8), which is the larger bet; edge divisions that agree (4.4) before quads that follow the shape (4.3), which needs a new WASM build; quality-driven local repair loop (4.2, failed) | Each probe passes its discriminating gate and moves to Section 2 or Non-goals |
 | Platform probes & remainders (5.1–5.3) | Close cross-repo contracts and improve large-assembly latency | Part rename/delete carry-over check (5.1, KKSS); shared design-layer adoption (5.2, sibling/KKSS + icon polish); progressive large-assembly tessellation probe (5.3) | Cross-repo checks verified; progressive loading gate decided |
 | Strategic (6.1–6.2) | Remove the OCCT 7.4 ceiling; settle kinematic authoring scope | Self-built OCCT WASM (6.1, unscheduled: no OCCT checkout); kinematic-mates authoring scope decision (6.2 — checking-only shipped) | Suites pass unchanged against new OCCT build; kinematic authoring either admitted or closed to Rejected scope |
@@ -265,7 +265,7 @@ These are outcome groupings, not release numbers. Independent small items can sh
 | 2.6 | [Broken views for long parts](#broken-views) | Drawings | M | — |
 | 2.7 | [Weld and surface-finish symbols](#sheet-symbols) | Drawings | M | — |
 | 2.9 | [Standard steel sections for frames](#standard-steel-sections) | Geometry | M | Shipped `frameMembers` |
-| 2.10 | [Import variables from a table](#import-variables) | Interface | S | 2.3 for the FreeCAD half |
+| 2.10 | [Import variables from a FreeCAD document](#import-variables) | Interface | S | 2.3 for the FreeCAD half |
 | 2.11 | [Pattern along a path](#pattern-along-a-path) | Geometry | S | — |
 | 2.12 | [FreeCAD parts library as a second source](#freecad-parts-library) | Ecosystem | M | 2.3 for documents without STEP |
 | 2.14 | [Extrude both ways, with taper](#extrude-both-ways) | Geometry | S | — |
@@ -375,17 +375,15 @@ These are outcome groupings, not release numbers. Independent small items can sh
 - **Parity:** `list_frame_profiles`, `frame_cut_list` and the Frame form read the same kinds. Bundling the table needs the LGPL notice; importing the user's copy does not.
 - **Done when:** one frame using each new kind builds, meshes as beams and carries correct properties in the handoff manifest.
 
-#### 2.10 Import variables from a table {#import-variables}
+#### 2.10 Import variables from a FreeCAD document {#import-variables}
 
-*Area: Interface. Effort: S.*
+*Area: Interface. Effort: S. After 2.3.*
 
-- **Outcome:** bring dimensions from a spreadsheet into the Variables panel.
-- **Evidence today:** the panel exports CSV and JSON but imports neither. In the FreeCAD library, 568 of 3,237 documents carry a spreadsheet and 32 a `VarSet`.
-- **First increment:** read `name, value, unit` rows from CSV with a preview of what is added, changed or left alone. Once 2.3 lands, offer a FreeCAD document's spreadsheet aliases and `VarSet` properties in the same preview.
-- **First test:** `width, 2, in` becomes 50.8 mm, and an existing `width` shows its old and new values before anything is written.
-- **Failure case:** reserved names, duplicates and formulas this evaluator cannot read are listed row by row. Imported values do not drive a FreeCAD shape, because its history is not re-run, and the preview says so.
-- **Parity:** a headless import with the same preview, approval-gated like `set_variables`.
-- **Done when:** export followed by import reproduces the same variables.
+- **Outcome:** bring a FreeCAD document's dimensions into the Variables panel.
+- **Evidence today:** the panel and `import_variables` import CSV and JSON after a preview. In the FreeCAD library, 568 of 3,237 documents carry a spreadsheet and 32 a `VarSet`.
+- **First increment:** once 2.3 lands, offer the document's spreadsheet aliases and `VarSet` properties in the same preview.
+- **Failure case:** formulas this evaluator cannot read are listed row by row. Imported values do not drive a FreeCAD shape, because its history is not re-run, and the preview says so.
+- **Done when:** a document's aliases arrive with their names and values.
 
 #### 2.11 Pattern along a path {#pattern-along-a-path}
 

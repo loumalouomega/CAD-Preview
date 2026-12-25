@@ -14,11 +14,12 @@
 export interface ToleranceBand {
   /** Nominal (target) value, same unit as the measurement being checked. */
   nominal: number;
-  /** Signed upper deviation above nominal (`ES`/`es`). Negative for classes entirely below nominal (e.g. `g6`). */
+  /** Upper limit is `nominal + plus`. Hand-typed bands use `plus` ≥ 0; an ISO
+   * 286 class may lie wholly to one side of nominal (negative `plus`). */
   plus: number;
-  /** Magnitude subtracted from nominal for the lower limit (`−minus = EI/ei`). Negative for classes entirely above nominal (e.g. `p6`). */
+  /** Lower limit is `nominal − minus`; symmetric ± when equal to `plus`. */
   minus: number;
-  /** Optional ISO 286 fit class code (e.g. `"H7"`, `"g6"`). */
+  /** ISO 286 class the limits came from (e.g. "H7"), printed with them. */
   fit?: string;
 }
 
@@ -48,36 +49,30 @@ export interface ToleranceEvaluation {
 export function evaluateToleranceBand(measured: number, band: ToleranceBand): ToleranceEvaluation | null {
   const values = [measured, band.nominal, band.plus, band.minus];
   if (!values.every((v) => Number.isFinite(v))) return null;
-  if (band.plus < -band.minus) return null;
   const deviation = measured - band.nominal;
   return { deviation, withinTolerance: deviation <= band.plus && deviation >= -band.minus };
 }
 
-function fmtSigned(value: number): string {
-  if (value === 0) return "0";
-  const abs = Number(Math.abs(value).toPrecision(6));
-  return value > 0 ? `+${abs}` : `−${abs}`;
-}
-
-/** `"±0.05"` for a symmetric band, `"+0.1/−0.05"` for an asymmetric one,
- *  `"+0.021/0"` for `H7`, `"−0.007/−0.02"` for `g6`. */
+/** `"±0.05"` for a symmetric band, `"+0.1/−0.05"` for an asymmetric one. */
 export function formatToleranceBand(band: ToleranceBand): string {
-  if (band.plus === band.minus && band.plus >= 0) return `±${Number(band.plus.toPrecision(6))}`;
-  return `${fmtSigned(band.plus)}/${fmtSigned(-band.minus)}`;
+  if (band.plus === band.minus) return `±${Number(band.plus.toPrecision(6))}`;
+  const signed = (v: number): string => `${v < 0 ? "−" : "+"}${Number(Math.abs(v).toPrecision(6))}`;
+  if (band.plus < 0 || band.minus < 0) return `${signed(band.plus)}/${signed(0 - band.minus)}`;
+  return `+${Number(band.plus.toPrecision(6))}/−${Number(band.minus.toPrecision(6))}`;
 }
 
 /**
  * Composes a toleranced pin's label text from its frozen measurement text and
- * band — e.g. `"12.5 mm [10 ±0.05]"` or `"20 mm [20 H7 +0.021/0]"`. The
- * measured fact (`text`) stays first and verbatim; the band is decoration
- * appended after it. Returns `text` unchanged for a missing/malformed band,
- * so every existing annotation renders exactly as before.
+ * band — e.g. `"12.5 mm [10 ±0.05]"`. The measured fact (`text`) stays first
+ * and verbatim; the band is decoration appended after it. Returns `text`
+ * unchanged for a missing/malformed band, so every existing annotation
+ * renders exactly as before.
  */
 export function annotatedLabelText(text: string, tolerance?: Partial<AnnotatedTolerance>): string {
   if (!tolerance) return text;
-  const { nominal, plus, minus, fit } = tolerance;
+  const { nominal, plus, minus } = tolerance;
   if (nominal === undefined || plus === undefined || minus === undefined) return text;
   if (![nominal, plus, minus].every((v) => typeof v === "number" && Number.isFinite(v))) return text;
-  const fitPart = typeof fit === "string" && fit.trim() ? ` ${fit.trim()}` : "";
-  return `${text} [${Number(nominal.toPrecision(6))}${fitPart} ${formatToleranceBand({ nominal, plus, minus })}]`;
+  const fit = typeof tolerance.fit === "string" ? `${tolerance.fit} ` : "";
+  return `${text} [${Number(nominal.toPrecision(6))} ${fit}${formatToleranceBand({ nominal, plus, minus })}]`;
 }
