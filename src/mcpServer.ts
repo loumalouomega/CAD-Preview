@@ -72,6 +72,7 @@ import {
   generateHoleTableTool,
   findSmallFeaturesTool,
   featureSizesTool,
+  hexReadinessTool,
   inspectEntity,
   measureTool,
   measureExactTool,
@@ -750,6 +751,16 @@ server.registerTool(
     inputSchema: { path: modelPath },
   },
   wrap((args: { path: string }) => generateHoleTableTool(ctx, args))
+);
+
+server.registerTool(
+  "check_hex_readiness",
+  {
+    description:
+      "Before structured hexahedral meshing: per solid, whether it is a block (six four-sided faces) with the faces and reasons at fault and the solids sharing a whole face with it; per model, the groups of edges that must carry the same division count. Read-only; tangent edges are not merged into one side.",
+    inputSchema: { path: modelPath },
+  },
+  wrap((args: { path: string }) => hexReadinessTool(ctx, args))
 );
 
 server.registerTool(

@@ -529,17 +529,15 @@ These are outcome groupings, not release numbers. Independent small items can sh
 - **Parity:** `export_drawing_sheet` gains a PDF format.
 - **Done when:** every sheet template round-trips its text and line weights, and repeated exports are identical.
 
-#### 2.24 Hex-readiness check {#hex-readiness}
+#### 2.24 Hex-readiness check in the editor {#hex-readiness}
 
-*Area: Meshing. Effort: M.*
+*Area: Meshing. Effort: S.*
 
-- **Outcome:** know before meshing which solids can take structured hexahedra, and why the others cannot.
-- **Evidence today:** a structured Part that does not fit fails when the mesh is generated, with a message such as `Surface 1 is transfinite but has 16 corners`. GEOM checks this on the geometry: each solid needs six four-sided faces, and solids may touch only through whole faces or whole edges. Its Propagate command lists the edges that must carry the same division count.
-- **First increment:** a read-only report over the edited B-rep: per solid, block or not, with the faces and edges at fault; per model, the groups of opposite edges linked through shared faces. A solid that is not a block but passes the shipped swept check is reported as sweepable.
-- **First test:** a 2 × 2 stack of boxes gives four blocks and the expected edge groups. A box with a drilled hole is refused, and both holed faces are named.
-- **Failure case:** two boxes that touch over part of a face are reported as not connected by a whole face, not as two good blocks. Tangent edges that together form one side count as one only when the caller asks for it.
-- **Parity:** a facts-only MCP tool, and a **Check** action beside the Struct row that selects the faces at fault.
-- **Done when:** every solid the report calls a block meshes as structured hexahedra on the test models, and every one it refuses names a reason.
+- **Outcome:** see in the editor which solids can take structured hexahedra, and why the others cannot.
+- **Evidence today:** `check_hex_readiness` reports blocks, faces at fault, shared faces and linked edge groups. It does not run the swept check, merge tangent edges into one side, or notice solids that touch over only part of a face.
+- **First increment:** a **Check** action beside the Struct row that selects the faces at fault, and "sweepable" for a solid that passes the shipped swept check.
+- **First test:** a box with a drilled hole is refused and both holed faces are selected.
+- **Done when:** every solid reported as a block meshes as structured hexahedra on the test models.
 
 #### 2.25 Disks and cylinders divided for hexahedra {#divided-cylinders}
 

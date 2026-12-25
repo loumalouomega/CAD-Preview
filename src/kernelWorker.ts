@@ -30,6 +30,7 @@ import type { TreeNode } from "./protocol";
 import { generateMesh, exportMeshFormat, exportMdpa, exportMdpaPartitioned, computeHandoffFacts, exportGeoUnrolled, repairMesh } from "./gmshService";
 import { computeMassProperties, computeBom, computeHoleTable } from "./massProperties";
 import { findSmallFeatures, measureEntitySizes } from "./smallFeatureHost";
+import { checkHexReadiness } from "./hexReadinessHost";
 import { findInterfaces } from "./interfaceDetection";
 import { getEntityFacts, measureEntities, measureExact, checkInterference, checkInterferenceAll, checkInterferenceAllOverPoses, rebindPartsAcrossOps, rebindPartsAcrossSave, resolveBucketSelector, selectEntitiesBRep, synthesizeSelector, resolvePartSelectors } from "./entityFacts";
 import { renderSnapshot, isRenderAvailable } from "./renderService";
@@ -175,6 +176,7 @@ const handlers: Record<keyof DocumentPipeline, Handler> = {
   computeHoleTable: computeHoleTable as Handler,
   findSmallFeatures: findSmallFeatures as Handler,
   measureEntitySizes: measureEntitySizes as Handler,
+  checkHexReadiness: checkHexReadiness as Handler,
   getEntityFacts: getEntityFacts as Handler,
   hitTest: hitTest as Handler,
   measureEntities: measureEntities as Handler,

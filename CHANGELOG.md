@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 
 ### Added
 
+- `check_hex_readiness` says which solids can take structured hexahedra, why the others cannot, and which edges must share a division count.
 - `feature_sizes` shows how edge lengths, face areas or solid volumes are distributed, with the entity ids of each range.
 - `find_waterline` finds where a body floats upright from its weight or density: draught, displaced volume, centre of buoyancy, and a split op for the wetted part.
 - `find_variable_range` reports how far a variable can move before an edit op stops applying, the solid count changes or a Part empties, and `sweep_variables` rows now name the ops skipped at each point.
