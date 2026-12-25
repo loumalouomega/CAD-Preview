@@ -288,6 +288,7 @@ import type { decodeGltfGeometry } from "./gltfDecode";
 import type { convertScadViaWasm, renderScadTextSvg } from "./scadWasmService";
 import type { findSmallFeatures, measureEntitySizes } from "./smallFeatureHost";
 import { sizeHistogram } from "./featureSizes";
+import type { checkHexReadiness } from "./hexReadinessHost";
 import type { findInterfaces } from "./interfaceDetection";
 import { DEFAULT_INTERFACE_MAX_FACE_PAIRS, DEFAULT_INTERFACE_TOLERANCE, type InterfaceReport } from "./interfaces";
 import { estimateMeshBudget, budgetWarning, type MeshBudget } from "./meshBudget";
@@ -446,6 +447,7 @@ export interface Pipeline {
   computeHoleTable: typeof computeHoleTable;
   findSmallFeatures: typeof findSmallFeatures;
   measureEntitySizes: typeof measureEntitySizes;
+  checkHexReadiness: typeof checkHexReadiness;
   getEntityFacts: typeof getEntityFacts;
   hitTest: typeof hitTest;
   measureEntities: typeof measureEntities;
@@ -1818,6 +1820,23 @@ export async function featureSizesTool(ctx: ToolContext, params: { path: string;
     entity: params.entity,
     unit: { edge: "mm", face: "mm²", solid: "mm³" }[params.entity],
     ...sizeHistogram(facts, params.binsPerDecade),
+    warnings,
+  };
+}
+
+/** Which solids can take structured hexahedra, and why the others cannot. Read-only. */
+export async function hexReadinessTool(ctx: ToolContext, params: { path: string }) {
+  const route = requireRoute(params.path);
+  if (route.strategy !== "occt") throw new Error(`check_hex_readiness reads a B-rep source (got ${route.format}).`);
+  const warnings: string[] = [];
+  const src = await readOcctSource(ctx, params.path, route, warnings);
+  if (!src.ok) throw new Error(src.reason);
+  const { ops } = await readEditsResolved(params.path);
+  const report = await ctx.pipeline.checkHexReadiness(ctx.extensionPath, src.bytes, src.format as BRepFormat, ops);
+  return {
+    ...report,
+    blocks: report.solids.filter((s) => s.block).length,
+    note: "A block has six one-loop, four-edge faces meeting in twelve edges and eight corners. Tangent edges are not merged into one side, the swept check is not run, and solids that only touch over part of a face show no neighbour.",
     warnings,
   };
 }

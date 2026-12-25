@@ -69,6 +69,7 @@ export const PRODUCED_ROLE: Record<string, string> = {
   patternLinear: "copies",
   patternCircular: "copies",
   patternPoints: "copies",
+  patternPath: "copies",
   addEdgeSlot: "body",
   frameMembers: "body",
   filletProfile: "produced",

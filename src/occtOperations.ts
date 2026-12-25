@@ -1,6 +1,7 @@
 import { loopSelfIntersects } from "./parametricCurve";
+import { planPathPattern, type PathEdge } from "./pathPattern";
 import type { EditOp, EditOpKind, Vec3, OpOutcome, OutcomeFail, RegionPick } from "./editOps";
-import { TOPOLOGY_CHANGING_OPS, COINCIDENT_CURVE_KINDS, curveEndpointSlots, getVec3Slot, setVec3Slot } from "./editOps";
+import { TOPOLOGY_CHANGING_OPS, COINCIDENT_CURVE_KINDS, curveEndpointSlots, getVec3Slot, setVec3Slot, MAX_PATTERN_PATH_COUNT } from "./editOps";
 import type { OpBucket } from "./opBuckets";
 import { PRODUCED_ROLE } from "./opBuckets";
 import type { SketchOpEntities } from "./protocol";
@@ -812,6 +813,8 @@ export function applyOneOp(oc: any, shape: any, op: EditOp, cleanup: Array<{ del
       return patternLinear(oc, shape, op, cleanup, fail);
     case "patternPoints":
       return patternPoints(oc, shape, op, cleanup, fail);
+    case "patternPath":
+      return patternPath(oc, shape, op, cleanup, fail);
     case "patternCircular":
       return patternCircular(oc, shape, op as any, cleanup, fail);
     default:
@@ -1153,6 +1156,75 @@ export function patternPoints(oc: any, shape: any, op: Extract<EditOp, { op: "pa
     return copy;
   };
   const out = patternSolids(oc, shape, op.targets, places.length + 1, copyAt, cleanup, fail);
+  const overlaps = overlappingPairs(oc, copies, cleanup);
+  if (overlaps.length > 0) fail?.note?.(`copies overlap and are kept apart, not merged: ${overlaps.join("; ")}`);
+  return out;
+}
+
+/** Samples per path edge: arc length and tangents are read from this polyline. */
+const PATH_SAMPLES = 2000;
+
+/**
+ * Copies the targets along connected edges, spaced by arc length. The original
+ * belongs at the start (the path end nearest the targets); each copy is moved
+ * by the path's displacement from there and, with `align`, turned with it.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function patternPath(oc: any, shape: any, op: Extract<EditOp, { op: "patternPath" }>, cleanup: Array<{ delete(): void }>, fail?: OutcomeFail): any {
+  const allEdges = collectEdges(oc, shape, cleanup);
+  const edges: PathEdge[] = [];
+  for (const id of op.pathEdges) {
+    const edge = allEdges[Number(id.slice("edge-".length))];
+    if (!edge) {
+      fail?.(`${id} does not exist at this step`, "edge ids are positional; check the inventory");
+      return shape;
+    }
+    const curve = new oc.BRepAdaptor_Curve_2(edge);
+    cleanup.push(curve);
+    const first = curve.FirstParameter(), last = curve.LastParameter();
+    const points: Vec3[] = [];
+    for (let i = 0; i <= PATH_SAMPLES; i++) {
+      const p = curve.Value(first + ((last - first) * i) / PATH_SAMPLES);
+      points.push([p.X(), p.Y(), p.Z()]);
+      p.delete();
+    }
+    edges.push({ id, points });
+  }
+  const solids = new Map(collectSolids(oc, shape, cleanup).map((s) => [s.id, s.solid]));
+  const boxes = op.targets.flatMap((id) => (solids.has(id) ? [bounds(oc, solids.get(id), cleanup)] : []));
+  if (boxes.length === 0) {
+    fail?.(`target ids (${op.targets.join(", ")}) did not resolve to solids`, "re-check solid-N ids after topology-changing ops — load_model re-lists them");
+    return shape;
+  }
+  const near = [0, 1, 2].map((d) => (Math.min(...boxes.map((b) => b.min[d])) + Math.max(...boxes.map((b) => b.max[d]))) / 2) as Vec3;
+  const plan = planPathPattern(edges, { count: op.count, spacing: op.spacing, align: op.align === true, near }, pointMatchTolerance(oc, shape, cleanup));
+  if (typeof plan === "string") {
+    fail?.(plan);
+    return shape;
+  }
+  if (plan.places.length >= MAX_PATTERN_PATH_COUNT) {
+    fail?.(`that spacing gives more than ${MAX_PATTERN_PATH_COUNT} copies`);
+    return shape;
+  }
+  const copies: Array<{ shape: any; name: string }> = [];
+  const copyAt = (s: any, k: number): any => {
+    const place = plan.places[k - 1];
+    let moved = s;
+    if (place.angle !== 0) {
+      const turn = new oc.gp_Trsf_1();
+      const ax = new oc.gp_Ax1_2(pnt(oc, plan.start), dir(oc, place.axis));
+      cleanup.push(turn, ax);
+      turn.SetRotation_1(ax, place.angle);
+      moved = rigid(oc, turn, cleanup)(moved);
+    }
+    const shift = new oc.gp_Trsf_1();
+    cleanup.push(shift);
+    shift.SetTranslation_1(vec(oc, [place.point[0] - plan.start[0], place.point[1] - plan.start[1], place.point[2] - plan.start[2]]));
+    const copy = rigid(oc, shift, cleanup)(moved);
+    copies.push({ shape: copy, name: `copy ${k}` });
+    return copy;
+  };
+  const out = patternSolids(oc, shape, op.targets, plan.places.length + 1, copyAt, cleanup, fail);
   const overlaps = overlappingPairs(oc, copies, cleanup);
   if (overlaps.length > 0) fail?.note?.(`copies overlap and are kept apart, not merged: ${overlaps.join("; ")}`);
   return out;

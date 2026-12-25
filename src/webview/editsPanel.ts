@@ -130,6 +130,7 @@ export type PatternDraft = (
   | { kind: "patternLinear"; direction: Vec3; spacing: number; count: number }
   | { kind: "patternCircular"; axisPoint: Vec3; axisDir: Vec3; angleDeg: number; count: number }
   | { kind: "patternPoints"; base: Vec3; points: (Vec3 | string)[] }
+  | { kind: "patternPath"; count: number; spacing: number; align: boolean }
 ) & { exprs?: ExprMap };
 
 export interface EditsPanelCallbacks {
@@ -1692,6 +1693,17 @@ export class EditsPanel {
         this.applyButtonDraft("Apply", "Copy the selected volumes to these points", (): PatternDraft => ({
             kind: "patternPoints", base: this.readVec("base"),
             points: [...this.readPoints("points"), ...this.readText("pointIds").split(/[\s,;]+/).filter(Boolean)],
+          }), (d) => this.cb.onApplyPattern(d));
+        break;
+
+      case "patternPath":
+        f.appendChild(this.hint("Copies the selected volumes (Vol mode) along the selected edges (Line mode). Put the original at one end of the path"));
+        f.appendChild(this.numField("count", "Count", 5));
+        f.appendChild(this.numField("spacing", "Spacing", 0));
+        f.appendChild(this.enumField("align", "Orientation", [["fixed", "Keep orientation"], ["path", "Turn with path"]], "fixed"));
+        f.appendChild(this.hint("A spacing above 0 is used instead of the count."));
+        this.applyButtonDraft("Apply", "Copy the selected volumes along the selected edges", (): PatternDraft => ({
+            kind: "patternPath", count: this.readNum("count"), spacing: this.readNum("spacing"), align: this.readEnum("align", "fixed") === "path",
           }), (d) => this.cb.onApplyPattern(d));
         break;
 
