@@ -809,6 +809,8 @@ export function applyOneOp(oc: any, shape: any, op: EditOp, cleanup: Array<{ del
       return patternLinear(oc, shape, op, cleanup, fail);
     case "patternCircular":
       return patternCircular(oc, shape, op as any, cleanup, fail);
+    case "patternPoints":
+      return patternPoints(oc, shape, op, cleanup, fail);
     default:
       // Exhaustive over the current union — reachable only against a sidecar
       // authored on a NEWER build (the tolerant-replay case this guards).
@@ -1096,6 +1098,60 @@ export function patternLinear(oc: any, shape: any, op: Extract<EditOp, { op: "pa
     return rigid(oc, t, cleanup)(s);
   };
   return patternSolids(oc, shape, op.targets, op.count, copyAt, cleanup, fail);
+}
+
+/** Point-driven array: copy `op.targets` from `op.basePoint` to each unique
+ * destination in `op.points` and `op.pointIds` (`point-N`). Orientation stays
+ * fixed. Duplicate destinations and missing point ids are reported via `fail`. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function patternPoints(oc: any, shape: any, op: Extract<EditOp, { op: "patternPoints" }>, cleanup: Array<{ delete(): void }>, fail?: OutcomeFail): any {
+  const base = op.basePoint;
+  const rawDests: Vec3[] = [];
+  if (op.points) {
+    for (const p of op.points) rawDests.push(p);
+  }
+  if (op.pointIds && op.pointIds.length > 0) {
+    const verts = collectVertices(oc, shape, cleanup);
+    for (const pid of op.pointIds) {
+      const m = /^point-(\d+)$/.exec(pid);
+      const idx = m ? Number(m[1]) : -1;
+      const v = verts[idx];
+      if (!v) {
+        fail?.(`point "${pid}" does not resolve to a vertex`);
+        continue;
+      }
+      const pnt = oc.BRep_Tool.Pnt(v);
+      cleanup.push(pnt);
+      rawDests.push([pnt.X(), pnt.Y(), pnt.Z()]);
+    }
+  }
+  const tol = 1e-6;
+  const near = (a: Vec3, b: Vec3): boolean => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) <= tol;
+  const uniqueOffsets: Vec3[] = [];
+  const seen: Vec3[] = [];
+  let dupCount = 0;
+  for (const dest of rawDests) {
+    if (seen.some((s) => near(s, dest))) {
+      dupCount++;
+      continue;
+    }
+    seen.push(dest);
+    if (near(dest, base)) continue;
+    uniqueOffsets.push([dest[0] - base[0], dest[1] - base[1], dest[2] - base[2]]);
+  }
+  if (dupCount > 0) {
+    fail?.(`patternPoints skipped ${dupCount} duplicate destination point${dupCount === 1 ? "" : "s"}`);
+  }
+  if (uniqueOffsets.length === 0) return shape;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const copyAt = (s: any, k: number): any => {
+    const v = uniqueOffsets[k - 1];
+    const t = new oc.gp_Trsf_1();
+    cleanup.push(t);
+    t.SetTranslation_1(vec(oc, v));
+    return rigid(oc, t, cleanup)(s);
+  };
+  return patternSolids(oc, shape, op.targets, uniqueOffsets.length + 1, copyAt, cleanup, fail);
 }
 
 /** Circular array: `op.count` total instances (the original plus `count - 1`

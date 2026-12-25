@@ -384,6 +384,8 @@ export interface AlignOp { op: "align"; targets: string[]; axis: "x" | "y" | "z"
 export interface PatternLinearOp { op: "patternLinear"; targets: string[]; direction: Vec3; spacing: number; count: number; }
 /** Circular array: `count` total instances of the targets (the original plus `count - 1` new copies), `angleDeg` apart about the axis through `axisPoint` along `axisDir`, or the mid-axis of `midaxisOf` (two cylindrical faces or two parallel line edges — both required, mutually exclusive with the inline pair). */
 export interface PatternCircularOp { op: "patternCircular"; targets: string[]; axisPoint?: Vec3; axisDir?: Vec3; midaxisOf?: [string, string]; angleDeg: number; count: number; }
+/** Point-driven array: copy `targets` from `basePoint` to each destination coordinate in `points` or vertex `pointIds` (`point-N`), keeping orientation fixed. Duplicate destinations are used once and reported. */
+export interface PatternPointsOp { op: "patternPoints"; targets: string[]; basePoint: Vec3; points?: Vec3[]; pointIds?: string[]; }
 
 export type EditOp = (
   | TranslateOp | RotateOp | ScaleOp | MirrorOp
@@ -400,7 +402,7 @@ export type EditOp = (
   | AddPolylineOp | AddThreePointArcOp | AddSplineOp | AddBezierOp | AddEllipseArcOp | AddHelixOp | AddParametricCurveOp
   | AddEdgeSlotOp
   | AddSurfaceFromLinesOp | AddSurfaceFillingOp |  AddVolumeFromSurfacesOp | FilletProfileOp
-  | AlignOp | PatternLinearOp | PatternCircularOp | DrillOp
+  | AlignOp | PatternLinearOp | PatternCircularOp | PatternPointsOp | DrillOp
  ) & {
   exprs?: ExprMap;
   /** History "suppress": replay skips the op (outcome `suppressed`), the stored op is untouched. Persisted only when `true`. */
@@ -546,7 +548,7 @@ export const QUERYABLE_OPERAND_FIELDS: Record<EditOpKind, readonly string[]> = {
   addPolyline: [], addThreePointArc: [], addSpline: [], addBezier: [], addEllipseArc: [], addHelix: [], addParametricCurve: [],
   addEdgeSlot: ["edge"],
   addSurfaceFromLines: ["edges"], addVolumeFromSurfaces: ["faces"], filletProfile: ["edges"], addSurfaceFilling: ["edges"],
-  align: ["targets"], patternLinear: ["targets"], patternCircular: ["targets"],
+  align: ["targets"], patternLinear: ["targets"], patternCircular: ["targets"], patternPoints: ["targets", "pointIds"],
   drill: ["targets", "profile", "profileEdges"],
 };
 
@@ -611,7 +613,7 @@ export const TOPOLOGY_CHANGING_OPS: ReadonlySet<EditOpKind> = new Set([
   "addPoint", "addLine", "addArc",
   "addPolyline", "addThreePointArc", "addSpline", "addBezier", "addEllipseArc", "addHelix",
   "addSurfaceFromLines", "addSurfaceFilling", "addVolumeFromSurfaces", "addEdgeSlot", "filletProfile",
-  "patternLinear", "patternCircular", "drill",
+  "patternLinear", "patternCircular", "patternPoints", "drill",
 ]);
 
 /** Ops only available for B-rep sources (meshes have no sketch/exact topology).
@@ -1797,6 +1799,36 @@ function validateEditOpCore(raw: unknown): EditOp | null {
       return targets && direction && isFiniteNumber(o.spacing) && o.spacing !== 0 && isCountAtLeast(o.count, 2)
         ? { op: "patternLinear", targets, direction, spacing: o.spacing, count: o.count }
         : null;
+    }
+    case "patternPoints": {
+      const targets = asIdArray(o.targets);
+      const basePoint = asVec3(o.basePoint);
+      if (!targets || !basePoint) return null;
+      let points: Vec3[] | undefined;
+      if (o.points !== undefined) {
+        if (!Array.isArray(o.points)) return null;
+        points = [];
+        for (const p of o.points) {
+          const v = asVec3(p);
+          if (!v) return null;
+          points.push(v);
+        }
+      }
+      let pointIds: string[] | undefined;
+      if (o.pointIds !== undefined) {
+        const ids = asIdArray(o.pointIds);
+        if (!ids) return null;
+        pointIds = ids;
+      }
+      const total = (points?.length ?? 0) + (pointIds?.length ?? 0);
+      if (total === 0) return null;
+      return {
+        op: "patternPoints",
+        targets,
+        basePoint,
+        ...(points && points.length > 0 ? { points } : {}),
+        ...(pointIds && pointIds.length > 0 ? { pointIds } : {}),
+      };
     }
     case "patternCircular": {
       const targets = asIdArray(o.targets);

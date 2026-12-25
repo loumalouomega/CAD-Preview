@@ -1188,3 +1188,20 @@ describe("point references on curve ops", () => {
     expect(getVec3Slot(op, "points[9]")).toBeNull();
   });
 });
+
+describe("patternPoints validation (roadmap 2.17)", () => {
+  it("accepts coordinate points, pointIds, or both", () => {
+    expect(validateEditOp({ op: "patternPoints", targets: ["solid-0"], basePoint: [0, 0, 0], points: [[10, 0, 0], [0, 10, 0]] }))
+      .toEqual({ op: "patternPoints", targets: ["solid-0"], basePoint: [0, 0, 0], points: [[10, 0, 0], [0, 10, 0]] });
+    expect(validateEditOp({ op: "patternPoints", targets: ["solid-0"], basePoint: [0, 0, 0], pointIds: ["point-0", "point-1"] }))
+      .toEqual({ op: "patternPoints", targets: ["solid-0"], basePoint: [0, 0, 0], pointIds: ["point-0", "point-1"] });
+    expect(validateEditOp({ op: "patternPoints", targets: ["solid-0"], basePoint: [1, 2, 3], points: [[4, 5, 6]], pointIds: ["point-2"] }))
+      .toEqual({ op: "patternPoints", targets: ["solid-0"], basePoint: [1, 2, 3], points: [[4, 5, 6]], pointIds: ["point-2"] });
+  });
+
+  it("rejects empty destinations or malformed coordinates", () => {
+    expect(validateEditOp({ op: "patternPoints", targets: ["solid-0"], basePoint: [0, 0, 0] })).toBeNull();
+    expect(validateEditOp({ op: "patternPoints", targets: ["solid-0"], basePoint: [0, 0, 0], points: [] })).toBeNull();
+    expect(validateEditOp({ op: "patternPoints", targets: ["solid-0"], basePoint: [0, 0, 0], points: [[NaN, 0, 0]] })).toBeNull();
+  });
+});

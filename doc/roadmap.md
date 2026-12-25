@@ -152,7 +152,7 @@ Read [FreeCAD](https://github.com/FreeCAD/FreeCAD) at `85822bc` (LGPL-2.1-or-lat
 | --- | --- |
 | `PartDesign/App/FeaturePad.cpp`, `FeaturePipe.cpp` | [Extrude both ways, with taper](#extrude-both-ways) (2.14), [sweep along several edges](#multi-edge-sweep) (2.15) |
 | `Sketcher/App/SketchObject.cpp`: external geometry | [Model edges in a sketch](#sketch-model-edges) (2.16) |
-| `Draft/draftobjects/pointarray.py` | [Pattern at picked points](#pattern-at-points) (2.17) |
+| `Draft/draftobjects/pointarray.py` | Pattern at picked points: shipped (`patternPoints`) |
 | `BIM/ArchTruss.py` | [Joints with three or more members](#multi-member-joints) (2.18) |
 | `TechDraw/Gui/CommandExtensionDims.cpp`, `TechDraw/App/DrawComplexSection.cpp`, `TechDraw/PAT/`, `TechDraw/Gui/PagePrinter.h` | [Dimension chains](#sheet-dimension-chains) (2.19), [stepped sections](#stepped-sections) (2.20), [section hatching](#section-hatching) (2.21), [PDF sheets](#sheet-pdf) (2.23) |
 | `Assembly/CommandCreateView.py` | [Exploded view on a sheet](#exploded-sheet-view) (2.22) |
@@ -271,7 +271,6 @@ These are outcome groupings, not release numbers. Independent small items can sh
 | 2.14 | [Extrude both ways, with taper](#extrude-both-ways) | Geometry | S | — |
 | 2.15 | [Sweep along several connected edges](#multi-edge-sweep) | Geometry | M | — |
 | 2.16 | [Use model edges in a sketch](#sketch-model-edges) | Geometry | M | Shipped sketch constraints; 3.2 improves it |
-| 2.17 | [Pattern at picked points](#pattern-at-points) | Geometry | S | — |
 | 2.18 | [Frames and trusses with three or more members at a joint](#multi-member-joints) | Geometry | M | Shipped `frameMembers`; pairs with 2.9 |
 | 2.19 | [Chain, baseline and coordinate dimensions](#sheet-dimension-chains) | Drawings | S–M | — |
 | 2.20 | [Stepped section views](#stepped-sections) | Drawings | M | Shipped section views |
@@ -448,18 +447,6 @@ These are outcome groupings, not release numbers. Independent small items can sh
 - **Failure case:** a reference edge that no longer exists is flagged and keeps its last position; it is never swapped for a nearby edge. A sketch cannot reference geometry made after it.
 - **Parity:** `solve_sketch` accepts model-edge references and reports lost ones.
 - **Done when:** line and circle references pass replay, reopen and lost-edge tests.
-
-#### 2.17 Pattern at picked points {#pattern-at-points}
-
-*Area: Geometry. Effort: S.*
-
-- **Outcome:** put the same boss, hole or part at every point of an irregular layout.
-- **Evidence today:** patterns are linear or circular. `addPoint` already creates points that a pattern could use. FreeCAD's `pointarray.py` copies an object to the vertices of a sketch or shape.
-- **First increment:** `patternPoints`: target solids, a base point and a list of point ids or coordinates. Orientation stays fixed.
-- **First test:** one drilled boss copied to seven sketch points lands on each within the kernel tolerance.
-- **Failure case:** duplicate points are reported and used once. Copies that overlap each other are named, not silently merged.
-- **Parity:** a new `EditOp` with its `OP_PARAM_DOCS` entry; variables can drive coordinates.
-- **Done when:** moving a source point moves its copy on replay.
 
 #### 2.18 Frames and trusses with three or more members at a joint {#multi-member-joints}
 
