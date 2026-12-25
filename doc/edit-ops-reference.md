@@ -21,7 +21,7 @@ A `parametric` script combining a box primitive, a variable-driven fillet, and a
 The table below is generated from `OP_PARAM_DOCS` (`src/opCommands.ts`), `opCatalog.ts`, `BREP_ONLY_OPS`, and `TOPOLOGY_CHANGING_OPS`. Do not edit inside the markers by hand — run `npm run docs:gen` to update.
 
 <!-- GENERATED:EDIT_OPS:START -->
-Total edit op kinds: **62**.
+Total edit op kinds: **63**.
 
 | Op kind | Catalogue button | Key | Engines | Topology-changing | Parameters |
 | --- | --- | --- | --- | --- | --- |
@@ -85,6 +85,7 @@ Total edit op kinds: **62**.
 | `align` | Align | — | B-rep + Mesh | no | `{targets: solidId[], axis: "x"\|"y"\|"z", extent: "min"\|"center"\|"max", to: n}` |
 | `patternLinear` | Linear Pattern | `P` | B-rep + Mesh | yes | `{targets: solidId[], direction: [x,y,z], spacing: n!=0, count: int>=2 (total instances, incl. original)}` |
 | `patternPoints` | Pattern at Points | — | B-rep + Mesh | yes | `{targets: solidId[], base: [x,y,z]\|"point-N", points: ([x,y,z]\|"point-N")[] — one translated copy per point, moved by point − base, orientation fixed; a point-N is read at replay so the copy follows it}` |
+| `patternPath` | Pattern along Path | — | B-rep only | yes | `{targets: solidId[], pathEdges: edgeId[] (connected, one open or closed path), count: int>=2 (total instances) XOR spacing: number>0 (arc length), align?: boolean (turn copies with the path)} — B-rep only. The original belongs at the path end nearest it; each copy is moved along the path from there` |
 | `patternCircular` | Circular Pattern | — | B-rep + Mesh | yes | `{targets: solidId[], axisPoint?: [x,y,z], axisDir?: [x,y,z], midaxisOf?: [faceId\|edgeId, faceId\|edgeId] (parallel cylinder axes or straight edges — XOR with axisPoint/axisDir), angleDeg: n, count: int>=2 (total instances, incl. original)}` |
 | `drill` | Drill | — | B-rep only | yes | `{targets: solidId[], profile: faceId \| profileEdges: edgeId[] (exactly one), pick?: "outer"\|"all"\|region indices (0 = outer boundary, 1..N = inner loops in order — omitted = face as modeled, holes preserved), dir: [x,y,z], length: n XOR upToFace: faceId (planar terminator; length derived by plane distance, single-region profiles only)}` |
 <!-- GENERATED:EDIT_OPS:END -->

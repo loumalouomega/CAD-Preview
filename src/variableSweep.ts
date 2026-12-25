@@ -56,6 +56,8 @@ export interface SweepRow {
   bbox?: { x: number; y: number; z: number } | null;
   minClearance?: number | null;
   estimatedElements?: number | null;
+  /** Operations that did not apply at this point, so the numbers describe a different model. */
+  skipped?: string[];
   error?: string;
 }
 
@@ -210,6 +212,8 @@ export function formatSweepTable(
       headers.push(m);
     }
   }
+  const hasSkipped = rows.some((r) => !!r.skipped?.length);
+  if (hasSkipped) headers.push("skipped");
   const hasErrors = rows.some((r) => !!r.error);
   if (hasErrors) headers.push("error");
 
@@ -226,6 +230,7 @@ export function formatSweepTable(
         cells.push(formatNum(row.bbox?.x), formatNum(row.bbox?.y), formatNum(row.bbox?.z));
       }
     }
+    if (hasSkipped) cells.push((row.skipped ?? []).join("; "));
     if (hasErrors) cells.push(row.error ?? "");
     lines.push(cells.map((c) => escapeCell(c, sep)).join(sep));
   }

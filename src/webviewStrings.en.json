@@ -2622,5 +2622,15 @@
   "; {0} rejected": "; {0} rejected",
   "Import preview": "Import preview",
   "Import variables from a CSV or JSON file (Name, Expression or Value, Unit, Comment), after a preview": "Import variables from a CSV or JSON file (Name, Expression or Value, Unit, Comment), after a preview",
-  "Imported: {0} added, {1} changed{2}": "Imported: {0} added, {1} changed{2}"
+  "Imported: {0} added, {1} changed{2}": "Imported: {0} added, {1} changed{2}",
+  "A spacing above 0 is used instead of the count.": "A spacing above 0 is used instead of the count.",
+  "Copies the selected volumes (Vol mode) along the selected edges (Line mode). Put the original at one end of the path": "Copies the selected volumes (Vol mode) along the selected edges (Line mode). Put the original at one end of the path",
+  "Copy the selected volumes along the selected edges": "Copy the selected volumes along the selected edges",
+  "Count must be a whole number of 2 or more.": "Count must be a whole number of 2 or more.",
+  "Keep orientation": "Keep orientation",
+  "Pattern along Path": "Pattern along Path",
+  "Select the path edges (Line mode) before patterning.": "Select the path edges (Line mode) before patterning.",
+  "Turn with path": "Turn with path",
+  "⠿ Along path s={0}": "⠿ Along path s={0}",
+  "⠿ Along path ×{0}": "⠿ Along path ×{0}"
 }

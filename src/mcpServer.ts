@@ -71,6 +71,8 @@ import {
   frameCutListTool,
   generateHoleTableTool,
   findSmallFeaturesTool,
+  featureSizesTool,
+  hexReadinessTool,
   inspectEntity,
   measureTool,
   measureExactTool,
@@ -157,6 +159,7 @@ import {
   importVariables,
   setConfiguration,
   sweepVariablesTool,
+  findVariableRangeTool,
   configurationScope,
   setPart,
   setPlane,
@@ -184,6 +187,7 @@ import {
   analyzePassagesTool,
   checkPrintabilityTool,
   checkDraftTool,
+  findWaterlineTool,
   measureMeshDeviationTool,
   saveSheetTemplate,
   listSheetTemplates,
@@ -747,6 +751,30 @@ server.registerTool(
     inputSchema: { path: modelPath },
   },
   wrap((args: { path: string }) => generateHoleTableTool(ctx, args))
+);
+
+server.registerTool(
+  "check_hex_readiness",
+  {
+    description:
+      "Before structured hexahedral meshing: per solid, whether it is a block (six four-sided faces) with the faces and reasons at fault and the solids sharing a whole face with it; per model, the groups of edges that must carry the same division count. Read-only; tangent edges are not merged into one side.",
+    inputSchema: { path: modelPath },
+  },
+  wrap((args: { path: string }) => hexReadinessTool(ctx, args))
+);
+
+server.registerTool(
+  "feature_sizes",
+  {
+    description:
+      "Histogram of edge lengths (mm), face areas (mm²) or solid volumes (mm³) of a B-rep on a logarithmic scale: non-empty bins with their count, smallest and largest value and entity ids, plus ids with no measurable size. Use it before choosing a mesh size; pass a bin's ids to set_part to group them. Read-only.",
+    inputSchema: {
+      path: modelPath,
+      entity: z.enum(["edge", "face", "solid"]),
+      binsPerDecade: z.number().int().min(1).max(100).optional().describe("Default 20"),
+    },
+  },
+  wrap((args: { path: string; entity: "edge" | "face" | "solid"; binsPerDecade?: number }) => featureSizesTool(ctx, args))
 );
 
 server.registerTool(
@@ -2122,12 +2150,12 @@ server.registerTool(
   "export_drawing_sheet",
   {
     description:
-      "Write a multi-view DRAFTING SHEET to .svg or .dxf: several views of one model (default front, top, right, iso) at one shared scale, inside a frame with a title block (title, scale ratio, projection method, date, views). Views are technical drawings by default — visible edges solid, hidden edges dashed (SVG) / on a HIDDEN layer (DXF) — and are aligned orthographically: first-angle (ISO, default) puts the top view BELOW the front and the right view on its LEFT; third-angle (ASME) mirrors that. Pinned annotations are drawn once each, in the orthographic view where the measured line reads at true length. paper \"fit\" (default) sizes the sheet to the views at 1:1 (or `scale`); A4–A0 (landscape) picks the largest ISO 5455 standard scale that fits and warns if none does. No unit conversion: the scale is a real drawn-to-actual ratio in millimetres. Works for B-rep, host-parseable mesh and meshio++/3MF boundary sources (edits baked in for B-rep; meshio/3MF boundary surfaces bake pending mesh edits). Optional `sections` add full section views cut from the same tessellation — each names its parent view, is drawn looking along the plane normal with the cut loops hatched at 45° on a SECTION layer/group, and marks the cutting plane with arrows and the label in the parent; `viewSections` cuts a view in place instead. A section whose plane misses the model is refused by name. A review/illustration artifact — use measure_exact for dimensions you must rely on.",
+      "Write a multi-view DRAFTING SHEET to .svg, .dxf or .pdf: several views of one model (default front, top, right, iso) at one shared scale, inside a frame with a title block (title, scale ratio, projection method, date, views). Views are technical drawings by default — visible edges solid, hidden edges dashed (SVG) / on a HIDDEN layer (DXF) — and are aligned orthographically: first-angle (ISO, default) puts the top view BELOW the front and the right view on its LEFT; third-angle (ASME) mirrors that. Pinned annotations are drawn once each, in the orthographic view where the measured line reads at true length. paper \"fit\" (default) sizes the sheet to the views at 1:1 (or `scale`); A4–A0 (landscape) picks the largest ISO 5455 standard scale that fits and warns if none does. No unit conversion: the scale is a real drawn-to-actual ratio in millimetres. Works for B-rep, host-parseable mesh and meshio++/3MF boundary sources (edits baked in for B-rep; meshio/3MF boundary surfaces bake pending mesh edits). Optional `sections` add full section views cut from the same tessellation — each names its parent view, is drawn looking along the plane normal with the cut loops hatched at 45° on a SECTION layer/group, and marks the cutting plane with arrows and the label in the parent; `viewSections` cuts a view in place instead. A section whose plane misses the model is refused by name. A review/illustration artifact — use measure_exact for dimensions you must rely on.",
     inputSchema: {
       path: modelPath,
-      outputPath: z.string().describe("Absolute path to write (.svg or .dxf); must not be the source path"),
+      outputPath: z.string().describe("Absolute path to write (.svg, .dxf or .pdf); must not be the source path"),
       views: z.array(z.string()).optional().describe(`Named views in any order (default front, top, right, iso): ${NAMED_VIEW_NAMES.join(", ")}`),
-      format: z.enum(["svg", "dxf"]).optional(),
+      format: z.enum(["svg", "dxf", "pdf"]).optional().describe("pdf is one vector page at true paper size"),
       paper: z.enum(["fit", "A4", "A3", "A2", "A1", "A0"]).optional().describe('Default "fit"'),
       projection: z.enum(["first", "third"]).optional().describe('Default "first" (ISO)'),
       scale: z
@@ -2172,7 +2200,7 @@ server.registerTool(
       path: string;
       outputPath: string;
       views?: string[];
-      format?: "svg" | "dxf";
+      format?: "svg" | "dxf" | "pdf";
       paper?: string;
       projection?: string;
       scale?: number | string;
@@ -3658,6 +3686,36 @@ server.registerTool(
     },
   },
   wrap((args: { zipPath: string; outputPath: string }) => loadPreprocessTool(args))
+);
+
+server.registerTool(
+  "find_waterline",
+  {
+    description:
+      "Find the horizontal plane at which a B-rep body floats upright: the height where the volume below it displaces the body's weight in water. Give massKg, or bodyDensity (kg/m³) for a solid body. Reports draught, waterline height, displaced volume and its centre (mm, mm³), a splitByPlane op for the wetted part, or that it sinks with the missing volume. Refuses a body with an inner void. Read-only; tilt and stability are not considered.",
+    inputSchema: {
+      path: modelPath,
+      massKg: z.number().positive().optional().describe("Weight of the body as a mass in kg"),
+      bodyDensity: z.number().positive().optional().describe("Density of a solid body in kg/m³, instead of massKg"),
+      waterDensity: z.number().positive().optional().describe("kg/m³, default 1000"),
+      up: z.enum(["x", "y", "z"]).optional().describe("Vertical axis, default z"),
+    },
+  },
+  wrap((args: { path: string; massKg?: number; bodyDensity?: number; waterDensity?: number; up?: "x" | "y" | "z" }) => findWaterlineTool(ctx, args))
+);
+
+server.registerTool(
+  "find_variable_range",
+  {
+    description:
+      "Search how far one variable can move from its current value before an edit op stops applying, the number of solids changes, or a Part loses every entity. Reports the last working value, the first failing value and why, for both directions. Read-only: nothing is written. Only the nearest limit is found.",
+    inputSchema: {
+      path: modelPath,
+      variable: z.string().describe("Name of a document variable"),
+      maxRebuilds: z.number().int().min(2).max(60).optional().describe("Model rebuilds to spend, default 24"),
+    },
+  },
+  wrap((args: { path: string; variable: string; maxRebuilds?: number }) => findVariableRangeTool(ctx, args))
 );
 
 server.registerTool(

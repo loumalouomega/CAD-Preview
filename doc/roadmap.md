@@ -134,7 +134,6 @@ Read [FreeCAD](https://github.com/FreeCAD/FreeCAD) at `85822bc` (LGPL-2.1-or-lat
 | `Sketcher/App/SketchAnalysis.h` | Sketch check for missing constraints: shipped (`src/sketchMissingConstraints.ts`) |
 | `BIM/Presets/profiles.csv`: 1,268 named sections | [Standard steel sections](#standard-steel-sections) (2.9) |
 | `Spreadsheet` and `App::VarSet` objects drive dimensions; 568 library documents carry a spreadsheet | [Import variables](#import-variables) (2.10) |
-| `Draft/draftobjects/patharray.py` | [Pattern along a path](#pattern-along-a-path) (2.11) |
 | FreeCAD-library: 3,237 documents plus about 2,900 STEP files | [FreeCAD parts library](#freecad-parts-library) (2.12) and author and licence per Part (delivered) |
 | `Fem::FemAnalysis` stores each support as a face reference | [FreeCAD FEM set-ups](#freecad-fem-setups) (3.1) |
 | `App/ElementMap.cpp`, `App/MappedName.cpp`: element names derived from modelling history | [History-derived references](#history-derived-references) (3.2) |
@@ -154,7 +153,6 @@ Read [FreeCAD](https://github.com/FreeCAD/FreeCAD) at `85822bc` (LGPL-2.1-or-lat
 | `Sketcher/App/SketchObject.cpp`: external geometry | [Model edges in a sketch](#sketch-model-edges) (2.16) |
 | `Draft/draftobjects/pointarray.py` | Pattern at Points (shipped) |
 | `BIM/ArchTruss.py` | [Joints with three or more members](#multi-member-joints) (2.18) |
-| `TechDraw/Gui/CommandExtensionDims.cpp`, `TechDraw/App/DrawComplexSection.cpp`, `TechDraw/PAT/`, `TechDraw/Gui/PagePrinter.h` | [Dimension chains](#sheet-dimension-chains) (2.19), [stepped sections](#stepped-sections) (2.20), [section hatching](#section-hatching) (2.21), [PDF sheets](#sheet-pdf) (2.23) |
 | `Assembly/CommandCreateView.py` | [Exploded view on a sheet](#exploded-sheet-view) (2.22) |
 
 **Already shipped, so not proposed:** stepping through overlapping picks, named views, the exploded-view preview, switching edits off, extrude to a face, hole callouts with centre marks, and unit suffixes in expressions. **Considered and not adopted:** cutting plans for sheet and bar stock (manufacturing execution) and a material-cost column in the parts list (outside this tool's engineering scope).
@@ -171,7 +169,7 @@ Read the public [SALOME](https://github.com/SalomePlatform) modules for geometry
 | SHAPER macro `pipeNetwork`: a text file of nodes, connections and bends | [Pipe network from a table](#pipe-network) (2.27) |
 | GEOM `transfer_data.doc`: names and materials copied to matching sub-shapes | [Keep Parts when the model file is revised](#parts-on-revision) (2.28) |
 | SHAPER `sketchDrawer.rst` | [Editable sketch from a flat face](#sketch-from-face) (2.29) |
-| GEOM `archimede.doc` | [Waterline and displaced volume](#waterline) (2.30) |
+| GEOM `archimede.doc` | Waterline and displaced volume (shipped) |
 | SHAPER `FiltersPlugin`: `RelativeToSolid`, `OppositeToEdge` | [Select by solid and by opposite edge](#select-by-solid) (2.31) |
 | GEOM `src/XAO`, SHAPER's XAO import and export | [Open and export XAO](#open-xao) (3.5) |
 | `top_ii_vol`: volume meshes from `.xyz` terrain points | [Terrain surface from a point grid](#terrain-surface) (3.6) |
@@ -196,7 +194,7 @@ These came from reading the existing tools together with the KKSS and Mesh roadm
 | Gap found here | Item |
 | --- | --- |
 | Checks are not saved with the model, and pinned values are frozen | [Design rules that stay with the model](#saved-design-rules) (2.34) |
-| A sweep row does not say when an operation was skipped | [Find how far a variable can go](#variable-range) (2.35) |
+| A sweep row does not say when an operation was skipped | [Show a variable's range beside it](#variable-range) (2.35) |
 | A failed fillet does not say which size or edge is the problem | [Offer a fillet or chamfer size that works](#working-fillet-size) (2.36) |
 
 ### Second ElmerStudio, PrePoMax and SimWB review — 2026-12-23 {#solver-apps-review}
@@ -266,7 +264,6 @@ These are outcome groupings, not release numbers. Independent small items can sh
 | 2.7 | [Weld and surface-finish symbols](#sheet-symbols) | Drawings | M | — |
 | 2.9 | [Standard steel sections for frames](#standard-steel-sections) | Geometry | M | Shipped `frameMembers` |
 | 2.10 | [Import variables from a FreeCAD document](#import-variables) | Interface | S | 2.3 for the FreeCAD half |
-| 2.11 | [Pattern along a path](#pattern-along-a-path) | Geometry | S | — |
 | 2.12 | [FreeCAD parts library as a second source](#freecad-parts-library) | Ecosystem | M | 2.3 for documents without STEP |
 | 2.14 | [Extrude both ways, with taper](#extrude-both-ways) | Geometry | S | — |
 | 2.15 | [Sweep along several connected edges](#multi-edge-sweep) | Geometry | M | — |
@@ -276,18 +273,16 @@ These are outcome groupings, not release numbers. Independent small items can sh
 | 2.20 | [Stepped section views](#stepped-sections) | Drawings | M | Shipped section views |
 | 2.21 | [Section hatching by material and Part](#section-hatching) | Drawings | S | — |
 | 2.22 | [Exploded assembly view on a sheet](#exploded-sheet-view) | Drawings | M | 2.5 for balloons |
-| 2.23 | [Save drawing sheets as PDF](#sheet-pdf) | Drawings | S | — |
 | 2.24 | [Hex-readiness check](#hex-readiness) | Meshing | M | Shipped structured and swept Parts |
 | 2.25 | [Disks and cylinders divided for hexahedra](#divided-cylinders) | Geometry, Meshing | M | 2.24 to verify the result |
 | 2.27 | [Pipe network from a table](#pipe-network) | Geometry | M | 2.15 for runs with several legs |
 | 2.28 | [Keep Parts when the model file is revised](#parts-on-revision) | Geometry, Ecosystem | M | Shipped rebinding |
 | 2.29 | [Editable sketch from a flat face](#sketch-from-face) | Geometry | M | Shipped sketch constraints |
-| 2.30 | [Waterline and displaced volume](#waterline) | Geometry | S–M | — |
 | 2.31 | [Select by solid and by opposite edge](#select-by-solid) | Interface | S–M | Shipped selector rules |
 | 2.32 | [Swept hexahedra through a stack of solids](#stacked-sweeps) | Meshing | M | 2.24 to find the stacks |
 | 2.33 | [Chart of feature sizes](#size-chart) | Interface, Meshing | S | Shipped small-feature report |
 | 2.34 | [Design rules that stay with the model](#saved-design-rules) | Interface, MCP | M | Shipped measurement checks |
-| 2.35 | [Find how far a variable can go](#variable-range) | Modeling, MCP | S–M | Shipped variable sweep |
+| 2.35 | [Show a variable's range beside it](#variable-range) | Modeling, MCP | S–M | Shipped variable sweep |
 | 2.36 | [Offer a fillet or chamfer size that works](#working-fillet-size) | Modeling | S–M | Easier after 2.35 |
 | 2.37 | [Draw a load area on a face](#face-load-area) | Geometry | M | Shipped face split |
 | 2.38 | [Structured quads on stepped and ring-shaped faces](#stepped-structured-faces) | Meshing | M | 2.24 to find the faces |
@@ -384,18 +379,6 @@ These are outcome groupings, not release numbers. Independent small items can sh
 - **First increment:** once 2.3 lands, offer the document's spreadsheet aliases and `VarSet` properties in the same preview.
 - **Failure case:** formulas this evaluator cannot read are listed row by row. Imported values do not drive a FreeCAD shape, because its history is not re-run, and the preview says so.
 - **Done when:** a document's aliases arrive with their names and values.
-
-#### 2.11 Pattern along a path {#pattern-along-a-path}
-
-*Area: Geometry. Effort: S.*
-
-- **Outcome:** space bolts, ribs or posts evenly along a curve.
-- **Evidence today:** `patternLinear` and `patternCircular` ship; FreeCAD's `patharray.py` adds a path.
-- **First increment:** `patternPath`, taking target solids, connected path edges, a count or spacing, and whether copies turn with the path.
-- **First test:** eleven copies along a quarter circle sit at equal arc length, checked against the exact positions.
-- **Failure case:** disconnected edges, or a spacing longer than the path, are refused. Turning copies on a path with a sharp corner names the corner.
-- **Parity:** a new `EditOp`, so MCP, macros and undo inherit it; it needs its `OP_PARAM_DOCS` entry.
-- **Done when:** aligned and unaligned copies pass on a line, an arc and a spline.
 
 #### 2.12 FreeCAD parts library as a second source {#freecad-parts-library}
 
@@ -505,29 +488,15 @@ These are outcome groupings, not release numbers. Independent small items can sh
 - **Parity:** named steps are saved and listed like named poses; `export_drawing_sheet` accepts one.
 - **Done when:** balloons from 2.5 follow the exploded Parts.
 
-#### 2.23 Save drawing sheets as PDF {#sheet-pdf}
+#### 2.24 Hex-readiness check in the editor {#hex-readiness}
 
-*Area: Drawings. Effort: S.*
+*Area: Meshing. Effort: S.*
 
-- **Outcome:** send a drawing to someone who cannot open SVG or DXF.
-- **Evidence today:** sheets export to SVG and DXF only. FreeCAD writes PDF directly.
-- **First increment:** convert the finished sheet SVG to a vector PDF at true paper size, in the extension host. Choose a library whose licence is compatible with GPL-3.0-or-later and that needs no network or browser.
-- **First test:** an A3 sheet at 1:1: the page is 420 × 297 mm, and a 100 mm edge measures 100 mm.
-- **Failure case:** characters the embedded font lacks are named, not dropped. The export fails rather than turn the drawing into an image.
-- **Parity:** `export_drawing_sheet` gains a PDF format.
-- **Done when:** every sheet template round-trips its text and line weights, and repeated exports are identical.
-
-#### 2.24 Hex-readiness check {#hex-readiness}
-
-*Area: Meshing. Effort: M.*
-
-- **Outcome:** know before meshing which solids can take structured hexahedra, and why the others cannot.
-- **Evidence today:** a structured Part that does not fit fails when the mesh is generated, with a message such as `Surface 1 is transfinite but has 16 corners`. GEOM checks this on the geometry: each solid needs six four-sided faces, and solids may touch only through whole faces or whole edges. Its Propagate command lists the edges that must carry the same division count.
-- **First increment:** a read-only report over the edited B-rep: per solid, block or not, with the faces and edges at fault; per model, the groups of opposite edges linked through shared faces. A solid that is not a block but passes the shipped swept check is reported as sweepable.
-- **First test:** a 2 × 2 stack of boxes gives four blocks and the expected edge groups. A box with a drilled hole is refused, and both holed faces are named.
-- **Failure case:** two boxes that touch over part of a face are reported as not connected by a whole face, not as two good blocks. Tangent edges that together form one side count as one only when the caller asks for it.
-- **Parity:** a facts-only MCP tool, and a **Check** action beside the Struct row that selects the faces at fault.
-- **Done when:** every solid the report calls a block meshes as structured hexahedra on the test models, and every one it refuses names a reason.
+- **Outcome:** see in the editor which solids can take structured hexahedra, and why the others cannot.
+- **Evidence today:** `check_hex_readiness` reports blocks, faces at fault, shared faces and linked edge groups. It does not run the swept check, merge tangent edges into one side, or notice solids that touch over only part of a face.
+- **First increment:** a **Check** action beside the Struct row that selects the faces at fault, and "sweepable" for a solid that passes the shipped swept check.
+- **First test:** a box with a drilled hole is refused and both holed faces are selected.
+- **Done when:** every solid reported as a block meshes as structured hexahedra on the test models.
 
 #### 2.25 Disks and cylinders divided for hexahedra {#divided-cylinders}
 
@@ -578,19 +547,6 @@ These are outcome groupings, not release numbers. Independent small items can sh
 - **Not the same as [model edges in a sketch](#sketch-model-edges) (2.16):** that keeps a live reference to the model, this deliberately keeps none.
 - **Done when:** the source file can be removed and the sketch still rebuilds and accepts a changed dimension.
 
-#### 2.30 Waterline and displaced volume {#waterline}
-
-*Area: Geometry. Effort: S–M.*
-
-- **Outcome:** see how deep a hull or float sits for a given weight, and mesh the wetted part.
-- **Evidence today:** plane cuts, volumes and centres of mass are all available, but nothing finds the plane. GEOM's Archimede command does, from weight, water density and a mesh deflection.
-- **First increment:** search for the height at which the volume below a horizontal plane equals weight divided by density. Report draught, displaced volume and its centre, and offer the plane to the existing split.
-- **First test:** a box with half the density of water floats at half its height, and a horizontal cylinder of the same density at its axis.
-- **Failure case:** a body too heavy to float is reported as sinking, with the missing volume. A hull modelled as a thin shell displaces only its own material, so an open or hollow body asks for the outer volume first.
-- **Parity:** a facts-only MCP tool; the cut uses the existing split operation.
-- **Out of scope:** tilt and stability. The body keeps the orientation it was drawn in, and the result says so.
-- **Done when:** both reference cases agree within the stated tolerance, in millimetre and metre models.
-
 #### 2.31 Select by solid and by opposite edge {#select-by-solid}
 
 *Area: Interface. Effort: S–M.*
@@ -621,12 +577,11 @@ These are outcome groupings, not release numbers. Independent small items can sh
 *Area: Interface, Meshing. Effort: S.*
 
 - **Outcome:** see how large the edges, faces and solids of a model are before choosing a mesh size, and turn any range into a Part.
-- **Evidence today:** the small-feature report lists what falls below one threshold, and selection rules can filter faces by area. Nothing shows the whole distribution, and no rule selects edges by length. GEOM's *Shape Statistics* plots edge lengths, face areas and solid volumes, and creates one group per interval.
-- **First increment:** a histogram with a logarithmic size axis for edges, faces or solids, with the current mesh size marked. Clicking a bar highlights its entities, and a button saves them as a Part.
-- **First test:** a 10 × 20 × 30 box shows four edges at each of the three lengths. After a 1 mm fillet on one edge, the new short arcs appear in a bar of their own.
-- **Failure case:** entities with no measurable size are counted beside the chart, never placed in the lowest bar. The bar totals always add up to the entity count.
-- **Parity:** one read-only tool returns the intervals, counts and entity IDs.
-- **Done when:** the counts match the model on the compat files, and a Part made from a bar holds exactly the highlighted entities.
+- **Evidence today:** `feature_sizes` returns the intervals, counts and entity IDs. Nothing in the editor shows them.
+- **First increment:** a chart of those bins with the current mesh size marked. Clicking a bar highlights its entities, and a button saves them as a Part.
+- **First test:** after a 1 mm fillet on one edge of a box, the new short arcs appear in a bar of their own.
+- **Failure case:** entities with no measurable size are counted beside the chart, and the bar totals add up to the entity count.
+- **Done when:** a Part made from a bar holds exactly the highlighted entities.
 
 #### 2.34 Design rules that stay with the model {#saved-design-rules}
 
@@ -640,16 +595,13 @@ These are outcome groupings, not release numbers. Independent small items can sh
 - **Parity:** one tool lists the rules with their current values and one edits them, so an agent can check its own work against the same list. The rules travel with the handoff to KKSS.
 - **Done when:** rules survive close and reopen, follow their entities through the edits that annotations already follow, and give the same values in the panel and through MCP.
 
-#### 2.35 Find how far a variable can go {#variable-range}
+#### 2.35 Show a variable's range beside it {#variable-range}
 
-*Area: Modeling, MCP. Effort: S–M.*
+*Area: Modeling, MCP. Effort: S.*
 
-- **Outcome:** learn that `r` works from 1 to 9.9 mm before a sweep or an optimiser finds out the hard way.
-- **Evidence today:** `sweep_variables` evaluates up to 32 chosen points. A row records an error only when the evaluation throws. An operation that is skipped at some value leaves a warning that the row does not carry, so the row can look normal.
-- **First increment:** first add skipped operations to the sweep rows. Then search outward from the current value of one variable, and narrow down to the first value where an operation is skipped, the number of solids changes, or a Part loses all its entities. Report both ends of the range and the reason for each.
-- **First test:** on a 10 × 20 × 30 box with a fillet of radius `r` on one 30 mm edge, the upper end is found just below 10 mm, and the reason names the fillet.
-- **Failure case:** the search finds the nearest limit only, so the report says that values further out were not tried. It never writes the variable, and stops at a fixed number of rebuilds with the range found so far.
-- **Parity:** one read-only tool, and a button beside the variable that calls it.
+- **Outcome:** learn that `r` works from 1 to 9.9 mm without asking the assistant.
+- **Evidence today:** `find_variable_range` finds both ends and the reason, and sweep rows carry skipped operations. Nothing in the Variables panel calls it. Part loss is judged by entity IDs, so a Part whose entities are only renumbered is not noticed.
+- **First increment:** a button beside each variable that runs the search and shows both ends.
 - **Done when:** a KKSS geometry sweep can be warned about rows outside the range before it creates any studies.
 
 #### 2.36 Offer a fillet or chamfer size that works {#working-fillet-size}

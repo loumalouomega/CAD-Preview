@@ -6706,7 +6706,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
     await this.promptSaveAndWrite(
       uri,
       format,
-      format === "dxf" ? "DXF Drawing" : "SVG Drawing",
+      format === "dxf" ? "DXF Drawing" : format === "pdf" ? "PDF Drawing" : "SVG Drawing",
       async () => {
         const source = await this.resolveDrawingCompareSource(uri, route, ops, bakedThrough, post);
         const result = await this.docPipeline(uri).exportDrawingSheet(this.context.extensionPath, source, {

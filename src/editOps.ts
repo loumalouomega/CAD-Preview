@@ -391,6 +391,9 @@ export interface PatternLinearOp { op: "patternLinear"; targets: string[]; direc
 export type PatternPoint = Vec3 | string;
 export interface PatternPointsOp { op: "patternPoints"; targets: string[]; base: PatternPoint; points: PatternPoint[]; }
 export const MAX_PATTERN_POINTS = 1000;
+/** Array along connected edges: `count` instances in total (the original plus copies), or copies `spacing` apart by arc length; `align` turns each copy with the path. */
+export interface PatternPathOp { op: "patternPath"; targets: string[]; pathEdges: string[]; count?: number; spacing?: number; align?: boolean; }
+export const MAX_PATTERN_PATH_COUNT = 1000;
 export interface PatternCircularOp { op: "patternCircular"; targets: string[]; axisPoint?: Vec3; axisDir?: Vec3; midaxisOf?: [string, string]; angleDeg: number; count: number; }
 
 export type EditOp = (
@@ -408,7 +411,7 @@ export type EditOp = (
   | AddPolylineOp | AddThreePointArcOp | AddSplineOp | AddBezierOp | AddEllipseArcOp | AddHelixOp | AddParametricCurveOp
   | AddEdgeSlotOp
   | AddSurfaceFromLinesOp | AddSurfaceFillingOp |  AddVolumeFromSurfacesOp | FilletProfileOp
-  | AlignOp | PatternLinearOp | PatternCircularOp | PatternPointsOp | DrillOp
+  | AlignOp | PatternLinearOp | PatternCircularOp | PatternPointsOp | PatternPathOp | DrillOp
  ) & {
   exprs?: ExprMap;
   /** History "suppress": replay skips the op (outcome `suppressed`), the stored op is untouched. Persisted only when `true`. */
@@ -554,7 +557,7 @@ export const QUERYABLE_OPERAND_FIELDS: Record<EditOpKind, readonly string[]> = {
   addPolyline: [], addThreePointArc: [], addSpline: [], addBezier: [], addEllipseArc: [], addHelix: [], addParametricCurve: [],
   addEdgeSlot: ["edge"],
   addSurfaceFromLines: ["edges"], addVolumeFromSurfaces: ["faces"], filletProfile: ["edges"], addSurfaceFilling: ["edges"],
-  align: ["targets"], patternLinear: ["targets"], patternCircular: ["targets"], patternPoints: ["targets"],
+  align: ["targets"], patternLinear: ["targets"], patternCircular: ["targets"], patternPoints: ["targets"], patternPath: ["targets", "pathEdges"],
   drill: ["targets", "profile", "profileEdges"],
 };
 
@@ -619,13 +622,13 @@ export const TOPOLOGY_CHANGING_OPS: ReadonlySet<EditOpKind> = new Set([
   "addPoint", "addLine", "addArc",
   "addPolyline", "addThreePointArc", "addSpline", "addBezier", "addEllipseArc", "addHelix",
   "addSurfaceFromLines", "addSurfaceFilling", "addVolumeFromSurfaces", "addEdgeSlot", "filletProfile",
-  "patternLinear", "patternCircular", "patternPoints", "drill",
+  "patternLinear", "patternCircular", "patternPoints", "patternPath", "drill",
 ]);
 
 /** Ops only available for B-rep sources (meshes have no sketch/exact topology).
  * The hole family is deliberately NOT here — the mesh engine cuts holes via CSG. */
 export const BREP_ONLY_OPS: ReadonlySet<EditOpKind> = new Set([
-  "fillet", "chamfer", "extrude", "revolve", "sweep", "loft", "mate",
+  "fillet", "chamfer", "extrude", "revolve", "sweep", "loft", "mate", "patternPath",
   "shell", "draft", "defeature", "unifySameDomain", "midSurface", "splitByPlane", "splitFace", "section", "rib", "wrap", "frameMembers",
   "addWedge", "addPipeTee",
   "addCircleProfile", "addRectangleProfile", "addPolygonProfile",
@@ -1817,6 +1820,21 @@ function validateEditOpCore(raw: unknown): EditOp | null {
       const points = Array.isArray(o.points) && o.points.length > 0 && o.points.length <= MAX_PATTERN_POINTS ? o.points.map(point) : null;
       return targets && base !== null && points && points.every((p) => p !== null)
         ? { op: "patternPoints", targets, base, points: points as PatternPoint[] }
+        : null;
+    }
+    case "patternPath": {
+      const targets = asIdArray(o.targets);
+      const pathEdges = asIdArray(o.pathEdges);
+      if (!targets || !pathEdges || (o.count === undefined) === (o.spacing === undefined)) return null;
+      if (o.align !== undefined && typeof o.align !== "boolean") return null;
+      const align = o.align === true ? { align: true } : {};
+      if (o.count !== undefined) {
+        return Number.isInteger(o.count) && (o.count as number) >= 2 && (o.count as number) <= MAX_PATTERN_PATH_COUNT
+          ? { op: "patternPath", targets, pathEdges, count: o.count as number, ...align }
+          : null;
+      }
+      return isFiniteNumber(o.spacing) && (o.spacing as number) > 0
+        ? { op: "patternPath", targets, pathEdges, spacing: o.spacing as number, ...align }
         : null;
     }
     case "patternCircular": {

@@ -31,6 +31,54 @@ export interface FindSmallFeaturesResult {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Oc = any;
 
+/** Edge lengths, face areas or solid volumes of the edited B-rep, by entity id. */
+export async function measureEntitySizes(
+  extensionPath: string,
+  bytes: Uint8Array,
+  format: "step" | "iges" | "brep" | "csg",
+  ops: EditOp[],
+  entity: "edge" | "face" | "solid"
+): Promise<Array<{ id: string; size: number }>> {
+  const oc: Oc = await getOcct(extensionPath);
+  const tmpName = `/fs.${format}`;
+  oc.FS.writeFile(tmpName, bytes);
+  const cleanup: Array<{ delete(): void }> = [];
+  try {
+    const shape = applyEditsBRep(oc, readShape(oc, tmpName, format, cleanup), ops, cleanup);
+    const measure = (run: (props: any) => void): number => {
+      const props = new oc.GProp_GProps_1();
+      cleanup.push(props);
+      run(props);
+      return Number(props.Mass());
+    };
+    if (entity === "edge") {
+      return collectEdges(oc, shape, cleanup).map((e, i) => ({ id: `edge-${i}`, size: measure((p) => oc.BRepGProp.LinearProperties(e, p, false, false)) }));
+    }
+    if (entity === "face") {
+      return collectFaces(oc, shape, cleanup).map((f, i) => ({ id: `face-${i}`, size: measure((p) => surfacePropertiesAdaptive(oc, f, p)) }));
+    }
+    return collectSolids(oc, shape, cleanup).map((s) => ({
+      id: s.id,
+      size: Math.abs(measure((p) => oc.BRepGProp.VolumeProperties_1(s.solid, p, false, false, false))),
+    }));
+  } catch (err) {
+    throw wrapOcctFault(err);
+  } finally {
+    for (let i = cleanup.length - 1; i >= 0; i--) {
+      try {
+        cleanup[i].delete();
+      } catch {
+        /* ignore */
+      }
+    }
+    try {
+      oc.FS.unlink(tmpName);
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
 function bboxDiagonalOf(oc: Oc, handle: unknown, cleanup: Array<{ delete(): void }>): number {
   const box = new oc.Bnd_Box_1();
   cleanup.push(box);
