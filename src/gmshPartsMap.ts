@@ -416,6 +416,12 @@ export async function applyPartsToGmshModel(
       }
 
       const resolvedTags = { volTags, surfTags, curveTags, pointTags };
+      const unresolvedVolumes = part.volumes.filter((id) => !solidIdToTag.has(id));
+      if (unresolvedVolumes.length > 0) {
+        warnings?.push(
+          `Part "${part.name}": could not resolve volume ${unresolvedVolumes.join(", ")} in the mesher geometry (omitted from mesh groups).`
+        );
+      }
       const resolvedCount = volTags.length + surfTags.length + curveTags.length + pointTags.length;
       if (resolvedCount === 0) continue;
 
