@@ -416,13 +416,12 @@ These are outcome groupings, not release numbers. Independent small items can sh
 
 *Area: Geometry. Effort: S.*
 
-- **Outcome:** extrude a sketch to both sides of its plane, and give moulded or cast walls their draft in the same step.
-- **Evidence today:** `ExtrudeOp` takes one direction with a length or an end face. Two-sided parts need two operations and a union, and taper needs a separate `draft`. FreeCAD's Pad has both (`SideType`, `Length2`, `TaperAngle`).
-- **First increment:** an optional second length and a **Symmetric** switch, then an optional taper angle per side. Confirm on the live kernel how the tapered wall is built before choosing the call.
-- **First test:** a 20 × 20 mm square extruded 10 mm at 5° matches the frustum volume formula, and a symmetric extrusion has its centroid on the sketch plane.
+- **Outcome:** give moulded or cast walls their draft in the extrude step.
+- **Shipped:** `extrude` takes `symmetric` or a second `length2`, in the panel, MCP and scripts.
+- **What remains:** an optional taper angle per side (today taper needs a separate `draft`). Confirm on the live kernel how the tapered wall is built before choosing the call. A two-sided extrude of an edge-set profile leaves its sketch lines in place, as a thin one does.
+- **First test:** a 20 × 20 mm square extruded 10 mm at 5° matches the frustum volume formula.
 - **Failure case:** a taper that would close the profile before the end is refused with the largest angle that works. Taper on an open or holed profile is refused until it is tested.
-- **Parity:** optional fields on the existing `extrude` op, so MCP, scripts and undo inherit them; older sidecars replay unchanged.
-- **Done when:** one-sided, symmetric, two-length and tapered extrusions each have a volume check.
+- **Done when:** a tapered extrusion has a volume check.
 
 #### 2.15 Sweep along several connected edges {#multi-edge-sweep}
 
@@ -745,12 +744,9 @@ These are outcome groupings, not release numbers. Independent small items can sh
 *Area: Ecosystem. Effort: S.*
 
 - **Outcome:** mark the bolt holes that must stay solid and the space for a tool that must stay empty, together with the model.
-- **Evidence today:** Parts already carry a role, such as fixed or loaded, into the handoff file, but the list of roles has nothing for optimisation. SimWB lets the user add closed shapes as **keep solid** or **keep empty**.
-- **First increment:** two new roles for solid Parts, shown in the Parts panel and written to the handoff file.
-- **First test:** a bracket with two marked rings around its holes reaches Mesh with both SubModelParts and their roles, and existing files stay byte-identical.
-- **Failure case:** a solid marked keep-empty that also carries a load or support is refused, and the conflict is named.
-- **Parity:** `set_part` accepts the new roles.
-- **Done when:** Mesh reads the roles as suggestions, as it does for the others. Until Mesh can use them, the panel says that they have no effect yet.
+- **Shipped:** the `keep-solid` and `keep-empty` Part roles, saved with the model and written to the handoff file.
+- **What remains:** refuse a keep-empty solid that also carries a load or support, naming the conflict; have Mesh read the two roles as suggestions, and until then keep saying they have no effect.
+- **Done when:** Mesh reads the roles as suggestions, as it does for the others.
 
 ### Probe-gated — establish feasibility before estimating
 

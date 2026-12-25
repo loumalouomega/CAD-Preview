@@ -2727,7 +2727,7 @@ server.registerTool(
       origins: z.array(z.object({ source: z.string().optional(), author: z.string().optional(), licence: z.string().optional() })).nullable().optional().describe("Who made the part and under what licence, as its sources state it; replaces the stored list, null clears. generate_bom and the handoff manifest report it, with unknown where nothing is stated"),
       material: z.string().nullable().optional().describe("Bundled material name (steel, stainless steel, aluminium, copper, brass, titanium, abs, pla, petg, nylon, water) resolved to a density NUMBER + material intent snapshot on write; null clears material"),
       role: z
-        .enum(["inlet", "outlet", "wall", "symmetry", "fixed", "loaded", "interface", "contact-primary", "contact-secondary", "far-field", "free"])
+        .enum(["inlet", "outlet", "wall", "symmetry", "fixed", "loaded", "interface", "contact-primary", "contact-secondary", "far-field", "free", "keep-solid", "keep-empty"])
         .nullable()
         .optional()
         .describe("Simulation boundary/domain role for downstream case builders; null clears"),

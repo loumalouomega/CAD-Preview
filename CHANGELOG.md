@@ -8,6 +8,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 
 ### Added
 
+- **Extrude** can go both ways: **Symmetric** centres the length on the sketch, and **Back** adds a second length the other way.
+- Parts can be marked **keep-solid** or **keep-empty** for topology optimisation. The roles are saved and written to the handoff file; Mesh does not use them yet.
+
+### Fixed
+
+- Saving a model a second time no longer empties its Parts, annotations and layers: only the edits baked by that save are applied when their faces are matched.
+- Parts no longer go missing from a mesh export after a non-uniform scale followed by a split; a volume that still cannot be matched is named in the warnings.
+- Exporting MDPA with a very large Part no longer fails with "Maximum call stack size exceeded".
+
+### Added
+
 - A host can pick the colour-by-field quantity (`setColorField`), answered with the fields that can be picked.
 - A pipe tee added as the last edit to a model with no Parts gets Parts for its wall, three ends and bore.
 - `addPipeTee` takes `endThickness`, `branchEndThickness` and `endLength`: the outer wall tapers to a thinner end for butt welding.

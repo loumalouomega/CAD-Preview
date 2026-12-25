@@ -1451,6 +1451,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
             this.context.extensionPath,
             src.bytes,
             src.format as Extract<CadFormat, "step" | "iges" | "brep" | "csg">,
+            // The tail only: earlier ops are already in `src.bytes`.
             tail,
             newBytes,
             route.format as Extract<CadFormat, "step" | "iges" | "brep">,

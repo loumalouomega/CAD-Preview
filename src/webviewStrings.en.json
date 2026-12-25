@@ -696,7 +696,7 @@
   "Extract flow volume…": "Extract flow volume…",
   "Extract the mid-surface sheet": "Extract the mid-surface sheet",
   "Extrude": "Extrude",
-  "Extrude {0} ×{1}{2}": "Extrude {0} ×{1}{2}",
+  "Extrude {0} ×{1}{2}{3}": "Extrude {0} ×{1}{2}{3}",
   "Extrude {0} → {1}{2}": "Extrude {0} → {1}{2}",
   "FE Mesh": "FE Mesh",
   "FE mesh": "FE mesh",
@@ -2599,5 +2599,10 @@
   "Pipe tee": "Pipe tee",
   "Run end": "Run end",
   "Run start": "Run start",
-  "Sharp": "Sharp"
+  "Sharp": "Sharp",
+  "For topology optimisation; recorded in the handoff file, no effect in Mesh yet": "For topology optimisation; recorded in the handoff file, no effect in Mesh yet",
+  "Back": "Back",
+  "Symmetric": "Symmetric",
+  "Back = a second length the other way (0 = none). Symmetric centres Length on the profile.": "Back = a second length the other way (0 = none). Symmetric centres Length on the profile.",
+  "Choose Symmetric or a Back length, not both.": "Choose Symmetric or a Back length, not both."
 }

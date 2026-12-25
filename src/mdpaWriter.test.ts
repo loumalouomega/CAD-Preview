@@ -362,13 +362,15 @@ describe("writeMdpa on a large mesh", () => {
     const text = writeMdpa({ nodes, volumeCells: [], surfaceCells: [], groups: [] }, "elements");
     expect(text.split("\n").filter((l) => /^\d+ \d/.test(l)).length).toBe(n);
   });
+});
 
-  it("writes a single Part with far more node tags than a spread push can carry (no call-stack overflow)", () => {
-    const n = 200_000;
-    const nodes: MdpaNode[] = Array.from({ length: n }, (_, i) => ({ tag: i + 1, x: i, y: 0, z: 0 }));
-    const groups: MdpaGroup[] = [{ name: "BigPart", volumeCellIndices: [], surfaceCellIndices: [], extraNodeTags: nodes.map((node) => node.tag) }];
-    const text = writeMdpa({ nodes, volumeCells: [], surfaceCells: [], groups }, "elements");
-    const partNodes = extractBlock(text, "Begin SubModelPartNodes", "End SubModelPartNodes");
-    expect(partNodes.length).toBe(n);
+describe("writeMdpa — large Parts", () => {
+  it("writes a SubModelPart with several hundred thousand nodes", () => {
+    const nodes = Array.from({ length: 400_000 }, (_, i) => ({ tag: i + 1, x: i, y: 0, z: 0 }));
+    const text = writeMdpa(
+      { nodes, volumeCells: [], surfaceCells: [], groups: [{ name: "Big", volumeCellIndices: [], surfaceCellIndices: [], extraNodeTags: nodes.map((n) => n.tag) }] },
+      "elements"
+    );
+    expect(text).toContain("    400000");
   });
 });

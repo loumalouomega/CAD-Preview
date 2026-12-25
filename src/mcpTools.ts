@@ -10548,6 +10548,8 @@ export async function saveModelTool(ctx: ToolContext, params: { path: string }) 
         ctx.extensionPath,
         src.bytes,
         src.format as BRepFormat,
+        // Only the ops baked by THIS save: the earlier ones are already in
+        // `src.bytes`, and applying them again matches nothing.
         ops,
         newBytes,
         newFormat,
