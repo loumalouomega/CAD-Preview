@@ -9842,6 +9842,18 @@ try {
       assert(drilled.blocks === 0 && drilled.solids[0].reasons.filter((r) => r.includes("has a hole")).length === 2, `a drilled box is refused and both holed faces are named (got ${JSON.stringify(drilled.solids)})`);
     }
     {
+      const pathModel = path.join(dir, "path.stp");
+      fs.copyFileSync(path.join(ROOT, "examples", "STP", "block.stp"), pathModel);
+      const before = await call("load_model", { path: pathModel });
+      assert(before.solids.length === 1, "one block before patterning");
+      await callWithCleanRetry("apply_edit_ops", { path: pathModel, ops: [{ op: "addArc", center: [0, 0, 0], radius: 40, startAngleDeg: 0, endAngleDeg: 90 }] }, () => {});
+      const edges = (await call("feature_sizes", { path: pathModel, entity: "edge" })).bins.at(-1);
+      assert(Math.abs(edges.max - 20 * Math.PI) < 1e-3, `the arc is the longest edge (got ${edges.max})`);
+      await callWithCleanRetry("apply_edit_ops", { path: pathModel, ops: [{ op: "patternPath", targets: ["solid-0"], pathEdges: edges.ids, count: 4, align: true }] }, () => {});
+      const after = await call("load_model", { path: pathModel });
+      assert(after.solids.length === 4, `four instances along the arc (got ${JSON.stringify(after.solids)})`);
+    }
+    {
       const sizeModel = path.join(dir, "sizes.stp");
       fs.copyFileSync(path.join(ROOT, "examples", "STP", "block.stp"), sizeModel);
       const edges = await call("feature_sizes", { path: sizeModel, entity: "edge" });

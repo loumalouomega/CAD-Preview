@@ -4691,6 +4691,7 @@ function tintForPanelOp(id: PanelOpId, wrapVariant?: "emboss" | "engrave" | "sta
     case "patternLinear":
     case "patternCircular":
     case "patternPoints":
+    case "patternPath":
       return "add";
     case "booleanSubtract":
     case "booleanIntersect":
@@ -5494,6 +5495,13 @@ function buildOpForPanelCore(id: PanelOpId, rawDraft: Record<string, unknown>): 
       const bad = d.points.find((p: unknown) => typeof p === "string" && !/^point-\d+$/.test(p));
       if (bad) return { error: `"${bad}" is not a point id (expected point-N).` };
       return { op: withExprs({ op: "patternPoints", targets: selVolumes, base: d.base, points: d.points }) };
+    }
+    case "patternPath": {
+      if (selVolumes.length === 0) return { error: "Select one or more volumes (Vol mode) before patterning." };
+      if (selEdges.length === 0) return { error: "Select the path edges (Line mode) before patterning." };
+      const bySpacing = d.spacing > 0;
+      if (!bySpacing && !(Number.isInteger(d.count) && d.count >= 2)) return { error: "Count must be a whole number of 2 or more." };
+      return { op: withExprs({ op: "patternPath", targets: selVolumes, pathEdges: selEdges, ...(bySpacing ? { spacing: d.spacing } : { count: d.count }), ...(d.align ? { align: true } : {}) }) };
     }
     case "patternLinear":
     case "patternCircular": {

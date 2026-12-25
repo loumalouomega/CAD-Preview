@@ -134,7 +134,6 @@ Read [FreeCAD](https://github.com/FreeCAD/FreeCAD) at `85822bc` (LGPL-2.1-or-lat
 | `Sketcher/App/SketchAnalysis.h` | [Sketch check for missing constraints](#sketch-missing-constraints) (2.8) |
 | `BIM/Presets/profiles.csv`: 1,268 named sections | [Standard steel sections](#standard-steel-sections) (2.9) |
 | `Spreadsheet` and `App::VarSet` objects drive dimensions; 568 library documents carry a spreadsheet | [Import variables](#import-variables) (2.10) |
-| `Draft/draftobjects/patharray.py` | [Pattern along a path](#pattern-along-a-path) (2.11) |
 | FreeCAD-library: 3,237 documents plus about 2,900 STEP files | [FreeCAD parts library](#freecad-parts-library) (2.12) and author and licence per Part (delivered) |
 | `Fem::FemAnalysis` stores each support as a face reference | [FreeCAD FEM set-ups](#freecad-fem-setups) (3.1) |
 | `App/ElementMap.cpp`, `App/MappedName.cpp`: element names derived from modelling history | [History-derived references](#history-derived-references) (3.2) |
@@ -267,7 +266,6 @@ These are outcome groupings, not release numbers. Independent small items can sh
 | 2.8 | [Sketch check for missing constraints](#sketch-missing-constraints) | Geometry | S | Shipped sketch constraints |
 | 2.9 | [Standard steel sections for frames](#standard-steel-sections) | Geometry | M | Shipped `frameMembers` |
 | 2.10 | [Import variables from a FreeCAD document](#import-variables) | Interface | S | 2.3 for the FreeCAD half |
-| 2.11 | [Pattern along a path](#pattern-along-a-path) | Geometry | S | — |
 | 2.12 | [FreeCAD parts library as a second source](#freecad-parts-library) | Ecosystem | M | 2.3 for documents without STEP |
 | 2.14 | [Extrude both ways, with taper](#extrude-both-ways) | Geometry | S | — |
 | 2.15 | [Sweep along several connected edges](#multi-edge-sweep) | Geometry | M | — |
@@ -396,18 +394,6 @@ These are outcome groupings, not release numbers. Independent small items can sh
 - **First increment:** once 2.3 lands, offer the document's spreadsheet aliases and `VarSet` properties in the same preview.
 - **Failure case:** formulas this evaluator cannot read are listed row by row. Imported values do not drive a FreeCAD shape, because its history is not re-run, and the preview says so.
 - **Done when:** a document's aliases arrive with their names and values.
-
-#### 2.11 Pattern along a path {#pattern-along-a-path}
-
-*Area: Geometry. Effort: S.*
-
-- **Outcome:** space bolts, ribs or posts evenly along a curve.
-- **Evidence today:** `patternLinear` and `patternCircular` ship; FreeCAD's `patharray.py` adds a path.
-- **First increment:** `patternPath`, taking target solids, connected path edges, a count or spacing, and whether copies turn with the path.
-- **First test:** eleven copies along a quarter circle sit at equal arc length, checked against the exact positions.
-- **Failure case:** disconnected edges, or a spacing longer than the path, are refused. Turning copies on a path with a sharp corner names the corner.
-- **Parity:** a new `EditOp`, so MCP, macros and undo inherit it; it needs its `OP_PARAM_DOCS` entry.
-- **Done when:** aligned and unaligned copies pass on a line, an arc and a spline.
 
 #### 2.12 FreeCAD parts library as a second source {#freecad-parts-library}
 

@@ -160,7 +160,7 @@ export function isBindableSelector(ops: EditOp[], query: SelectorQuery): boolean
   const opIndex = query.source.op;
   if (opIndex < 0 || opIndex >= ops.length) return false;
   const kind = ops[opIndex].op;
-  if (kind === "patternLinear" || kind === "patternCircular" || kind === "patternPoints") return false;
+  if (kind === "patternLinear" || kind === "patternCircular" || kind === "patternPoints" || kind === "patternPath") return false;
   return true;
 }
 

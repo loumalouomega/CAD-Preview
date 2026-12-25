@@ -89,6 +89,7 @@ export const OP_PARAM_DOCS: Record<EditOpKind, string> = {
   align: '{targets: solidId[], axis: "x"|"y"|"z", extent: "min"|"center"|"max", to: n}',
   patternLinear: '{targets: solidId[], direction: [x,y,z], spacing: n!=0, count: int>=2 (total instances, incl. original)}',
   patternPoints: '{targets: solidId[], base: [x,y,z]|"point-N", points: ([x,y,z]|"point-N")[] — one translated copy per point, moved by point − base, orientation fixed; a point-N is read at replay so the copy follows it}',
+  patternPath: '{targets: solidId[], pathEdges: edgeId[] (connected, one open or closed path), count: int>=2 (total instances) XOR spacing: number>0 (arc length), align?: boolean (turn copies with the path)} — B-rep only. The original belongs at the path end nearest it; each copy is moved along the path from there',
   patternCircular: '{targets: solidId[], axisPoint?: [x,y,z], axisDir?: [x,y,z], midaxisOf?: [faceId|edgeId, faceId|edgeId] (parallel cylinder axes or straight edges — XOR with axisPoint/axisDir), angleDeg: n, count: int>=2 (total instances, incl. original)}',
   drill: '{targets: solidId[], profile: faceId | profileEdges: edgeId[] (exactly one), pick?: "outer"|"all"|region indices (0 = outer boundary, 1..N = inner loops in order — omitted = face as modeled, holes preserved), dir: [x,y,z], length: n XOR upToFace: faceId (planar terminator; length derived by plane distance, single-region profiles only)}',
 };
