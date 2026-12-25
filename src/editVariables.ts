@@ -14,6 +14,7 @@ import { EditOp, validateEditOp } from "./editOps";
 import { compileParametricCurve } from "./parametricCurve";
 import {
   evalExpr,
+  EXPR_UNITS,
   exprDimension,
   extractIdentifiers,
   getNumericField,
@@ -220,8 +221,20 @@ export function canMoveVariable(vars: ParamVariable[], from: number, to: number)
   return { ok: true };
 }
 
+export interface VariableImportRow {
+  name: string;
+  expr: string;
+  /** A unit for a plain-number `expr` (`2`, `in` → `2[in]`). */
+  unit?: string;
+  comment?: string;
+}
+
 export interface VariableImportResult {
-  accepted: ParamVariable[];
+  /** New variables, appended after the existing ones. */
+  added: ParamVariable[];
+  /** Existing variables whose expression or comment the file changes, in place. */
+  updated: Array<{ name: string; from: string; to: string; comment?: string }>;
+  unchanged: string[];
   rejected: Array<{ row: number; reason: string }>;
 }
 
@@ -258,75 +271,120 @@ function parseCsvRecords(text: string): string[][] {
 }
 
 /**
- * Validate imported rows against `existing` (appended after it). Each row is
- * accepted whole or rejected whole with a reason: bad name, duplicate, too long,
- * unparsable, or a reference to a name not defined above it.
+ * Sort imported rows into what they would add to, change in or leave alone in
+ * `existing`. Each row is taken whole or rejected whole with a reason: bad name,
+ * repeated in the file, bad unit, too long, unparsable, or a reference to a name
+ * not defined above the variable's place in the list. Nothing is modified.
  */
-export function importVariableRows(
-  existing: ParamVariable[],
-  rows: Array<{ name: string; expr: string; comment?: string }>,
-  firstRowNumber = 1
-): VariableImportResult {
-  const accepted: ParamVariable[] = [];
-  const rejected: VariableImportResult["rejected"] = [];
-  const known = new Set(existing.map((v) => v.name));
-  const defined = new Set(known);
-  const total = () => existing.length + accepted.length;
+export function importVariableRows(existing: ParamVariable[], rows: VariableImportRow[], firstRowNumber = 1): VariableImportResult {
+  const result: VariableImportResult = { added: [], updated: [], unchanged: [], rejected: [] };
+  const current = new Map(existing.map((v, i) => [v.name, i]));
+  const seen = new Set<string>();
   rows.forEach((r, i) => {
-    const row = firstRowNumber + i;
     const name = r.name.trim();
-    const expr = r.expr.trim();
-    const reject = (reason: string) => rejected.push({ row, reason });
-    if (total() >= MAX_VARIABLES) return reject(`more than ${MAX_VARIABLES} variables`);
+    let expr = r.expr.trim();
+    const reject = (reason: string) => result.rejected.push({ row: firstRowNumber + i, reason });
     if (!isValidVariableName(name)) return reject(`"${name}" is not a valid variable name`);
-    if (known.has(name)) return reject(`duplicate variable "${name}"`);
+    if (seen.has(name)) return reject(`duplicate variable "${name}"`);
+    const unit = r.unit?.trim();
+    if (unit) {
+      if (!Object.prototype.hasOwnProperty.call(EXPR_UNITS, unit)) return reject(`"${unit}" is not a unit (${Object.keys(EXPR_UNITS).join(", ")})`);
+      if (expr === "" || !Number.isFinite(Number(expr))) return reject(`"${name}" has a unit, so its value must be a plain number`);
+      expr = `${expr}[${unit}]`;
+    }
     if (expr === "" || expr.length > MAX_EXPR_LENGTH) return reject(`expression for "${name}" is empty or longer than ${MAX_EXPR_LENGTH} characters`);
     if (!parseExprSyntax(expr)) return reject(`expression "${expr}" cannot be parsed`);
+    const at = current.get(name);
+    const defined = new Set((at === undefined ? [...existing, ...result.added] : existing.slice(0, at)).map((v) => v.name));
     const ahead = extractIdentifiers(expr).filter((id) => !defined.has(id));
     // A bare identifier that is a unit/constant/function is not reported by extractIdentifiers, so what remains is a real forward/unknown reference.
     if (ahead.length) return reject(`"${name}" references "${ahead[0]}", which is not defined above it`);
-    const entry: ParamVariable = { name, expr, value: 0 };
-    if (r.comment && r.comment.trim() !== "") entry.comment = r.comment.trim().slice(0, MAX_COMMENT_LENGTH);
-    known.add(name);
-    defined.add(name);
-    accepted.push(entry);
+    const comment = r.comment?.trim().slice(0, MAX_COMMENT_LENGTH) || undefined;
+    if (at !== undefined) {
+      const old = existing[at];
+      // An empty comment cell leaves the existing note alone.
+      if (old.expr === expr && (comment === undefined || comment === old.comment)) result.unchanged.push(name);
+      else result.updated.push({ name, from: old.expr, to: expr, comment });
+    } else {
+      if (existing.length + result.added.length >= MAX_VARIABLES) return reject(`more than ${MAX_VARIABLES} variables`);
+      result.added.push({ name, expr, value: 0, ...(comment ? { comment } : {}) });
+    }
+    seen.add(name);
   });
-  return { accepted, rejected };
+  return result;
 }
 
-/** Parse a Name,Expression,Comment CSV (header row optional). Row numbers count data rows from 1. */
+/** The list `importVariableRows` described: updates in place, additions appended. */
+export function applyVariableImport(existing: ParamVariable[], plan: VariableImportResult): ParamVariable[] {
+  const updates = new Map(plan.updated.map((u) => [u.name, u]));
+  const merged = existing.map((v) => {
+    const u = updates.get(v.name);
+    return u ? { ...v, expr: u.to, ...(u.comment ? { comment: u.comment } : {}) } : v;
+  });
+  return [...merged, ...plan.added.map((v) => ({ ...v }))];
+}
+
+/**
+ * Parse a CSV of variables. A header row naming `name` picks the columns
+ * (`expression`/`expr`/`value`, `unit`, `comment`); without one they are
+ * Name, Expression, then a unit or a comment. Row numbers count data rows from 1.
+ */
 export function parseVariablesCsv(text: string, existing: ParamVariable[] = []): VariableImportResult {
   const records = parseCsvRecords(text.replace(/^\uFEFF/, ""));
-  const body = records.length && /^\s*name\s*$/i.test(records[0][0] ?? "") ? records.slice(1) : records;
+  const header = records.length && /^\s*name\s*$/i.test(records[0][0] ?? "") ? records[0].map((h) => h.trim().toLowerCase()) : null;
+  const column = (names: string[], fallback: number): number => {
+    if (!header) return fallback;
+    return header.findIndex((h) => names.includes(h));
+  };
+  const at = { expr: column(["expression", "expr", "value"], 1), unit: column(["unit"], -1), comment: column(["comment"], 2) };
   return importVariableRows(
     existing,
-    body.map((c) => ({ name: c[0] ?? "", expr: c[1] ?? "", comment: c[2] })),
-    1
+    records.slice(header ? 1 : 0).map((c) => {
+      const row = { name: c[0] ?? "", expr: c[at.expr] ?? "", unit: c[at.unit], comment: c[at.comment] };
+      // `width,2,in` without a header: a third cell that is only a unit, after a plain number, is the unit.
+      if (!header && c.length === 3 && Object.prototype.hasOwnProperty.call(EXPR_UNITS, c[2].trim()) && Number.isFinite(Number(row.expr.trim() || "x"))) {
+        return { ...row, unit: c[2], comment: undefined };
+      }
+      return row;
+    })
   );
 }
 
-/** Parse a JSON array of `{name, expr, comment?}`; anything else is one rejected row. */
+/** Parse a JSON array of `{name, expr, unit?, comment?}`; anything else is one rejected row. */
 export function parseVariablesJson(text: string, existing: ParamVariable[] = []): VariableImportResult {
+  const refused = (reason: string): VariableImportResult => ({ added: [], updated: [], unchanged: [], rejected: [{ row: 0, reason }] });
   let raw: unknown;
   try {
     raw = JSON.parse(text);
   } catch {
-    return { accepted: [], rejected: [{ row: 0, reason: "not valid JSON" }] };
+    return refused("not valid JSON");
   }
-  if (!Array.isArray(raw)) return { accepted: [], rejected: [{ row: 0, reason: "expected a JSON array of variables" }] };
-  const rows: Array<{ name: string; expr: string; comment?: string }> = [];
-  const pre: VariableImportResult["rejected"] = [];
-  raw.forEach((item, i) => {
+  if (!Array.isArray(raw)) return refused("expected a JSON array of variables");
+  const shape: VariableImportResult["rejected"] = [];
+  const rows: VariableImportRow[] = raw.map((item, i) => {
     const o = item as Record<string, unknown> | null;
     if (!o || typeof o !== "object" || typeof o.name !== "string" || typeof o.expr !== "string") {
-      pre.push({ row: i + 1, reason: "row needs string name and expr" });
-      rows.push({ name: "", expr: "" });
-    } else rows.push({ name: o.name, expr: o.expr, comment: typeof o.comment === "string" ? o.comment : undefined });
+      shape.push({ row: i + 1, reason: "row needs string name and expr" });
+      return { name: "", expr: "" };
+    }
+    const text = (v: unknown) => (typeof v === "string" ? v : undefined);
+    return { name: o.name, expr: o.expr, unit: text(o.unit), comment: text(o.comment) };
   });
-  const res = importVariableRows(existing, rows, 1);
+  const res = importVariableRows(existing, rows);
   // Rows already rejected for shape reasons keep their clearer message.
-  const shapeRows = new Set(pre.map((p) => p.row));
-  return { accepted: res.accepted, rejected: [...pre, ...res.rejected.filter((r) => !shapeRows.has(r.row))].sort((a, b) => a.row - b.row) };
+  const shapeRows = new Set(shape.map((p) => p.row));
+  res.rejected = [...shape, ...res.rejected.filter((r) => !shapeRows.has(r.row))].sort((a, b) => a.row - b.row);
+  return res;
+}
+
+/** One line per thing an import would do, for the preview. */
+export function describeVariableImport(plan: VariableImportResult): string[] {
+  return [
+    ...plan.added.map((v) => `add ${v.name} = ${v.expr}`),
+    ...plan.updated.map((u) => (u.from === u.to ? `change the note of ${u.name}` : `change ${u.name}: ${u.from} → ${u.to}`)),
+    ...(plan.unchanged.length ? [`leave ${plan.unchanged.join(", ")} as is`] : []),
+    ...plan.rejected.map((r) => `row ${r.row} rejected: ${r.reason}`),
+  ];
 }
 
 function csvCell(s: string): string {

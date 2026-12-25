@@ -384,7 +384,7 @@ try {
   assert(capsText.length > 100, "resources/read cad-preview://capabilities returns JSON text");
 
   const tools = (await request("tools/list", {})).tools.map((t) => t.name);
-  assert(tools.length === 142, `tools/list exposes 142 tools (got ${tools.length}: ${tools.join(", ")})`);
+  assert(tools.length === 143, `tools/list exposes 143 tools (got ${tools.length}: ${tools.join(", ")})`);
   for (const t of ["select_entities", "check_draft", "check_printability", "list_workspace_models", "check_interference_all", "check_pose_sweep", "recommended_mesh_size", "find_interfaces", "generate_bom", "frame_cut_list", "generate_hole_table", "find_small_features", "add_text", "render_ops_prefix", "check_tolerance", "inspect_meshio_fields", "pin_annotation", "import_svg", "import_dxf", "save_mesh_preset", "list_frame_profiles", "list_mesh_presets", "apply_mesh_preset", "compare_mesh_refinement", "export_tessellated_stl", "estimate_mesh_budget", "analyze_passages", "measure_mesh_deviation", "save_sheet_template", "list_sheet_templates", "batch_export", "check_handoff_manifest", "generate_prep_report", "job_status", "job_cancel", "check_brep_health", "list_scad_parameters", "convert_scad", "list_layers", "set_layer", "assign_layer", "segment_mesh_surface", "fit_mesh_to_cad", "mesh_cad_surface", "check_mesh_conformity", "find_mesh_intersections", "measure_mesh_thickness", "select_mesh_region", "analyze_surface_geometry", "mesh_adjacency", "register_meshes", "measure_mesh", "analyze_deviation", "register_landmarks", "find_symmetry_plane", "auto_align_scan", "mesh_sections", "mesh_silhouette", "fit_mesh_curves", "clip_mesh", "offset_mesh_surface", "flip_mesh_normals", "remove_mesh_islands", "shrinkwrap_mesh", "constrain_primitives", "write_step_elements", "profile_to_solid", "fit_cad_iterate", "project_to_cad", "grow_prism_layers", "iga_sample", "iga_refine", "iga_evaluate", "check_mesh_quality", "set_configuration", "naca_section", "wing_from_sections", "create_wake_region", "inspect_step_pmi", "extract_flow_volume", "check_curvature", "unfold_sheet_metal", "find_symmetry", "cut_to_symmetry_half", "solve_sketch", "sketch_dimension", "set_named_pose", "delete_named_pose", "set_joint", "delete_joint", "trim_extend_sketch", "rebuild_brep_from_surface", "show_preview"]) {
     assert(tools.includes(t), `tools/list exposes ${t}`);
   }
@@ -9826,6 +9826,11 @@ try {
     await call("set_variables", { path: curveModel, variables: [{ name: "A", expr: "0.6" }] });
     const areaB = (await call("inspect", { path: curveModel, entityId: "face-6" })).area;
     assert(Math.abs(areaB - (0.5 + 0.6 / 6)) < 1e-3, `changing A re-evaluates the curve: 0.6 for A = 0.6 (got ${areaB})`);
+    const table = "name,value,unit\nA,0.3,\nB,2,in\n";
+    const preview = await call("import_variables", { path: curveModel, text: table });
+    assert(preview.applied === false && preview.updated[0]?.to === "0.3" && preview.added[0]?.expr === "2[in]", `import_variables previews (got ${JSON.stringify(preview)})`);
+    const imported = await call("import_variables", { path: curveModel, text: table, apply: true });
+    assert(imported.applied === true && imported.variables.map((v) => v.value).join() === "0.3,50.8", `import_variables writes (got ${JSON.stringify(imported)})`);
 
     // `close: true` (roadmap "Parametric-curve profile"): the curve plus its
     // straight closing segment bound a face that extrudes directly. One hump of
