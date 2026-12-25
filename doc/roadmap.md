@@ -746,7 +746,7 @@ These are outcome groupings, not release numbers. Independent small items can sh
 
 - **Outcome:** a warning before generating that the requested wall layers are thicker than the space they grow into.
 - **Shipped:** `estimate_mesh_budget` and **Check the layers fit** in the FE Mesh panel report the share of the surface that is too thin and a total height that fits, for inward 3-D prism layers; the panel marks the thin area in the view.
-- **What remains:** compare the warning with the shortfall reported after meshing.
+- **What remains:** make the warning agree with the shortfall after meshing. It checks wall thickness only: on `block.stp` (at least 3 mm thick) 1.45 mm layers pass, while the Mesh-CAD engine's thickest layer comes out at 0.72 mm, with front crossings at edges and corners.
 - **Done when:** the two agree on the fixtures used for prism layers.
 
 #### 2.42 Can these parts come apart? {#parts-come-apart}

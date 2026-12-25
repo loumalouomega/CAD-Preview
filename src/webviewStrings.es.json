@@ -2614,8 +2614,8 @@
   "⠿ At {0} point{1}": "⠿ En {0} punto{1}",
   "Check the layers fit": "Comprobar que las capas caben",
   "Compare the layers' total height with half the thickness measured from the surface.": "Compara la altura total de las capas con la mitad del espesor medido desde la superficie.",
-  "Layers {0} mm high fit; up to {1} mm fits everywhere measured.": "Las capas de {0} mm de altura caben; hasta {1} mm caben en toda la zona medida.",
   "No wall thickness could be measured.": "No se pudo medir ningún espesor de pared.",
   "Clear the marking": "Quitar la marca",
-  "Layers {0} mm high do not fit {1}% of the measured surface (marked in yellow). {2} mm fits everywhere measured.": "Capas de {0} mm de altura no caben en el {1}% de la superficie medida (marcada en amarillo). {2} mm caben en toda la zona medida."
+  "Layers {0} mm high do not fit {1}% of the measured surface (marked in yellow). {2} mm fits everywhere measured.": "Capas de {0} mm de altura no caben en el {1}% de la superficie medida (marcada en amarillo). {2} mm caben en toda la zona medida.",
+  "Layers {0} mm high are within the wall thickness everywhere measured (up to {1} mm). The mesher can still shrink them near edges and corners.": "Las capas de {0} mm de altura caben en el espesor de pared en toda la zona medida (hasta {1} mm). El mallador aún puede reducirlas cerca de aristas y esquinas."
 }

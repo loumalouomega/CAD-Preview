@@ -10104,7 +10104,7 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
         meshingPanel.showLayersFit(
           fit.tooThinShare > 0
             ? `Layers ${height} mm high do not fit ${(100 * fit.tooThinShare).toFixed(1)}% of the measured surface (marked in yellow). ${fits} mm fits everywhere measured.`
-            : `Layers ${height} mm high fit; up to ${fits} mm fits everywhere measured.`,
+            : `Layers ${height} mm high are within the wall thickness everywhere measured (up to ${fits} mm). The mesher can still shrink them near edges and corners.`,
           wallFitOverlayShown
         );
       }
