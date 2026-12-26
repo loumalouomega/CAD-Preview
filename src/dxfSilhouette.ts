@@ -481,6 +481,11 @@ export function sheetDxf(layout: SheetLayout, options: { title?: string; fitted?
         w.text("CENTER", c.label.x, c.label.y, c.label.height, c.text.replace(/Ø/g, "%%c").replace(/×/g, "x").replace(/↧/g, "DEEP ").replace(/⌴/g, "CBORE").replace(/⌵/g, "CSK").replace(/°/g, " DEG"), "middle");
       }
     }
+    if (view.holeDimensions) {
+      w.lines("DIMENSIONS", view.holeDimensions.lines);
+      lineCount += view.holeDimensions.lines.length;
+      for (const t of view.holeDimensions.texts) w.text("DIMENSIONS", t.x, t.y, t.height, t.text, t.anchor);
+    }
     if (view.balloons) {
       const balloons = w.segments("BALLOON", view.balloons.lines);
       chainCount += balloons.chainCount;

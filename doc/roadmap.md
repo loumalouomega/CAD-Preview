@@ -425,15 +425,10 @@ These are outcome groupings, not release numbers. Independent small items can sh
 
 #### 2.19 Chain, baseline and coordinate dimensions {#sheet-dimension-chains}
 
-*Area: Drawings. Effort: S–M.*
+*Area: Drawings. Effort: S.*
 
-- **Outcome:** dimension a row of holes the way a workshop expects.
-- **Evidence today:** sheet dimensions are placed one at a time, with no chain, baseline or coordinate form. FreeCAD offers all three (`TechDraw/Gui/CommandExtensionDims.cpp`).
-- **First increment:** pick features in one view and choose chain, baseline or coordinates from an origin; the layout spaces the rows evenly.
-- **First test:** a five-hole plate: the chain adds up to the overall length, and baseline and coordinate values agree with it.
-- **Failure case:** text that cannot fit is moved outside with a leader, or reported. A chain that repeats the overall dimension marks one of them as reference.
-- **Parity:** options on `export_drawing_sheet`, shared by SVG and DXF.
-- **Done when:** all three forms pass on horizontal, vertical and angled rows.
+- **Shipped:** `holeDimensions` dimensions every hole centre seen end-on, from the view's left and bottom edges.
+- **What remains:** choose which features and which origin, and dimension angled rows.
 
 #### 2.20 Stepped section views {#stepped-sections}
 

@@ -6857,6 +6857,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
           annotations,
           ...(sheetLayerFilter ? { layerFilter: sheetLayerFilter } : {}),
           ...(settings.holeCallouts ? { holeCallouts: true } : {}),
+          ...(settings.holeDimensions ? { holeDimensions: settings.holeDimensions } : {}),
           ...(fromParts.partHatches ? { partHatches: fromParts.partHatches } : {}),
           ...(fromParts.partsList ? { partsList: fromParts.partsList } : {}),
           ...(fromParts.balloonView ? { balloonView: fromParts.balloonView } : {}),

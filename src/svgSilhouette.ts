@@ -477,6 +477,14 @@ export function sheetSvg(layout: SheetLayout, options: { stroke?: string; title?
           `</g>`
       );
     }
+    if (view.holeDimensions) {
+      parts.push(
+        `<g class="DIMENSIONS" id="hole-dimensions-${viewId(view.name)}">` +
+          `<path fill="none" stroke="${stroke}" stroke-width="${fmtStrokeWidth(SHEET_STROKE.centre)}" d="${seg(view.holeDimensions.lines)}"/>` +
+          view.holeDimensions.texts.map(text).join("") +
+          `</g>`
+      );
+    }
     if (view.balloons) {
       parts.push(
         `<g class="BALLOON" id="balloons-${viewId(view.name)}" data-balloons="${view.balloons.count}">` +

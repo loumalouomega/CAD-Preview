@@ -8,6 +8,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 
 ### Added
 
+- Drawing sheets take `holeDimensions`: chain, baseline or coordinate dimensions of the hole centres, in `export_drawing_sheet`, the sheet form and sheet templates.
+
 - The Export Drawing Sheet form and sheet templates offer the parts list, the balloon view and hatching by Part.
 
 - `export_drawing_sheet` takes `partsList`: a parts list above the title block and one numbered balloon per Part, with leaders that do not cross. A Part hidden in the balloon view is reported.

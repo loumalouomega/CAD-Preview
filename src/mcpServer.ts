@@ -2214,6 +2214,10 @@ server.registerTool(
         .boolean()
         .optional()
         .describe("B-rep only, section cuts: hatch every cut solid differently. Solids of one Part share a pattern, chosen by its material. Default false (one 45° hatch)."),
+      holeDimensions: z
+        .enum(["chain", "baseline", "coordinate"])
+        .optional()
+        .describe("B-rep only: dimension the hole centres in views looking down their axis, horizontally from the left edge and vertically from the bottom edge. A chain also gives the overall length as a reference value. Default off."),
       partsList: z
         .boolean()
         .optional()
@@ -2258,6 +2262,7 @@ server.registerTool(
       creaseAngleDeg?: number;
       tessellationQuality?: string;
       holeCallouts?: boolean;
+      holeDimensions?: "chain" | "baseline" | "coordinate";
       partHatching?: boolean;
       partsList?: boolean;
       balloonView?: string;
@@ -2340,6 +2345,7 @@ server.registerTool(
       sections: z.array(sheetSectionSchema).optional().describe("Named section views, each cut from the same tessellation as its parent view"),
       viewSections: z.record(z.string(), sheetViewSectionSchema).optional().describe("In-place cuts keyed by view name"),
       holeCallouts: z.boolean().optional(),
+      holeDimensions: z.enum(["chain", "baseline", "coordinate"]).optional(),
       partHatching: z.boolean().optional().describe("Hatch each cut Part differently"),
       partsList: z.boolean().optional().describe("Parts list with one balloon per Part"),
       balloonView: z.string().optional(),

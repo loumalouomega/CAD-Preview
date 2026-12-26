@@ -23,6 +23,7 @@
 
 import { drawingBounds, viewBasis, type DimensionDrawing, type DimensionSource, type Vec3 } from "./svgSilhouette";
 import { hatchLoops, loopArea, type SectionMark } from "./drawingSection";
+import { drawHoleDimensions, holeDimensionSpace, type HoleDimensionsInput } from "./sheetHoleDimensions";
 import { BALLOON, balloonSegments, placeBalloons } from "./sheetBalloons";
 import { hatchLoopsWithPattern, type HatchPattern } from "./sectionHatch";
 
@@ -83,6 +84,8 @@ export interface SheetViewInput {
   layerGroups?: Array<{ id: string; name: string; color: string; visible: Segment2[]; hidden: Segment2[] }>;
   /** Hole centre marks + callouts (B-rep sources, opt-in). */
   holeMarks?: HoleMarksInput;
+  /** Chain, baseline or coordinate dimensions of the hole centres. */
+  holeDimensions?: HoleDimensionsInput;
   /** Numbered balloons: each anchor is a point of its Part in the view's projected frame. */
   balloons?: Array<{ number: number; anchor: Pt2 }>;
 }
@@ -194,6 +197,8 @@ export interface PlacedView {
   sectionMarks?: SectionMark[];
   /** Hole marks in SHEET coordinates (present iff the input had any). */
   holeMarks?: { crosses: Segment2[]; callouts: Array<{ text: string; leader: Segment2; label: SheetText }>; holeCount: number };
+  /** Hole dimensions in SHEET coordinates. */
+  holeDimensions?: { lines: Segment2[]; texts: SheetText[] };
   /** Balloon circles, leaders and numbers in SHEET coordinates. */
   balloons?: { lines: Segment2[]; texts: SheetText[]; count: number };
   /** Per-layer runs, transformed into sheet space (present iff the input had them). */
@@ -381,20 +386,24 @@ export function layoutSheet(inputs: ReadonlyArray<SheetViewInput>, options: Shee
   const cols = [...new Set(measured.map((m) => m.cell[0]))].sort((a, b) => a - b);
   const rows = [...new Set(measured.map((m) => m.cell[1]))].sort((a, b) => a - b);
 
+  const spaceAt = (m: Measured, s: number) => (m.input.holeDimensions ? holeDimensionSpace(m.input.holeDimensions, s) : { left: 0, bottom: 0 });
   /** Sheet-mm content size at scale `s`, plus per-column/row sizes. */
   const sizeAt = (s: number) => {
-    const colW = cols.map((c) =>
-      Math.max(...measured.filter((m) => m.cell[0] === c).map((m) => (m.bounds.maxX - m.bounds.minX) * s))
+    const colLeft = cols.map((c) => Math.max(...measured.filter((m) => m.cell[0] === c).map((m) => spaceAt(m, s).left)));
+    const rowBottom = rows.map((r) => Math.max(...measured.filter((m) => m.cell[1] === r).map((m) => spaceAt(m, s).bottom)));
+    const colW = cols.map(
+      (c, i) => Math.max(...measured.filter((m) => m.cell[0] === c).map((m) => (m.bounds.maxX - m.bounds.minX) * s)) + colLeft[i]
     );
     const rowH = rows.map(
-      (r) =>
+      (r, i) =>
         Math.max(...measured.filter((m) => m.cell[1] === r).map((m) => (m.bounds.maxY - m.bounds.minY) * s)) +
+        rowBottom[i] +
         SHEET.labelBand +
         bandOf(r)
     );
     const width = colW.reduce((a, b) => a + b, 0) + SHEET.gap * (cols.length - 1);
     const height = rowH.reduce((a, b) => a + b, 0) + SHEET.gap * (rows.length - 1);
-    return { colW, rowH, width, height };
+    return { colW, rowH, width, height, colLeft, rowBottom };
   };
 
   const extraRows = titleBlockExtraRows(options.fields);
@@ -469,9 +478,11 @@ export function layoutSheet(inputs: ReadonlyArray<SheetViewInput>, options: Shee
   const views: PlacedView[] = measured.map((m) => {
     const ci = cols.indexOf(m.cell[0]);
     const ri = rows.indexOf(m.cell[1]);
-    const cx = colX[ci] + size.colW[ci] / 2;
+    const left = size.colLeft[ci];
+    const bottom = size.rowBottom[ri];
+    const cx = colX[ci] + left + (size.colW[ci] - left) / 2;
     const band = bandOf(m.cell[1]);
-    const drawH = size.rowH[ri] - SHEET.labelBand - band;
+    const drawH = size.rowH[ri] - SHEET.labelBand - band - bottom;
     const cy = rowY[ri] + band + drawH / 2;
     const bcx = (m.bounds.minX + m.bounds.maxX) / 2;
     const bcy = (m.bounds.minY + m.bounds.maxY) / 2;
@@ -527,6 +538,7 @@ export function layoutSheet(inputs: ReadonlyArray<SheetViewInput>, options: Shee
             }),
           }
         : undefined;
+    const holeDimensions = m.input.holeDimensions ? drawHoleDimensions(m.input.holeDimensions, tp, scale) : undefined;
     let balloons: PlacedView["balloons"];
     if (m.input.balloons?.length) {
       const placed = placeBalloons(
@@ -548,6 +560,7 @@ export function layoutSheet(inputs: ReadonlyArray<SheetViewInput>, options: Shee
       ...(sectionMarks && sectionMarks.length > 0 ? { sectionMarks } : {}),
       ...(holeMarks ? { holeMarks } : {}),
       ...(balloons ? { balloons } : {}),
+      ...(holeDimensions && holeDimensions.lines.length > 0 ? { holeDimensions } : {}),
       ...(m.input.layerGroups && m.input.layerGroups.length > 0
         ? {
             layerGroups: m.input.layerGroups.map((g) => ({
@@ -576,7 +589,7 @@ export function layoutSheet(inputs: ReadonlyArray<SheetViewInput>, options: Shee
         : {}),
       label: {
         x: cx,
-        y: cy + halfH + SHEET.labelBand * 0.75,
+        y: cy + halfH + bottom + SHEET.labelBand * 0.75,
         text: (m.input.labelText ?? m.input.name).toUpperCase(),
         height: SHEET.labelHeight,
         anchor: "middle" as const,
