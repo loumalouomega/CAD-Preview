@@ -8,6 +8,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 
 ### Added
 
+- The Export Drawing Sheet form and sheet templates offer the parts list, the balloon view and hatching by Part.
+
 - `export_drawing_sheet` takes `partsList`: a parts list above the title block and one numbered balloon per Part, with leaders that do not cross. A Part hidden in the balloon view is reported.
 
 - `export_drawing_sheet` takes `partHatching`: in section cuts each solid gets its own hatch, and the solids of one Part share a pattern chosen by its material. Default sheets are unchanged.

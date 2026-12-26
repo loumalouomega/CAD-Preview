@@ -15,6 +15,7 @@
  * opt-in `save_model` tool (every other writer still refuses it via
  * `assertNotSourcePath`).
  */
+import { sheetPartOptions } from "./sheetParts";
 import { checkSketch } from "./sketchCheck";
 import { pipeTeeParts, pipeTeePartsNote } from "./pipeTeeParts";
 import * as fs from "fs/promises";
@@ -11081,7 +11082,7 @@ export async function exportDrawingSheetTool(
   }
   // One resolver for this tool AND the extension's Export Drawing Sheet form.
   const settings = resolveSheetSettings(
-    { views: params.views, format: params.format, paper: params.paper, projection: params.projection, scale: params.scale, title: params.title, fields: params.fields, layers: params.layers, sections: params.sections, viewSections: params.viewSections, detailViews: params.detailViews, holeCallouts: params.holeCallouts },
+    { views: params.views, format: params.format, paper: params.paper, projection: params.projection, scale: params.scale, title: params.title, fields: params.fields, layers: params.layers, sections: params.sections, viewSections: params.viewSections, detailViews: params.detailViews, holeCallouts: params.holeCallouts, partHatching: params.partHatching, partsList: params.partsList, balloonView: params.balloonView },
     template,
     { title: path.basename(modelPath) }
   );
@@ -11090,24 +11091,8 @@ export async function exportDrawingSheetTool(
 
   const { source, annotations } = await resolveDrawingSource(ctx, modelPath, warnings, "export_drawing_sheet");
   const layerFilter = await resolveLayerFilterParam(modelPath, route, settings.layers, warnings);
-  let partHatches: Array<{ volumes: string[]; material?: string }> | undefined;
-  if (params.partHatching) {
-    if (source.kind !== "brep") warnings.push("Hatching by Part needs a B-rep source — this mesh source keeps one hatch.");
-    else if (settings.sections.length === 0 && settings.viewSections.length === 0) warnings.push("Hatching by Part changes only section cuts, and this sheet has none.");
-    else {
-      partHatches = (await readParts(modelPath))
-        .filter((p) => p.volumes.length > 0)
-        .map((p) => ({ volumes: p.volumes, ...(p.material ? { material: p.material.name } : {}) }));
-    }
-  }
-  let listed: Array<{ name: string; volumes: string[]; surfaces: string[]; material?: string }> | undefined;
-  if (params.partsList) {
-    if (source.kind !== "brep") warnings.push("A parts list needs a B-rep source — this mesh source has none.");
-    else {
-      listed = (await readParts(modelPath)).map((p) => ({ name: p.name, volumes: p.volumes, surfaces: p.surfaces, ...(p.material ? { material: p.material.name } : {}) }));
-      if (listed.length === 0) warnings.push("The model has no Parts, so there is no parts list: name its solids as Parts first.");
-    }
-  }
+  const fromParts = sheetPartOptions(settings, settings.partHatching || settings.partsList ? await readParts(modelPath) : [], source.kind === "brep");
+  warnings.push(...fromParts.warnings);
   const sheetViews = views.map((view) => {
     const cut = settings.viewSections.find((s) => s.view === view.name);
     return cut ? { ...view, sectionPlane: { origin: cut.origin, normal: cut.normal, flip: cut.flip } } : view;
@@ -11123,8 +11108,9 @@ export async function exportDrawingSheetTool(
     creaseAngleDeg: params.creaseAngleDeg,
     ...(layerFilter ? { layerFilter } : {}),
     ...(settings.holeCallouts ? { holeCallouts: true } : {}),
-    ...(partHatches ? { partHatches } : {}),
-    ...(listed?.length ? { partsList: listed, ...(params.balloonView ? { balloonView: params.balloonView } : {}) } : {}),
+    ...(fromParts.partHatches ? { partHatches: fromParts.partHatches } : {}),
+    ...(fromParts.partsList ? { partsList: fromParts.partsList } : {}),
+    ...(fromParts.balloonView ? { balloonView: fromParts.balloonView } : {}),
     paper,
     projection,
     scale,
@@ -11178,6 +11164,10 @@ export async function saveSheetTemplate(params: {
   layers?: string[];
   sections?: Array<{ id: string; label?: string; view: string; origin: [number, number, number]; normal: [number, number, number]; flip?: boolean }>;
   viewSections?: Record<string, { origin: [number, number, number]; normal: [number, number, number]; flip?: boolean }>;
+  holeCallouts?: boolean;
+  partHatching?: boolean;
+  partsList?: boolean;
+  balloonView?: string;
   overwrite?: boolean;
 }) {
   const name = params.name.trim();

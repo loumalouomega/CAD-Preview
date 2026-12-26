@@ -130,7 +130,7 @@ Read [FreeCAD](https://github.com/FreeCAD/FreeCAD) at `85822bc` (LGPL-2.1-or-lat
 | --- | --- |
 | A `.FCStd` file is a zip holding `Document.xml` and one `.brp` per shape | [Open FreeCAD documents](#open-freecad-documents) (2.3) |
 | `TechDraw/TechDrawTools/TaskHoleShaftFit.py` | ISO 286 fits (shipped) |
-| `TechDraw/App/DrawViewBalloon.h`, `DrawBrokenView.h`, `DrawWeldSymbol.h`; `TechDraw/Gui/TaskSurfaceFinishSymbols.cpp` | [Balloons and parts list](#sheet-balloons) (2.5), [broken views](#broken-views) (2.6), [weld and surface-finish symbols](#sheet-symbols) (2.7) |
+| `TechDraw/App/DrawViewBalloon.h`, `DrawBrokenView.h`, `DrawWeldSymbol.h`; `TechDraw/Gui/TaskSurfaceFinishSymbols.cpp` | [broken views](#broken-views) (2.6), [weld and surface-finish symbols](#sheet-symbols) (2.7) |
 | `Sketcher/App/SketchAnalysis.h` | Sketch check for missing constraints: shipped (`src/sketchMissingConstraints.ts`) |
 | `BIM/Presets/profiles.csv`: 1,268 named sections | [Standard steel sections](#standard-steel-sections) (2.9) |
 | `Spreadsheet` and `App::VarSet` objects drive dimensions; 568 library documents carry a spreadsheet | [Import variables](#import-variables) (2.10) |
@@ -259,7 +259,6 @@ These are outcome groupings, not release numbers. Independent small items can sh
 | 2.1 | [Canonical worked example for the simulation tutorial](#canonical-worked-example-for-the-simulation-tutorial) | Ecosystem | S | VSCode-MDPA-Preview + KKSS |
 | 2.2 | [Additional UI locales beyond Spanish](#additional-ui-locales) | Interface, Platform | S / locale | Shipped l10n gates |
 | 2.3 | [Open FreeCAD documents](#open-freecad-documents) | Formats | M | Shipped `.brep` route |
-| 2.5 | [Balloons and parts list on drawing sheets](#sheet-balloons) | Drawings | S–M | Shipped BOM |
 | 2.6 | [Broken views for long parts](#broken-views) | Drawings | M | — |
 | 2.7 | [Weld and surface-finish symbols](#sheet-symbols) | Drawings | M | — |
 | 2.9 | [Standard steel sections for frames](#standard-steel-sections) | Geometry | M | Shipped `frameMembers` |
@@ -318,13 +317,6 @@ These are outcome groupings, not release numbers. Independent small items can sh
 - **Failure case:** a document with no stored shapes (eight in the library) says so by name. A linked external document that is missing is listed, never silently skipped. State plainly that feature history is not imported and cannot be edited.
 - **Parity:** `load_model`, `list_workspace_models` and every B-rep tool inherit the route; `describe_capabilities` lists it. Read-only: `.FCStd` is never an export target.
 - **Done when:** `npm run compat` opens a FreeCAD document from 0.15, 0.18 and 1.x, and edits persist to sidecars exactly as for STEP.
-
-#### 2.5 Balloons and parts list on drawing sheets {#sheet-balloons}
-
-*Area: Drawings. Effort: S.*
-
-- **Shipped:** `export_drawing_sheet`'s `partsList` draws the list and one balloon per Part in one view.
-- **What remains:** the option in the Export Drawing Sheet form and sheet templates.
 
 #### 2.6 Broken views for long parts {#broken-views}
 
@@ -460,7 +452,7 @@ These are outcome groupings, not release numbers. Independent small items can sh
 *Area: Drawings. Effort: S.*
 
 - **Shipped:** `export_drawing_sheet`'s `partHatching` hatches each cut solid differently, by material where a Part has one.
-- **What remains:** offer the option in the Export Drawing Sheet form and sheet templates; later, read a `.PAT` pattern file the user selects.
+- **What remains:** read a `.PAT` pattern file the user selects.
 
 #### 2.22 Exploded assembly view on a sheet {#exploded-sheet-view}
 

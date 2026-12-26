@@ -7945,6 +7945,15 @@ describe("export_drawing_sheet", () => {
     expect(r.dimensionCount).toBeUndefined();
   });
 
+  it("takes partsList and balloonView from a template and says when there are no Parts", async () => {
+    const c = ctx();
+    const lib = path.join(dir, "parts-lib.json");
+    await fs.writeFile(lib, JSON.stringify({ templates: { parts: { partsList: true, balloonView: "iso" } } }));
+    const result = await exportDrawingSheetTool(c, { path: stpModel, outputPath: path.join(dir, "pl.svg"), template: "parts", libraryPath: lib });
+    expect(result.warnings.join(" ")).toContain("no Parts");
+    expect((vi.mocked(c.pipeline.exportDrawingSheet).mock.lastCall![2] as { partsList?: unknown }).partsList).toBeUndefined();
+  });
+
   it("passes holeCallouts only when asked and reports the marked-hole count", async () => {
     const c = ctx();
     const optsOf = () => vi.mocked(c.pipeline.exportDrawingSheet).mock.lastCall![2] as { holeCallouts?: boolean };
