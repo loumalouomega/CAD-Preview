@@ -155,7 +155,7 @@ Every section header reads chevron · icon · title, so a collapsed sidebar is s
 
 | Advanced ▸ | Sections |
 | --- | --- |
-| **Analysis** | Mass Properties, Clash, B-rep Health, Small features, Mesh Health, Surface Tools, Region fit, Primitives, Passages, Printability, Draft, Curvature, Sketch, Sheet metal, Symmetry |
+| **Analysis** | Mass Properties, Clash, B-rep Health, Small features, Feature sizes, Mesh Health, Surface Tools, Region fit, Primitives, Passages, Printability, Draft, Curvature, Sketch, Sheet metal, Symmetry |
 | **Library** | Macros, Standard Parts |
 
 Advanced starts collapsed. Its header carries a badge counting how many of its sections apply to the current file (the B-rep source fixture shows `14 of 17`; source-gated sections are left out of the count), so you can tell whether opening it is worth the click without opening it. Each section inside keeps its own chevron and collapses independently, exactly as before — the group simply adds one more level.
@@ -166,7 +166,7 @@ Every sidebar section — and the Advanced group itself — has a chevron at the
 
 The collapsed/expanded layout is remembered **per document**, in the same `<model>.view.json` sidecar that already stores the camera, display mode and clip plane, so reopening a file restores the sidebar exactly as you left it. Merely opening a document never creates that file — only an actual change does.
 
-Sections that don't apply to the current file (Clash, B-rep Health, Small features, Primitives and Passages are shown only for a STEP/IGES/BREP source, Surface Tools only for a STEP/IGES source, Printability for any source with host-measurable triangles (not 3MF); Mesh Health and Region fit only for a host-parseable mesh source (STL/OBJ/PLY/glTF/Collada/AMF/USD/VRML/FBX)) are hidden entirely rather than collapsed, independently of this — the Advanced badge is what tells you how many were left out.
+Sections that don't apply to the current file (Clash, B-rep Health, Small features, Feature sizes, Primitives and Passages are shown only for a STEP/IGES/BREP source, Surface Tools only for a STEP/IGES source, Printability for any source with host-measurable triangles (not 3MF); Mesh Health and Region fit only for a host-parseable mesh source (STL/OBJ/PLY/glTF/Collada/AMF/USD/VRML/FBX)) are hidden entirely rather than collapsed, independently of this — the Advanced badge is what tells you how many were left out.
 
 ### Resizing the Sidebar
 
@@ -961,6 +961,10 @@ The **Passages** panel (below Primitives, B-rep sources only) is a pre-meshing c
 - a **slot** between two parallel flat faces facing each other — width is their distance, and they must genuinely overlap.
 
 Only gaps of empty space count — the two faces of a wall are never reported. Each row shows the width, roughly how many cells the current size puts across it (from the smallest Part size on either face, else the FE Mesh global size) and the size that would give your target; hovering a row highlights both faces. Under-resolved rows (warning colour) offer **Apply local size**, which creates or updates a Part named `Passage face-A/face-B` on the two faces with that mesh size — an ordinary Part, so it persists, rebinds, and shows in FE Mesh › Part sizes. These are estimates; generate a mesh to confirm. Headless: `analyze_passages`, then `set_part`.
+
+### Feature sizes
+
+The **Feature sizes** panel (Advanced ▸ Analysis, B-rep sources only) shows how large the model's edges, faces or solids are, so you can choose a mesh size. Pick what to measure and click **Show**. Each bar counts the entities in one size band on a logarithmic scale, and a dashed line marks the current mesh size (area or volume of one element for faces and solids) when it falls in range. Click a bar to highlight its entities, then **Save as Part** to group them. Entities with no measurable size are counted above the chart. It is the interactive form of the `feature_sizes` MCP tool.
 
 ### Small features
 

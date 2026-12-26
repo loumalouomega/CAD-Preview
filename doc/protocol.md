@@ -560,6 +560,8 @@ type HostToWebview =
   | { type: 'passagesResult'; requestId: string; report: PassageReport; sizeMax: number | null }
   | { type: 'smallFeaturesResult'; requestId: string; report: SmallFeatureReport }
   | { type: 'smallFeaturesError'; requestId: string; message: string }
+  | { type: 'featureSizesResult'; requestId: string; entity: 'edge' | 'face' | 'solid'; histogram: SizeHistogram }
+  | { type: 'featureSizesError'; requestId: string; message: string }
   | { type: 'printabilityResult'; requestId: string; report: PrintabilityReport; up: Axis; positions: string; values: string }
   | { type: 'printabilityError'; requestId: string; message: string }
   | { type: 'wallFitResult'; requestId: string; fit?: WallLayerFit; error?: string; positions?: string; values?: string }
@@ -1295,6 +1297,7 @@ type WebviewToHost =
   | { type: 'primitiveRecognizeRequest'; requestId: string }
   | { type: 'passagesRequest'; requestId: string; targetCells: number }
   | { type: 'smallFeaturesRequest'; requestId: string; sizeMax?: number }
+  | { type: 'featureSizesRequest'; requestId: string; entity: 'edge' | 'face' | 'solid' }
   | { type: 'printabilityRequest'; requestId: string; process?: string; plate?: string; up: Axis; overhangLimitDeg?: number; stl?: string }
   | { type: 'wallFitRequest'; requestId: string; totalHeight: number; stl?: string }
   | { type: 'meshDeviationRequest'; requestId: string; tolerance: number; options: MeshOptions; stl?: string }
@@ -1724,6 +1727,14 @@ Sent from the Passages panel (roadmap "Narrow-gap and passage resolution preflig
 
 ```json
 { "type": "passagesRequest", "requestId": "1234-0.56", "targetCells": 3 }
+```
+
+### `featureSizesRequest` / `featureSizesResult` / `featureSizesError`
+
+Sent from the Advanced ▸ **Feature sizes** panel (the interactive half of `feature_sizes`), B-rep sources only. The host measures edge lengths, face areas or solid volumes of the edited model and answers with the `SizeHistogram` at the tool default of 20 bins per decade. Correlated by `requestId`; a stale reply is ignored. Saving a bar as a Part is a normal Parts edit.
+
+```json
+{ "type": "featureSizesRequest", "requestId": "1234-0.56", "entity": "edge" }
 ```
 
 ### `smallFeaturesRequest` / `smallFeaturesResult` / `smallFeaturesError`

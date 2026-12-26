@@ -352,6 +352,18 @@ export function viewerBodyHtml(): string {
         </div>
         <div id="small-features-body"></div>
       </div>
+      <div id="feature-sizes-panel" class="side-section" hidden>
+        <div id="feature-sizes-header" class="panel-header">
+          <button class="panel-chevron" type="button" aria-expanded="true" title="Collapse section">${glyph("chevronDown")}</button>
+          <span class="panel-icon" aria-hidden="true">${glyph("activity")}</span>
+          <span id="feature-sizes-title" class="panel-title">Feature sizes</span>
+          <div id="feature-sizes-actions">
+            <select id="feature-sizes-entity" title="What to measure" aria-label="What to measure"><option value="edge">Edges</option><option value="face">Faces</option><option value="solid">Solids</option></select>
+            <button id="feature-sizes-show" title="Chart how large the edges, faces or solids are, before choosing a mesh size — changes nothing">${icon("generate")} Show</button>
+          </div>
+        </div>
+        <div id="feature-sizes-body"></div>
+      </div>
       <div id="mesh-health-panel" class="side-section" hidden>
         <div id="mesh-health-header" class="panel-header">
           <button class="panel-chevron" type="button" aria-expanded="true" title="Collapse section">${glyph("chevronDown")}</button>

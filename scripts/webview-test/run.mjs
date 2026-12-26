@@ -5634,7 +5634,7 @@ test("collapse: every sidebar section has a working chevron", async (page) => {
     "tree-panel", "parts-panel", "edits-panel", "scad-panel", "meshing-panel",
     "advanced-group",
     "mass-panel",
-    "clash-panel", "brep-health-panel", "small-features-panel", "surface-tools-panel",
+    "clash-panel", "brep-health-panel", "small-features-panel", "feature-sizes-panel", "surface-tools-panel",
     "mesh-health-panel", "region-fit-panel", "primitives-panel", "macros-panel", "standard-parts-panel",
   ];
   const missing = await page.evaluate(
@@ -5711,7 +5711,7 @@ test("advanced: the group ships collapsed, hides its eleven children, and opens 
   // hold only the four sections that EDIT the document.
   const shut = await page.evaluate(() => {
     const ids = [
-      "mass-panel", "clash-panel", "brep-health-panel", "small-features-panel", "mesh-health-panel", "surface-tools-panel", "region-fit-panel",
+      "mass-panel", "clash-panel", "brep-health-panel", "small-features-panel", "feature-sizes-panel", "mesh-health-panel", "surface-tools-panel", "region-fit-panel",
       "primitives-panel", "passages-panel", "printability-panel", "draft-panel", "curvature-panel", "sheet-panel", "symmetry-panel", "macros-panel", "standard-parts-panel",
     ];
     return {
@@ -5728,13 +5728,13 @@ test("advanced: the group ships collapsed, hides its eleven children, and opens 
   assert(shut.collapsed, "the group starts collapsed");
   assert(shut.headerShown, "its header is still visible while collapsed");
   assert(!shut.bodyShown, "its body is hidden while collapsed");
-  assert(!shut.anyChildShown, "none of the sixteen children render while it is collapsed");
+  assert(!shut.anyChildShown, "none of the children render while it is collapsed");
   assert(shut.topLevel, "Components/Parts/Edits/FE Mesh stayed OUT of the group");
 
   // The badge must report availability, not the raw child count: on this
   // B-rep fixture Mesh Health and Region fit gate themselves out (Surface Tools shows for STEP).
   const badge = await page.evaluate(() => document.getElementById("advanced-count").textContent.trim());
-  assert(badge === "14 of 17", `the badge counts only the available children (got ${JSON.stringify(badge)})`);
+  assert(badge === "15 of 18", `the badge counts only the available children (got ${JSON.stringify(badge)})`);
 
   await openAdvanced(page);
   const open = await page.evaluate(() => ({
@@ -6433,6 +6433,39 @@ test("clash: Find interfaces posts the tolerance, renders classified rows, and c
     `Create Parts adds the two role-set contact Parts (got ${JSON.stringify(added)})`
   );
   assert((await page.locator("#clash-interfaces .clash-interface-create").first().textContent()) === "Parts created", "the row button marks the pair created");
+});
+
+test("feature sizes: Show posts the entity, bars highlight and Save as Part holds exactly them", async (page) => {
+  await populate(page);
+  await openAdvanced(page);
+  await page.selectOption("#feature-sizes-entity", "edge");
+  await page.evaluate(() => (window.__sent.length = 0));
+  await page.click("#feature-sizes-show");
+  const req = await page.evaluate(() => (window.__sent ?? []).findLast((m) => m.type === "featureSizesRequest") ?? null);
+  assert(req !== null && req.entity === "edge", `Show posts featureSizesRequest (got ${JSON.stringify(req)})`);
+  const histogram = {
+    total: 3,
+    bins: [
+      { from: 2.82, to: 3.16, count: 1, min: 3, max: 3, ids: ["edge-0"] },
+      { from: 4.47, to: 5.01, count: 1, min: 5, max: 5, ids: ["edge-1"] },
+    ],
+    unmeasured: ["edge-2"],
+  };
+  await post(page, { type: "featureSizesResult", requestId: "stale", entity: "edge", histogram });
+  await sleep(100);
+  assert(await page.evaluate(() => document.querySelectorAll(".feature-sizes-bar").length === 0), "a stale reply is ignored");
+  await post(page, { type: "featureSizesResult", requestId: req.requestId, entity: "edge", histogram });
+  await sleep(200);
+  const text = await page.evaluate(() => document.getElementById("feature-sizes-body").textContent ?? "");
+  assert(text.includes("3 edges") && text.includes("1 with no measurable size"), `the counts add up (got ${JSON.stringify(text)})`);
+  assert(await page.locator(".feature-sizes-bar").count() === 2, "one bar per non-empty bin");
+  await page.evaluate(() => (window.__sent.length = 0));
+  await page.locator(".feature-sizes-bar").nth(1).click();
+  await page.click(".feature-sizes-detail button");
+  await sleep(200);
+  const saved = await page.evaluate(() => (window.__sent ?? []).findLast((m) => m.type === "partsChanged") ?? null);
+  const part = saved?.parts?.at(-1);
+  assert(part && eq(part.lines, ["edge-1"]) && eq(part.surfaces, []), `Save as Part holds exactly the bar's edges (got ${JSON.stringify(part)})`);
 });
 
 test("small features: panel posts a size, renders ranked rows, ignores stale replies, and validates input", async (page) => {
