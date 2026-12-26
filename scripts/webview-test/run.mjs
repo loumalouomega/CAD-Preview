@@ -905,13 +905,17 @@ test("presentation: Record explode animates opening, posts a movie and commits n
   // Stop early: second click while recording still finishes and posts the partial movie.
   await page.evaluate(() => { window.__sent.length = 0; });
   await page.click("#record-explode");
-  await sleep(250);
+  // Let MediaRecorder emit at least one 200 ms chunk under SwiftShader before
+  // stopping early, while still cutting off well before the 90-frame animation.
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r)))));
+  await sleep(600);
   await page.click("#record-explode");
   await page.waitForFunction(
     () => (window.__sent || []).some((m) => m.type === "recordTurntable"),
     null, { timeout: 10000 });
   const early = await page.evaluate(() => (window.__sent || []).findLast((m) => m.type === "recordTurntable"));
-  assert(early.kind === "explode" && Buffer.from(early.dataB64, "base64").length > 0, "an early-stopped explode recording still posts a non-empty movie");
+  const earlyBytes = Buffer.from(early.dataB64, "base64").length;
+  assert(early.kind === "explode" && earlyBytes > 0, `an early-stopped explode recording still posts a non-empty movie (kind=${JSON.stringify(early.kind)}, bytes=${earlyBytes})`);
   assert((await page.getAttribute("#record-explode", "aria-checked")) === "false", "the early-stopped button clears");
 });
 
