@@ -62,6 +62,10 @@ ${formLayers.length > 0 ? `<fieldset><legend>Layers</legend><div class="views">
     <input id="scaleCustom" type="text" size="6" placeholder="e.g. 3:4" value="${initialScale === "custom" ? esc(String(initial.scale)) : ""}" /></span>
   <span>Format</span><select id="format"><option value="svg" ${initial.format !== "dxf" ? "selected" : ""}>SVG</option><option value="dxf" ${initial.format === "dxf" ? "selected" : ""}>DXF</option><option value="pdf" ${initial.format === "pdf" ? "selected" : ""}>PDF</option></select>
   <span>Hole callouts</span><label><input id="holeCallouts" type="checkbox" ${initial.holeCallouts ? "checked" : ""}/> Centre marks and Ø callouts (B-rep sources)</label>
+  <span>Hole dimensions</span><select id="holeDimensions">${["", "chain", "baseline", "coordinate"].map((f) => `<option value="${f}" ${(initial.holeDimensions ?? "") === f ? "selected" : ""}>${f === "" ? "None" : f === "chain" ? "Chain" : f === "baseline" ? "Baseline" : "Coordinate"}</option>`).join("")}</select>
+  <span>Parts list</span><label><input id="partsList" type="checkbox" ${initial.partsList ? "checked" : ""}/> List the Parts and number one balloon each (B-rep sources)</label>
+  <span>Balloon view</span><input id="balloonView" type="text" size="10" placeholder="first view" value="${esc(initial.balloonView ?? "")}" />
+  <span>Part hatching</span><label><input id="partHatching" type="checkbox" ${initial.partHatching ? "checked" : ""}/> Hatch each cut Part differently (B-rep sources)</label>
 </div></fieldset>
 <fieldset><legend>Title block</legend><div class="grid">
   <span>Title</span><input id="title" type="text" value="${esc(initial.title ?? opts.defaultTitle)}" />
@@ -111,7 +115,7 @@ ${formLayers.length > 0 ? `<fieldset><legend>Layers</legend><div class="views">
     if (viewSections === null) return undefined;
     const detailViews = parseJson("detailViews", "Detail callouts");
     if (detailViews === null) return undefined;
-    return { views, projection: $("projection").value, paper: $("paper").value, scale, format: $("format").value, title: $("title").value.trim(), fields, layers, sections, viewSections, detailViews, ...($("holeCallouts").checked ? { holeCallouts: true } : {}) };
+    return { views, projection: $("projection").value, paper: $("paper").value, scale, format: $("format").value, title: $("title").value.trim(), fields, layers, sections, viewSections, detailViews, ...($("holeCallouts").checked ? { holeCallouts: true } : {}), ...($("holeDimensions").value ? { holeDimensions: $("holeDimensions").value } : {}), ...($("partsList").checked ? { partsList: true } : {}), ...($("balloonView").value.trim() ? { balloonView: $("balloonView").value.trim() } : {}), ...($("partHatching").checked ? { partHatching: true } : {}) };
   }
   function apply(t) {
     if (t.views) for (const c of document.querySelectorAll(".view")) c.checked = t.views.includes(c.value);
@@ -124,7 +128,9 @@ ${formLayers.length > 0 ? `<fieldset><legend>Layers</legend><div class="views">
       if (opts.includes(String(t.scale))) $("scale").value = String(t.scale);
       else { $("scale").value = "custom"; $("scaleCustom").value = String(t.scale); }
     }
-    if (t.holeCallouts !== undefined) $("holeCallouts").checked = t.holeCallouts === true;
+    if (t.holeDimensions !== undefined) $("holeDimensions").value = t.holeDimensions;
+    if (t.balloonView !== undefined) $("balloonView").value = t.balloonView;
+    for (const k of ["holeCallouts", "partsList", "partHatching"]) if (t[k] !== undefined) $(k).checked = t[k] === true;
     if (t.title) $("title").value = t.title;
     for (const k of ["author", "drawingNumber", "revision", "material"]) if (t.fields && t.fields[k] !== undefined) $(k).value = t.fields[k];
     if (t.sections !== undefined) $("sections").value = typeof t.sections === "string" ? t.sections : JSON.stringify(t.sections);

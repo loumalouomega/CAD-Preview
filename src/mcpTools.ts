@@ -15,6 +15,7 @@
  * opt-in `save_model` tool (every other writer still refuses it via
  * `assertNotSourcePath`).
  */
+import { sheetPartOptions } from "./sheetParts";
 import { checkSketch } from "./sketchCheck";
 import { pipeTeeParts, pipeTeePartsNote } from "./pipeTeeParts";
 import * as fs from "fs/promises";
@@ -11032,6 +11033,14 @@ export async function exportDrawingSheetTool(
     tessellationQuality?: string;
     /** Centre marks + one leader callout per hole group in views looking down the hole axis. B-rep sources only. */
     holeCallouts?: boolean;
+    /** Dimension the hole centres: "chain", "baseline" or "coordinate". B-rep sources only. */
+    holeDimensions?: string;
+    /** Hatch each cut Part (and solid) differently, by material where a Part has one. B-rep sources only. */
+    partHatching?: boolean;
+    /** A numbered parts list with one balloon per Part. B-rep sources only. */
+    partsList?: boolean;
+    /** The view that gets the balloons; default the first view that is not cut. */
+    balloonView?: string;
     title?: string;
     fields?: TitleBlockFields;
     /** A sheet template (bundled starters ∪ `libraryPath`) supplying any setting not given explicitly. */
@@ -11075,7 +11084,7 @@ export async function exportDrawingSheetTool(
   }
   // One resolver for this tool AND the extension's Export Drawing Sheet form.
   const settings = resolveSheetSettings(
-    { views: params.views, format: params.format, paper: params.paper, projection: params.projection, scale: params.scale, title: params.title, fields: params.fields, layers: params.layers, sections: params.sections, viewSections: params.viewSections, detailViews: params.detailViews, holeCallouts: params.holeCallouts },
+    { views: params.views, format: params.format, paper: params.paper, projection: params.projection, scale: params.scale, title: params.title, fields: params.fields, layers: params.layers, sections: params.sections, viewSections: params.viewSections, detailViews: params.detailViews, holeCallouts: params.holeCallouts, holeDimensions: params.holeDimensions, partHatching: params.partHatching, partsList: params.partsList, balloonView: params.balloonView },
     template,
     { title: path.basename(modelPath) }
   );
@@ -11084,6 +11093,8 @@ export async function exportDrawingSheetTool(
 
   const { source, annotations } = await resolveDrawingSource(ctx, modelPath, warnings, "export_drawing_sheet");
   const layerFilter = await resolveLayerFilterParam(modelPath, route, settings.layers, warnings);
+  const fromParts = sheetPartOptions(settings, settings.partHatching || settings.partsList ? await readParts(modelPath) : [], source.kind === "brep");
+  warnings.push(...fromParts.warnings);
   const sheetViews = views.map((view) => {
     const cut = settings.viewSections.find((s) => s.view === view.name);
     return cut ? { ...view, sectionPlane: { origin: cut.origin, normal: cut.normal, flip: cut.flip } } : view;
@@ -11099,6 +11110,10 @@ export async function exportDrawingSheetTool(
     creaseAngleDeg: params.creaseAngleDeg,
     ...(layerFilter ? { layerFilter } : {}),
     ...(settings.holeCallouts ? { holeCallouts: true } : {}),
+    ...(settings.holeDimensions ? { holeDimensions: settings.holeDimensions } : {}),
+    ...(fromParts.partHatches ? { partHatches: fromParts.partHatches } : {}),
+    ...(fromParts.partsList ? { partsList: fromParts.partsList } : {}),
+    ...(fromParts.balloonView ? { balloonView: fromParts.balloonView } : {}),
     paper,
     projection,
     scale,
@@ -11152,6 +11167,11 @@ export async function saveSheetTemplate(params: {
   layers?: string[];
   sections?: Array<{ id: string; label?: string; view: string; origin: [number, number, number]; normal: [number, number, number]; flip?: boolean }>;
   viewSections?: Record<string, { origin: [number, number, number]; normal: [number, number, number]; flip?: boolean }>;
+  holeCallouts?: boolean;
+  holeDimensions?: string;
+  partHatching?: boolean;
+  partsList?: boolean;
+  balloonView?: string;
   overwrite?: boolean;
 }) {
   const name = params.name.trim();

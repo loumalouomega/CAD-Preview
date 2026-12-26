@@ -9,6 +9,7 @@
  * over the defaults. Every invalid value falls back with a warning, never a
  * throw — except a sheet with no usable view at all.
  */
+import { DIMENSION_FORMS, type DimensionForm } from "./sheetHoleDimensions";
 import {
   PAPER_SIZES,
   PROJECTION_METHODS,
@@ -74,6 +75,14 @@ export interface SheetSettingsInput {
   detailViews?: SheetDetailViewInput[];
   /** Centre marks + leader callouts for holes (B-rep sources only). Absent = off. */
   holeCallouts?: boolean;
+  /** Dimension the hole centres: chain, baseline or coordinate (B-rep sources only). Absent = off. */
+  holeDimensions?: string;
+  /** Hatch each cut Part differently (B-rep sources only). Absent = off. */
+  partHatching?: boolean;
+  /** A parts list with one balloon per Part (B-rep sources only). Absent = off. */
+  partsList?: boolean;
+  /** The view that gets the balloons; absent = the first view that is not cut. */
+  balloonView?: string;
 }
 
 export interface ResolvedSheetSettings {
@@ -89,6 +98,10 @@ export interface ResolvedSheetSettings {
   /** Validated sections; a section whose parent view is absent is skipped with a warning. */
   sections: SheetSectionInput[];
   holeCallouts: boolean;
+  holeDimensions: DimensionForm | undefined;
+  partHatching: boolean;
+  partsList: boolean;
+  balloonView: string | undefined;
   /** Validated in-place cuts, keyed by canonical view name. */
   viewSections: Array<{ view: string; origin: [number, number, number]; normal: [number, number, number]; flip: boolean }>;
   /** Validated circular detail callouts; ones referencing missing views are skipped with a warning. */
@@ -183,7 +196,18 @@ export function resolveSheetSettings(
   const rawHoles = pick("holeCallouts");
   if (rawHoles !== undefined && typeof rawHoles !== "boolean") warnings.push("holeCallouts must be true or false — drawing no hole callouts.");
   const holeCallouts = rawHoles === true;
-  return { views, format, paper, projection, scale, title, fields, layers, sections, viewSections, detailViews, holeCallouts, warnings };
+  const rawForm = pick("holeDimensions");
+  const holeDimensions = (DIMENSION_FORMS as readonly string[]).includes(rawForm ?? "") ? (rawForm as DimensionForm) : undefined;
+  if (rawForm !== undefined && rawForm !== "" && !holeDimensions) warnings.push(`Unknown hole dimension form "${rawForm}" — valid: ${DIMENSION_FORMS.join(", ")}.`);
+  const flag = (k: "partHatching" | "partsList"): boolean => {
+    const raw = pick(k);
+    if (raw !== undefined && typeof raw !== "boolean") warnings.push(`${k} must be true or false — leaving it off.`);
+    return raw === true;
+  };
+  const partHatching = flag("partHatching");
+  const partsList = flag("partsList");
+  const balloonView = pick("balloonView")?.trim() || undefined;
+  return { views, format, paper, projection, scale, title, fields, layers, sections, viewSections, detailViews, holeCallouts, holeDimensions, partHatching, partsList, balloonView, warnings };
 }
 
 function resolveSections(

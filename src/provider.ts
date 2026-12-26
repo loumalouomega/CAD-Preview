@@ -8,6 +8,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { routeFile } from "./fileRouter";
 import { showDrawingSheetForm } from "./drawingSheetForm";
+import { sheetPartOptions } from "./sheetParts";
 import type { Axis } from "./printability";
 import { resolveSheetSettings, type ResolvedSheetSettings, type SheetSettingsInput } from "./sheetSettings";
 import {
@@ -6840,6 +6841,8 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
       format === "dxf" ? "DXF Drawing" : format === "pdf" ? "PDF Drawing" : "SVG Drawing",
       async () => {
         const source = await this.resolveDrawingCompareSource(uri, route, ops, bakedThrough, post);
+        const fromParts = sheetPartOptions(settings, settings.partHatching || settings.partsList ? await readParts(uri) : [], source.kind === "brep");
+        for (const w of fromParts.warnings) post({ type: "status", text: w });
         const result = await this.docPipeline(uri).exportDrawingSheet(this.context.extensionPath, source, {
           views: settings.views.map((view) => {
             const cut = settings.viewSections.find((s) => s.view === view.name);
@@ -6854,6 +6857,10 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
           annotations,
           ...(sheetLayerFilter ? { layerFilter: sheetLayerFilter } : {}),
           ...(settings.holeCallouts ? { holeCallouts: true } : {}),
+          ...(settings.holeDimensions ? { holeDimensions: settings.holeDimensions } : {}),
+          ...(fromParts.partHatches ? { partHatches: fromParts.partHatches } : {}),
+          ...(fromParts.partsList ? { partsList: fromParts.partsList } : {}),
+          ...(fromParts.balloonView ? { balloonView: fromParts.balloonView } : {}),
           title: settings.title,
           fields: settings.fields,
           date: new Date().toISOString().slice(0, 10),

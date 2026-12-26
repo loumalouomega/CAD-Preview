@@ -2210,6 +2210,19 @@ server.registerTool(
         .boolean()
         .optional()
         .describe("B-rep only: draw a centre cross on every hole and one leader callout per hole group (`4× Ø5 THRU`, or `↧depth` when blind, plus the nearest standard designation) in each orthographic view looking down the hole axis; on a CENTER group (SVG) / CENTER layer (DXF). Default false."),
+      partHatching: z
+        .boolean()
+        .optional()
+        .describe("B-rep only, section cuts: hatch every cut solid differently. Solids of one Part share a pattern, chosen by its material. Default false (one 45° hatch)."),
+      holeDimensions: z
+        .enum(["chain", "baseline", "coordinate"])
+        .optional()
+        .describe("B-rep only: dimension the hole centres in views looking down their axis, horizontally from the left edge and vertically from the bottom edge. A chain also gives the overall length as a reference value. Default off."),
+      partsList: z
+        .boolean()
+        .optional()
+        .describe("B-rep only: a numbered parts list above the title block (the Parts in BOM order) and one balloon per Part in one view. A Part that cannot be seen there is listed without a balloon. Default false."),
+      balloonView: z.string().optional().describe("With partsList: the view that gets the balloons (default the first view that is not cut)"),
       title: z.string().optional().describe("Title-block title (default: the model's file name)"),
       fields: sheetFieldsSchema,
       template: z.string().optional().describe("Sheet template name (bundled starters ∪ libraryPath) supplying any setting not given explicitly"),
@@ -2249,6 +2262,10 @@ server.registerTool(
       creaseAngleDeg?: number;
       tessellationQuality?: string;
       holeCallouts?: boolean;
+      holeDimensions?: "chain" | "baseline" | "coordinate";
+      partHatching?: boolean;
+      partsList?: boolean;
+      balloonView?: string;
       title?: string;
       fields?: { author?: string; drawingNumber?: string; revision?: string; material?: string };
       template?: string;
@@ -2327,6 +2344,11 @@ server.registerTool(
       layers: z.array(z.string()).optional().describe("Layer names/ids to restrict every view to"),
       sections: z.array(sheetSectionSchema).optional().describe("Named section views, each cut from the same tessellation as its parent view"),
       viewSections: z.record(z.string(), sheetViewSectionSchema).optional().describe("In-place cuts keyed by view name"),
+      holeCallouts: z.boolean().optional(),
+      holeDimensions: z.enum(["chain", "baseline", "coordinate"]).optional(),
+      partHatching: z.boolean().optional().describe("Hatch each cut Part differently"),
+      partsList: z.boolean().optional().describe("Parts list with one balloon per Part"),
+      balloonView: z.string().optional(),
       overwrite: z.boolean().optional(),
     },
   },

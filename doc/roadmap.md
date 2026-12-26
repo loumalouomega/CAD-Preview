@@ -130,7 +130,7 @@ Read [FreeCAD](https://github.com/FreeCAD/FreeCAD) at `85822bc` (LGPL-2.1-or-lat
 | --- | --- |
 | A `.FCStd` file is a zip holding `Document.xml` and one `.brp` per shape | [Open FreeCAD documents](#open-freecad-documents) (2.3) |
 | `TechDraw/TechDrawTools/TaskHoleShaftFit.py` | ISO 286 fits (shipped) |
-| `TechDraw/App/DrawViewBalloon.h`, `DrawBrokenView.h`, `DrawWeldSymbol.h`; `TechDraw/Gui/TaskSurfaceFinishSymbols.cpp` | [Balloons and parts list](#sheet-balloons) (2.5), [broken views](#broken-views) (2.6), [weld and surface-finish symbols](#sheet-symbols) (2.7) |
+| `TechDraw/App/DrawViewBalloon.h`, `DrawBrokenView.h`, `DrawWeldSymbol.h`; `TechDraw/Gui/TaskSurfaceFinishSymbols.cpp` | [broken views](#broken-views) (2.6), [weld and surface-finish symbols](#sheet-symbols) (2.7) |
 | `Sketcher/App/SketchAnalysis.h` | Sketch check for missing constraints: shipped (`src/sketchMissingConstraints.ts`) |
 | `BIM/Presets/profiles.csv`: 1,268 named sections | [Standard steel sections](#standard-steel-sections) (2.9) |
 | `Spreadsheet` and `App::VarSet` objects drive dimensions; 568 library documents carry a spreadsheet | [Import variables](#import-variables) (2.10) |
@@ -259,7 +259,6 @@ These are outcome groupings, not release numbers. Independent small items can sh
 | 2.1 | [Canonical worked example for the simulation tutorial](#canonical-worked-example-for-the-simulation-tutorial) | Ecosystem | S | VSCode-MDPA-Preview + KKSS |
 | 2.2 | [Additional UI locales beyond Spanish](#additional-ui-locales) | Interface, Platform | S / locale | Shipped l10n gates |
 | 2.3 | [Open FreeCAD documents](#open-freecad-documents) | Formats | M | Shipped `.brep` route |
-| 2.5 | [Balloons and parts list on drawing sheets](#sheet-balloons) | Drawings | S–M | Shipped BOM |
 | 2.6 | [Broken views for long parts](#broken-views) | Drawings | M | — |
 | 2.7 | [Weld and surface-finish symbols](#sheet-symbols) | Drawings | M | — |
 | 2.9 | [Standard steel sections for frames](#standard-steel-sections) | Geometry | M | Shipped `frameMembers` |
@@ -318,18 +317,6 @@ These are outcome groupings, not release numbers. Independent small items can sh
 - **Failure case:** a document with no stored shapes (eight in the library) says so by name. A linked external document that is missing is listed, never silently skipped. State plainly that feature history is not imported and cannot be edited.
 - **Parity:** `load_model`, `list_workspace_models` and every B-rep tool inherit the route; `describe_capabilities` lists it. Read-only: `.FCStd` is never an export target.
 - **Done when:** `npm run compat` opens a FreeCAD document from 0.15, 0.18 and 1.x, and edits persist to sidecars exactly as for STEP.
-
-#### 2.5 Balloons and parts list on drawing sheets {#sheet-balloons}
-
-*Area: Drawings. Effort: S–M.*
-
-- **Outcome:** an assembly sheet whose numbered balloons match its parts list.
-- **Evidence today:** `generate_bom` produces one row per Part and `export_drawing_sheet` produces the views, but nothing connects them. FreeCAD has `DrawViewBalloon`.
-- **First increment:** an optional parts-list block numbered in BOM order, and one leader per Part in one chosen view, placed with the existing hole-callout layout.
-- **First test:** a three-Part assembly: balloon numbers equal BOM rows, no leaders cross, and SVG and DXF agree.
-- **Failure case:** a Part hidden in the chosen view is reported and stays in the list without a balloon. A sheet with no Parts explains why there is no list.
-- **Parity:** options on `export_drawing_sheet` and the sheet form.
-- **Done when:** adding or renaming a Part and exporting again updates the list and balloons together.
 
 #### 2.6 Broken views for long parts {#broken-views}
 
@@ -438,15 +425,10 @@ These are outcome groupings, not release numbers. Independent small items can sh
 
 #### 2.19 Chain, baseline and coordinate dimensions {#sheet-dimension-chains}
 
-*Area: Drawings. Effort: S–M.*
+*Area: Drawings. Effort: S.*
 
-- **Outcome:** dimension a row of holes the way a workshop expects.
-- **Evidence today:** sheet dimensions are placed one at a time, with no chain, baseline or coordinate form. FreeCAD offers all three (`TechDraw/Gui/CommandExtensionDims.cpp`).
-- **First increment:** pick features in one view and choose chain, baseline or coordinates from an origin; the layout spaces the rows evenly.
-- **First test:** a five-hole plate: the chain adds up to the overall length, and baseline and coordinate values agree with it.
-- **Failure case:** text that cannot fit is moved outside with a leader, or reported. A chain that repeats the overall dimension marks one of them as reference.
-- **Parity:** options on `export_drawing_sheet`, shared by SVG and DXF.
-- **Done when:** all three forms pass on horizontal, vertical and angled rows.
+- **Shipped:** `holeDimensions` dimensions every hole centre seen end-on, from the view's left and bottom edges.
+- **What remains:** choose which features and which origin, and dimension angled rows.
 
 #### 2.20 Stepped section views {#stepped-sections}
 
@@ -464,13 +446,8 @@ These are outcome groupings, not release numbers. Independent small items can sh
 
 *Area: Drawings. Effort: S.*
 
-- **Outcome:** tell neighbouring parts, and their materials, apart in an assembly section.
-- **Evidence today:** every cut face gets the same lines: `drawingSheet.ts` fixes them at 45° and 1.5 mm. FreeCAD reads standard `.PAT` pattern files.
-- **First increment:** give neighbouring Parts different angles or spacing, then a few original patterns chosen by the Part's material. Later, read a `.PAT` file the user selects. *(Pure `src/sectionHatch.ts` + `SectionCutInput.hatchPattern` in `src/drawingSheet.ts` shipped; automatic per-Part wiring in `export_drawing_sheet` and `.PAT` import remain.)*
-- **First test:** a section through a bolt, washer and plate shows three distinguishable hatches, identical in SVG and DXF.
-- **Failure case:** an unknown material keeps the plain hatch. A pattern too dense for the paper scale is widened and reported.
-- **Parity:** `export_drawing_sheet` option; default sheets stay byte-identical.
-- **Done when:** neighbouring Parts never share a hatch on the compat assemblies.
+- **Shipped:** `export_drawing_sheet`'s `partHatching` hatches each cut solid differently, by material where a Part has one.
+- **What remains:** read a `.PAT` pattern file the user selects.
 
 #### 2.22 Exploded assembly view on a sheet {#exploded-sheet-view}
 

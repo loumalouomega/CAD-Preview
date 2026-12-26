@@ -23,6 +23,8 @@
 
 import { drawingBounds, viewBasis, type DimensionDrawing, type DimensionSource, type Vec3 } from "./svgSilhouette";
 import { hatchLoops, loopArea, type SectionMark } from "./drawingSection";
+import { drawHoleDimensions, holeDimensionSpace, type HoleDimensionsInput } from "./sheetHoleDimensions";
+import { BALLOON, balloonSegments, placeBalloons } from "./sheetBalloons";
 import { hatchLoopsWithPattern, type HatchPattern } from "./sectionHatch";
 
 export type Pt2 = [number, number];
@@ -45,6 +47,8 @@ export interface SectionCutInput {
   loops: Pt2[][];
   /** Optional material/Part hatch pattern; omitted keeps the default 45° / 1.5 mm hatch. */
   hatchPattern?: HatchPattern;
+  /** Hatch each body's own loops with its own pattern; replaces the hatch over `loops`. */
+  regions?: Array<{ loops: Pt2[][]; hatchPattern: HatchPattern }>;
 }
 
 /** Centre marks + leader callouts for the holes whose axis is this view's line of sight. */
@@ -80,6 +84,18 @@ export interface SheetViewInput {
   layerGroups?: Array<{ id: string; name: string; color: string; visible: Segment2[]; hidden: Segment2[] }>;
   /** Hole centre marks + callouts (B-rep sources, opt-in). */
   holeMarks?: HoleMarksInput;
+  /** Chain, baseline or coordinate dimensions of the hole centres. */
+  holeDimensions?: HoleDimensionsInput;
+  /** Numbered balloons: each anchor is a point of its Part in the view's projected frame. */
+  balloons?: Array<{ number: number; anchor: Pt2 }>;
+}
+
+/** One row of the parts list, numbered as its balloon is. */
+export interface PartsListRow {
+  number: number;
+  name: string;
+  quantity: number;
+  material?: string;
 }
 
 export const PAPER_SIZES = ["fit", "A4", "A3", "A2", "A1", "A0"] as const;
@@ -132,6 +148,8 @@ export interface SheetOptions {
    * templates") — each adds a cell only when present; absent fields leave the
    * block exactly as before. */
   fields?: TitleBlockFields;
+  /** Rows of the parts list drawn above the title block. */
+  partsList?: PartsListRow[];
 }
 
 export interface TitleBlockFields {
@@ -179,6 +197,10 @@ export interface PlacedView {
   sectionMarks?: SectionMark[];
   /** Hole marks in SHEET coordinates (present iff the input had any). */
   holeMarks?: { crosses: Segment2[]; callouts: Array<{ text: string; leader: Segment2; label: SheetText }>; holeCount: number };
+  /** Hole dimensions in SHEET coordinates. */
+  holeDimensions?: { lines: Segment2[]; texts: SheetText[] };
+  /** Balloon circles, leaders and numbers in SHEET coordinates. */
+  balloons?: { lines: Segment2[]; texts: SheetText[]; count: number };
   /** Per-layer runs, transformed into sheet space (present iff the input had them). */
   layerGroups?: Array<{ id: string; name: string; color: string; visible: Segment2[]; hidden: Segment2[] }>;
   label: SheetText;
@@ -364,23 +386,33 @@ export function layoutSheet(inputs: ReadonlyArray<SheetViewInput>, options: Shee
   const cols = [...new Set(measured.map((m) => m.cell[0]))].sort((a, b) => a - b);
   const rows = [...new Set(measured.map((m) => m.cell[1]))].sort((a, b) => a - b);
 
+  const spaceAt = (m: Measured, s: number) => (m.input.holeDimensions ? holeDimensionSpace(m.input.holeDimensions, s) : { left: 0, bottom: 0 });
   /** Sheet-mm content size at scale `s`, plus per-column/row sizes. */
   const sizeAt = (s: number) => {
-    const colW = cols.map((c) =>
-      Math.max(...measured.filter((m) => m.cell[0] === c).map((m) => (m.bounds.maxX - m.bounds.minX) * s))
+    const colLeft = cols.map((c) => Math.max(...measured.filter((m) => m.cell[0] === c).map((m) => spaceAt(m, s).left)));
+    const rowBottom = rows.map((r) => Math.max(...measured.filter((m) => m.cell[1] === r).map((m) => spaceAt(m, s).bottom)));
+    const colW = cols.map(
+      (c, i) => Math.max(...measured.filter((m) => m.cell[0] === c).map((m) => (m.bounds.maxX - m.bounds.minX) * s)) + colLeft[i]
     );
     const rowH = rows.map(
-      (r) =>
+      (r, i) =>
         Math.max(...measured.filter((m) => m.cell[1] === r).map((m) => (m.bounds.maxY - m.bounds.minY) * s)) +
-        SHEET.labelBand
+        rowBottom[i] +
+        SHEET.labelBand +
+        bandOf(r)
     );
     const width = colW.reduce((a, b) => a + b, 0) + SHEET.gap * (cols.length - 1);
     const height = rowH.reduce((a, b) => a + b, 0) + SHEET.gap * (rows.length - 1);
-    return { colW, rowH, width, height };
+    return { colW, rowH, width, height, colLeft, rowBottom };
   };
 
   const extraRows = titleBlockExtraRows(options.fields);
-  const titleBlockHeight = SHEET.titleRowHeight + (3 + extraRows.length) * SHEET.cellRowHeight;
+  const titleHeight = SHEET.titleRowHeight + (3 + extraRows.length) * SHEET.cellRowHeight;
+  const partsList = options.partsList ?? [];
+  // The parts list sits on the title block, so both are kept clear of the views.
+  const listHeight = partsList.length > 0 ? (partsList.length + 1) * SHEET.cellRowHeight : 0;
+  const titleBlockHeight = titleHeight + listHeight;
+  const bandOf = (row: number): number => (measured.some((m) => m.cell[1] === row && m.input.balloons?.length) ? BALLOON.band : 0);
   let scale: number;
   let sheetW: number;
   let sheetH: number;
@@ -446,9 +478,12 @@ export function layoutSheet(inputs: ReadonlyArray<SheetViewInput>, options: Shee
   const views: PlacedView[] = measured.map((m) => {
     const ci = cols.indexOf(m.cell[0]);
     const ri = rows.indexOf(m.cell[1]);
-    const cx = colX[ci] + size.colW[ci] / 2;
-    const drawH = size.rowH[ri] - SHEET.labelBand;
-    const cy = rowY[ri] + drawH / 2;
+    const left = size.colLeft[ci];
+    const bottom = size.rowBottom[ri];
+    const cx = colX[ci] + left + (size.colW[ci] - left) / 2;
+    const band = bandOf(m.cell[1]);
+    const drawH = size.rowH[ri] - SHEET.labelBand - band - bottom;
+    const cy = rowY[ri] + band + drawH / 2;
     const bcx = (m.bounds.minX + m.bounds.maxX) / 2;
     const bcy = (m.bounds.minY + m.bounds.maxY) / 2;
     const tp = (p: Pt2): Pt2 => [(p[0] - bcx) * scale + cx, (p[1] - bcy) * scale + cy];
@@ -461,18 +496,22 @@ export function layoutSheet(inputs: ReadonlyArray<SheetViewInput>, options: Shee
           // Hatch only loops with real area: a cut viewed edge-on projects
           // its loops to lines, and hatching those would scribble along the
           // cut instead of filling material. The boundary itself still draws.
-          const maxArea = Math.max(0, ...loops.map(loopArea));
-          const fill = maxArea > 0 ? loops.filter((loop) => loopArea(loop) / maxArea > 1e-6) : [];
+          const filled = (all: Pt2[][]): Pt2[][] => {
+            const maxArea = Math.max(0, ...all.map(loopArea));
+            return maxArea > 0 ? all.filter((loop) => loopArea(loop) / maxArea > 1e-6) : [];
+          };
+          // Hatch spacing is SHEET millimetres, not model units: the whole
+          // point of a drafting hatch is that it reads the same on an A4
+          // sheet whether the part is 10 mm or 10 m.
+          const hatchWith = (all: Pt2[][], pattern?: HatchPattern): Segment2[] =>
+            pattern ? hatchLoopsWithPattern(filled(all), pattern) : hatchLoops(filled(all), { angleDeg: 45, spacing: 1.5 });
           return {
             id: m.input.section.id,
             label: m.input.section.label,
             loops,
-            // Hatch spacing is SHEET millimetres, not model units: the whole
-            // point of a drafting hatch is that it reads the same on an A4
-            // sheet whether the part is 10 mm or 10 m.
-            hatch: m.input.section.hatchPattern
-              ? hatchLoopsWithPattern(fill, m.input.section.hatchPattern)
-              : hatchLoops(fill, { angleDeg: 45, spacing: 1.5 }),
+            hatch: m.input.section.regions
+              ? m.input.section.regions.flatMap((r) => hatchWith(r.loops.map((loop) => loop.map(tp)), r.hatchPattern))
+              : hatchWith(loops, m.input.section.hatchPattern),
             loopCount: loops.filter((loop) => loop.length >= 3).length,
           };
         })()
@@ -499,6 +538,20 @@ export function layoutSheet(inputs: ReadonlyArray<SheetViewInput>, options: Shee
             }),
           }
         : undefined;
+    const holeDimensions = m.input.holeDimensions ? drawHoleDimensions(m.input.holeDimensions, tp, scale) : undefined;
+    let balloons: PlacedView["balloons"];
+    if (m.input.balloons?.length) {
+      const placed = placeBalloons(
+        m.input.balloons.map((b) => ({ number: b.number, anchor: tp(b.anchor) })),
+        cx,
+        cy - halfH - BALLOON.band / 2
+      );
+      balloons = {
+        lines: placed.flatMap(balloonSegments),
+        texts: placed.map((b) => ({ x: b.centre[0], y: b.centre[1] + BALLOON.textHeight * 0.35, text: String(b.number), height: BALLOON.textHeight, anchor: "middle" as const })),
+        count: placed.length,
+      };
+    }
     return {
       name: m.input.name,
       visible: m.input.visible.map(ts),
@@ -506,6 +559,8 @@ export function layoutSheet(inputs: ReadonlyArray<SheetViewInput>, options: Shee
       ...(section ? { section } : {}),
       ...(sectionMarks && sectionMarks.length > 0 ? { sectionMarks } : {}),
       ...(holeMarks ? { holeMarks } : {}),
+      ...(balloons ? { balloons } : {}),
+      ...(holeDimensions && holeDimensions.lines.length > 0 ? { holeDimensions } : {}),
       ...(m.input.layerGroups && m.input.layerGroups.length > 0
         ? {
             layerGroups: m.input.layerGroups.map((g) => ({
@@ -534,7 +589,7 @@ export function layoutSheet(inputs: ReadonlyArray<SheetViewInput>, options: Shee
         : {}),
       label: {
         x: cx,
-        y: cy + halfH + SHEET.labelBand * 0.75,
+        y: cy + halfH + bottom + SHEET.labelBand * 0.75,
         text: (m.input.labelText ?? m.input.name).toUpperCase(),
         height: SHEET.labelHeight,
         anchor: "middle" as const,
@@ -547,7 +602,7 @@ export function layoutSheet(inputs: ReadonlyArray<SheetViewInput>, options: Shee
   const frame = rect(SHEET.margin, SHEET.margin, sheetW - 2 * SHEET.margin, sheetH - 2 * SHEET.margin);
   const titleBlock = buildTitleBlock(
     sheetW - SHEET.margin - SHEET.titleBlockWidth,
-    sheetH - SHEET.margin - titleBlockHeight,
+    sheetH - SHEET.margin - titleHeight,
     {
       title: options.title ?? "",
       scale: label,
@@ -558,6 +613,12 @@ export function layoutSheet(inputs: ReadonlyArray<SheetViewInput>, options: Shee
       extraRows,
     }
   );
+
+  if (partsList.length > 0) {
+    const list = buildPartsList(sheetW - SHEET.margin - SHEET.titleBlockWidth, sheetH - SHEET.margin - titleBlockHeight, partsList);
+    titleBlock.lines.push(...list.lines);
+    titleBlock.texts.push(...list.texts);
+  }
 
   return {
     width: sheetW,
@@ -586,6 +647,28 @@ function rect(x: number, y: number, w: number, h: number): Segment2[] {
 function fitText(text: string, width: number, height: number): string {
   const max = Math.max(1, Math.floor(width / (height * 0.6)));
   return text.length <= max ? text : `${text.slice(0, Math.max(1, max - 1))}…`;
+}
+
+/** The parts list: a header and one row per Part, as wide as the title block. */
+function buildPartsList(x: number, y: number, rows: ReadonlyArray<PartsListRow>): { lines: Segment2[]; texts: SheetText[] } {
+  const w = SHEET.titleBlockWidth;
+  const r = SHEET.cellRowHeight;
+  const ct = SHEET.cellTextHeight;
+  const columns: Array<[string, number]> = [["No", 12], ["Part", 58], ["Qty", 12], ["Material", w - 82]];
+  const h = (rows.length + 1) * r;
+  const lines: Segment2[] = [...rect(x, y, w, h)];
+  for (let i = 1; i <= rows.length; i++) lines.push([[x, y + i * r], [x + w, y + i * r]]);
+  const texts: SheetText[] = [];
+  const cells = [columns.map((c) => c[0]), ...rows.map((row) => [String(row.number), row.name, String(row.quantity), row.material ?? ""])];
+  let left = x;
+  columns.forEach(([, width], col) => {
+    if (col > 0) lines.push([[left, y], [left, y + h]]);
+    cells.forEach((cell, i) => {
+      if (cell[col] !== "") texts.push({ x: left + 2, y: y + i * r + r / 2 + ct * 0.35, text: fitText(cell[col], width - 4, ct), height: ct, anchor: "start" });
+    });
+    left += width;
+  });
+  return { lines, texts };
 }
 
 /**

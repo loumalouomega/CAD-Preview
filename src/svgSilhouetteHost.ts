@@ -27,6 +27,9 @@
 import { sheetPdf } from "./sheetPdf";
 import { getOcct, readShape, wrapOcctFault } from "./occtService";
 import { applyEditsBRep, collectFaces, faceSurfaceInfo } from "./occtOperations";
+import type { DimensionForm, HoleDimensionsInput } from "./sheetHoleDimensions";
+import { visiblePoint } from "./sheetBalloons";
+import { selectSectionHatchPattern, type HatchPattern } from "./sectionHatch";
 import { extractHoles, groupHoleCallouts, type ConeFace, type CylinderFace } from "./holeCallouts";
 import { enumerateEdges } from "./edgeEnumeration";
 import { tessellateByGroup } from "./meshExtract";
@@ -591,6 +594,21 @@ export interface DrawingSheetOptions {
    * default so existing sheets stay byte-identical.
    */
   holeCallouts?: boolean;
+  /** Dimension the hole centres in the views looking down their axis. B-rep sources only. */
+  holeDimensions?: DimensionForm;
+  /**
+   * Hatch every cut solid differently (roadmap "Section hatching by material
+   * and Part"). Solids listed here share a Part's pattern, chosen by its
+   * material; other solids each get their own. B-rep sources only.
+   */
+  partHatches?: Array<{ volumes: string[]; material?: string }>;
+  /**
+   * The Parts to list and balloon (roadmap "Balloons and parts list on drawing
+   * sheets"), numbered in this order. B-rep sources only.
+   */
+  partsList?: Array<{ name: string; volumes: string[]; surfaces: string[]; material?: string }>;
+  /** The view that gets the balloons; default the first view that is not cut. */
+  balloonView?: string;
   /**
    * Restrict every view to these layers' members (roadmap "Layers, distinct
    * from Parts", second increment): one group per layer inside each view.
@@ -667,7 +685,8 @@ export async function exportDrawingSheet(
   const warnings: string[] = [];
   if (options.views.length === 0) throw new Error("A drawing sheet needs at least one view.");
   const quality = options.quality ?? "fine";
-  const wantHoles = options.holeCallouts === true;
+  const wantCallouts = options.holeCallouts === true;
+  const wantHoles = wantCallouts || options.holeDimensions !== undefined;
   const { mesh, triangleFace, triangleFaceId, triangleGroupId, edgeLines, cylinders, cones } = await loadDrawingMesh(
     extensionPath,
     source,
@@ -675,7 +694,7 @@ export async function exportDrawingSheet(
     wantHoles && source.kind === "brep"
   );
   if (wantHoles && source.kind !== "brep") {
-    warnings.push("Hole callouts need a B-rep source — this mesh source is drawn without hole marks.");
+    warnings.push("Hole callouts and dimensions need a B-rep source — this mesh source is drawn without them.");
   }
   const holeGroups =
     wantHoles && cylinders && triangleFaceId
@@ -687,7 +706,7 @@ export async function exportDrawingSheet(
     direction: Vec3,
     visible: Array<[[number, number], [number, number]]>
   ): HoleMarksInput | undefined => {
-    if (holeGroups.length === 0 || !isOrthographic(direction)) return undefined;
+    if (!wantCallouts || holeGroups.length === 0 || !isOrthographic(direction)) return undefined;
     const fwd = basis.forward;
     const groups = holeGroups.filter((g) => Math.abs(g.axis[0] * fwd[0] + g.axis[1] * fwd[1] + g.axis[2] * fwd[2]) > 0.9999);
     if (groups.length === 0) return undefined;
@@ -719,6 +738,29 @@ export async function exportDrawingSheet(
       callouts.push({ text: g.text, at, leader: [c0, at] });
     });
     return { crosses, callouts, holeCount };
+  };
+  /** Dimensions of the hole centres seen end-on in one orthographic view. */
+  const holeDimensionsFor = (
+    basis: ReturnType<typeof viewBasis>,
+    direction: Vec3,
+    visible: Array<[[number, number], [number, number]]>
+  ): HoleDimensionsInput | undefined => {
+    if (!options.holeDimensions || holeGroups.length === 0 || !isOrthographic(direction) || visible.length === 0) return undefined;
+    const fwd = basis.forward;
+    const centres = holeGroups
+      .filter((g) => Math.abs(g.axis[0] * fwd[0] + g.axis[1] * fwd[1] + g.axis[2] * fwd[2]) > 0.9999)
+      .flatMap((g) => g.holes.map((h) => project3(h.centre, basis)));
+    if (centres.length === 0) return undefined;
+    const box = { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity };
+    for (const segment of visible) {
+      for (const [x, y] of segment) {
+        box.minX = Math.min(box.minX, x);
+        box.maxX = Math.max(box.maxX, x);
+        box.minY = Math.min(box.minY, y);
+        box.maxY = Math.max(box.maxY, y);
+      }
+    }
+    return { form: options.holeDimensions, centres, box };
   };
   const positions = mesh.positions;
   const triangleCount = Math.floor(mesh.indices.length / 3);
@@ -822,6 +864,30 @@ export async function exportDrawingSheet(
       throw new Error(`Section "${name}" produces no cut loop — it was refused rather than drawn empty.`);
     }
     return { clipped, loops, open };
+  };
+
+  /** The loops of each solid cut by `plane`, with the pattern that tells it apart. */
+  const hatchRegions = (
+    plane: { origin: Vec3; normal: Vec3; flip?: boolean },
+    basis: ReturnType<typeof viewBasis>
+  ): Array<{ loops: Array<Array<[number, number]>>; hatchPattern: HatchPattern }> | undefined => {
+    const hatches = options.partHatches;
+    if (!hatches || !triangleGroupId?.length) return undefined;
+    const patternOf = new Map<string, HatchPattern>();
+    hatches.forEach((part, partIndex) => {
+      const hatchPattern = selectSectionHatchPattern({ partIndex, material: part.material });
+      for (const id of part.volumes) if (!patternOf.has(id)) patternOf.set(id, hatchPattern);
+    });
+    let next = hatches.length;
+    return [...new Set(triangleGroupId)].flatMap((groupId) => {
+      const hatchPattern = patternOf.get(groupId) ?? selectSectionHatchPattern({ partIndex: next++ });
+      const { indices, face } = subsetFor({ id: groupId, name: groupId, color: "", faces: [], edges: [], volumes: [groupId] });
+      const cut = clipTrianglesToPlane(positions, indices, face, plane);
+      const loops = buildCutLoops(cut.cutSegments, Math.max(1e-9, modelDiag * 1e-7))
+        .filter((c) => c.closed && c.points.length >= 3)
+        .map((c) => c.points.map((p) => project3(p, basis)));
+      return loops.length > 0 ? [{ loops, hatchPattern }] : [];
+    });
   };
 
   const inputs: SheetViewInput[] = [];
@@ -980,6 +1046,24 @@ export async function exportDrawingSheet(
   };
   await prefetchDrawings();
 
+  const partsList = options.partsList ?? [];
+  const wantedView = options.balloonView;
+  const balloonIndex = wantedView ? matchParentIndex(wantedView) : options.views.findIndex((v) => !v.sectionPlane);
+  if (partsList.length > 0 && balloonIndex < 0) {
+    warnings.push(wantedView ? `No view named "${options.balloonView}" on this sheet — the parts list is drawn without balloons.` : "Every view is cut — the parts list is drawn without balloons.");
+  }
+  /** Where each listed Part's balloon starts in the view, naming those that cannot be seen there. */
+  const balloonsFor = (view: (typeof options.views)[number], basis: ReturnType<typeof viewBasis>): Array<{ number: number; anchor: [number, number] }> =>
+    partsList.flatMap((part, i) => {
+      const { indices } = subsetFor({ id: `part-${i}`, name: part.name, color: "", faces: part.surfaces, edges: [], volumes: part.volumes });
+      const at = indices.length > 0 ? visiblePoint(positions, mesh.indices, indices, view.direction) : undefined;
+      if (!at) {
+        warnings.push(`Part "${part.name}" cannot be seen in view "${view.name}" — listed without a balloon.`);
+        return [];
+      }
+      return [{ number: i + 1, anchor: project3(at, basis) }];
+    });
+
   options.views.forEach((view, i) => {
     const basis = viewBasis(view.direction, view.up);
     const subset = assignment[i].map((ai) => annotations[ai]);
@@ -1003,12 +1087,15 @@ export async function exportDrawingSheet(
     if (!plane) {
       const runs = runsFor(mesh.indices, triangleFace, basis, view.direction, []);
       const holeMarks = holeMarksFor(basis, view.direction, runs.visible);
+      const holeDimensions = holeDimensionsFor(basis, view.direction, runs.visible);
       inputs.push({
         name: view.name,
         direction: view.direction,
         visible: runs.visible,
         hidden: runs.hidden,
         ...(holeMarks ? { holeMarks } : {}),
+        ...(holeDimensions ? { holeDimensions } : {}),
+        ...(i === balloonIndex && partsList.length > 0 ? { balloons: balloonsFor(view, basis) } : {}),
         ...(subset.length > 0 ? { dimensions: dimensionDrawings(subset, view, glyphScale) } : {}),
       });
       return;
@@ -1028,7 +1115,7 @@ export async function exportDrawingSheet(
       direction: view.direction,
       visible: [...runs.visible, ...open2D],
       hidden: runs.hidden,
-      section: { id: `view-${view.name}`, label: view.name, loops: loops2D },
+      section: { id: `view-${view.name}`, label: view.name, loops: loops2D, regions: hatchRegions(plane, basis) },
       ...(subset.length > 0 ? { dimensions: dimensionDrawings(subset, view, glyphScale) } : {}),
     });
   });
@@ -1074,7 +1161,7 @@ export async function exportDrawingSheet(
       direction: sectionDir,
       visible: [...runs.visible, ...open2D],
       hidden: runs.hidden,
-      section: { id: built.spec.id, label, loops: loops2D },
+      section: { id: built.spec.id, label, loops: loops2D, regions: hatchRegions(sectionPlaneOf(built.spec), sectionBasis) },
     });
   }
 
@@ -1143,6 +1230,9 @@ export async function exportDrawingSheet(
   });
 
   const layout = layoutSheet(inputs, {
+    ...(partsList.length > 0
+      ? { partsList: partsList.map((p, i) => ({ number: i + 1, name: p.name, quantity: Math.max(1, p.volumes.length), ...(p.material ? { material: p.material } : {}) })) }
+      : {}),
     paper: options.paper,
     projection: options.projection,
     scale: options.scale,
@@ -1190,7 +1280,7 @@ export async function exportDrawingSheet(
       segmentCount: v.visible.length + (v.layerGroups ?? []).reduce((n, g) => n + g.visible.length, 0),
       hiddenSegmentCount: v.hidden.length + (v.layerGroups ?? []).reduce((n, g) => n + g.hidden.length, 0),
       dimensionCount: v.dimensions?.drawings.length ?? 0,
-      ...(wantHoles && cylinders ? { holeMarkCount: v.holeMarks?.holeCount ?? 0 } : {}),
+      ...(wantCallouts && cylinders ? { holeMarkCount: v.holeMarks?.holeCount ?? 0 } : {}),
       ...(v.section ? { sectionLoopCount: v.section.loopCount } : {}),
     })),
     sections,

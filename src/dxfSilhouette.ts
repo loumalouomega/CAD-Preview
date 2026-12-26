@@ -77,7 +77,7 @@ function dot(a: Vec3, b: Vec3): number {
  * name collides with one of these is written with a prefix (roadmap
  * "Layers, distinct from Parts") — silently merging it into `0` or `HIDDEN`
  * would misattribute the geometry. */
-const RESERVED_DXF_LAYERS = new Set(["0", "HIDDEN", "DIMENSIONS", "BORDER", "TITLE", "SECTION", "CENTER"]);
+const RESERVED_DXF_LAYERS = new Set(["0", "HIDDEN", "DIMENSIONS", "BORDER", "TITLE", "SECTION", "CENTER", "BALLOON"]);
 
 /**
  * Sanitizes a user layer name for DXF: characters DXF forbids in symbol names
@@ -480,6 +480,17 @@ export function sheetDxf(layout: SheetLayout, options: { title?: string; fitted?
         // %%c is DXF's diameter code; "×" is outside the ASCII-safe TEXT set.
         w.text("CENTER", c.label.x, c.label.y, c.label.height, c.text.replace(/Ø/g, "%%c").replace(/×/g, "x").replace(/↧/g, "DEEP ").replace(/⌴/g, "CBORE").replace(/⌵/g, "CSK").replace(/°/g, " DEG"), "middle");
       }
+    }
+    if (view.holeDimensions) {
+      w.lines("DIMENSIONS", view.holeDimensions.lines);
+      lineCount += view.holeDimensions.lines.length;
+      for (const t of view.holeDimensions.texts) w.text("DIMENSIONS", t.x, t.y, t.height, t.text, t.anchor);
+    }
+    if (view.balloons) {
+      const balloons = w.segments("BALLOON", view.balloons.lines);
+      chainCount += balloons.chainCount;
+      lineCount += balloons.lineCount;
+      for (const t of view.balloons.texts) w.text("BALLOON", t.x, t.y, t.height, t.text, t.anchor);
     }
     if (view.dimensions && view.dimensions.drawings.length > 0) w.dimensions(view.dimensions);
     w.text("TITLE", view.label.x, view.label.y, view.label.height, view.label.text, view.label.anchor);
