@@ -2683,5 +2683,15 @@
   "{0} or lower": "{0} or lower",
   "{0} or higher": "{0} or higher",
   "{0} ({1} fails: {2})": "{0} ({1} fails: {2})",
-  "Works from {0} to {1}": "Works from {0} to {1}"
+  "Works from {0} to {1}": "Works from {0} to {1}",
+  "A Part named \"{0}\" already exists.": "A Part named \"{0}\" already exists.",
+  "Chart how large the edges, faces or solids are, before choosing a mesh size — changes nothing": "Chart how large the edges, faces or solids are, before choosing a mesh size — changes nothing",
+  "Click Show to chart how large the edges, faces or solids are.": "Click Show to chart how large the edges, faces or solids are.",
+  "Feature sizes": "Feature sizes",
+  "Mesh size {0} mm": "Mesh size {0} mm",
+  "Mesh size {0} mm is outside this range.": "Mesh size {0} mm is outside this range.",
+  "Save as Part": "Save as Part",
+  "Saved {0} entities as Part \"{1}\".": "Saved {0} entities as Part \"{1}\".",
+  "What to measure": "What to measure",
+  "· {0} with no measurable size": "· {0} with no measurable size"
 }

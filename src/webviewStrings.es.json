@@ -2683,5 +2683,15 @@
   "{0} or lower": "{0} o menos",
   "{0} or higher": "{0} o más",
   "{0} ({1} fails: {2})": "{0} (falla en {1}: {2})",
-  "Works from {0} to {1}": "Funciona desde {0} hasta {1}"
+  "Works from {0} to {1}": "Funciona desde {0} hasta {1}",
+  "A Part named \"{0}\" already exists.": "Ya existe una pieza llamada \"{0}\".",
+  "Chart how large the edges, faces or solids are, before choosing a mesh size — changes nothing": "Muestra en un gráfico el tamaño de las aristas, caras o sólidos antes de elegir un tamaño de malla; no cambia nada",
+  "Click Show to chart how large the edges, faces or solids are.": "Pulsa Mostrar para ver en un gráfico el tamaño de las aristas, caras o sólidos.",
+  "Feature sizes": "Tamaños de detalle",
+  "Mesh size {0} mm": "Tamaño de malla {0} mm",
+  "Mesh size {0} mm is outside this range.": "El tamaño de malla {0} mm está fuera de este rango.",
+  "Save as Part": "Guardar como pieza",
+  "Saved {0} entities as Part \"{1}\".": "Se han guardado {0} entidades como pieza \"{1}\".",
+  "What to measure": "Qué medir",
+  "· {0} with no measurable size": "· {0} sin tamaño medible"
 }

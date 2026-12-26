@@ -2419,6 +2419,7 @@ body:not(:has(#side.visible)) #status {
 #primitives-actions,
 #passages-actions,
 #small-features-actions,
+#feature-sizes-actions,
 #printability-actions,
 #draft-actions,
 #curvature-actions,
@@ -2450,6 +2451,7 @@ body:not(:has(#side.visible)) #status {
 #primitives-actions button,
 #passages-actions button,
 #small-features-actions button,
+#feature-sizes-actions button,
 #printability-actions button,
 #draft-actions button,
 #curvature-actions button,
@@ -2474,6 +2476,7 @@ body:not(:has(#side.visible)) #status {
 #primitives-actions button:hover:not(:disabled),
 #passages-actions button:hover:not(:disabled),
 #small-features-actions button:hover:not(:disabled),
+#feature-sizes-actions button:hover:not(:disabled),
 #printability-actions button:hover:not(:disabled),
 #draft-actions button:hover:not(:disabled),
 #curvature-actions button:hover:not(:disabled),
@@ -2490,6 +2493,7 @@ body:not(:has(#side.visible)) #status {
 #primitives-actions button:disabled,
 #passages-actions button:disabled,
 #small-features-actions button:disabled,
+#feature-sizes-actions button:disabled,
 #printability-actions button:disabled,
 #draft-actions button:disabled,
 #curvature-actions button:disabled,
@@ -3133,6 +3137,7 @@ input[type="range"].meshing-slider:focus {
 
 #brep-health-panel,
 #small-features-panel,
+#feature-sizes-panel,
 #surface-tools-panel,
 #mesh-health-panel {
   display: flex;
@@ -3157,6 +3162,7 @@ input[type="range"].meshing-slider:focus {
 #scad-panel[hidden],
 #passages-panel[hidden],
 #small-features-panel[hidden],
+#feature-sizes-panel[hidden],
 #printability-panel[hidden],
 #draft-panel[hidden],
 #curvature-panel[hidden],
@@ -3167,6 +3173,7 @@ input[type="range"].meshing-slider:focus {
 
 #brep-health-body,
 #small-features-body,
+#feature-sizes-body,
 #surface-tools-body,
 #mesh-health-body {
   flex: 1;
@@ -3409,12 +3416,24 @@ input[type="range"].meshing-slider:focus {
 
 #passages-actions { align-items: center; }
 #small-features-actions { align-items: center; }
+#feature-sizes-actions { display: flex; align-items: center; gap: var(--ui-space-1, 4px); }
 #small-features-size-label { display: flex; align-items: center; gap: 3px; font-size: var(--ui-fs-sm); opacity: 0.8; }
 #small-features-size { width: 56px; min-width: 0; }
 #small-features-body .small-feature-row { padding: 3px 0; border-bottom: 1px solid var(--vscode-sideBar-border, #3c3c3c); }
 #small-features-body .small-feature-row:last-child { border-bottom: none; }
 #small-features-body .small-feature-title { font-size: var(--ui-fs-sm); }
 #small-features-body .small-feature-facts { font-size: var(--ui-fs-sm); opacity: 0.75; }
+/* Feature sizes: a log-scale histogram, one button per bin (empty bins keep the scale true). */
+.feature-sizes-chart { position: relative; display: flex; align-items: flex-end; gap: 1px; height: 72px; margin: 6px 0 2px; }
+.feature-sizes-chart > * { flex: 1 1 0; min-width: 0; height: 100%; display: flex; align-items: flex-end; }
+.feature-sizes-bar { appearance: none; border: 0; background: transparent; padding: 0; cursor: pointer; }
+.feature-sizes-bar > span { display: block; width: 100%; background: var(--vscode-charts-blue, #3794ff); border-radius: var(--ui-r-xs) var(--ui-r-xs) 0 0; }
+.feature-sizes-bar:hover > span, .feature-sizes-bar.selected > span { background: var(--vscode-charts-yellow, #cca700); }
+.feature-sizes-bar:focus-visible { outline: 1px solid var(--vscode-focusBorder, #007fd4); }
+.feature-sizes-mark { position: absolute; top: 0; bottom: 0; width: 0; height: auto; border-left: 1px dashed var(--vscode-foreground, #ccc); pointer-events: none; }
+.feature-sizes-axis { display: flex; justify-content: space-between; font-size: var(--ui-fs-sm); opacity: 0.75; }
+.feature-sizes-detail { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 4px 0; }
+.feature-sizes-detail button { font: inherit; font-size: var(--ui-fs-sm); padding: 2px 8px; color: var(--vscode-button-secondaryForeground, #ccc); background: var(--vscode-button-secondaryBackground, #3a3d41); border: 1px solid var(--vscode-button-secondaryBorder, transparent); border-radius: var(--ui-r-xs); cursor: pointer; }
 
 #passages-cells-label {
   font-size: var(--ui-fs-sm);
@@ -3520,6 +3539,7 @@ input[type="range"].meshing-slider:focus {
   box-sizing: border-box;
 }
 
+#feature-sizes-actions select,
 #printability-options select,
 #printability-options input,
 #draft-options select,

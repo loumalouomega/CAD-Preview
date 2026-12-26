@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import { sizeHistogram } from "./featureSizes";
 import { probedModel, variableRangeOf } from "./variableRange";
 import { pipeTeeParts, pipeTeePartsNote, type TeePartSpec } from "./pipeTeeParts";
 import { effectiveOrigins, originRecordPath, serializeOriginRecord } from "./partOrigins";
@@ -4508,6 +4509,28 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
           post({ type: "smallFeaturesResult", requestId: msg.requestId, report: result.report });
         } catch (err) {
           post({ type: "smallFeaturesError", requestId: msg.requestId, message: (err as Error).message });
+        }
+        return;
+      }
+
+      if (msg.type === "featureSizesRequest") {
+        try {
+          if (!route || route.strategy !== "occt") {
+            throw new Error("Feature sizes need a B-rep source; a mesh has no analytic edges, faces or solids to measure.");
+          }
+          const scadWarnings: string[] = [];
+          const src = await this.readOcctSource(document.uri, route.format, scadWarnings);
+          for (const w of scadWarnings) post({ type: "status", text: w });
+          const facts = await docPipeline.measureEntitySizes(
+            this.context.extensionPath,
+            src.bytes,
+            src.format as Extract<CadFormat, "step" | "iges" | "brep" | "csg">,
+            replayTail(effectiveEdits(), currentBakedThrough),
+            msg.entity
+          );
+          post({ type: "featureSizesResult", requestId: msg.requestId, entity: msg.entity, histogram: sizeHistogram(facts) });
+        } catch (err) {
+          post({ type: "featureSizesError", requestId: msg.requestId, message: (err as Error).message });
         }
         return;
       }

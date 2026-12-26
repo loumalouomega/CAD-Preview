@@ -82,6 +82,7 @@ import { ScadCustomizerPanel } from "./scadCustomizerPanel";
 import type { ScadParameter, ScadValue } from "../scadParams";
 import { PassagesPanel } from "./passagesPanel";
 import { SmallFeaturesPanel } from "./smallFeaturesPanel";
+import { FeatureSizesPanel } from "./featureSizesPanel";
 import { PrintabilityPanel } from "./printabilityPanel";
 import { DraftPanel } from "./draftPanel";
 import { CurvaturePanel, type CurvatureFaceFact, type CurvatureField } from "./curvaturePanel";
@@ -3632,6 +3633,38 @@ const smallFeaturesPanel = new SmallFeaturesPanel(document.getElementById("small
   },
 });
 
+// Feature sizes panel: a chart of edge lengths, face areas or solid volumes.
+let featureSizesRequestId: string | null = null;
+const featureSizesPanel = new FeatureSizesPanel(document.getElementById("feature-sizes-panel")!, {
+  onShow: (entity) => {
+    if (sourceKind !== "brep") return;
+    const requestId = `${Date.now()}-${Math.random()}`;
+    featureSizesRequestId = requestId;
+    featureSizesPanel.setBusy(true);
+    featureSizesPanel.renderMessage("Measuring…");
+    post({ type: "featureSizesRequest", requestId, entity });
+  },
+  onHighlight: (entities) => {
+    if (entities && entities.length > 0) viewer.renderSelection(entities);
+    else renderHighlight();
+  },
+  onSavePart: (name, entities) => {
+    let index = partsModel.list().findIndex((p) => p.name === name);
+    if (index >= 0) {
+      setStatus(`A Part named "${name}" already exists.`);
+      return;
+    }
+    partsModel.create(name);
+    index = partsModel.list().length - 1;
+    partsModel.assign(index, entities);
+    setStatus(`Saved ${entities.length} entities as Part "${name}".`);
+  },
+  meshSize: () => {
+    const size = meshingModel.get().sizeMax;
+    return size === SIZE_MAX_SENTINEL ? undefined : size;
+  },
+});
+
 // Printability panel (roadmap "Printability facts report"): facts-only host
 // report; the overhang flags colour the view through the colour-field overlay
 // slot (the deviation map's precedent), so Clear / a new field pick release it.
@@ -4284,6 +4317,8 @@ function setPassagesEligible(eligible: boolean): void {
   if (!eligible) passagesRequestId = null;
   smallFeaturesPanel.setEligible(eligible);
   if (!eligible) smallFeaturesRequestId = null;
+  featureSizesPanel.setEligible(eligible);
+  if (!eligible) featureSizesRequestId = null;
 }
 
 // B-rep Health panel (roadmap "B-rep validity report"): read-only host
@@ -10412,6 +10447,18 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
       smallFeaturesRequestId = null;
       smallFeaturesPanel.setBusy(false);
       smallFeaturesPanel.render(msg.report);
+      break;
+    case "featureSizesResult":
+      if (msg.requestId !== featureSizesRequestId) break;
+      featureSizesRequestId = null;
+      featureSizesPanel.setBusy(false);
+      featureSizesPanel.render(msg.entity, msg.histogram);
+      break;
+    case "featureSizesError":
+      if (msg.requestId !== featureSizesRequestId) break;
+      featureSizesRequestId = null;
+      featureSizesPanel.setBusy(false);
+      featureSizesPanel.renderMessage(msg.message, true);
       break;
     case "smallFeaturesError":
       if (msg.requestId !== smallFeaturesRequestId) break;

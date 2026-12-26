@@ -1020,6 +1020,9 @@ export type HostToWebview =
    * B-rep, same requestId + stale-guard idiom. */
   | { type: "smallFeaturesResult"; requestId: string; report: SmallFeatureReport }
   | { type: "smallFeaturesError"; requestId: string; message: string }
+  /** Feature sizes panel answer: the same histogram `feature_sizes` returns. */
+  | { type: "featureSizesResult"; requestId: string; entity: "edge" | "face" | "solid"; histogram: import("./featureSizes").SizeHistogram }
+  | { type: "featureSizesError"; requestId: string; message: string }
   /** Printability (roadmap "Printability facts report"): the facts report plus the
    * overhang overlay for the requested build direction as per-corner positions
    * (base64 Float32, 9 per triangle) and per-corner flags (base64 Float32, 3 per
@@ -1495,6 +1498,8 @@ export type WebviewToHost =
   /** Small-features panel: rank small faces/holes/fillets/short edges for the
    * open B-rep against an explicit sizeMax or bbox diagonal / 20. */
   | { type: "smallFeaturesRequest"; requestId: string; sizeMax?: number }
+  /** Feature sizes panel: the distribution of edge lengths, face areas or solid volumes. */
+  | { type: "featureSizesRequest"; requestId: string; entity: "edge" | "face" | "solid" }
   /** Printability panel: measure the open model. `process`/`plate` are bundled
    * names (the host resolves them); `up` is the build direction the overlay
    * shows; `stl` as for meshingGenerate (a mesh source's displayed, edited mesh). */
