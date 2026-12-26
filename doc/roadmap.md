@@ -9,7 +9,7 @@ Many high-value features are cheap precisely because that infrastructure exists.
 
 This page is aspirational, not a release commitment — items may be re-ordered, re-scoped, or dropped. Effort is a rough order of magnitude including implementation, documentation and focused verification: **S** (a day or two), **M** (roughly a week), **L** (multi-week). Estimates assume the stated dependencies hold; a short wiring change can still require substantial verification.
 
-**Planning review: 2026-12-21.** Every open item was re-checked against the tree at 4.9.0 (after constrained 2D sketches, multilingual UI, MCP App inline preview, physics-calibrated size presets, B-rep repair by refit, checking-only kinematic poses/joints/sweeps, meshio++ 21.3 scan/repair/deformation ops, meshio++/3MF boundary parity, and expanded `cad-core` Rust/WASM kernels all shipped). Remaining items were clarified against current code, historical verification-debt narratives were condensed into a grouped status summary, section numbering gaps left by closed probes were renumbered gaplessly, and new candidate items were admitted across sections 1–5. Heading anchors are unchanged, so name-based links survive the renumbering. Previous full reviews: 2026-12-16 (4.1.0) and 2026-09-24. **Added 2026-12-23:** the [FreeCAD review](#freecad-review) admitted 2.3–2.13 and reopened section 3 (3.1–3.4), and its second pass admitted 2.14–2.23. The [SALOME review](#salome-review) of the same day admitted 2.24–2.31 and 3.5–3.6, and its second pass admitted 2.32–2.33 (2.33 has since shipped) and 3.7–3.8. [Ideas of our own](#own-ideas-review) admitted 2.34–2.36. The [second ElmerStudio, PrePoMax and SimWB review](#solver-apps-review) admitted 2.37–2.43 and 4.3–4.4. No existing ID changed.
+**Planning review: 2026-12-21.** Every open item was re-checked against the tree at 4.9.0 (after constrained 2D sketches, multilingual UI, MCP App inline preview, physics-calibrated size presets, B-rep repair by refit, checking-only kinematic poses/joints/sweeps, meshio++ 21.3 scan/repair/deformation ops, meshio++/3MF boundary parity, and expanded `cad-core` Rust/WASM kernels all shipped). Remaining items were clarified against current code, historical verification-debt narratives were condensed into a grouped status summary, section numbering gaps left by closed probes were renumbered gaplessly, and new candidate items were admitted across sections 1–5. Heading anchors are unchanged, so name-based links survive the renumbering. Previous full reviews: 2026-12-16 (4.1.0) and 2026-09-24. **Added 2026-12-23:** the [FreeCAD review](#freecad-review) admitted 2.3–2.13 and reopened section 3 (3.1–3.4), and its second pass admitted 2.14–2.23. The [SALOME review](#salome-review) of the same day admitted 2.24–2.31 and 3.5–3.6, and its second pass admitted 2.32–2.33 (2.33 has since shipped) and 3.7–3.8. [Ideas of our own](#own-ideas-review) admitted 2.34–2.36 (2.35 has since shipped). The [second ElmerStudio, PrePoMax and SimWB review](#solver-apps-review) admitted 2.37–2.43 and 4.3–4.4. No existing ID changed.
 
 ## How this file works
 
@@ -194,7 +194,7 @@ These came from reading the existing tools together with the KKSS and Mesh roadm
 | Gap found here | Item |
 | --- | --- |
 | Checks are not saved with the model, and pinned values are frozen | [Design rules that stay with the model](#saved-design-rules) (2.34) |
-| A sweep row does not say when an operation was skipped | [Show a variable's range beside it](#variable-range) (2.35) |
+| A sweep row does not say when an operation was skipped | Shipped as the variable range button and the KKSS sweep warning |
 | A failed fillet does not say which size or edge is the problem | [Offer a fillet or chamfer size that works](#working-fillet-size) (2.36) |
 
 ### Second ElmerStudio, PrePoMax and SimWB review — 2026-12-23 {#solver-apps-review}
@@ -228,7 +228,7 @@ CAD-Preview moved from `GPL-2.0-or-later` to `GPL-3.0-or-later` on 2026-09-24. B
 | Wave | Outcome | Start with | Exit signal |
 | --- | --- | --- | --- |
 | Upkeep (1.1) | The base stays honest, verified and doc-synced | Verification-debt burn-down (1.1, 10 open claims) | Verification debt stays ratcheted and drops only by closure |
-| Ready product work (2.1–2.43) | High-value user & agent workflows on shipped kernels | Cantilever cross-repo check (2.1); additional UI locales (2.2); open FreeCAD documents (2.3), then its dependents (2.10, 2.12); drawing-sheet items (2.5–2.7, 2.19–2.23) in any order; frame joints (2.18) with standard sections (2.9); hex-readiness check (2.24), then the shape it verifies (2.25); Parts on a revised file (2.28); swept stacks (2.32) after 2.24; variable range (2.35), then a working fillet size (2.36), which can reuse its search; saved design rules (2.34); load areas on a face (2.37), because every load and support benefits; wall layers that fit (2.41) as a short win; structured stepped and ring faces (2.38) after 2.24 | Each ships with unit/smoke/webview coverage and MCP + interactive parity |
+| Ready product work (2.1–2.43) | High-value user & agent workflows on shipped kernels | Cantilever cross-repo check (2.1); additional UI locales (2.2); open FreeCAD documents (2.3), then its dependents (2.10, 2.12); drawing-sheet items (2.5–2.7, 2.19–2.23) in any order; frame joints (2.18) with standard sections (2.9); hex-readiness check (2.24), then the shape it verifies (2.25); Parts on a revised file (2.28); swept stacks (2.32) after 2.24; a working fillet size (2.36), which can reuse the variable range search; saved design rules (2.34); load areas on a face (2.37), because every load and support benefits; wall layers that fit (2.41) as a short win; structured stepped and ring faces (2.38) after 2.24 | Each ships with unit/smoke/webview coverage and MCP + interactive parity |
 | Geometry & meshing probes (3.1–3.8, 4.2–4.4) | Decide the hypotheses from the FreeCAD, SALOME and second PrePoMax reviews; track failed probes with revival gates | History-derived references (3.2), because every stored reference benefits; FreeCAD FEM set-ups (3.1) after 2.3; XAO (3.5), because KKSS needs it to bring in SALOME studies; matching an existing mesh (3.7) before fitted blocks (3.8), which is the larger bet; edge divisions that agree (4.4) before quads that follow the shape (4.3), which needs a new WASM build; quality-driven local repair loop (4.2, failed) | Each probe passes its discriminating gate and moves to Section 2 or Non-goals |
 | Platform probes & remainders (5.1–5.3) | Close cross-repo contracts and improve large-assembly latency | Part rename/delete carry-over check (5.1, KKSS); shared design-layer adoption (5.2, sibling/KKSS + icon polish); progressive large-assembly tessellation probe (5.3) | Cross-repo checks verified; progressive loading gate decided |
 | Strategic (6.1–6.2) | Remove the OCCT 7.4 ceiling; settle kinematic authoring scope | Self-built OCCT WASM (6.1, unscheduled: no OCCT checkout); kinematic-mates authoring scope decision (6.2 — checking-only shipped) | Suites pass unchanged against new OCCT build; kinematic authoring either admitted or closed to Rejected scope |
@@ -280,8 +280,7 @@ These are outcome groupings, not release numbers. Independent small items can sh
 | 2.31 | [Select by solid and by opposite edge](#select-by-solid) | Interface | S–M | Shipped selector rules |
 | 2.32 | [Swept hexahedra through a stack of solids](#stacked-sweeps) | Meshing | M | 2.24 to find the stacks |
 | 2.34 | [Design rules that stay with the model](#saved-design-rules) | Interface, MCP | M | Shipped measurement checks |
-| 2.35 | [Show a variable's range beside it](#variable-range) | Modeling, MCP | S–M | Shipped variable sweep |
-| 2.36 | [Offer a fillet or chamfer size that works](#working-fillet-size) | Modeling | S–M | Easier after 2.35 |
+| 2.36 | [Offer a fillet or chamfer size that works](#working-fillet-size) | Modeling | S–M | Variable range search (shipped) |
 | 2.37 | [Draw a load area on a face](#face-load-area) | Geometry | M | Shipped face split |
 | 2.38 | [Structured quads on stepped and ring-shaped faces](#stepped-structured-faces) | Meshing | M | 2.24 to find the faces |
 | 2.39 | [Mirror-symmetric mesh for a symmetric part](#mirror-symmetric-mesh) | Meshing | M | Shipped symmetry search |
@@ -580,15 +579,6 @@ These are outcome groupings, not release numbers. Independent small items can sh
 - **Failure case:** a rule whose face or Part no longer exists reads "cannot be checked" with its name, never "passed". A value from before the last edit is marked as out of date.
 - **Parity:** one tool lists the rules with their current values and one edits them, so an agent can check its own work against the same list. The rules travel with the handoff to KKSS.
 - **Done when:** rules survive close and reopen, follow their entities through the edits that annotations already follow, and give the same values in the panel and through MCP.
-
-#### 2.35 Warn about sweep rows outside a variable's range {#variable-range}
-
-*Area: Modeling, MCP. Effort: S.*
-
-- **Outcome:** know before a geometry sweep which rows will break the model.
-- **Evidence today:** the Variables panel and `find_variable_range` show both ends and the reason, and sweep rows carry skipped operations. A KKSS geometry sweep does not ask. Part loss is judged by entity IDs, so a Part whose entities are only renumbered is not noticed.
-- **First increment:** KKSS checks the range before it creates any studies.
-- **Done when:** a KKSS geometry sweep warns about rows outside the range before it creates any studies.
 
 #### 2.36 Offer a fillet or chamfer size that works {#working-fillet-size}
 
