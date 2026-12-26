@@ -6,8 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 
 ## [Unreleased]
 
+## [4.10.0] - 2026-12-26
+
 ### Added
 
+- **Repair Mesh panel and `meshio++ 23.0.0`.** A prominent **Repair Mesh** panel opens first in the sidebar for mesh sources (and a **Repair** group leads the Mesh ribbon tab), auto-diagnosing on open with clickable defect rows that mark 3D positions, a primary **Repair automatically…** action, and an **Options** fold. Upgrading `@meshioplusplus/wasm` to `^23.0.0` also exposes `adaptSurface` and `delaunay3d`, forwards new `delaunay2d` options (`maxSize`, `minAngle`, `alpha`, `constraints`, `maxPoints`), and adds `octreeMeshHexBalance`, `octreeMeshHexRetries`, and `numHexRetries`.
+- **Section hatching by material and Part.** Pure ISO 128-style presets in `src/sectionHatch.ts` (metal, non-ferrous, polymer, wood, glass, concrete) with alternating angle/spacing for neighbouring Parts and optional `hatchPattern` on `SectionCutInput` (default sheets stay byte-identical).
 - Extrude takes a taper angle (`taperDeg`): walls lean away from the profile, on one or both sides.
 - The Variables panel shows the range a variable works over (the ↔ button on its row).
 - Sweep follows several connected edges as one path, when they meet without sharp corners.
@@ -24,28 +28,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 - **Pattern at Points** copies the selected volumes to each listed point, given as coordinates or point ids, keeping their orientation.
 - **Extrude** can go both ways: **Symmetric** centres the length on the sketch, and **Back** adds a second length the other way.
 - Parts can be marked **keep-solid** or **keep-empty** for topology optimisation. The roles are saved and written to the handoff file; Mesh does not use them yet.
-
-### Fixed
-
-- A section plane that runs along mesh edges (for example through the middle of a drilled block) is hatched; it used to come out empty.
-- A tolerance band on a length can no longer be pinned while the readout is in inches or metres, which compared the typed numbers with millimetres.
-- Saving a model a second time no longer empties its Parts, annotations and layers: only the edits baked by that save are applied when their faces are matched.
-- Parts no longer go missing from a mesh export after a non-uniform scale followed by a split; a volume that still cannot be matched is named in the warnings.
-- Exporting MDPA with a very large Part no longer fails with "Maximum call stack size exceeded".
-
-### Added
-
 - A host can pick the colour-by-field quantity (`setColorField`), answered with the fields that can be picked.
 - A pipe tee added as the last edit to a model with no Parts gets Parts for its wall, three ends and bore.
 - `addPipeTee` takes `endThickness`, `branchEndThickness` and `endLength`: the outer wall tapers to a thinner end for butt welding.
 - The Mesh Health, region fit, Promote to B-rep, Repair, Fit to CAD, draft and printability panels work on 3MF files, reading the same meshio++ boundary surface as the headless tools.
 - **Pipe tee.** `addPipeTee` builds a hollow tee from three end points with a sharp, chamfered or filleted junction, in the Edits panel and `apply_edit_ops`. B-rep only.
 - Parts carry optional origins (source, author, licence). A step.parts download records its source beside the file, a STEP header supplies its stated author, and `generate_bom`, the Copy BOM table and the handoff manifest report them, with "unknown" where nothing is stated.
-
-## [4.10.0] - 2026-12-23
-
-### Added
-
 - **`sweep_variables` MCP tool and a Variables panel Sweep (142 registered tools).** The tool evaluates a grid over one or two document variables (at most 32 points) and reports `volume`, `bbox`, `mass`, `minClearance` or `estimatedElements` as rows plus TSV/CSV text; no sidecar is written. The panel's **Sweep** row covers one variable on B-rep models, shows volume, and copies the table as CSV or TSV.
 - **Draft and wall-thickness heatmaps.** **Show heatmap** in the Draft and Printability panels colours the model by signed draft angle or sampled wall thickness, with a legend; `render_snapshot` takes `heatmap: "draft" | "thickness"`.
 - **More sketch tools.** Click-to-place **3-Pt Arc**, **Arc (C-S-E)** and **Spline**, and a **Corner** button that fillets or chamfers two selected adjacent sketch segments.
@@ -68,7 +56,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 - **Every operation icon has the accent colour.** Sweep, Loft, Rib and 42 others were plain grey beside the two-tone ones. Icon lines now keep the same width at every size.
 - **A new orientation cube** with bevelled faces and corners, turn and roll arrows, and a camera that eases to the chosen view instead of jumping.
 - **Refreshed panels:** section headers are no longer upper-case, and the view dock's **Cut Plane** is now called **Clip**.
-- **Dependencies:** `three` 0.187.0 → 0.188.0 and `@modelcontextprotocol/sdk` 1.32.2 → 1.32.3.
+- **Dependencies:** `three` 0.187.0 → 0.188.0, `@modelcontextprotocol/sdk` 1.32.2 → 1.32.3, `node-hid` 3.4.0 → 3.5.0, `@vscode/test-electron` 3.1.0 → 4.0.0, `playwright` 1.66.0 → 1.66.1, `typescript` 7.0.2 → 7.1.2, and `@meshioplusplus/wasm` → `^23.0.0`.
+
+### Fixed
+
+- A section plane that runs along mesh edges (for example through the middle of a drilled block) is hatched; it used to come out empty.
+- A tolerance band on a length can no longer be pinned while the readout is in inches or metres, which compared the typed numbers with millimetres.
+- Saving a model a second time no longer empties its Parts, annotations and layers: only the edits baked by that save are applied when their faces are matched.
+- Parts no longer go missing from a mesh export after a non-uniform scale followed by a split; a volume that still cannot be matched is named in the warnings.
+- Exporting MDPA with a very large Part no longer fails with "Maximum call stack size exceeded".
+- Stabilized the early-stop explode recording check in `scripts/webview-test/run.mjs` by waiting for 3 rendered animation frames plus `600 ms` before stopping `MediaRecorder`.
 
 ### Performance
 
