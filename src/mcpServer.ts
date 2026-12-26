@@ -2214,6 +2214,11 @@ server.registerTool(
         .boolean()
         .optional()
         .describe("B-rep only, section cuts: hatch every cut solid differently. Solids of one Part share a pattern, chosen by its material. Default false (one 45° hatch)."),
+      partsList: z
+        .boolean()
+        .optional()
+        .describe("B-rep only: a numbered parts list above the title block (the Parts in BOM order) and one balloon per Part in one view. A Part that cannot be seen there is listed without a balloon. Default false."),
+      balloonView: z.string().optional().describe("With partsList: the view that gets the balloons (default the first view that is not cut)"),
       title: z.string().optional().describe("Title-block title (default: the model's file name)"),
       fields: sheetFieldsSchema,
       template: z.string().optional().describe("Sheet template name (bundled starters ∪ libraryPath) supplying any setting not given explicitly"),
@@ -2254,6 +2259,8 @@ server.registerTool(
       tessellationQuality?: string;
       holeCallouts?: boolean;
       partHatching?: boolean;
+      partsList?: boolean;
+      balloonView?: string;
       title?: string;
       fields?: { author?: string; drawingNumber?: string; revision?: string; material?: string };
       template?: string;

@@ -321,15 +321,10 @@ These are outcome groupings, not release numbers. Independent small items can sh
 
 #### 2.5 Balloons and parts list on drawing sheets {#sheet-balloons}
 
-*Area: Drawings. Effort: S–M.*
+*Area: Drawings. Effort: S.*
 
-- **Outcome:** an assembly sheet whose numbered balloons match its parts list.
-- **Evidence today:** `generate_bom` produces one row per Part and `export_drawing_sheet` produces the views, but nothing connects them. FreeCAD has `DrawViewBalloon`.
-- **First increment:** an optional parts-list block numbered in BOM order, and one leader per Part in one chosen view, placed with the existing hole-callout layout.
-- **First test:** a three-Part assembly: balloon numbers equal BOM rows, no leaders cross, and SVG and DXF agree.
-- **Failure case:** a Part hidden in the chosen view is reported and stays in the list without a balloon. A sheet with no Parts explains why there is no list.
-- **Parity:** options on `export_drawing_sheet` and the sheet form.
-- **Done when:** adding or renaming a Part and exporting again updates the list and balloons together.
+- **Shipped:** `export_drawing_sheet`'s `partsList` draws the list and one balloon per Part in one view.
+- **What remains:** the option in the Export Drawing Sheet form and sheet templates.
 
 #### 2.6 Broken views for long parts {#broken-views}
 

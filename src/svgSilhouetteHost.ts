@@ -27,6 +27,7 @@
 import { sheetPdf } from "./sheetPdf";
 import { getOcct, readShape, wrapOcctFault } from "./occtService";
 import { applyEditsBRep, collectFaces, faceSurfaceInfo } from "./occtOperations";
+import { visiblePoint } from "./sheetBalloons";
 import { selectSectionHatchPattern, type HatchPattern } from "./sectionHatch";
 import { extractHoles, groupHoleCallouts, type ConeFace, type CylinderFace } from "./holeCallouts";
 import { enumerateEdges } from "./edgeEnumeration";
@@ -599,6 +600,13 @@ export interface DrawingSheetOptions {
    */
   partHatches?: Array<{ volumes: string[]; material?: string }>;
   /**
+   * The Parts to list and balloon (roadmap "Balloons and parts list on drawing
+   * sheets"), numbered in this order. B-rep sources only.
+   */
+  partsList?: Array<{ name: string; volumes: string[]; surfaces: string[]; material?: string }>;
+  /** The view that gets the balloons; default the first view that is not cut. */
+  balloonView?: string;
+  /**
    * Restrict every view to these layers' members (roadmap "Layers, distinct
    * from Parts", second increment): one group per layer inside each view.
    * Absent = the whole model, exactly as before. B-rep sources only.
@@ -1011,6 +1019,24 @@ export async function exportDrawingSheet(
   };
   await prefetchDrawings();
 
+  const partsList = options.partsList ?? [];
+  const wantedView = options.balloonView;
+  const balloonIndex = wantedView ? matchParentIndex(wantedView) : options.views.findIndex((v) => !v.sectionPlane);
+  if (partsList.length > 0 && balloonIndex < 0) {
+    warnings.push(wantedView ? `No view named "${options.balloonView}" on this sheet — the parts list is drawn without balloons.` : "Every view is cut — the parts list is drawn without balloons.");
+  }
+  /** Where each listed Part's balloon starts in the view, naming those that cannot be seen there. */
+  const balloonsFor = (view: (typeof options.views)[number], basis: ReturnType<typeof viewBasis>): Array<{ number: number; anchor: [number, number] }> =>
+    partsList.flatMap((part, i) => {
+      const { indices } = subsetFor({ id: `part-${i}`, name: part.name, color: "", faces: part.surfaces, edges: [], volumes: part.volumes });
+      const at = indices.length > 0 ? visiblePoint(positions, mesh.indices, indices, view.direction) : undefined;
+      if (!at) {
+        warnings.push(`Part "${part.name}" cannot be seen in view "${view.name}" — listed without a balloon.`);
+        return [];
+      }
+      return [{ number: i + 1, anchor: project3(at, basis) }];
+    });
+
   options.views.forEach((view, i) => {
     const basis = viewBasis(view.direction, view.up);
     const subset = assignment[i].map((ai) => annotations[ai]);
@@ -1040,6 +1066,7 @@ export async function exportDrawingSheet(
         visible: runs.visible,
         hidden: runs.hidden,
         ...(holeMarks ? { holeMarks } : {}),
+        ...(i === balloonIndex && partsList.length > 0 ? { balloons: balloonsFor(view, basis) } : {}),
         ...(subset.length > 0 ? { dimensions: dimensionDrawings(subset, view, glyphScale) } : {}),
       });
       return;
@@ -1174,6 +1201,9 @@ export async function exportDrawingSheet(
   });
 
   const layout = layoutSheet(inputs, {
+    ...(partsList.length > 0
+      ? { partsList: partsList.map((p, i) => ({ number: i + 1, name: p.name, quantity: Math.max(1, p.volumes.length), ...(p.material ? { material: p.material } : {}) })) }
+      : {}),
     paper: options.paper,
     projection: options.projection,
     scale: options.scale,

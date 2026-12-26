@@ -477,6 +477,14 @@ export function sheetSvg(layout: SheetLayout, options: { stroke?: string; title?
           `</g>`
       );
     }
+    if (view.balloons) {
+      parts.push(
+        `<g class="BALLOON" id="balloons-${viewId(view.name)}" data-balloons="${view.balloons.count}">` +
+          `<path fill="none" stroke="${stroke}" stroke-width="${fmtStrokeWidth(SHEET_STROKE.centre)}" d="${seg(view.balloons.lines)}"/>` +
+          view.balloons.texts.map(text).join("") +
+          `</g>`
+      );
+    }
     return parts.join("");
   };
 

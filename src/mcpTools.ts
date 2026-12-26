@@ -11034,6 +11034,10 @@ export async function exportDrawingSheetTool(
     holeCallouts?: boolean;
     /** Hatch each cut Part (and solid) differently, by material where a Part has one. B-rep sources only. */
     partHatching?: boolean;
+    /** A numbered parts list with one balloon per Part. B-rep sources only. */
+    partsList?: boolean;
+    /** The view that gets the balloons; default the first view that is not cut. */
+    balloonView?: string;
     title?: string;
     fields?: TitleBlockFields;
     /** A sheet template (bundled starters ∪ `libraryPath`) supplying any setting not given explicitly. */
@@ -11096,6 +11100,14 @@ export async function exportDrawingSheetTool(
         .map((p) => ({ volumes: p.volumes, ...(p.material ? { material: p.material.name } : {}) }));
     }
   }
+  let listed: Array<{ name: string; volumes: string[]; surfaces: string[]; material?: string }> | undefined;
+  if (params.partsList) {
+    if (source.kind !== "brep") warnings.push("A parts list needs a B-rep source — this mesh source has none.");
+    else {
+      listed = (await readParts(modelPath)).map((p) => ({ name: p.name, volumes: p.volumes, surfaces: p.surfaces, ...(p.material ? { material: p.material.name } : {}) }));
+      if (listed.length === 0) warnings.push("The model has no Parts, so there is no parts list: name its solids as Parts first.");
+    }
+  }
   const sheetViews = views.map((view) => {
     const cut = settings.viewSections.find((s) => s.view === view.name);
     return cut ? { ...view, sectionPlane: { origin: cut.origin, normal: cut.normal, flip: cut.flip } } : view;
@@ -11112,6 +11124,7 @@ export async function exportDrawingSheetTool(
     ...(layerFilter ? { layerFilter } : {}),
     ...(settings.holeCallouts ? { holeCallouts: true } : {}),
     ...(partHatches ? { partHatches } : {}),
+    ...(listed?.length ? { partsList: listed, ...(params.balloonView ? { balloonView: params.balloonView } : {}) } : {}),
     paper,
     projection,
     scale,
