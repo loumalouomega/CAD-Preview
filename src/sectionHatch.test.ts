@@ -53,4 +53,17 @@ describe("sectionHatch (roadmap 2.21)", () => {
     expect(dense.layers[0].spacing).toBe(2.0);
     expect(MIN_HATCH_SPACING_MM).toBe(0.75);
   });
+
+  it("never repeats a hatch over sixteen Parts of one material", () => {
+    for (const material of [undefined, "steel", "brass", "wood", "nylon", "concrete"]) {
+      const seen = new Set(
+        Array.from({ length: 16 }, (_, partIndex) => {
+          const p = selectSectionHatchPattern({ partIndex, material });
+          // A line pattern repeats every half turn, and the order of its layers does not matter.
+          return p.layers.map((l) => `${((l.angleDeg % 180) + 180) % 180}/${l.spacing.toFixed(2)}`).sort().join("+");
+        })
+      );
+      expect(seen.size, material ?? "unknown").toBe(16);
+    }
+  });
 });

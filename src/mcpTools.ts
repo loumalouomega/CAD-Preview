@@ -11032,6 +11032,8 @@ export async function exportDrawingSheetTool(
     tessellationQuality?: string;
     /** Centre marks + one leader callout per hole group in views looking down the hole axis. B-rep sources only. */
     holeCallouts?: boolean;
+    /** Hatch each cut Part (and solid) differently, by material where a Part has one. B-rep sources only. */
+    partHatching?: boolean;
     title?: string;
     fields?: TitleBlockFields;
     /** A sheet template (bundled starters ∪ `libraryPath`) supplying any setting not given explicitly. */
@@ -11084,6 +11086,16 @@ export async function exportDrawingSheetTool(
 
   const { source, annotations } = await resolveDrawingSource(ctx, modelPath, warnings, "export_drawing_sheet");
   const layerFilter = await resolveLayerFilterParam(modelPath, route, settings.layers, warnings);
+  let partHatches: Array<{ volumes: string[]; material?: string }> | undefined;
+  if (params.partHatching) {
+    if (source.kind !== "brep") warnings.push("Hatching by Part needs a B-rep source — this mesh source keeps one hatch.");
+    else if (settings.sections.length === 0 && settings.viewSections.length === 0) warnings.push("Hatching by Part changes only section cuts, and this sheet has none.");
+    else {
+      partHatches = (await readParts(modelPath))
+        .filter((p) => p.volumes.length > 0)
+        .map((p) => ({ volumes: p.volumes, ...(p.material ? { material: p.material.name } : {}) }));
+    }
+  }
   const sheetViews = views.map((view) => {
     const cut = settings.viewSections.find((s) => s.view === view.name);
     return cut ? { ...view, sectionPlane: { origin: cut.origin, normal: cut.normal, flip: cut.flip } } : view;
@@ -11099,6 +11111,7 @@ export async function exportDrawingSheetTool(
     creaseAngleDeg: params.creaseAngleDeg,
     ...(layerFilter ? { layerFilter } : {}),
     ...(settings.holeCallouts ? { holeCallouts: true } : {}),
+    ...(partHatches ? { partHatches } : {}),
     paper,
     projection,
     scale,

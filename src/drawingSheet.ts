@@ -45,6 +45,8 @@ export interface SectionCutInput {
   loops: Pt2[][];
   /** Optional material/Part hatch pattern; omitted keeps the default 45° / 1.5 mm hatch. */
   hatchPattern?: HatchPattern;
+  /** Hatch each body's own loops with its own pattern; replaces the hatch over `loops`. */
+  regions?: Array<{ loops: Pt2[][]; hatchPattern: HatchPattern }>;
 }
 
 /** Centre marks + leader callouts for the holes whose axis is this view's line of sight. */
@@ -461,18 +463,22 @@ export function layoutSheet(inputs: ReadonlyArray<SheetViewInput>, options: Shee
           // Hatch only loops with real area: a cut viewed edge-on projects
           // its loops to lines, and hatching those would scribble along the
           // cut instead of filling material. The boundary itself still draws.
-          const maxArea = Math.max(0, ...loops.map(loopArea));
-          const fill = maxArea > 0 ? loops.filter((loop) => loopArea(loop) / maxArea > 1e-6) : [];
+          const filled = (all: Pt2[][]): Pt2[][] => {
+            const maxArea = Math.max(0, ...all.map(loopArea));
+            return maxArea > 0 ? all.filter((loop) => loopArea(loop) / maxArea > 1e-6) : [];
+          };
+          // Hatch spacing is SHEET millimetres, not model units: the whole
+          // point of a drafting hatch is that it reads the same on an A4
+          // sheet whether the part is 10 mm or 10 m.
+          const hatchWith = (all: Pt2[][], pattern?: HatchPattern): Segment2[] =>
+            pattern ? hatchLoopsWithPattern(filled(all), pattern) : hatchLoops(filled(all), { angleDeg: 45, spacing: 1.5 });
           return {
             id: m.input.section.id,
             label: m.input.section.label,
             loops,
-            // Hatch spacing is SHEET millimetres, not model units: the whole
-            // point of a drafting hatch is that it reads the same on an A4
-            // sheet whether the part is 10 mm or 10 m.
-            hatch: m.input.section.hatchPattern
-              ? hatchLoopsWithPattern(fill, m.input.section.hatchPattern)
-              : hatchLoops(fill, { angleDeg: 45, spacing: 1.5 }),
+            hatch: m.input.section.regions
+              ? m.input.section.regions.flatMap((r) => hatchWith(r.loops.map((loop) => loop.map(tp)), r.hatchPattern))
+              : hatchWith(loops, m.input.section.hatchPattern),
             loopCount: loops.filter((loop) => loop.length >= 3).length,
           };
         })()

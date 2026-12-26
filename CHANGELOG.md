@@ -8,6 +8,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 
 ### Added
 
+- `export_drawing_sheet` takes `partHatching`: in section cuts each solid gets its own hatch, and the solids of one Part share a pattern chosen by its material. Default sheets are unchanged.
+
 - A **Feature sizes** panel (B-rep files, Advanced) charts edge lengths, face areas or solid volumes on a logarithmic scale with the current mesh size marked. Clicking a bar highlights its entities and can save them as a Part.
 
 ## [4.10.0] - 2026-12-26

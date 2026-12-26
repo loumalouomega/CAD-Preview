@@ -27,6 +27,7 @@
 import { sheetPdf } from "./sheetPdf";
 import { getOcct, readShape, wrapOcctFault } from "./occtService";
 import { applyEditsBRep, collectFaces, faceSurfaceInfo } from "./occtOperations";
+import { selectSectionHatchPattern, type HatchPattern } from "./sectionHatch";
 import { extractHoles, groupHoleCallouts, type ConeFace, type CylinderFace } from "./holeCallouts";
 import { enumerateEdges } from "./edgeEnumeration";
 import { tessellateByGroup } from "./meshExtract";
@@ -592,6 +593,12 @@ export interface DrawingSheetOptions {
    */
   holeCallouts?: boolean;
   /**
+   * Hatch every cut solid differently (roadmap "Section hatching by material
+   * and Part"). Solids listed here share a Part's pattern, chosen by its
+   * material; other solids each get their own. B-rep sources only.
+   */
+  partHatches?: Array<{ volumes: string[]; material?: string }>;
+  /**
    * Restrict every view to these layers' members (roadmap "Layers, distinct
    * from Parts", second increment): one group per layer inside each view.
    * Absent = the whole model, exactly as before. B-rep sources only.
@@ -824,6 +831,30 @@ export async function exportDrawingSheet(
     return { clipped, loops, open };
   };
 
+  /** The loops of each solid cut by `plane`, with the pattern that tells it apart. */
+  const hatchRegions = (
+    plane: { origin: Vec3; normal: Vec3; flip?: boolean },
+    basis: ReturnType<typeof viewBasis>
+  ): Array<{ loops: Array<Array<[number, number]>>; hatchPattern: HatchPattern }> | undefined => {
+    const hatches = options.partHatches;
+    if (!hatches || !triangleGroupId?.length) return undefined;
+    const patternOf = new Map<string, HatchPattern>();
+    hatches.forEach((part, partIndex) => {
+      const hatchPattern = selectSectionHatchPattern({ partIndex, material: part.material });
+      for (const id of part.volumes) if (!patternOf.has(id)) patternOf.set(id, hatchPattern);
+    });
+    let next = hatches.length;
+    return [...new Set(triangleGroupId)].flatMap((groupId) => {
+      const hatchPattern = patternOf.get(groupId) ?? selectSectionHatchPattern({ partIndex: next++ });
+      const { indices, face } = subsetFor({ id: groupId, name: groupId, color: "", faces: [], edges: [], volumes: [groupId] });
+      const cut = clipTrianglesToPlane(positions, indices, face, plane);
+      const loops = buildCutLoops(cut.cutSegments, Math.max(1e-9, modelDiag * 1e-7))
+        .filter((c) => c.closed && c.points.length >= 3)
+        .map((c) => c.points.map((p) => project3(p, basis)));
+      return loops.length > 0 ? [{ loops, hatchPattern }] : [];
+    });
+  };
+
   const inputs: SheetViewInput[] = [];
   const seen = new Set<string>();
   const edgeById = new Map((edgeLines ?? []).map((e) => [e.id, e.positions]));
@@ -1028,7 +1059,7 @@ export async function exportDrawingSheet(
       direction: view.direction,
       visible: [...runs.visible, ...open2D],
       hidden: runs.hidden,
-      section: { id: `view-${view.name}`, label: view.name, loops: loops2D },
+      section: { id: `view-${view.name}`, label: view.name, loops: loops2D, regions: hatchRegions(plane, basis) },
       ...(subset.length > 0 ? { dimensions: dimensionDrawings(subset, view, glyphScale) } : {}),
     });
   });
@@ -1074,7 +1105,7 @@ export async function exportDrawingSheet(
       direction: sectionDir,
       visible: [...runs.visible, ...open2D],
       hidden: runs.hidden,
-      section: { id: built.spec.id, label, loops: loops2D },
+      section: { id: built.spec.id, label, loops: loops2D, regions: hatchRegions(sectionPlaneOf(built.spec), sectionBasis) },
     });
   }
 
