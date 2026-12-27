@@ -11,7 +11,7 @@ import { OP_CATALOG, describeOp, type CatalogCategory, type PanelOpId } from "./
 import { QUERYABLE_PANEL_FORMS, catalogLocation, allCatalogEntries } from "./opCatalog";
 import { OP_ICONS } from "./opIcons";
 import { allHoleSizes, depthPresetsFor, findHoleSize } from "../holeStandards";
-import { STARTER_FRAME_PROFILES, type FrameProfile } from "../frameMembers";
+import { frameDimensions, STARTER_FRAME_PROFILES, type FrameProfile } from "../frameMembers";
 import { TOOLBAR_ICONS } from "../toolbarIcons";
 import { glyph } from "../uiGlyphs";
 import { attachExpressionAutocomplete } from "./expressionAutocomplete";
@@ -1513,7 +1513,7 @@ export class EditsPanel {
         const profiles = this.frameProfiles.length > 0 ? this.frameProfiles : STARTER_FRAME_PROFILES;
         const profileOptions: Array<readonly [string, string]> = profiles.map((p) => [
           p.name,
-          `${p.name} (${p.section} ${p.widthMm}×${p.heightMm}${p.section === "bar" ? "" : `×${p.wallMm}`} mm)`,
+          `${p.name} (${p.section} ${p.widthMm}×${p.heightMm}${p.section === "bar" ? "" : `×${p.wallMm}${p.flangeMm ? `×${p.flangeMm}` : ""}`} mm)`,
         ]);
         f.appendChild(this.enumField("frameProfile", "Profile", profileOptions, profiles[0].name));
         f.appendChild(this.numField("angleDeg", "Orientation°", 0));
@@ -1524,7 +1524,7 @@ export class EditsPanel {
             profiles.find((p) => p.name === this.readEnum("frameProfile", profiles[0].name)) ?? profiles[0];
           return {
             kind: "frameMembers",
-            profile: { section: chosen.section, widthMm: chosen.widthMm, heightMm: chosen.heightMm, wallMm: chosen.wallMm },
+            profile: frameDimensions(chosen),
             angleDeg: this.readNum("angleDeg"),
             corner: this.readEnum("corner", "mitre") as "mitre" | "butt",
           };

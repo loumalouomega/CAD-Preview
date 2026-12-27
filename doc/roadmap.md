@@ -348,11 +348,9 @@ These are outcome groupings, not release numbers. Independent small items can sh
 *Area: Geometry. Effort: M.*
 
 - **Outcome:** build a frame from IPE, HEA, UPN or round tube by name.
-- **Evidence today:** `FrameSectionKind` is `tube`, `bar` or `angle`, so an I-beam cannot be described even in a caller's own library. FreeCAD's `profiles.csv` lists 1,268 sections, of which 493 are I/H, 168 round tube and 61 U.
-- **First increment:** add the `i`, `u` and `round-tube` kinds to `frameMembers`, with their section properties, cut lists and handoff `sections`. Then import a CSV in FreeCAD's column layout as a profile library.
-- **First test:** IPE 100 area and both second moments match published tables. State the difference caused by leaving out root fillets instead of hiding it.
-- **Failure case:** a row with an unsupported class (T, slotted) is listed as skipped.
-- **Parity:** `list_frame_profiles`, `frame_cut_list` and the Frame form read the same kinds. Bundling the table needs the LGPL notice; importing the user's copy does not.
+- **Implemented.** The Frame form and `list_frame_profiles` share IPE100, HEA100, UPN100 and CHS48.3x3.2 starters and accept user-supplied FreeCAD CSV files. Unsupported classes and duplicates are reported by row. The library itself is not bundled.
+- **Verified.** Solid volumes agree with the cut list. Section tables and handoff records include web and flange dimensions. The IPE 100 test quantifies the difference from a rolled section without hiding the missing root fillets.
+- **Remaining.** Link the section records to named mesh parts and verify a beam mesh for each kind. An operation index alone cannot establish that mapping.
 - **Done when:** one frame using each new kind builds, meshes as beams and carries correct properties in the handoff manifest.
 
 #### 2.10 Import variables from a FreeCAD document {#import-variables}

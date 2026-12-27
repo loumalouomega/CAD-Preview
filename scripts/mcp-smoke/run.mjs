@@ -384,8 +384,8 @@ try {
   assert(capsText.length > 100, "resources/read cad-preview://capabilities returns JSON text");
 
   const tools = (await request("tools/list", {})).tools.map((t) => t.name);
-  assert(tools.length === 150, `tools/list exposes 150 tools (got ${tools.length}: ${tools.join(", ")})`);
-  for (const t of ["select_entities", "check_draft", "check_printability", "list_workspace_models", "check_interference_all", "check_pose_sweep", "recommended_mesh_size", "find_interfaces", "generate_bom", "frame_cut_list", "generate_hole_table", "find_small_features", "add_text", "render_ops_prefix", "check_tolerance", "inspect_meshio_fields", "pin_annotation", "import_svg", "import_dxf", "save_mesh_preset", "list_frame_profiles", "list_mesh_presets", "apply_mesh_preset", "compare_mesh_refinement", "export_tessellated_stl", "estimate_mesh_budget", "analyze_passages", "measure_mesh_deviation", "save_sheet_template", "list_sheet_templates", "batch_export", "check_handoff_manifest", "generate_prep_report", "job_status", "job_cancel", "check_brep_health", "list_scad_parameters", "convert_scad", "list_layers", "set_layer", "assign_layer", "segment_mesh_surface", "fit_mesh_to_cad", "mesh_cad_surface", "check_mesh_conformity", "find_mesh_intersections", "measure_mesh_thickness", "select_mesh_region", "analyze_surface_geometry", "mesh_adjacency", "register_meshes", "measure_mesh", "analyze_deviation", "register_landmarks", "find_symmetry_plane", "auto_align_scan", "mesh_sections", "mesh_silhouette", "fit_mesh_curves", "clip_mesh", "offset_mesh_surface", "flip_mesh_normals", "remove_mesh_islands", "shrinkwrap_mesh", "constrain_primitives", "write_step_elements", "profile_to_solid", "fit_cad_iterate", "project_to_cad", "grow_prism_layers", "iga_sample", "iga_refine", "iga_evaluate", "check_mesh_quality", "set_configuration", "naca_section", "wing_from_sections", "create_wake_region", "inspect_step_pmi", "extract_flow_volume", "check_curvature", "unfold_sheet_metal", "find_symmetry", "cut_to_symmetry_half", "solve_sketch", "sketch_dimension", "set_named_pose", "delete_named_pose", "set_joint", "delete_joint", "trim_extend_sketch", "rebuild_brep_from_surface", "show_preview"]) {
+  assert(tools.length === 151, `tools/list exposes 151 tools (got ${tools.length}: ${tools.join(", ")})`);
+  for (const t of ["select_entities", "check_draft", "check_printability", "list_workspace_models", "check_interference_all", "check_pose_sweep", "recommended_mesh_size", "find_interfaces", "generate_bom", "frame_join_review", "frame_cut_list", "generate_hole_table", "find_small_features", "add_text", "render_ops_prefix", "check_tolerance", "inspect_meshio_fields", "pin_annotation", "import_svg", "import_dxf", "save_mesh_preset", "list_frame_profiles", "list_mesh_presets", "apply_mesh_preset", "compare_mesh_refinement", "export_tessellated_stl", "estimate_mesh_budget", "analyze_passages", "measure_mesh_deviation", "save_sheet_template", "list_sheet_templates", "batch_export", "check_handoff_manifest", "generate_prep_report", "job_status", "job_cancel", "check_brep_health", "list_scad_parameters", "convert_scad", "list_layers", "set_layer", "assign_layer", "segment_mesh_surface", "fit_mesh_to_cad", "mesh_cad_surface", "check_mesh_conformity", "find_mesh_intersections", "measure_mesh_thickness", "select_mesh_region", "analyze_surface_geometry", "mesh_adjacency", "register_meshes", "measure_mesh", "analyze_deviation", "register_landmarks", "find_symmetry_plane", "auto_align_scan", "mesh_sections", "mesh_silhouette", "fit_mesh_curves", "clip_mesh", "offset_mesh_surface", "flip_mesh_normals", "remove_mesh_islands", "shrinkwrap_mesh", "constrain_primitives", "write_step_elements", "profile_to_solid", "fit_cad_iterate", "project_to_cad", "grow_prism_layers", "iga_sample", "iga_refine", "iga_evaluate", "check_mesh_quality", "set_configuration", "naca_section", "wing_from_sections", "create_wake_region", "inspect_step_pmi", "extract_flow_volume", "check_curvature", "unfold_sheet_metal", "find_symmetry", "cut_to_symmetry_half", "solve_sketch", "sketch_dimension", "set_named_pose", "delete_named_pose", "set_joint", "delete_joint", "trim_extend_sketch", "rebuild_brep_from_surface", "show_preview"]) {
     assert(tools.includes(t), `tools/list exposes ${t}`);
   }
 
@@ -10611,6 +10611,29 @@ try {
     const profiles = await call("list_frame_profiles", { libraryPaths: [profileLib, path.join(dir, "no-such-profile-lib.json")] });
     assert(profiles.profiles.some((p) => p.name === "custom-bar" && p.widthMm === 12) && profiles.profiles.find((p) => p.name === "tube-20x20x2")?.widthMm === 22 && profiles.profiles.some((p) => p.name === "bar-20x20"), `list_frame_profiles merges caller library over starters (got ${JSON.stringify(profiles.profiles.map((p) => p.name))})`);
     assert(profiles.warnings.some((w) => /no-such-profile-lib/.test(w)), "list_frame_profiles warns on an unreadable library file");
+
+    for (const name of ["IPE100", "HEA100", "UPN100", "CHS48.3x3.2"]) {
+      resetFrame();
+      const { section, widthMm, heightMm, wallMm, flangeMm } = profiles.profiles.find((p) => p.name === name);
+      await call("apply_edit_ops", { path: frameModel, ops: [lineOps[0]] });
+      const built = await call("apply_edit_ops", { path: frameModel, ops: [{
+        op: "frameMembers", edgeIds: ["edge-0"], profile: { section, widthMm, heightMm, wallMm, flangeMm },
+      }] });
+      assert(built.applied === 1, `${name} frame applies`);
+      const cut = await call("frame_cut_list", { path: frameModel });
+      const volume = await frameVolume();
+      assert(volume > 0 && Math.abs(volume - cut.totalVolumeMm3) < 1e-4, `${name} solid matches analytic cut volume`);
+      const review = await call("frame_join_review", { path: frameModel });
+      assert(review.openEnds.length === 2 && review.openEnds.every((tip) => tip.nearest === null), `${name} free ends have no self-snap`);
+    }
+
+    resetFrame();
+    await call("apply_edit_ops", { path: frameModel, ops: [lineOps[0], { op: "addLine", start: [100.5, 0, 0], end: [200, 0, 0] }] });
+    await call("apply_edit_ops", { path: frameModel, ops: [{ ...frameOp("butt"), edgeIds: ["edge-0", "edge-1"] }] });
+    const gapReview = await call("frame_join_review", { path: frameModel });
+    assert(gapReview.openEnds.filter((tip) => tip.suggestedDistanceMm === 0.5).length === 2, "both ends of a 0.5 mm gap reported");
+    const narrow = await call("frame_join_review", { path: frameModel, maxGapMm: 0.1 });
+    assert(narrow.openEnds.length === 4 && narrow.openEnds.every((tip) => tip.nearest === null), "review leaves the gap open");
 
     resetFrame();
     const lines = await callWithCleanRetry("apply_edit_ops", { path: frameModel, ops: lineOps }, resetFrame);

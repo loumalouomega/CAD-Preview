@@ -490,6 +490,7 @@ export function applyEditsBRep(oc: any, baseShape: any, ops: EditOp[], cleanup: 
           profile: resolved.profile,
           angleDeg: op.angleDeg ?? 0,
           corner: op.corner ?? "mitre",
+          skeleton: resolved.inputs,
           plan: resolved.plan,
         });
       }
@@ -6363,7 +6364,7 @@ export function resolveFrameMembersPlan(
   cleanup: Array<{ delete(): void }>,
   fail?: OutcomeFail,
   guideCollector?: GuideCollector
-): { profile: FrameProfile; plan: FramePlan } | null {
+): { profile: FrameProfile; plan: FramePlan; inputs: FrameEdgeInput[] } | null {
   const keep = <T extends { delete(): void }>(h: T): T => { cleanup.push(h); return h; };
   const edges = collectEdges(oc, shape, cleanup);
   const inputs: FrameEdgeInput[] = [];
@@ -6379,9 +6380,9 @@ export function resolveFrameMembersPlan(
     const a = keep(curve.Value(curve.FirstParameter())), b = keep(curve.Value(curve.LastParameter()));
     inputs.push({ id, start: [a.X(), a.Y(), a.Z()], end: [b.X(), b.Y(), b.Z()] });
   }
-  const profile: FrameProfile = { name: "op", section: op.profile.section, widthMm: op.profile.widthMm, heightMm: op.profile.heightMm, wallMm: op.profile.wallMm };
+  const profile: FrameProfile = { name: "op", ...op.profile };
   const plan = planFrameMembers(inputs, profile, { angleDeg: op.angleDeg ?? 0, corner: op.corner ?? "mitre" });
-  return { profile, plan };
+  return { profile, plan, inputs };
 }
 
 function frameMembersShape(oc: any, shape: any, op: Extract<EditOp, { op: "frameMembers" }>, cleanup: Array<{ delete(): void }>, fail?: OutcomeFail, guideCollector?: GuideCollector): any {
@@ -6444,14 +6445,20 @@ function frameMembersShape(oc: any, shape: any, op: Extract<EditOp, { op: "frame
       return best;
     };
 
-    const polys = frameSectionPolygons(profile);
+    const polys = profile.section === "round-tube" ? null : frameSectionPolygons(profile);
+    const cylinder = (base: Vec3, dir: Vec3, radius: number, length: number) => {
+      const axis = keep(new oc.gp_Ax2_3(pnt(base), keep(new oc.gp_Dir_4(...dir))));
+      return keep(keep(new oc.BRepPrimAPI_MakeCylinder_3(axis, radius, length)).Shape());
+    };
     const members: any[] = [];
     for (const m of plan.members) {
       const dir = dirOf(m.from, m.to);
-      let body = pipe(m.from, m.to, polygonFace(m.from, dir, polys.outer));
-      if (polys.inner) {
+      let body = polys ? pipe(m.from, m.to, polygonFace(m.from, dir, polys.outer))
+        : cylinder(m.from, dir, profile.widthMm / 2, m.cutLengthMm);
+      if (!polys || polys.inner) {
         const ai = add3(m.from, mul3(dir, -2)), bi = add3(m.to, mul3(dir, 2));
-        const inner = pipe(ai, bi, polygonFace(ai, dir, polys.inner));
+        const inner = polys ? pipe(ai, bi, polygonFace(ai, dir, polys.inner!))
+          : cylinder(ai, dir, profile.widthMm / 2 - profile.wallMm, m.cutLengthMm + 4);
         const cutOp = keep(new oc.BRepAlgoAPI_Cut_3(body, inner));
         if (!cutOp.IsDone()) { fail?.(`frameMembers tube cut failed for ${m.edgeId}`); return shape; }
         body = keep(cutOp.Shape());

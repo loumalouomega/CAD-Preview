@@ -15,7 +15,7 @@
 
 export type V3 = [number, number, number];
 
-export type FrameSectionKind = "tube" | "bar" | "angle";
+export type FrameSectionKind = "tube" | "bar" | "angle" | "i" | "u" | "round-tube";
 
 export interface FrameProfile {
   name: string;
@@ -26,6 +26,8 @@ export interface FrameProfile {
   heightMm: number;
   /** Wall thickness in mm (tube/angle); 0 for bar. */
   wallMm: number;
+  /** Flange thickness for I and U sections. wallMm is the web thickness. */
+  flangeMm?: number;
   description?: string;
 }
 
@@ -36,7 +38,15 @@ export const STARTER_FRAME_PROFILES: FrameProfile[] = [
   { name: "tube-30x20x2", section: "tube", widthMm: 30, heightMm: 20, wallMm: 2, description: "Rectangular tube 30×20, 2 mm wall" },
   { name: "bar-20x20", section: "bar", widthMm: 20, heightMm: 20, wallMm: 0, description: "Solid square bar 20×20" },
   { name: "angle-20x20x2", section: "angle", widthMm: 20, heightMm: 20, wallMm: 2, description: "Angle iron 20×20 legs, 2 mm thick" },
+  { name: "IPE100", section: "i", widthMm: 55, heightMm: 100, wallMm: 4.1, flangeMm: 5.7, description: "IPE 100 without root fillets" },
+  { name: "HEA100", section: "i", widthMm: 100, heightMm: 96, wallMm: 5, flangeMm: 8, description: "HEA 100 without root fillets" },
+  { name: "UPN100", section: "u", widthMm: 50, heightMm: 100, wallMm: 6, flangeMm: 8.5, description: "UPN 100 with parallel flanges and sharp corners" },
+  { name: "CHS48.3x3.2", section: "round-tube", widthMm: 48.3, heightMm: 48.3, wallMm: 3.2 },
 ];
+
+export function frameDimensions({ section, widthMm, heightMm, wallMm, flangeMm }: FrameProfile) {
+  return { section, widthMm, heightMm, wallMm, ...(flangeMm === undefined ? {} : { flangeMm }) };
+}
 
 export function validateFrameProfile(raw: unknown): FrameProfile | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
@@ -45,15 +55,21 @@ export function validateFrameProfile(raw: unknown): FrameProfile | null {
   const section = r.section;
   const w = r.widthMm, h = r.heightMm, t = r.wallMm;
   if (!name || name.length > 120) return null;
-  if (section !== "tube" && section !== "bar" && section !== "angle") return null;
+  if (section !== "tube" && section !== "bar" && section !== "angle" && section !== "i" && section !== "u" && section !== "round-tube") return null;
   if (typeof w !== "number" || !Number.isFinite(w) || w <= 0) return null;
   if (typeof h !== "number" || !Number.isFinite(h) || h <= 0) return null;
   if (typeof t !== "number" || !Number.isFinite(t) || t < 0) return null;
-  if (section === "tube" && !(t > 0 && 2 * t < Math.min(w, h))) return null;
+  const f = r.flangeMm;
+  if (section === "i" || section === "u") {
+    if (typeof f !== "number" || !(f > 0 && 2 * f < h && t > 0 && t < w)) return null;
+  } else if (f !== undefined) return null;
+  if (section === "round-tube" && w !== h) return null;
+  if ((section === "tube" || section === "round-tube") && !(t > 0 && 2 * t < Math.min(w, h))) return null;
   if (section === "angle" && !(t > 0 && t < Math.min(w, h))) return null;
   if (section === "bar" && t !== 0) return null;
   return {
-    name, section: section as FrameSectionKind, widthMm: w, heightMm: h, wallMm: t,
+    name, section, widthMm: w, heightMm: h, wallMm: t,
+    ...(typeof f === "number" ? { flangeMm: f } : {}),
     ...(typeof r.description === "string" && r.description ? { description: r.description } : {}),
   };
 }
@@ -74,6 +90,46 @@ export function parseFrameProfilesJson(text: string): FrameProfile[] {
     if (p && !out.some((x) => x.name === p.name)) out.push(p);
   }
   return out;
+}
+
+/** FreeCAD BIM profiles.csv uses unquoted, millimetre-valued rows. */
+function parseFrameCsv(path: string, text: string, warnings: string[]): FrameProfile[] {
+  const profiles = new Map<string, FrameProfile>();
+  const skipped = new Map<string, number[]>();
+  text.split(/\r?\n/).forEach((line, index) => {
+    if (!line.trim() || line.trim().startsWith("#")) return;
+    const [, name, kind, ...fields] = line.split(",").map((v) => v.trim());
+    const [a, b, t, f] = fields.map(Number);
+    let section: FrameSectionKind | undefined;
+    let dimensions: number;
+    switch (kind) {
+      case "H": section = "i"; dimensions = 4; break;
+      case "U": section = "u"; dimensions = fields.length === 3 ? 3 : 4; break;
+      case "C": section = "round-tube"; dimensions = 2; break;
+      case "R": section = "bar"; dimensions = 2; break;
+      case "RH": section = "tube"; dimensions = 3; break;
+      case "L": section = "angle"; dimensions = 3; break;
+      default: dimensions = 0;
+    }
+    // U rows give the web span first. Orient the web vertically, opening right.
+    const profile = fields.length === dimensions && validateFrameProfile({
+      name, section,
+      widthMm: kind === "U" ? b : a,
+      heightMm: kind === "U" || kind === "C" ? a : b,
+      wallMm: kind === "C" ? b : kind === "R" ? 0 : t,
+      flangeMm: kind === "U" ? f ?? t : f,
+    });
+    if (profile && !profiles.has(name)) {
+      profiles.set(name, profile);
+      return;
+    }
+    const reason = !section ? "unsupported class " + kind : profile ? "duplicate name" : "invalid dimensions or name";
+    const lines = skipped.get(reason) ?? [];
+    lines.push(index + 1);
+    skipped.set(reason, lines);
+  });
+  for (const [reason, lines] of skipped) warnings.push(`Frame profile library "${path}" skipped rows ${lines.join(", ")} (${reason}).`);
+  return [...profiles.values()];
 }
 
 /** Caller profiles win name collisions over the bundled starter table. */
@@ -100,26 +156,28 @@ export function mergeFrameProfileLibraries(sources: readonly FrameProfileLibrary
   profiles: FrameProfile[];
   warnings: string[];
 } {
-  let caller: FrameProfile[] = [];
+  const caller = new Map<string, FrameProfile>();
   const warnings: string[] = [];
   for (const source of sources) {
     if (source.text === null) {
       warnings.push(`Frame profile library "${source.path}" could not be read — skipped.`);
       continue;
     }
-    const parsed = parseFrameProfilesJson(source.text);
+    const parsed = /\.csv$/i.test(source.path) ? parseFrameCsv(source.path, source.text, warnings) : parseFrameProfilesJson(source.text);
     if (parsed.length === 0) {
       warnings.push(`Frame profile library "${source.path}" contains no valid profiles — skipped.`);
       continue;
     }
-    for (const p of parsed) caller = [...caller.filter((x) => x.name !== p.name), p];
+    for (const p of parsed) caller.set(p.name, p);
   }
-  return { profiles: mergeFrameProfiles(caller), warnings };
+  return { profiles: mergeFrameProfiles([...caller.values()]), warnings };
 }
 
-/** Section cross-area (mm²): tube annulus, bar rectangle, angle L. */
+/** Section cross-area (mm²): sharp-corner sections and exact annuli. */
 export function frameProfileSectionArea(p: FrameProfile): number {
   if (p.section === "bar") return p.widthMm * p.heightMm;
+  if (p.section === "round-tube") return Math.PI * p.wallMm * (p.widthMm - p.wallMm);
+  if (p.section === "i" || p.section === "u") return 2 * p.widthMm * p.flangeMm! + (p.heightMm - 2 * p.flangeMm!) * p.wallMm;
   if (p.section === "tube") return p.widthMm * p.heightMm - (p.widthMm - 2 * p.wallMm) * (p.heightMm - 2 * p.wallMm);
   return p.wallMm * p.widthMm + (p.heightMm - p.wallMm) * p.wallMm;
 }
@@ -166,12 +224,18 @@ function polygonMoment(points: Array<[number, number]>): PolyMoment {
 
 /**
  * Exact centroidal principal section properties of a frame profile, from its
- * analytic outer/inner polygons (tube annulus, bar rectangle, angle L) — the
+ * outer/inner polygons or circular annulus — the
  * same convention as `get_mass_properties`' planar-face `section` block:
  * profile width is +X (Iyy = ∫x²), height is +Y (Ixx = ∫y²), and the
  * principal angle is the MAX-axis direction from +X in (−90°, 90°].
  */
 export function frameProfileSectionProperties(p: FrameProfile): FrameSectionProperties {
+  if (p.section === "round-tube") {
+    const d = p.widthMm, bore = d - 2 * p.wallMm;
+    const areaMm2 = frameProfileSectionArea(p);
+    const moment = areaMm2 * (d * d + bore * bore) / 16;
+    return { areaMm2, centroid: [0, 0], principalMinMm4: moment, principalMaxMm4: moment, principalAngleDeg: 0, torsionEstimateMm4: null };
+  }
   const { outer, inner } = frameSectionPolygons(p);
   const o = polygonMoment(outer);
   const i = inner ? polygonMoment(inner) : null;
@@ -208,6 +272,16 @@ export function frameProfileSectionProperties(p: FrameProfile): FrameSectionProp
  */
 export function frameSectionPolygons(p: FrameProfile): { outer: Array<[number, number]>; inner: Array<[number, number]> | null } {
   const hw = p.widthMm / 2, hh = p.heightMm / 2;
+  if (p.section === "round-tube") throw new Error("Circular sections require an analytic cylinder");
+  if (p.section === "i" || p.section === "u") {
+    const y = hh - p.flangeMm!;
+    const left = p.section === "i" ? -p.wallMm / 2 : -hw;
+    const right = left + p.wallMm;
+    const outer: Array<[number, number]> = [[-hw, -hh], [hw, -hh], [hw, -y], [right, -y],
+      [right, y], [hw, y], [hw, hh], [-hw, hh]];
+    if (p.section === "i") outer.push([-hw, y], [left, y], [left, -y], [-hw, -y]);
+    return { outer, inner: null };
+  }
   if (p.section === "angle") {
     const t = p.wallMm;
     return {
@@ -258,6 +332,7 @@ export function frameProfileBasis(dir: V3, angleDeg: number): { e1: V3; e2: V3 }
 
 /** Farthest profile-corner offset along `dir` (mm) — how far a section reaches that way from its centreline. */
 export function frameProfileExtent(p: FrameProfile, basis: { e1: V3; e2: V3 }, dir: V3): number {
+  if (p.section === "round-tube") return p.widthMm / 2 * Math.hypot(dot(basis.e1, dir), dot(basis.e2, dir));
   const { outer } = frameSectionPolygons(p);
   let mx = -Infinity;
   for (const [a, b] of outer) {
@@ -298,6 +373,7 @@ export interface FramePlanRecord {
   profile: FrameProfile;
   angleDeg: number;
   corner: "mitre" | "butt";
+  skeleton?: FrameEdgeInput[];
   plan: FramePlan;
 }
 
@@ -423,6 +499,8 @@ export interface FrameSectionTableRow extends FrameSectionProperties {
   widthMm: number;
   heightMm: number;
   wallMm: number;
+  /** Flange thickness for I and U sections. wallMm is the web thickness. */
+  flangeMm?: number;
   opIndices: number[];
   memberCount: number;
 }
@@ -433,16 +511,10 @@ export function frameSectionTableFromOps(ops: readonly unknown[]): FrameSectionT
     if (!raw || typeof raw !== "object") return;
     const op = raw as { op?: string };
     if (op.op !== "frameMembers") return;
-    const f = raw as { edgeIds?: string[]; profile?: { section?: string; widthMm?: number; heightMm?: number; wallMm?: number } };
-    const p = validateFrameProfile({
-      name: "op",
-      section: f.profile?.section,
-      widthMm: f.profile?.widthMm,
-      heightMm: f.profile?.heightMm,
-      wallMm: f.profile?.wallMm,
-    });
+    const f = raw as { edgeIds?: string[]; profile?: Partial<FrameProfile> };
+    const p = validateFrameProfile({ ...f.profile, name: "op" });
     if (!p) return;
-    const key = `${p.section}:${p.widthMm}:${p.heightMm}:${p.wallMm}`;
+    const key = `${p.section}:${p.widthMm}:${p.heightMm}:${p.wallMm}:${p.flangeMm ?? 0}`;
     const existing = byKey.get(key);
     if (existing) {
       existing.opIndices.push(index);
@@ -450,10 +522,7 @@ export function frameSectionTableFromOps(ops: readonly unknown[]): FrameSectionT
     } else {
       const props = frameProfileSectionProperties(p);
       byKey.set(key, {
-        section: p.section,
-        widthMm: p.widthMm,
-        heightMm: p.heightMm,
-        wallMm: p.wallMm,
+        ...frameDimensions(p),
         ...props,
         opIndices: [index],
         memberCount: f.edgeIds?.length ?? 0,
@@ -461,11 +530,11 @@ export function frameSectionTableFromOps(ops: readonly unknown[]): FrameSectionT
     }
   });
   return [...byKey.values()].sort((a, b) =>
-    a.section.localeCompare(b.section) || a.widthMm - b.widthMm || a.heightMm - b.heightMm || a.wallMm - b.wallMm
+    a.section.localeCompare(b.section) || a.widthMm - b.widthMm || a.heightMm - b.heightMm || a.wallMm - b.wallMm || (a.flangeMm ?? 0) - (b.flangeMm ?? 0)
   );
 }
 
-const keyOf = (p: V3): string => `${p[0].toFixed(4)},${p[1].toFixed(4)},${p[2].toFixed(4)}`;
+export const frameVertexKey = (p: V3): string => `${p[0].toFixed(4)},${p[1].toFixed(4)},${p[2].toFixed(4)}`;
 
 /**
  * Plan frame members over skeleton edges: classify joints by endpoint
@@ -485,14 +554,14 @@ export function planFrameMembers(
     if (seen.has(e.id)) return { ok: false, reason: `duplicate skeleton edge id ${e.id}.` };
     seen.add(e.id);
     if (vlen(sub(e.end, e.start)) < 1e-9) return { ok: false, reason: `skeleton edge ${e.id} has zero length.` };
-    if (keyOf(e.start) === keyOf(e.end)) return { ok: false, reason: `skeleton edge ${e.id} is a closed loop — a frame member needs two distinct ends.` };
+    if (frameVertexKey(e.start) === frameVertexKey(e.end)) return { ok: false, reason: `skeleton edge ${e.id} is a closed loop — a frame member needs two distinct ends.` };
   }
 
   interface EndRef { edgeIdx: number; atStart: boolean; point: V3 }
   const byVertex = new Map<string, EndRef[]>();
   edges.forEach((e, edgeIdx) => {
     for (const [atStart, point] of [[true, e.start], [false, e.end]] as Array<[boolean, V3]>) {
-      const k = keyOf(point);
+      const k = frameVertexKey(point);
       const list = byVertex.get(k) ?? [];
       list.push({ edgeIdx, atStart, point });
       byVertex.set(k, list);

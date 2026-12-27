@@ -16,6 +16,7 @@ import { exportSimulation } from "../problemtypes/cad/storage.js";
  * opt-in `save_model` tool (every other writer still refuses it via
  * `assertNotSourcePath`).
  */
+import { reviewFrameEnds } from "./frameJoinReview";
 import { sheetPartOptions } from "./sheetParts";
 import { checkSketch } from "./sketchCheck";
 import { pipeTeeParts, pipeTeePartsNote } from "./pipeTeeParts";
@@ -1674,6 +1675,26 @@ export async function generateBomTool(
     ...(sections.length > 0 ? { frameSections: sections } : {}),
     warnings: bomWarnings,
   };
+}
+
+/** Review every applied frame op together, preserving full sidecar indices. */
+export async function frameJoinReviewTool(ctx: ToolContext, params: { path: string; maxGapMm?: number }) {
+  const modelPath = path.resolve(params.path);
+  const route = requireRoute(modelPath);
+  const warnings: string[] = [];
+  if (route.strategy !== "occt") throw new Error("Frame join review requires a B-rep model.");
+  const { ops, fullOps, bakedThrough } = await readEditsResolved(modelPath);
+  const src = await readOcctSource(ctx, modelPath, route, warnings);
+  if (!src.ok) throw new Error(src.reason);
+  const result = await ctx.pipeline.computeBom(ctx.extensionPath, src.bytes, src.format as BRepFormat, ops, []);
+  const records = (result.framePlans ?? []).flatMap((record) =>
+    record.skeleton && record.plan.ok ? [{ opIndex: record.opIndex + bakedThrough, skeleton: record.skeleton }] : []);
+  const reviewed = new Set(records.map((record) => record.opIndex));
+  fullOps.forEach((op, index) => {
+    if (op.op === "frameMembers" && !reviewed.has(index)) warnings.push(`No replayable skeleton for frameMembers op ${index}. Check baked edits and op outcomes.`);
+  });
+  if (!records.length) warnings.push("No frame skeletons available for review.");
+  return { ...reviewFrameEnds(records, params.maxGapMm ?? 1), reviewedOps: [...reviewed], warnings: [...warnings, ...result.warnings] };
 }
 
 /**
@@ -9196,8 +9217,8 @@ export async function saveMeshPreset(params: {
  */
 /**
  * Frame-profile discovery: bundled starter profiles unioned with caller
- * profile-library JSON files (same schema `parseFrameProfilesJson` accepts;
- * later files win name collisions). Kernel-free and model-free — the
+ * profile-library JSON or FreeCAD CSV files. Later files win name collisions.
+ * Kernel-free and model-free — the
  * interactive Frame form reads the same merged table from the
  * `cadPreview.frameProfileLibraryPaths` setting.
  */

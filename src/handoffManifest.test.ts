@@ -92,6 +92,13 @@ describe("buildHandoffManifest", () => {
     expect(build().sections).toBeUndefined();
   });
 
+  it("preserves steel web and flange thicknesses and principal moments in the handoff", () => {
+    const profile = { section: "i", widthMm: 55, heightMm: 100, wallMm: 4.1, flangeMm: 5.7 };
+    const m = build({ ops: [{ op: "frameMembers", edgeIds: ["edge-0"], profile }] });
+    expect(m.sections![0]).toMatchObject({ ...profile, memberCount: 1, opIndices: [0] });
+    expect(m.sections![0].principalMaxMm4).toBeCloseTo(1633226.78247, 4);
+  });
+
   it("records Part thicknessMm and hoists the symmetryFraction from symmetry-role Parts", () => {
     const m = build({
       parts: [
