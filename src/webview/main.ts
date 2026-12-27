@@ -1,3 +1,4 @@
+import { simulationEditor } from "../../problemtypes/cad/editor.js";
 import { setupPanelNavigation } from "./panelNavigation";
 import { planPipeTee } from "../pipeTee";
 import * as THREE from "three";
@@ -291,11 +292,17 @@ document.getElementById("tree-filter")?.addEventListener("input", (e) => {
 // ── Parts / selection state ──────────────────────────────────────────────
 const selection = new SelectionSet();
 let previewPartIndex: number | null = null;
+const simulation = simulationEditor(post, index => {
+  previewPartIndex = index;
+  previewLayerId = null;
+  renderHighlight();
+}, () => partsModel.ensureIds());
 
 const partsModel = new PartsModel(() => {
   // Fired on every parts mutation: persist, recolour, re-render (both the
   // Parts panel and the FE Mesh panel's mirrored "Part sizes" rows).
   post({ type: "partsChanged", parts: partsModel.list() });
+  simulation.parts(partsModel.list());
   visibilityState.onPartCountChanged(partsModel.size);
   refreshColors(); // also re-applies visibility state, see refreshColors()
   partsPanel.render(partsModel.list());
@@ -9287,6 +9294,7 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
     case "parts":
       if (activePoseName || activeJointName) clearAssemblyPreview();
       partsModel.load(msg.parts);
+      simulation.parts(partsModel.list());
       visibilityState.onPartCountChanged(partsModel.size);
       refreshColors(); // also re-applies visibility state, see refreshColors()
       partsPanel.render(partsModel.list());
@@ -9631,7 +9639,11 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
       }
       break;
 
+    case "simulationLoaded":
+      simulation.receive(msg);
+      break;
     case "documentInfo": {
+      simulation.open(msg.path);
       currentDocumentPath = msg.relativePath ?? msg.path;
       // The menubar's document chip. Everything goes through textContent /
       // title — the name is a filename, i.e. untrusted document-derived text,

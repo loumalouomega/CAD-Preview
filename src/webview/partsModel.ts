@@ -32,6 +32,13 @@ export class PartsModel {
     return this.parts.map(clone);
   }
 
+  /** Upgrade legacy sidecars only on an explicit simulation save. */
+  ensureIds(): void {
+    if (this.parts.every(part => part.id)) return;
+    for (const part of this.parts) part.id ??= crypto.randomUUID();
+    this.onChange();
+  }
+
   get size(): number {
     return this.parts.length;
   }

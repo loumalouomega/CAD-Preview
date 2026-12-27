@@ -7439,3 +7439,74 @@ body:has(.panel-compact) { --side-width: 40px !important; }
   flex-direction: column;
   gap: var(--ui-s-1);
 }
+
+/* The declaration forms also run in Mesh. Keep these rules inside CAD's panel. */
+#pt-section {
+  overflow: auto;
+  padding: 0 var(--ui-s-3) var(--ui-s-3);
+  font-size: var(--ui-fs-sm);
+  overflow-wrap: anywhere;
+}
+#pt-section .sim-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-s-3);
+  margin: var(--ui-s-3) 0;
+}
+#sim-save { flex: none; }
+#sim-fields { border: 0; min-width: 0; margin: 0; padding: 0; }
+#pt-section :is(.hidden, [hidden], [data-mesh-only], .pt-logo),
+#pt-section .collapsed > :is(.pt-group-body, .pt-form-body) { display: none; }
+#pt-section :is(select, input, button, textarea) {
+  font: inherit;
+  min-width: 0;
+  max-width: 100%;
+  border-radius: var(--ui-r-xs);
+  padding: var(--ui-s-1);
+}
+#pt-section :is(select, input, textarea) {
+  background: var(--vscode-input-background);
+  color: var(--vscode-input-foreground);
+  border: 1px solid var(--vscode-input-border, transparent);
+}
+#pt-select { display: block; width: 100%; margin-top: var(--ui-s-1); }
+#pt-section button {
+  background: var(--vscode-button-secondaryBackground);
+  color: var(--vscode-button-secondaryForeground);
+  border: var(--cad-secondary-edge);
+  cursor: pointer;
+}
+#pt-section :is(#sim-save, .edit-apply) {
+  background: var(--vscode-button-background);
+  color: var(--vscode-button-foreground);
+  padding-inline: var(--ui-s-3);
+}
+#pt-section button:disabled { opacity: .6; cursor: default; }
+#pt-section button:enabled:hover { background: var(--vscode-button-hoverBackground); color: var(--vscode-button-foreground); }
+#pt-section :is(.pt-card, .pt-header) {
+  margin-top: var(--ui-s-3);
+  border: 1px solid var(--vscode-panel-border);
+  border-radius: var(--ui-r-sm);
+}
+#pt-section :is(.pt-header, .pt-form-body, .pt-group-body) { padding: var(--ui-s-2); }
+#pt-section :is(.edit-form-title, .pt-group-header) {
+  width: 100%; text-align: left; font-weight: 600;
+  display: flex; gap: var(--ui-s-2); align-items: center;
+}
+#pt-section .sb-chevron::before { content: "▾"; }
+#pt-section .collapsed > button > .sb-chevron::before { content: "▸"; }
+#pt-section :is(.pt-header-name, .pt-sep) { font-weight: 600; }
+#pt-section .pt-sep { margin-top: var(--ui-s-4); color: var(--vscode-descriptionForeground); }
+#pt-section .pt-chip { display: inline-block; padding: var(--ui-s-0) var(--ui-s-2); margin: var(--ui-s-1) var(--ui-s-1) 0 0; border-radius: var(--ui-r-pill); background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); }
+#pt-section :is(.pt-add-row, .pt-field, .pt-preset-row, .pt-param-row, .pt-table-row) {
+  display: flex; gap: var(--ui-s-1); align-items: center; margin-block: var(--ui-s-1);
+}
+#pt-section :is(.pt-field, .pt-preset-row, .pt-param-row) { flex-wrap: wrap; }
+#pt-section :is(.pt-field > span:first-child, .pt-add-what, input:not([type=checkbox])) { flex: 1 1 45%; }
+#pt-section .pt-add-where { flex: 1 1 30%; }
+#pt-section .edit-apply { flex: none; }
+#pt-section .pt-issue.error { color: var(--vscode-errorForeground); }
+#pt-section .pt-assign-head { display: flex; gap: var(--ui-s-2); align-items: center; margin-block: var(--ui-s-2); }
+#pt-section .pt-assign-path { margin-left: auto; font-weight: 600; }
+#pt-section .pt-assign-path.missing { color: var(--vscode-errorForeground); }
+#pt-section .pt-assign.off { opacity: .6; }

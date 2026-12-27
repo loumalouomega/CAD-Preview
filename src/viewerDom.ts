@@ -146,6 +146,38 @@ export function viewerBodyHtml(): string {
           </label>
         </div>
       </div>
+      <div id="simulation-panel" class="side-section">
+        <div id="simulation-header" class="panel-header">
+          <button class="panel-chevron" type="button" aria-expanded="true" title="Collapse section">${glyph("chevronDown")}</button>
+          <span class="panel-icon" aria-hidden="true">${glyph("target")}</span>
+          <span class="panel-title">Simulation</span>
+        </div>
+        <div id="pt-section">
+          <div class="sim-actions">
+            <button type="button" class="panel-primary-btn" id="sim-save" disabled>Save simulation</button>
+            <div id="sim-status" role="status"></div>
+          </div>
+          <fieldset id="sim-fields" disabled>
+            <label>Problem type<select id="pt-select"></select></label>
+            <div id="pt-body" class="hidden">
+              <div id="pt-header"></div>
+              <div id="pt-parts"></div>
+              <div id="pt-materials"></div>
+              <div id="pt-assignments"></div>
+              <div id="pt-collections"></div>
+              <div id="pt-forms"></div>
+              <div id="pt-output"></div>
+              <div id="pt-restart"></div>
+              <div id="pt-parallel"></div>
+              <div id="pt-contact"></div>
+              <div id="pt-stages"></div>
+              <div id="pt-status"></div>
+              <div id="pt-estimate"></div>
+              <div id="pt-preflight"></div>
+            </div>
+          </fieldset>
+        </div>
+      </div>
       <div id="layers-panel" class="side-section">
         <div id="layers-header" class="panel-header">
           <button class="panel-chevron" type="button" aria-expanded="true" title="Collapse section">${glyph("chevronDown")}</button>

@@ -330,3 +330,9 @@ Planar Kratos workflows can export 2D domain elements and line boundary conditio
 with named Parts; see [planar exports](doc/gmsh-integration.md#planar-simulation-exports).
 
 </details>
+
+## Shared problem types
+
+Configure a simulation on named Parts. Save a draft and export a matching case with a single MDPA element mesh.
+
+Run `git submodule update --init --recursive` before building. Edit shared sources in [KKSS-Problemtypes](https://github.com/loumalouomega/KKSS-Problemtypes). See the [Problemtypes roadmap](https://github.com/loumalouomega/KKSS-Problemtypes/blob/master/doc/roadmap.md) for open solver and case work.

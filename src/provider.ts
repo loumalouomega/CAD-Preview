@@ -1,3 +1,4 @@
+import { simulationRequest, exportSimulation } from "../problemtypes/cad/storage.js";
 import * as vscode from "vscode";
 import { sizeHistogram } from "./featureSizes";
 import { probedModel, variableRangeOf } from "./variableRange";
@@ -2701,6 +2702,11 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
         if (this.camerasLinked) {
           post({ type: "camerasLinked", enabled: true });
         }
+        return;
+      }
+
+      if (msg.type === "simulationLoad" || msg.type === "simulationSave") {
+        await post(simulationRequest(document.uri.scheme === "file" ? document.uri.fsPath : "", msg, currentParts));
         return;
       }
 
@@ -7086,6 +7092,12 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
             captured(async () => Buffer.from(text, "utf8")),
             post
           );
+          if (target === "mdpaElements" && uri.scheme === "file" && writtenFiles[0]?.uri.scheme === "file") {
+            try {
+              const file = exportSimulation(uri.fsPath, writtenFiles[0].uri.fsPath, parts);
+              if (file) void vscode.window.showInformationMessage("Created " + file);
+            } catch (e) { void vscode.window.showWarningMessage("Mesh saved without a new simulation case. " + String(e)); }
+          }
         } else if (meshExportFormat(target)?.via === "meshio") {
           // meshio++ bridge — registry-driven (`meshExportFormats.ts`'s
           // `via` field), covering every id Gmsh's own writers can't
