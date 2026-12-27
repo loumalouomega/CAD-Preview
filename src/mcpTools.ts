@@ -7551,6 +7551,7 @@ export async function setPart(params: {
   meshSize?: number | null;
   /** Material density in g/cm³; `null` clears. */
   density?: number | null;
+  projectMaterial?: { id: string; name: string; density: number };
   /** Bundled material name (e.g. "steel") resolved to a density NUMBER + `material` intent snapshot on write; `null` clears `material`. */
   material?: string | null;
   /** Who made the part and under what licence; replaces the stored list, `null` clears it. */
@@ -7629,7 +7630,13 @@ export async function setPart(params: {
   }
   let resolvedDensity = existing?.density;
   let resolvedMaterial = existing?.material;
-  if (params.density === null) {
+  if (params.projectMaterial) {
+    const { id, name, density } = params.projectMaterial;
+    if (params.density !== undefined || params.material !== undefined || !validateDensity(density) || !id.trim() || !name.trim())
+      throw Error("Use one valid project material without another density or material.");
+    resolvedDensity = density;
+    resolvedMaterial = { projectId: id, name, density };
+  } else if (params.density === null) {
     resolvedDensity = undefined;
     resolvedMaterial = undefined;
   } else if (params.density !== undefined) {

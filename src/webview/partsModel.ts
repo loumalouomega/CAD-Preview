@@ -136,11 +136,11 @@ export class PartsModel {
    * `suggestedColor` replaces the Part's colour only while it is still the
    * auto-assigned palette colour.
    */
-  setMaterial(index: number, density: number, suggestedColor?: string, name?: string): void {
+  setMaterial(index: number, density: number, suggestedColor?: string, name?: string, projectId?: string): void {
     const p = this.parts[index];
     if (!p) return;
     p.density = density;
-    if (name) p.material = { name, density };
+    if (name) p.material = { name, density, ...(projectId ? { projectId } : {}) };
     if (suggestedColor && PALETTE.includes(p.color)) p.color = suggestedColor;
     this.onChange();
   }

@@ -13,7 +13,7 @@ export interface PartsPanelCallbacks {
   /** Sets (a positive g/cm³ number) or clears (`undefined`) the part's material density. */
   onSetDensity: (index: number, density: number | undefined) => void;
   /** Picks a named material: stores its density + simulation-intent snapshot and offers its suggested colour. */
-  onPickMaterial: (index: number, density: number, color: string, name?: string) => void;
+  onPickMaterial: (index: number, density: number, color?: string, name?: string, projectId?: string) => void;
   /** Sets or clears the part's simulation role. */
   onSetRole: (index: number, role: PartRole | undefined) => void;
   /** Sets or clears the part's local coordinate system name. */
@@ -47,6 +47,7 @@ export interface PartsPanelCallbacks {
  * `PartsModel.onChange`, since hide/isolate state isn't part of the persisted `Part`).
  */
 export class PartsPanel {
+  projectMaterials: import("../protocol").ProjectMaterial[] = [];
   private readonly body: HTMLElement;
   private readonly newBtn: HTMLElement;
   private readonly isolateBtn: HTMLButtonElement;
@@ -200,10 +201,8 @@ export class PartsPanel {
     density.addEventListener("click", (e) => e.stopPropagation());
     row.appendChild(density);
 
-    // Material picker (roadmap "Named materials in the Parts panel"). Only the
-    // NUMBER is stored; the shown name is session-only and valid only while the
-    // Part's density still equals the density it was picked with, so editing
-    // the density by hand (or any other path) clears it.
+    // Prefer the saved material snapshot. Legacy density-only rows may
+    // still have a session label until the density changes.
     const shown = this.shownMaterial.get(index);
     const shownName = part.material?.name ?? (shown && part.density === shown.density ? shown.name : "");
     const material = document.createElement("select");
@@ -214,15 +213,41 @@ export class PartsPanel {
     none.value = "";
     none.textContent = "Material…";
     material.appendChild(none);
+    const builtins = document.createElement("optgroup");
+    builtins.label = "Built-in";
+    material.appendChild(builtins);
     for (const m of MATERIALS) {
       const o = document.createElement("option");
       o.value = m.name;
       o.textContent = `${materialLabel(m.name)} (${m.density})`;
-      material.appendChild(o);
+      builtins.appendChild(o);
     }
-    material.value = shownName;
+    const saved = part.material;
+    const project = document.createElement("optgroup");
+    project.label = "Project · g/cm³";
+    const seen = new Set<string>();
+    for (const row of this.projectMaterials) {
+      const o = document.createElement("option");
+      o.value = "project:" + row.id;
+      o.disabled = row.density === undefined;
+      o.textContent = row.name + " [" + row.id + "] · " + (row.density ?? row.disabledReason ?? "No density");
+      project.appendChild(o);
+      if (row.density === saved?.density && row.name === saved?.name) seen.add(row.id);
+    }
+    if (project.children.length) material.appendChild(project);
+    if (saved?.projectId && !seen.has(saved.projectId)) {
+      const snapshot = new Option(saved.name + " · saved " + saved.density + " g/cm³", "saved");
+      snapshot.disabled = true;
+      material.appendChild(snapshot);
+      material.value = "saved";
+    } else material.value = saved?.projectId ? "project:" + saved.projectId : shownName;
     material.classList.toggle("has-material", shownName !== "");
     material.addEventListener("change", () => {
+      const row = this.projectMaterials.find(p => "project:" + p.id === material.value);
+      if (row?.density !== undefined) {
+        this.cb.onPickMaterial(index, row.density, undefined, row.name, row.id);
+        return;
+      }
       const m = MATERIALS.find((x) => x.name === material.value);
       if (!m) return;
       this.shownMaterial.set(index, { name: m.name, density: m.density });

@@ -5018,8 +5018,16 @@ button.edit-report:hover { text-decoration: underline; }
   background: var(--vscode-button-hoverBackground, #1177bb);
 }
 
+/* Keep the Part identity readable when long project presets and actions appear. */
+.part-row .part-name { flex: 1 1 6em; min-width: 4em; }
+.part-row .part-density { width: 5em; }
+.part-row select { flex: 1 1 7em; min-width: 0; max-width: 100%; }
+.part-row .part-material { flex-basis: 100%; }
 .part-row {
-  height: 28px;
+  height: auto;
+  min-height: 28px;
+  padding-block: var(--ui-s-1);
+  flex-wrap: wrap;
   gap: var(--ui-s-2);
   border-left: 2px solid transparent;
 }
