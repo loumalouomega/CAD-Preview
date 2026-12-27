@@ -1,3 +1,4 @@
+import { exportSimulation } from "../problemtypes/cad/storage.js";
 /**
  * MCP tool handlers — the headless counterpart of `provider.ts`'s message
  * handlers, callable from the stdio server entry (`mcpServer.ts`) and from
@@ -9836,6 +9837,12 @@ export async function exportMeshTool(
   onProgress?.({ progress: 0, total: 1, message: `Generating + exporting to ${format.id}...` });
   const written = await writeMeshExportFormat(ctx, modelPath, route, input, options, parts, format, outputPath, unit, warnings, undefined, params.deterministic === true);
 
+  if (format.id === "mdpaElements" && written.length === 1) {
+    try {
+      const file = exportSimulation(modelPath, written[0], parts);
+      if (file) written.push(file);
+    } catch (e) { warnings.push("Mesh saved without a new simulation case. " + String(e)); }
+  }
   let writtenManifestPath: string | null = null;
   if (handoffRequested && manifestPath) {
     onProgress?.({ progress: 0.5, total: 1, message: "Writing handoff manifest..." });

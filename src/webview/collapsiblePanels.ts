@@ -34,6 +34,7 @@ export const COLLAPSIBLE_PANELS: readonly { readonly panel: string; readonly hea
   { panel: "repair-panel", header: "repair-header" },
   { panel: "tree-panel", header: "tree-header" },
   { panel: "parts-panel", header: "parts-header" },
+  { panel: "simulation-panel", header: "simulation-header" },
   { panel: "layers-panel", header: "layers-header" },
   { panel: "edits-panel", header: "edits-header" },
   { panel: "scad-panel", header: "scad-header" },

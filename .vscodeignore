@@ -155,3 +155,5 @@ mkdocs.yml
 AGENTS.md
 rust-toolchain.toml
 **/*.vsix
+
+problemtypes/**

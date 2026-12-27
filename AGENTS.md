@@ -305,3 +305,9 @@ Launch the Extension Development Host and spot-check only what is F5-only; `scri
 - Real gestures through VS Code chrome: drag-and-drop open (likely dead on current Electron — `File.path` is gone; the Open-dialog fallback is correct), quick-pick/save-dialog chains for flows the integration suite doesn't drive, Remote/SSH (the running extension is the installed copy — bump version, `npx vsce package`, reinstall, reload).
 - Visual correctness: the model shades/frames correctly, overlays (FE mesh, clip cap, colour field, op preview) read well.
 - Memory leak check: open/close tabs and apply/undo repeatedly while watching extension-host and `kernel-worker` memory; quitting VS Code must leave no orphan `kernel-worker.js`.
+
+## Shared problem types
+
+Configure a simulation on named Parts. Save a draft and export a matching case with a single MDPA element mesh.
+
+Run `git submodule update --init --recursive` before building. Edit shared sources in [KKSS-Problemtypes](https://github.com/loumalouomega/KKSS-Problemtypes). See the [Problemtypes roadmap](https://github.com/loumalouomega/KKSS-Problemtypes/blob/master/doc/roadmap.md) for open solver and case work.

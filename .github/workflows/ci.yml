@@ -16,6 +16,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
         with:
+          submodules: recursive
           # Pin the commit under test. `github.ref` on its own is a moving
           # target: v3.27.0's tag was force-moved to a later commit four
           # minutes after it was pushed, and this run's checkout then died
@@ -138,6 +139,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
         with:
+          submodules: recursive
           # Same pin as the build job: the run packages exactly the commit it
           # was triggered for.
           ref: ${{ github.sha }}
