@@ -320,7 +320,7 @@ const partsPanel = new PartsPanel(
     onRename: (index, name) => partsModel.rename(index, name),
     onRecolor: (index, color) => partsModel.recolor(index, color),
     onSetDensity: (index, density) => partsModel.setDensity(index, density),
-    onPickMaterial: (index, density, color, name) => partsModel.setMaterial(index, density, color, name),
+    onPickMaterial: (index, density, color, name, projectId) => partsModel.setMaterial(index, density, color, name, projectId),
     onSetRole: (index, role) => partsModel.setRole(index, role),
     onSetAxes: (index, axes) => partsModel.setAxes(index, axes),
     onRemoveEntity: (index, type, id) => partsModel.removeEntity(index, type, id),
@@ -9599,6 +9599,10 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
       editsPanel.setFrameProfiles(msg.profiles);
       break;
 
+    case "projectMaterials":
+      partsPanel.projectMaterials = msg.presets;
+      partsPanel.render(partsModel.list());
+      break;
     case "viewerDefaults":
       // Cross-document settings — only ever initial state; per-document sidecar
       // values and runtime toggles (the toolbar Grid button) always win once set.

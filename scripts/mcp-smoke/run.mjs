@@ -9249,7 +9249,7 @@ try {
     };
     resetBeam();
     const beamOps = [{ op: "addBox", center: [0, 0, 0], size: [100, 10, 10] }];
-    await callWithCleanRetry("apply_edit_ops", { path: beamModel, ops: beamOps }, resetBeam);
+    await callWithCleanRetry("apply_edit_ops", { path: beamModel, ops: [{ op: "translate", targets: ["solid-0"], vec: [0, 30, 0] }, ...beamOps] }, resetBeam);
     const beamState = await call("load_model", { path: beamModel });
     assert(beamState.solids.length === 2, `the cantilever has the seed plus the beam (got ${beamState.solids.length} solids)`);
     const beamMass = await call("get_mass_properties", { path: beamModel, entityId: "solid-1" });

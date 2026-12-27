@@ -197,7 +197,16 @@ export interface PartOrigin {
   licence?: string;
 }
 
+/** Optional project catalogue provided by an embedder. Densities are g/cm³. */
+export interface ProjectMaterial {
+  id: string;
+  name: string;
+  density?: number;
+  disabledReason?: string;
+}
+
 export interface PartMaterial {
+  projectId?: string;
   name: string;
   density?: number;
 }
@@ -835,6 +844,7 @@ export type HostToWebview =
   | { type: "meshSweepResult"; requestId: string; runs: MeshSweepRun[]; cancelled: boolean; warnings: string[]; note: string; outputDir: string | null }
   | { type: "meshSweepError"; requestId: string; message: string }
   | { type: "meshingJobSettled"; requestId: string }
+  | { type: "projectMaterials"; presets: ProjectMaterial[] }
   | ({ type: "viewerDefaults"; /** Active UI display locale (vscode.env.language); absent = en-US. */ uiLocale?: string } & ViewerDefaults)
   /** Merged frame-profile table (bundled starters ∪ `cadPreview.frameProfileLibraryPaths`, caller wins) for the Frame form's Profile select. */
   | { type: "frameProfiles"; profiles: import("./frameMembers").FrameProfile[]; warnings?: string[] }

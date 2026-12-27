@@ -2,6 +2,15 @@ import { describe, it, expect, vi } from "vitest";
 import { PartsModel } from "./partsModel";
 
 describe("PartsModel", () => {
+  it("preserves a project snapshot until a different material is chosen", () => {
+    const model = new PartsModel(vi.fn());
+    model.create("Body");
+    model.setMaterial(0, 7.85, undefined, "Steel", "s355");
+    expect(model.list()[0].material).toEqual({ name: "Steel", density: 7.85, projectId: "s355" });
+    model.setMaterial(0, 2.7, undefined, "Aluminium");
+    expect(model.list()[0].material).toEqual({ name: "Aluminium", density: 2.7 });
+  });
+
   it("creates parts with auto names, palette colours, and fires onChange", () => {
     const onChange = vi.fn();
     const m = new PartsModel(onChange);

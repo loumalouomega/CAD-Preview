@@ -8,6 +8,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 
 ### Added
 
+- Accept project material snapshots from an embedder in Parts and `set_part`. Keep the chosen ID, label and density with the Part and in handoff exports. Wrap controls in narrow panels.
+- Separate the tutorial beam from the starter block before meshing.
+
 - Drawing sheets take `holeDimensions`: chain, baseline or coordinate dimensions of the hole centres, in `export_drawing_sheet`, the sheet form and sheet templates.
 
 - The Export Drawing Sheet form and sheet templates offer the parts list, the balloon view and hatching by Part.

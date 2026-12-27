@@ -12,11 +12,13 @@ Open `examples/STP/block.stp` (the seed block described in the [overview](/tutor
 
 ## Step 1 — Add the beam
 
-In the **Edits** panel add a **Box** with centre `0, 0, 0` and size `100, 10, 10`. It fully
-encloses the seed block, which stays behind as `solid-0`; the beam is `solid-1`.
+In **Edits**, translate the seed block (`solid-0`) by `0, 30, 0` mm. Then add a **Box**
+with centre `0, 0, 0` and size `100, 10, 10`. This keeps the seed outside the beam
+(`solid-1`). Overlapping solids change the volume of the meshed beam.
 
 ```parametric
 [
+  { "op": "translate", "targets": ["solid-0"], "vec": [0, 30, 0] },
   { "op": "addBox", "center": [0, 0, 0], "size": [100, 10, 10] }
 ]
 ```
@@ -33,9 +35,9 @@ Check it in the **Mass Properties** panel: select `solid-1` and read a volume of
 Headless, the same thing is two `set_part` calls (`surfaces` with the face ids that `inspect`
 reports with normals `−X` and `+X`).
 
-## Step 3 — Optional: a material
+## Step 3 — Name the beam and optionally choose a material
 
-Make a part containing the beam (`solid-1`, assigned with Volume selection), and type `7.85` into its density field (or call `set_part` with `volumes: ["solid-1"]` and `material: "steel"`).
+Make a part named `Body` containing only the beam (`solid-1`, assigned with Volume selection), and type `7.85` into its density field (or call `set_part` with `volumes: ["solid-1"]` and `material: "steel"`).
 The BOM now reports the beam's mass: 10 cm³ × 7.85 g/cm³ = `78.5 g`.
 
 ## Step 4 — Mesh and export
@@ -44,7 +46,8 @@ In the **FE Mesh** panel keep **Dimension** at `3`, set **Size max** to `5`, pre
 then export **Kratos MDPA — Elements + Conditions**. Turn on the handoff manifest if you want a
 checksummed record of the export.
 
-In the `.mdpa`, both parts appear as sub-model-parts:
+Use only the elements of `Body` for the solve. The starter block is a separate, unconstrained solid.
+The two named ends appear in the `.mdpa` as sub-model-parts.
 
 ```
 Begin SubModelPart FixedEnd

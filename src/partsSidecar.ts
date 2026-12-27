@@ -33,10 +33,10 @@ function validatePartRole(value: unknown): PartRole | undefined {
 
 function validatePartMaterial(value: unknown): PartMaterial | undefined {
   if (!value || typeof value !== "object") return undefined;
-  const raw = value as { name?: unknown; density?: unknown };
+  const raw = value as { projectId?: unknown; name?: unknown; density?: unknown };
   if (typeof raw.name !== "string" || !raw.name.trim()) return undefined;
   const density = validateDensity(raw.density);
-  return { name: raw.name.trim(), ...(density !== undefined ? { density } : {}) };
+  return { name: raw.name.trim(), ...(typeof raw.projectId === "string" && raw.projectId ? { projectId: raw.projectId } : {}), ...(density !== undefined ? { density } : {}) };
 }
 
 /**

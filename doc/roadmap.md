@@ -66,9 +66,9 @@ CAD-Preview is embedded in [KKSS](https://github.com/loumalouomega/KKSS) as its 
 
 | Ask | From | Status here |
 | --- | --- | --- |
-| A small, reproducible structural example that a geometry-to-results tutorial can reuse | KKSS roadmap | [Canonical worked example](#canonical-worked-example-for-the-simulation-tutorial) (2.1) — the page ships; the cross-repo check remains |
-| Menu commands reachable by an embedder; Part identity across renames | KKSS roadmap | Embedder commands shipped; [Part rename and delete events](#part-rename-and-delete-events) (5.1) — this repo's half shipped, KKSS's carry-over check remains |
-| One UI vocabulary across both extensions | VSCode-MDPA-Preview | View snaps and renames shipped here; the [one shared design layer](#shared-design-layer) (5.2) token + recipe generator and local gates shipped here — sibling/KKSS adoption PRs remain |
+| A small, reproducible structural example that a geometry-to-results tutorial can reuse | KKSS roadmap | [Cantilever](/tutorials/cantilever) (2.1) verified with both servers in KKSS `tools/tutorials/cadHandoff.mjs` |
+| Menu commands reachable by an embedder; Part identity across renames | KKSS roadmap | Embedder commands shipped; Part rename and delete events (5.1) — KKSS checks stable IDs, deleted and legacy regions, and reviewed case and monitor renames in its workflow and simulation intent tests |
+| One UI vocabulary across both extensions | VSCode-MDPA-Preview | View snaps and renames shipped here; the [one shared design layer](#shared-design-layer) (5.2) token + recipe generator and local gates shipped here — shared line glyphs remain |
 | KKSS staging of the Rust core (`dist/cad-core/`, two files) | KKSS | This repo's half shipped (see `AGENTS.md`'s Rust/WASM core section); the staging change is KKSS's |
 
 Shipped since the review: dependency watch, performance baselines beyond OCCT/Gmsh, the handoff-manifest contract (consuming half is the sibling's), and every MCP-reachability ask (the house rule above). The repository had no open GitHub issue at the review; #35 "OpenSCAD" closed 2026-09-26 when the port it asked for shipped.
@@ -88,7 +88,7 @@ Two agent-oriented projects were read for this extension: [ReOpenSCAD](https://g
 
 | Source feature | Status here |
 | --- | --- |
-| Model-tree "Used By" links and delete-in-use warnings | [Part rename and delete events](#part-rename-and-delete-events) (5.1); the cross-mode report itself is KKSS's |
+| Model-tree "Used By" links and delete-in-use warnings | Part rename and delete events (5.1); the cross-mode report itself is KKSS's |
 | Acceptance checks at 100–200 % display scaling | Shipped: the `test:webview` DPR pass (1/1.25/1.5/2) |
 
 ### SolidCraft review — 2026-11-01 {#solidcraft-review}
@@ -110,7 +110,7 @@ Read this repository at 3.41.0 beside VSCode-MDPA-Preview 5.38.0 and KKSS 2.36.0
 
 | Evidence | Opportunity and owner |
 | --- | --- |
-| `media/viewer.css` had duplicated redesign sections; `ui-drift-check` only informs | [One design layer shared with VSCode-MDPA-Preview and KKSS](#shared-design-layer) (5.2) — canonical `design/ui-tokens.json` + `design/ui-recipes.json` + `scripts/ui-tokens.mjs` generator/gates shipped here (all eleven shared recipes including keyframes); sibling/KKSS adoption PRs remain |
+| `media/viewer.css` had duplicated redesign sections; `ui-drift-check` only informs | [One design layer shared with VSCode-MDPA-Preview and KKSS](#shared-design-layer) (5.2) — canonical `design/ui-tokens.json` + `design/ui-recipes.json` + `scripts/ui-tokens.mjs` generator/gates shipped here (all eleven shared recipes including keyframes); shared line glyphs remain |
 
 Solver-side meaning (which condition a role maps to, which element a section property feeds) stays with VSCode-MDPA-Preview: nothing here authors a boundary condition, a load or a solver setting.
 
@@ -228,7 +228,7 @@ CAD-Preview moved from `GPL-2.0-or-later` to `GPL-3.0-or-later` on 2026-09-24. B
 | Wave | Outcome | Start with | Exit signal |
 | --- | --- | --- | --- |
 | Upkeep (1.1) | The base stays honest, verified and doc-synced | Verification-debt burn-down (1.1, 10 open claims) | Verification debt stays ratcheted and drops only by closure |
-| Ready product work (2.1–2.43) | High-value user & agent workflows on shipped kernels | Cantilever cross-repo check (2.1); additional UI locales (2.2); open FreeCAD documents (2.3), then its dependents (2.10, 2.12); drawing-sheet items (2.5–2.7, 2.19–2.23) in any order; frame joints (2.18) with standard sections (2.9); hex-readiness check (2.24), then the shape it verifies (2.25); Parts on a revised file (2.28); swept stacks (2.32) after 2.24; a working fillet size (2.36), which can reuse the variable range search; saved design rules (2.34); load areas on a face (2.37), because every load and support benefits; wall layers that fit (2.41) as a short win; structured stepped and ring faces (2.38) after 2.24 | Each ships with unit/smoke/webview coverage and MCP + interactive parity |
+| Ready product work (2.1–2.43) | High-value user & agent workflows on shipped kernels | Additional UI locales (2.2); open FreeCAD documents (2.3), then its dependents (2.10, 2.12); drawing-sheet items (2.5–2.7, 2.19–2.23) in any order; frame joints (2.18) with standard sections (2.9); hex-readiness check (2.24), then the shape it verifies (2.25); Parts on a revised file (2.28); swept stacks (2.32) after 2.24; a working fillet size (2.36), which can reuse the variable range search; saved design rules (2.34); load areas on a face (2.37), because every load and support benefits; wall layers that fit (2.41) as a short win; structured stepped and ring faces (2.38) after 2.24 | Each ships with unit/smoke/webview coverage and MCP + interactive parity |
 | Geometry & meshing probes (3.1–3.8, 4.2–4.4) | Decide the hypotheses from the FreeCAD, SALOME and second PrePoMax reviews; track failed probes with revival gates | History-derived references (3.2), because every stored reference benefits; FreeCAD FEM set-ups (3.1) after 2.3; XAO (3.5), because KKSS needs it to bring in SALOME studies; matching an existing mesh (3.7) before fitted blocks (3.8), which is the larger bet; edge divisions that agree (4.4) before quads that follow the shape (4.3), which needs a new WASM build; quality-driven local repair loop (4.2, failed) | Each probe passes its discriminating gate and moves to Section 2 or Non-goals |
 | Platform probes & remainders (5.1–5.3) | Close cross-repo contracts and improve large-assembly latency | Part rename/delete carry-over check (5.1, KKSS); shared design-layer adoption (5.2, sibling/KKSS + icon polish); progressive large-assembly tessellation probe (5.3) | Cross-repo checks verified; progressive loading gate decided |
 | Strategic (6.1–6.2) | Remove the OCCT 7.4 ceiling; settle kinematic authoring scope | Self-built OCCT WASM (6.1, unscheduled: no OCCT checkout); kinematic-mates authoring scope decision (6.2 — checking-only shipped) | Suites pass unchanged against new OCCT build; kinematic authoring either admitted or closed to Rejected scope |
@@ -256,7 +256,6 @@ These are outcome groupings, not release numbers. Independent small items can sh
 
 | ID | Item | Area | Effort | Depends on |
 | --- | --- | --- | --- | --- |
-| 2.1 | [Canonical worked example for the simulation tutorial](#canonical-worked-example-for-the-simulation-tutorial) | Ecosystem | S | VSCode-MDPA-Preview + KKSS |
 | 2.2 | [Additional UI locales beyond Spanish](#additional-ui-locales) | Interface, Platform | S / locale | Shipped l10n gates |
 | 2.3 | [Open FreeCAD documents](#open-freecad-documents) | Formats | M | Shipped `.brep` route |
 | 2.6 | [Broken views for long parts](#broken-views) | Drawings | M | — |
@@ -287,15 +286,6 @@ These are outcome groupings, not release numbers. Independent small items can sh
 | 2.41 | [Check that wall layers fit before meshing](#wall-layers-fit) | Meshing | S | Shipped prism layers |
 | 2.42 | [Can these parts come apart?](#parts-come-apart) | Geometry | L, first step M | Feeds 2.22 |
 | 2.43 | [Mark keep and keep-empty regions for optimisation](#keep-regions) | Ecosystem | S | Mesh “Keep or empty regions in topology optimisation” |
-
-#### 2.1 Canonical worked example for the simulation tutorial {#canonical-worked-example-for-the-simulation-tutorial}
-
-*Area: Ecosystem. Effort: S.*
-
-- **Done so far:** [A cantilever beam](/tutorials/cantilever) — a 100 × 10 × 10 box, `FixedEnd` and `LoadFace` Parts, an optional steel density, and an MDPA export with a handoff manifest. `mcp:smoke` pins it on the live kernel: the beam's volume is exactly 10 000 mm³, and every node of each `SubModelPart` sits exactly on its end plane (x = −50 / +50).
-- **What is left (S):** the cross-repository check — open the exported `.mdpa` and its handoff manifest in VSCode-MDPA-Preview, confirm both `FixedEnd` and `LoadFace` SubModelParts populate with matching node counts, and link KKSS's end-to-end tutorial to `/tutorials/cantilever`.
-- **Parity:** already verified headless via `mcp:smoke`; the remaining step is the sibling extension check.
-- **Done when:** the VSCode-MDPA-Preview check passes and KKSS's tutorial links to the page.
 
 #### 2.2 Additional UI locales beyond Spanish {#additional-ui-locales}
 
@@ -824,23 +814,8 @@ Probes are grouped by area. Each group has its own order table. The order is the
 
 | ID | Item | Needs | Why here |
 | --- | --- | --- | --- |
-| 5.1 | [Part rename and delete events for embedders](#part-rename-and-delete-events) | KKSS's check | This repo's half shipped; the carry-over check is KKSS's |
-| 5.2 | [One design layer shared with VSCode-MDPA-Preview and KKSS](#shared-design-layer) | Sibling PRs + icon polish | Token + 11-recipe generator landed here; adoption is cross-repo |
+| 5.2 | [One design layer shared with VSCode-MDPA-Preview and KKSS](#shared-design-layer) | Shared glyphs | Token + 11-recipe generator landed here; adopted by Mesh and KKSS |
 | 5.3 | [Progressive tessellation for large assemblies](#progressive-large-assembly-loading) | Probed 2026-12-21 (`scripts/probe/examples/progressive-tess.ts`) | **FAIL** — moved to [Rejected scope](#rejected-scope) |
-
-##### 5.1 Part rename and delete events for embedders {#part-rename-and-delete-events}
-
-*Area: Platform, Ecosystem.*
-
-- **Hypothesis:** an embedder can keep downstream references to Parts (a solver case's boundary conditions, saved monitors, sweep parameters) coherent if the host announces Part renames, deletions and membership changes as explicit events with stable Part ids, rather than leaving the embedder to diff exports.
-- **Evidence today:**
-  - KKSS keys a mesh case's boundary-condition assignments by SubModelPart path, i.e. by the Part *name* exported here; renaming a Part or deleting one silently orphans those assignments on the next export.
-  - ElmerStudio's dependency graph (`core/deps.py`: "Used By" links, a warning before deleting a node in use, lost entities flagged) shows the user-facing half; KKSS's roadmap owns that report.
-  - The handoff manifest already carries Part names and the source revision, so the receiving side can detect a change, but not distinguish a rename from a delete plus an add.
-- **Shipped 2026-12-15 (this repo's half — complete):** Parts carry a stable `id` (`Part.id`, minted at creation by `set_part`/the panel, preserved by parse/rebind/clone, absent on legacy sidecars until next written). `set_part` supports `newName` (rename preserving id + membership) and every mutation returns `partEvents` — `{renamed, deleted, added, membershipChanged}` from pure `diffParts` (id-matched, name fallback for legacy parts). `get_state` parts and handoff-manifest parts carry `id`, so successive manifests diff renames by id. Verified in `mcp:smoke` and unit tests.
-- **What is left (KKSS's half):** verify three acceptance cases in KKSS against the shipped ids/events: (1) renaming a Part preserves every bound BC/monitor by `Part.id`, (2) deleting a Part reports each orphaned assignment by name, and (3) a legacy id-less sidecar degrades explicitly as delete+add without silent misbinding. Nothing is owed on this side unless that check finds a gap.
-- **Done when:** KKSS confirms those three cases end to end against the shipped ids.
-- **Out of scope:** any knowledge of the embedder's case format here.
 
 ##### 5.2 One design layer shared with VSCode-MDPA-Preview and KKSS {#shared-design-layer}
 
@@ -854,7 +829,7 @@ Probes are grouped by area. Each group has its own order table. The order is the
 - **Probe result (2026-12-15):** mechanism (a) generated copies chosen over a shared npm package (27/29 tokens identical with sibling, 26/27 with KKSS).
 - **What is left — split by owner:**
   - **Here (done 2026-12-22):** audited all icons — `src/toolbarIcons.ts` (46/46) and `src/webview/opIcons.ts` (62/62) are already two-tone, and `Cut Plane` → `Clip` / `REAR` → `BACK` are converged with `VSCode-MDPA-Preview`.
-  - **Cross-repo (VSCode-MDPA-Preview & KKSS):** land one PR in each repository adopting `design/ui-tokens.json`, `design/ui-recipes.json`, `scripts/ui-tokens.mjs` and the marker drift gates, then follow the same route for shared line glyphs.
+  - **Cross-repo (VSCode-MDPA-Preview & KKSS):** Both consumers use the generated tokens and recipes. KKSS checks all three source files for parity in `test/styleTokens.test.ts`. Extend that check to shared line glyphs.
 - **First visual comparison:** use the [FElupe Studio tree and viewport toolbar](https://github.com/adtzlr/felupe-studio/blob/main/docs/images/engine-mount.png) as a reference. In the cantilever example, align Part names on the left and muted entity counts on the right; give the active row a tinted surface and visible focus outline; compare light, dark and high-contrast captures with the mesh viewer; verify `FixedEnd` and `LoadFace` remain distinguishable without colour.
 - **Done when:** a token or recipe change lands in all three products with one PR each and no manual copying, and the drift gate fails on any local divergence.
 - **Out of scope:** the scene palette (`--cad-*`), which is this viewer's own, and any change to what a control does.
