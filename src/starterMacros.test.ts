@@ -33,8 +33,8 @@ describe("the shipped starter library", () => {
   const text = fs.readFileSync(REPO_MACROS, "utf8");
   const library = parseScriptLibraryJson(text);
 
-  it("parses to exactly the three documented starters", () => {
-    expect(Object.keys(library).sort()).toEqual(["bolt-circle-flange", "hex-bolt", "spring"]);
+  it("parses to exactly the four documented starters", () => {
+    expect(Object.keys(library).sort()).toEqual(["bolt-circle-flange", "hex-bolt", "king-post-truss", "spring"]);
   });
 
   it("every starter compiles standalone to a non-empty op list with no rejections", () => {
@@ -60,6 +60,7 @@ describe("the shipped starter library", () => {
   it("every starter declares its parameters via its variables block (no separate schema)", () => {
     const params = (name: string) =>
       ((library[name].script as Record<string, unknown>).variables as Array<{ name: string }>)?.map((v) => v.name);
+    expect(params("king-post-truss")).toEqual(["span", "rise"]);
     expect(params("spring")).toEqual(["R", "W", "P", "N"]);
     expect(params("bolt-circle-flange")).toEqual(["R", "N"]);
     expect(params("hex-bolt")).toEqual(["headR", "headH", "shaftR", "shaftL"]);

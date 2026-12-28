@@ -7467,7 +7467,7 @@ try {
   assert(
     listedMacros.scripts.some((x) => x.name === "bolt-circle") &&
       !listedMacros.scripts.some((x) => x.name === "broken") &&
-      ["spring", "bolt-circle-flange", "hex-bolt"].every((n) => listedMacros.scripts.some((x) => x.name === n)),
+      ["spring", "bolt-circle-flange", "hex-bolt", "king-post-truss"].every((n) => listedMacros.scripts.some((x) => x.name === n)),
     `list_parametric_scripts unions the caller file on top of the bundled starters (got ${JSON.stringify(listedMacros.scripts.map((x) => x.name))})`
   );
 
@@ -7521,7 +7521,7 @@ try {
   // ── Bundled starter macro library (roadmap Tier 1 "A bundled starter macro
   // library") ──
   // list/run with NO libraryPath serve the bundled starters (spring,
-  // bolt-circle-flange, hex-bolt); a caller file unions on top. All three
+  // bolt-circle-flange, hex-bolt, king-post-truss); a caller file unions on top. All four
   // starters assume a blank base (examples/BREP/blank.brep — the empty
   // compound New Blank Model writes), so each runs on a fresh blank copy.
   // Volumes are analytic cross-checks, not values copied from the
@@ -7530,7 +7530,7 @@ try {
   const BLANK = path.join(ROOT, "examples", "BREP", "blank.brep");
   const listedStarters = await call("list_parametric_scripts", {});
   assert(
-    ["spring", "bolt-circle-flange", "hex-bolt"].every((n) => listedStarters.scripts.some((s) => s.name === n)),
+    ["spring", "bolt-circle-flange", "hex-bolt", "king-post-truss"].every((n) => listedStarters.scripts.some((s) => s.name === n)),
     `omitting libraryPath lists the bundled starters (got ${JSON.stringify(listedStarters.scripts.map((x) => x.name))})`
   );
   const listedUnion = await call("list_parametric_scripts", { libraryPath });
@@ -7546,6 +7546,25 @@ try {
   fs.copyFileSync(BLANK, springBlank);
   fs.copyFileSync(BLANK, flangeBlank);
   fs.copyFileSync(BLANK, boltBlank);
+
+  const trussBlank = path.join(dir, "starter-truss.brep");
+  fs.copyFileSync(BLANK, trussBlank);
+  const trussRun = await call("run_saved_script", {
+    name: "king-post-truss", path: trussBlank, parameters: { span: 6000, rise: 4000 },
+  });
+  assert(trussRun.applied === 6, "starter truss draws five lines and makes the members");
+  const trussReview = await call("frame_join_review", { path: trussBlank });
+  assert(trussReview.openEnds.length === 0 && trussReview.supportCandidates.length === 3,
+    "truss has shared endpoints and three lower joints to review");
+  const trussCut = await call("frame_cut_list", { path: trussBlank });
+  // Skeleton lengths are 3, 3, 5, 5 and 4 m. Allow a tube width for butt cuts.
+  assert(trussCut.rows.length === 5 && [3000, 3000, 5000, 5000, 4000].every(
+    (length, i) => Math.abs(trussCut.rows[i].cutLengthMm - length) < 40),
+    "truss cut lengths follow the resized 3-4-5 triangles");
+  const trussMesh = await call("export_frame_mesh", {
+    path: trussBlank, outputPath: path.join(dir, "starter-truss.mdpa"), divisions: 2,
+  });
+  assert(trussMesh.nodeCount === 9 && trussMesh.elementCount === 10, "truss shares four joints across five members");
 
   const springRun = await call("run_saved_script", { name: "spring", path: springBlank });
   assert(springRun.applied === 3, `starter spring applies all 3 ops (got ${springRun.applied})`);

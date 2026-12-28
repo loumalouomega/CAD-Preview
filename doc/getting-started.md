@@ -430,12 +430,14 @@ Macros live in `cad-preview-macros.json` in the model's own folder, shared by ev
 That is the **same file** the MCP tools read and write, so a macro you record by hand is directly
 runnable by an agent and vice versa.
 
-Three starter macros ship with the extension and are listed above your own entries — `spring` (a
+The four read-only starter macros appear above your own entries. The first three are `spring` (a
 helical spring: wire-radius circle swept along a helix, parameters `R`/`W`/`P`/`N`), `bolt-circle-flange`
 (the bolt-circle flange walkthrough as a runnable macro, parameters `R`/`N`), and `hex-bolt` (hex-prism
 head fused to a shaft, parameters `headR`/`headH`/`shaftR`/`shaftL`). They run like any macro but show
-no Delete button (read-only). All three assume a blank model (File ▸ New Blank Model) — their
+no Delete button (read-only). All four assume a blank model (File ▸ New Blank Model) — their
 sweep/pattern/boolean steps reference the entity ids those steps create on an empty base.
+
+For the fourth starter, choose **king-post-truss** on a blank model. Set `span` and `rise` in millimetres. The defaults draw two 4 m bottom chords, two 5 m rafters and a 3 m central post in the XZ plane. These are skeleton lengths. The butt cuts change the manufacturing lengths of the 40 × 40 × 3 mm square tubes. Check clearances at the joints before fabrication. Beam export keeps rigid joints and does not add pin releases.
 
 ### Theme
 
@@ -730,7 +732,7 @@ I and U profiles have sharp corners and parallel flanges. UPN taper and root fil
 | Major moment (mm⁴) | 1,633,227 | 1,710,000 | 4.49% |
 | Minor moment (mm⁴) | 158,565 | 159,200 | 0.40% |
 
-Use `frame_join_review` to inspect skeleton endpoints before butt or mitre cuts. The optional `maxGapMm` search radius defaults to 1 mm. A null suggestion means there is no other member endpoint in range. The review does not move geometry or detect intersections in the middle of a member.
+Use `frame_join_review` to inspect skeleton endpoints before butt or mitre cuts. The optional `maxGapMm` search radius defaults to 1 mm. A null suggestion means there is no other member endpoint in range. The review also lists `supportCandidates` at the lowest skeleton Z or an explicit `groundZMm`. Each location groups the members rising from that vertex, including inclined braces. A point on a bottom chord may be unsupported in practice. Check each proposal. The review does not assign restraints, move geometry or detect intersections in the middle of a member.
 
 ### Export design lines as beams
 

@@ -99,3 +99,26 @@ describe("through member choice", () => {
     }
   });
 });
+
+it("reviews rising members by joint at the lowest or specified elevation, independent of gap radius", () => {
+  const records = [
+    { opIndex: 1, skeleton: [
+      { id: "post", start: [0, 0, 500], end: [0, 0, -50] },
+      { id: "tie", start: [0, 0, -50], end: [100, 0, -50] },
+    ] as FrameEdgeInput[] },
+    { opIndex: 3, skeleton: [
+      { id: "brace", start: [0, 0, -50], end: [100, 0, 500] },
+      { id: "upper", start: [100, 0, 500], end: [100, 0, 700] },
+    ] as FrameEdgeInput[] },
+  ];
+  const review = reviewFrameEnds(records, 1000);
+  expect(review.groundZMm).toBe(-50);
+  expect(review.supportCandidates).toMatchObject([{ point: [0, 0, -50], members: [
+    { opIndex: 1, edgeId: "post", end: "end" },
+    { opIndex: 3, edgeId: "brace", end: "start" },
+  ] }]);
+  expect(reviewFrameEnds(records, 1, 500).supportCandidates.map(c => c.point)).toEqual([[100, 0, 500]]);
+  expect(reviewFrameEnds(records, 1000, 0).supportCandidates).toEqual([]);
+  expect(reviewFrameEnds([], 1)).toMatchObject({ groundZMm: null, supportCandidates: [] });
+  expect(() => reviewFrameEnds(records, 1, Infinity)).toThrow(/groundZMm/);
+});

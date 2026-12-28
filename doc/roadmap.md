@@ -406,7 +406,8 @@ These are outcome groupings, not release numbers. Independent small items can sh
 - **Outcome:** build a truss, a braced frame or a table with a cross-rail.
 - **Implemented.** Butt joints choose a straight pair or the longest member. **Butt (first edge through)** gives priority to the first selected edge and its straight continuation. Replay and cut lists share that decision. The planner refuses a member consumed by cuts, including a reversed span.
 - **Connected mesh.** Beam export shares skeleton vertices across members. Tests cover three to six incident edges and a solved three-member joint in KKSS.
-- **Remaining.** Add a starter truss macro and check residual branch collisions. Verify spatial joints under load and add explicit member releases.
+- **Starter truss.** The [king-post macro](./getting-started.md#macros) builds two triangular panels with adjustable span and rise. Joint review lists potential support locations.
+- **Remaining.** Check residual branch collisions. Verify spatial joints under load and add explicit member releases.
 - **First test:** a triangulated truss builds with no overlapping solids, and its cut list matches lengths worked out by hand.
 - **Failure case:** a member left with no length, or two cut members that still collide, is named at its joint. Gussets, welds and copes on round tube are out of scope and stated.
 - **Parity:** the `frameMembers` op, `frame_cut_list` and the Frame form share the joint plan, as today.

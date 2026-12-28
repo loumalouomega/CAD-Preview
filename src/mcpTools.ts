@@ -1736,7 +1736,7 @@ export async function exportFrameMeshTool(ctx: ToolContext, params: { path: stri
 }
 
 /** Review every applied frame op together, preserving full sidecar indices. */
-export async function frameJoinReviewTool(ctx: ToolContext, params: { path: string; maxGapMm?: number }) {
+export async function frameJoinReviewTool(ctx: ToolContext, params: { path: string; maxGapMm?: number; groundZMm?: number }) {
   const modelPath = path.resolve(params.path);
   const route = requireRoute(modelPath);
   const warnings: string[] = [];
@@ -1752,7 +1752,7 @@ export async function frameJoinReviewTool(ctx: ToolContext, params: { path: stri
     if (op.op === "frameMembers" && !reviewed.has(index)) warnings.push(`No replayable skeleton for frameMembers op ${index}. Check baked edits and op outcomes.`);
   });
   if (!records.length) warnings.push("No frame skeletons available for review.");
-  return { ...reviewFrameEnds(records, params.maxGapMm ?? 1), reviewedOps: [...reviewed], warnings: [...warnings, ...result.warnings] };
+  return { ...reviewFrameEnds(records, params.maxGapMm ?? 1, params.groundZMm), reviewedOps: [...reviewed], warnings: [...warnings, ...result.warnings] };
 }
 
 /**
