@@ -1,6 +1,24 @@
 {
   "version": 1,
   "scripts": {
+    "king-post-truss": {
+      "name": "king-post-truss",
+      "description": "Two triangular panels in the XZ plane with 40×40×3 mm square tubes. Set span and rise in mm. Run on a blank model. Review joints and supports before analysis. No releases are assigned.",
+      "script": {
+        "variables": [
+          { "name": "span", "expr": "8000" },
+          { "name": "rise", "expr": "3000" }
+        ],
+        "steps": [
+          { "op": { "op": "addLine", "start": [0, 0, 0], "end": [4000, 0, 0], "exprs": { "end[0]": "span/2" } } },
+          { "op": { "op": "addLine", "start": [4000, 0, 0], "end": [8000, 0, 0], "exprs": { "start[0]": "span/2", "end[0]": "span" } } },
+          { "op": { "op": "addLine", "start": [0, 0, 0], "end": [4000, 0, 3000], "exprs": { "end[0]": "span/2", "end[2]": "rise" } } },
+          { "op": { "op": "addLine", "start": [8000, 0, 0], "end": [4000, 0, 3000], "exprs": { "start[0]": "span", "end[0]": "span/2", "end[2]": "rise" } } },
+          { "op": { "op": "addLine", "start": [4000, 0, 0], "end": [4000, 0, 3000], "exprs": { "start[0]": "span/2", "end[0]": "span/2", "end[2]": "rise" } } },
+          { "op": { "op": "frameMembers", "edgeIds": ["edge-0", "edge-1", "edge-2", "edge-3", "edge-4"], "profile": { "section": "tube", "widthMm": 40, "heightMm": 40, "wallMm": 3 }, "corner": "butt" } }
+        ]
+      }
+    },
     "spring": {
       "name": "spring",
       "description": "A helical compression spring: a wire-radius circle swept along a helix. Parameters R (coil radius), W (wire radius), P (pitch), N (turns). Designed for a blank model (File ▸ New Blank Model) — its sweep references the face/edge ids the first two steps create on an empty base.",

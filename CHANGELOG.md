@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 
 ## [Unreleased]
 
+- Add a parametric king-post truss starter and list possible support locations in read-only frame joint reviews.
+
 - Export a connected Kratos beam mesh from CAD frame skeletons with per-member sections, local axes and a handoff manifest.
 
 - Build I, channel and round tube frames, import FreeCAD CSV profile libraries and inspect open ends. Choose which member runs through a butt joint and detect members fully consumed by cuts.
