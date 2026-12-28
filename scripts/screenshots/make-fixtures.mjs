@@ -29,5 +29,10 @@ await esbuild.build(nodeCjsBase({
   outfile,
 }));
 
-const res = spawnSync(process.execPath, [outfile], { stdio: "inherit" });
+const generate = () => spawnSync(process.execPath, [outfile], { stdio: "inherit" });
+let res = generate();
+if (res.status === 75) {
+  console.warn("WASM stack overflow. Regenerating all fixtures once in a clean process.");
+  res = generate();
+}
 process.exit(res.status ?? 1);

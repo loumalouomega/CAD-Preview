@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { validateEditOp } from "./editOps";
-import { frameDimensions, frameProfileSectionArea, frameProfileSectionProperties, frameSectionTableFromOps, mergeFrameProfileLibraries, STARTER_FRAME_PROFILES } from "./frameMembers";
+import { type FrameEdgeInput, planFrameMembers, frameDimensions, frameProfileSectionArea, frameProfileSectionProperties, frameSectionTableFromOps, mergeFrameProfileLibraries, STARTER_FRAME_PROFILES } from "./frameMembers";
 import { reviewFrameEnds } from "./frameJoinReview";
 
 const starter = (name: string) => STARTER_FRAME_PROFILES.find(p => p.name === name)!;
@@ -63,4 +63,39 @@ it("reviews skeleton tips across operations without changing joints or snapping 
   expect(result.openEnds.map(tip => tip.suggestedDistanceMm)).toEqual([null, 0.5, 0.5, null]);
   expect(result.openEnds[1].nearest).toMatchObject({ opIndex: 5, edgeId: "edge-1", point: [20, 0.3, 0.4] });
   expect(() => reviewFrameEnds([], -1)).toThrow();
+});
+
+describe("through member choice", () => {
+  const edges: FrameEdgeInput[] = [
+    { id: "edge-0", start: [0, 0, 0], end: [0, 40, 0] },
+    { id: "edge-1", start: [-90, 0, 0], end: [0, 0, 0] },
+    { id: "edge-2", start: [0, 0, 0], end: [100, 0, 0] },
+  ];
+  const section = starter("tube-20x20x2");
+  const opts = { corner: "butt", throughFirst: true } as const;
+
+  it("keeps a short stem through a T and preserves the choice on replay", () => {
+    const raw = { ...op(section.name), edgeIds: edges.map(e => e.id), ...opts };
+    expect(validateEditOp(raw)).toEqual(raw);
+    expect(validateEditOp({ ...raw, corner: "mitre" })).toBeNull();
+    expect(validateEditOp({ ...raw, throughFirst: "true" })).toBeNull();
+    const plan = planFrameMembers(edges, section, opts);
+    expect(plan.ok).toBe(true);
+    if (!plan.ok) return;
+    expect(plan.members.map(m => m.cutLengthMm)).toEqual([50, 80, 90]);
+    expect(plan.members[0].from).toEqual([0, -10, 0]);
+  });
+
+  it("keeps the selected axis continuous across a four-way node", () => {
+    const plan = planFrameMembers([...edges, { id: "edge-3", start: [0, -30, 0], end: [0, 0, 0] }], section, opts);
+    expect(plan.ok && plan.members.map(m => m.cutLengthMm)).toEqual([40, 80, 90, 30]);
+  });
+
+  it("rejects consumed members, including reversed spans", () => {
+    for (const length of [10, 5]) {
+      const plan = planFrameMembers([{ ...edges[0], end: [0, length, 0] }, ...edges.slice(1)], section, { corner: "butt" });
+      expect(plan.ok).toBe(false);
+      if (!plan.ok) expect(plan.reason).toMatch(/edge-0.*no length/);
+    }
+  });
 });

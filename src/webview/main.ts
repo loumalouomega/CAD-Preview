@@ -5521,6 +5521,7 @@ function buildOpForPanelCore(id: PanelOpId, rawDraft: Record<string, unknown>): 
           op: "frameMembers", edgeIds: selEdges, profile: d.profile,
           ...(d.angleDeg ? { angleDeg: d.angleDeg } : {}),
           ...(d.corner ? { corner: d.corner } : {}),
+          ...(d.throughFirst ? { throughFirst: true } : {}),
         }),
       };
     }

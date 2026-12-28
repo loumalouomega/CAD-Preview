@@ -10690,6 +10690,30 @@ try {
         /EndCuts/.test(teeCut.table ?? ""),
       `frame_cut_list reports endCuts and EndCuts TSV column on T-joint (got ${JSON.stringify({ rows: teeCut.rows?.map((r) => ({ id: r.edgeId, endCutCount: r.endCutCount })), hasCol: /EndCuts/.test(teeCut.table ?? "") })})`
     );
+
+    // Pick the short stem first. It extends 10 mm past the junction and
+    // both halves of the crossbar stop 10 mm short of the skeleton vertex.
+    resetFrame();
+    await call("apply_edit_ops", { path: frameModel, ops: [
+      { op: "addLine", start: [0, 0, 0], end: [0, 40, 0] },
+      { op: "addLine", start: [-90, 0, 0], end: [0, 0, 0] },
+      { op: "addLine", start: [0, 0, 0], end: [100, 0, 0] },
+    ] });
+    await call("apply_edit_ops", { path: frameModel, ops: [
+      { ...frameOp("butt"), edgeIds: ["edge-0", "edge-1", "edge-2"], throughFirst: true },
+    ] });
+    const preferred = await call("frame_cut_list", { path: frameModel });
+    assert(preferred.rows.map(r => r.cutLengthMm).join(",") === "50,80,90", "preferred through member controls the cut list");
+    assert(Math.abs(await frameVolume() - 220 * 144) < 1e-4, "T joint solid has no overlapping stock");
+
+    resetFrame();
+    await call("apply_edit_ops", { path: frameModel, ops: lineOps.slice(0, 2) });
+    await call("apply_edit_ops", { path: frameModel, ops: [{
+      ...frameOp("mitre"), edgeIds: ["edge-0", "edge-1"],
+      profile: { section: "round-tube", widthMm: 20, heightMm: 20, wallMm: 2 },
+    }] });
+    const ringVolume = await frameVolume();
+    assert(Math.abs(ringVolume - 160 * Math.PI * 36) < 0.02, "round tube mitre spans the full bisector");
   }
 
   // --- Queued follow-up extensions (roadmap 3.27 L3/L4/L5) ------------------

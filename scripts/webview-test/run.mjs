@@ -7080,6 +7080,14 @@ test("frame form: picked edges post a frameMembers op with the chosen profile sn
   assert(op?.profile?.widthMm === 40 && op.profile.wallMm === 3 && op.corner === "butt" && op.angleDeg === 45,
     `profile/corners/orientation choices post verbatim (got ${JSON.stringify(op)})`);
 
+  await page.selectOption('#edits-params select[data-name="corner"]', "first");
+  await apply();
+  await sleep(300);
+  op = await lastOp();
+  assert(op?.corner === "butt" && op.throughFirst === true && op.edgeIds.length === 4,
+    "the first-edge option persists the through-member preference");
+  await page.selectOption('#edits-params select[data-name="corner"]', "butt");
+
   // The host's frameProfiles message replaces the starter table with the
   // merged caller-library view (and an empty table falls back to starters).
   await post(page, {

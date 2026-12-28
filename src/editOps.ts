@@ -224,7 +224,9 @@ export interface FrameMembersOp {
   profile: FrameProfileSpec;
   /** Profile rotation about each member axis, degrees (default 0). */
   angleDeg?: number;
-  /** Joint style at degree-2 vertices (default "mitre"). */
+  /** Prefer edgeIds[0] at butt joints incident to it. */
+  throughFirst?: boolean;
+  /** Joint style (default "mitre"). */
   corner?: "mitre" | "butt";
 }
 /** Add a box centred at `center` with full extents `size`. A cube is a box with equal `size` components. */
@@ -1521,8 +1523,10 @@ function validateEditOpCore(raw: unknown): EditOp | null {
       if (!profile) return null;
       if (o.angleDeg !== undefined && !isFiniteNumber(o.angleDeg)) return null;
       if (o.corner !== undefined && o.corner !== "mitre" && o.corner !== "butt") return null;
+      if (o.throughFirst !== undefined && (typeof o.throughFirst !== "boolean" || (o.throughFirst && o.corner !== "butt"))) return null;
       return {
         op: "frameMembers", edgeIds,
+        ...(o.throughFirst ? { throughFirst: true } : {}),
         profile: frameDimensions(profile),
         ...(isFiniteNumber(o.angleDeg) ? { angleDeg: o.angleDeg as number } : {}),
         ...(o.corner !== undefined ? { corner: o.corner } : {}),

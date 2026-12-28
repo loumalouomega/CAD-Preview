@@ -404,8 +404,8 @@ These are outcome groupings, not release numbers. Independent small items can sh
 *Area: Geometry. Effort: M.*
 
 - **Outcome:** build a truss, a braced frame or a table with a cross-rail.
-- **Evidence today:** `frameMembers.ts` refuses any vertex where three or more members meet, because no single mitre plane exists. That rules out every truss. FreeCAD generates trusses from height, angle and slant type (`ArchTruss.py`).
-- **First increment:** at such a joint, one member runs through and the others are cut back to its faces; the user can choose which. Then add a starter macro that draws the wireframe of a simple truss.
+- **Implemented.** Butt joints choose a straight pair or the longest member. **Butt (first edge through)** gives priority to the first selected edge and its straight continuation. Replay and cut lists share that decision. The planner refuses a member consumed by cuts, including a reversed span.
+- **Remaining.** Add a starter truss macro, check residual branch collisions and verify connected beam meshes for spatial joints. The current review covers open skeleton ends only.
 - **First test:** a triangulated truss builds with no overlapping solids, and its cut list matches lengths worked out by hand.
 - **Failure case:** a member left with no length, or two cut members that still collide, is named at its joint. Gussets, welds and copes on round tube are out of scope and stated.
 - **Parity:** the `frameMembers` op, `frame_cut_list` and the Frame form share the joint plan, as today.

@@ -306,5 +306,9 @@ async function main(): Promise<void> {
 
 main().catch((err) => {
   console.error("Fixture generation failed:", err);
-  process.exit(1);
+  // OCCT can exhaust the WASM stack after several independent models.
+  // Let the launcher distinguish this from a broken model or fixture.
+  const wasmOverflow = err instanceof RangeError && err.message.includes("Maximum call stack size exceeded")
+    && err.stack?.includes("wasm-function");
+  process.exit(wasmOverflow ? 75 : 1);
 });

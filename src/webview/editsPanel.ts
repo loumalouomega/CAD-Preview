@@ -51,7 +51,7 @@ export type FeatureDraft = (
     }
   | {
       kind: "frameMembers"; profile: FrameProfileSpec;
-      angleDeg: number; corner: "mitre" | "butt";
+      angleDeg: number; corner: "mitre" | "butt"; throughFirst: boolean;
     }
 ) & { exprs?: ExprMap; thin?: number; thinOuter?: number; pickRaw?: string };
 
@@ -1517,16 +1517,18 @@ export class EditsPanel {
         ]);
         f.appendChild(this.enumField("frameProfile", "Profile", profileOptions, profiles[0].name));
         f.appendChild(this.numField("angleDeg", "Orientation°", 0));
-        f.appendChild(this.enumField("corner", "Corners", [["mitre", "Mitre"], ["butt", "Butt"]], "mitre"));
-        f.appendChild(this.hint("Mitre trims two-member corners on the bisector plane; Butt runs the longer member through. A vertex joining 3+ members refuses by name."));
+        f.appendChild(this.enumField("corner", "Corners", [["mitre", "Mitre"], ["butt", "Butt"], ["first", "Butt (first edge through)"]], "mitre"));
+        f.appendChild(this.hint("Use Butt for three or more members. Automatic selection prefers a straight pair, then the longest member. Select a member first to give it priority with the first-edge option."));
         this.applyButtonDraft("Apply", "Build the frame from the selected skeleton edges", (): FeatureDraft => {
+          const joint = this.readEnum("corner", "mitre");
           const chosen: FrameProfile =
             profiles.find((p) => p.name === this.readEnum("frameProfile", profiles[0].name)) ?? profiles[0];
           return {
             kind: "frameMembers",
             profile: frameDimensions(chosen),
             angleDeg: this.readNum("angleDeg"),
-            corner: this.readEnum("corner", "mitre") as "mitre" | "butt",
+            corner: joint === "mitre" ? "mitre" : "butt",
+            throughFirst: joint === "first",
           };
         }, (d) => this.cb.onApplyFeature(d));
         break;

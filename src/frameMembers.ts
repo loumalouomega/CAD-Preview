@@ -7,7 +7,7 @@
  * lengths — so panel, tool and replay cannot disagree.
  *
  * Joint rules (probe-verified): a vertex of degree ≥3 has no planar mitre
- * and is refused by name. Degree-2 joints are mitred (bisector plane,
+ * and requires a butt joint. Degree-2 joints are mitred (bisector plane,
  * incoming/outgoing keep opposite sides) or butted (the straighter
  * continuation — on a tie, the longer member — runs through, the other
  * terminates at its face). Free ends are cut square at the endpoint.
@@ -544,10 +544,11 @@ export const frameVertexKey = (p: V3): string => `${p[0].toFixed(4)},${p[1].toFi
 export function planFrameMembers(
   edges: FrameEdgeInput[],
   profile: FrameProfile,
-  opts: { angleDeg?: number; corner?: "mitre" | "butt" } = {}
+  opts: { angleDeg?: number; corner?: "mitre" | "butt"; throughFirst?: boolean } = {}
 ): FramePlan {
   const angleDeg = opts.angleDeg ?? 0;
   const corner = opts.corner ?? "mitre";
+  if (opts.throughFirst && corner !== "butt") return { ok: false, reason: "throughFirst requires butt joints." };
   if (edges.length === 0) return { ok: false, reason: "frameMembers needs at least one skeleton edge." };
   const seen = new Set<string>();
   for (const e of edges) {
@@ -589,6 +590,9 @@ export function planFrameMembers(
     frameProfileExtent(profile, frameProfileBasis(dirOf(e), angleDeg), dir);
 
   for (const [, list] of byVertex) {
+    // At either end of the preferred edge, keep its collinear continuation
+    // when present. At unrelated vertices the normal ranking still applies.
+    const preferred = opts.throughFirst ? list.find(r => r.edgeIdx === 0) : undefined;
     if (list.length > 2) {
       // Multi-way butt junction (roadmap "Multi-way frame junctions"):
       // pick a collinear through-pair first (longest combined length), else
@@ -603,6 +607,7 @@ export function planFrameMembers(
       for (let i = 0; i < list.length; i++) {
         const di = outDirOf(list[i]);
         for (let j = i + 1; j < list.length; j++) {
+          if (preferred && preferred !== list[i] && preferred !== list[j]) continue;
           const dj = outDirOf(list[j]);
           if (dot(di, dj) < -1 + 1e-6) {
             const sum = lenOf(list[i]) + lenOf(list[j]);
@@ -620,7 +625,7 @@ export function planFrameMembers(
           const l = lenOf(list[i]);
           if (l > bestLen) { best = list[i]; bestLen = l; }
         }
-        throughRefs = [best];
+        throughRefs = [preferred ?? best];
       }
       const throughSet = new Set(throughRefs.map((r) => r.edgeIdx));
       const throughRef = throughRefs[0];
@@ -692,7 +697,7 @@ export function planFrameMembers(
     // every right-angle corner); the other terminates at its side face.
     const lenIn = vlen(sub(inEdge.end, inEdge.start));
     const lenOut = vlen(sub(outEdge.end, outEdge.start));
-    const throughRef = lenIn >= lenOut ? inRef : outRef;
+    const throughRef = preferred ?? (lenIn >= lenOut ? inRef : outRef);
     const throughEdge = edges[throughRef.edgeIdx];
     const abutRef = throughRef === inRef ? outRef : inRef;
     const abutEdge = edges[abutRef.edgeIdx];
@@ -711,6 +716,14 @@ export function planFrameMembers(
     members[abutRef.edgeIdx].endCuts.push({ point: cutPoint, normal: [...abutOutDir] as V3, keepSign: 1 });
     const am = members[abutRef.edgeIdx];
     if (abutRef.atStart) am.from = cutPoint; else am.to = cutPoint;
+  }
+
+  // Absolute distance would turn a reversed spine into a positive cut length.
+  for (const m of members) {
+    if (dot(sub(m.to, m.from), dirOf(m.edge)) <= 1e-9) {
+      const joints = m.endCuts.map(c => c.point.join(", ")).join(" / ");
+      return { ok: false, reason: `Member ${m.edge.id} has no length left after cuts at (${joints}).` };
+    }
   }
 
   return {

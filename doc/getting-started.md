@@ -716,6 +716,8 @@ When you **Export** an edited model, the edits are baked into the output file. S
 
 ### Steel profiles and open ends
 
+For a T or cross, select the edge that should run through the joint first. Select the remaining edges, then choose **Corners → Butt (first edge through)**. An aligned continuation also runs through. Other joints retain automatic selection. For example, with 20 mm square stock, choosing a 40 mm stem first at a T extends it to 50 mm and shortens each crossbar half by 10 mm. The corresponding `frameMembers` options are `corner: "butt"` and `throughFirst: true`. Gussets, welds and round-tube copes require separate detailing.
+
 Pick **IPE100**, **HEA100**, **UPN100** or **CHS48.3x3.2** in **Frame**. To add more sizes, point `cadPreview.frameProfileLibraryPaths` at a local copy of [FreeCAD profiles.csv](https://github.com/FreeCAD/FreeCAD/blob/main/src/Mod/BIM/Presets/profiles.csv). Use `libraryPaths` with `list_frame_profiles` for the same catalog headlessly. The reader accepts unquoted millimetre rows with class H, U, C, R, RH or L. Within one CSV the first name wins. Warnings identify skipped row numbers.
 
 For I and U profiles, `wallMm` is web thickness and `flangeMm` is required. U rows give web span first, then flange span. The channel opens toward positive local X. A three-dimension U row uses equal web and flange thickness. For round tubes both outside dimensions equal the diameter. Circular solids and their section properties use analytic cylinders and annuli.

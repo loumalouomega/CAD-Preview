@@ -6381,7 +6381,7 @@ export function resolveFrameMembersPlan(
     inputs.push({ id, start: [a.X(), a.Y(), a.Z()], end: [b.X(), b.Y(), b.Z()] });
   }
   const profile: FrameProfile = { name: "op", ...op.profile };
-  const plan = planFrameMembers(inputs, profile, { angleDeg: op.angleDeg ?? 0, corner: op.corner ?? "mitre" });
+  const plan = planFrameMembers(inputs, profile, { throughFirst: op.throughFirst, angleDeg: op.angleDeg ?? 0, corner: op.corner ?? "mitre" });
   return { profile, plan, inputs };
 }
 
@@ -6453,12 +6453,15 @@ function frameMembersShape(oc: any, shape: any, op: Extract<EditOp, { op: "frame
     const members: any[] = [];
     for (const m of plan.members) {
       const dir = dirOf(m.from, m.to);
+      // Mitred spines extend past the cut plane. The reported cut length
+      // excludes that allowance, so cylinders must use the actual span.
+      const span = Math.hypot(m.to[0] - m.from[0], m.to[1] - m.from[1], m.to[2] - m.from[2]);
       let body = polys ? pipe(m.from, m.to, polygonFace(m.from, dir, polys.outer))
-        : cylinder(m.from, dir, profile.widthMm / 2, m.cutLengthMm);
+        : cylinder(m.from, dir, profile.widthMm / 2, span);
       if (!polys || polys.inner) {
         const ai = add3(m.from, mul3(dir, -2)), bi = add3(m.to, mul3(dir, 2));
         const inner = polys ? pipe(ai, bi, polygonFace(ai, dir, polys.inner!))
-          : cylinder(ai, dir, profile.widthMm / 2 - profile.wallMm, m.cutLengthMm + 4);
+          : cylinder(ai, dir, profile.widthMm / 2 - profile.wallMm, span + 4);
         const cutOp = keep(new oc.BRepAlgoAPI_Cut_3(body, inner));
         if (!cutOp.IsDone()) { fail?.(`frameMembers tube cut failed for ${m.edgeId}`); return shape; }
         body = keep(cutOp.Shape());

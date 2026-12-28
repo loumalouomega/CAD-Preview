@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 
 ## [Unreleased]
 
+- Build I, channel and round tube frames, import FreeCAD CSV profile libraries and inspect open ends. Choose which member runs through a butt joint and detect members fully consumed by cuts.
+
 - Configure a simulation on named Parts. Save a draft and export a matching case with a single MDPA element mesh.
 
 ### Added
