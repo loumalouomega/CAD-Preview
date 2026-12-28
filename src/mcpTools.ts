@@ -16,6 +16,7 @@ import { exportSimulation } from "../problemtypes/cad/storage.js";
  * opt-in `save_model` tool (every other writer still refuses it via
  * `assertNotSourcePath`).
  */
+import { frameBeamMesh } from "./frameBeamMesh";
 import { reviewFrameEnds } from "./frameJoinReview";
 import { sheetPartOptions } from "./sheetParts";
 import { checkSketch } from "./sketchCheck";
@@ -413,7 +414,7 @@ import { modelOrigins } from "./partOriginsFile";
 import { densityForMaterial, totalMass, validateDensity } from "./materialDensity";
 import { runInLanes, type KernelLanes } from "./laneRunner";
 import { batchTsv, outputNameFor, runBatch, type BatchRow, type BatchSummary, type CollisionPolicy } from "./batchExport";
-import { buildHandoffManifest, checkHandoffManifest, deterministicExportId, type HandoffManifest, parseHandoffManifest, replayFingerprint, HANDOFF_MANIFEST_SUFFIX } from "./handoffManifest";
+import { buildHandoffManifest, checkHandoffManifest, deterministicExportId, type HandoffManifest, parseHandoffManifest, replayFingerprint, HANDOFF_MANIFEST_VERSION, HANDOFF_MANIFEST_SUFFIX } from "./handoffManifest";
 import { normalizeMeshExport } from "./deterministicMesh";
 import { kernelVersions } from "./kernelVersions";
 import { sha256Hex } from "./hash";
@@ -1675,6 +1676,63 @@ export async function generateBomTool(
     ...(sections.length > 0 ? { frameSections: sections } : {}),
     warnings: bomWarnings,
   };
+}
+
+/** Export original skeletons together. Never infer section assignments from solid order. */
+export async function exportFrameMeshTool(ctx: ToolContext, params: { path: string; outputPath: string; divisions?: number }) {
+  const modelPath = path.resolve(params.path);
+  const outputPath = path.resolve(params.outputPath);
+  const manifestPath = outputPath + HANDOFF_MANIFEST_SUFFIX;
+  if (!/\.mdpa$/i.test(outputPath)) throw new Error("Frame outputPath must end in .mdpa.");
+  assertNotSourcePath(modelPath, outputPath);
+  assertNotSourcePath(modelPath, manifestPath);
+  const route = requireRoute(modelPath);
+  if (route.strategy !== "occt") throw new Error("Frame export requires a B-rep model.");
+  const { ops, fullOps, bakedThrough } = await readEditsResolved(modelPath);
+  const first = fullOps.findIndex(op => op.op === "frameMembers");
+  if (first < 0 || first < bakedThrough) throw new Error("Export requires replayable frame operations. Baked frames have no original skeleton.");
+  // A subsequent solid edit can invalidate a previously collected centreline.
+  fullOps.slice(first).forEach((op, offset) => {
+    if (op.op !== "frameMembers" && op.op !== "addLine") {
+      throw new Error(`Cannot establish the final frame after ${op.op} at operation ${first + offset}. Export before that edit.`);
+    }
+  });
+  const warnings: string[] = [];
+  const src = await readOcctSource(ctx, modelPath, route, warnings);
+  if (!src.ok) throw new Error(src.reason);
+  const result = await ctx.pipeline.computeBom(ctx.extensionPath, src.bytes, src.format as BRepFormat, ops, []);
+  const records = (result.framePlans ?? []).map(r => ({ ...r, opIndex: r.opIndex + bakedThrough }));
+  const applied = new Set(records.map(r => r.opIndex));
+  fullOps.forEach((op, i) => {
+    if (op.op === "frameMembers" && !applied.has(i)) throw new Error(`Missing frame operation ${i}. Check failed or suppressed edits before export.`);
+  });
+  const divisions = params.divisions ?? 1;
+  const { mdpa, mesh, parts, notes } = frameBeamMesh(records, divisions);
+  const manifest = {
+    version: HANDOFF_MANIFEST_VERSION, kind: "cad-preview-handoff", deterministic: true,
+    source: { path: modelPath, format: route.format, sha256: sha256Hex(new Uint8Array(await fs.readFile(modelPath))) },
+    replay: { opCount: fullOps.length, bakedThrough, fingerprint: replayFingerprint(fullOps, bakedThrough), editsBaked: true },
+    unit: { unit: "m", scaleFactor: 0.001 },
+    engineUsed: "frame", meshOptions: { dimension: 1, divisions }, kernels: kernelVersions(),
+    outputs: [{ path: outputPath, format: "mdpaElements", sha256: sha256Hex(Buffer.from(mdpa)) }],
+    mesh, parts, sections: frameSectionTableFromOps(fullOps),
+    coverage: { emptyParts: [], unresolvedParts: [], unassignedSurfaceCount: 0, unassignedSurfaceTags: [], overlaps: [] },
+    notes: [...notes, ...warnings, ...result.warnings],
+  } satisfies HandoffManifest;
+
+  // Reserve both paths exclusively. Never truncate a pre-existing companion.
+  const created: string[] = [];
+  try {
+    for (const [file, text] of [[manifestPath, JSON.stringify(manifest, null, 2) + "\n"], [outputPath, mdpa]]) {
+      const handle = await fs.open(file, "wx");
+      created.push(file);
+      try { await handle.writeFile(text); } finally { await handle.close(); }
+    }
+  } catch (error) {
+    await Promise.allSettled(created.map(file => fs.unlink(file)));
+    throw error;
+  }
+  return { outputPath, manifestPath, ...mesh, memberCount: parts.length, divisions, warnings: manifest.notes };
 }
 
 /** Review every applied frame op together, preserving full sidecar indices. */

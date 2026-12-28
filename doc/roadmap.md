@@ -350,7 +350,7 @@ These are outcome groupings, not release numbers. Independent small items can sh
 - **Outcome:** build a frame from IPE, HEA, UPN or round tube by name.
 - **Implemented.** The Frame form and `list_frame_profiles` share IPE100, HEA100, UPN100 and CHS48.3x3.2 starters and accept user-supplied FreeCAD CSV files. Unsupported classes and duplicates are reported by row. The library itself is not bundled.
 - **Verified.** Solid volumes agree with the cut list. Section tables and handoff records include web and flange dimensions. The IPE 100 test quantifies the difference from a rolled section without hiding the missing root fillets.
-- **Remaining.** Link the section records to named mesh parts and verify a beam mesh for each kind. An operation index alone cannot establish that mapping.
+- **Beam export.** `export_frame_mesh` creates a named SubModelPart for each skeleton edge. The handoff carries its dimensions or SI section constants and the source operation and edge. The smoke case compares section areas with the cut lists for all four starter steel sections.
 - **Done when:** one frame using each new kind builds, meshes as beams and carries correct properties in the handoff manifest.
 
 #### 2.10 Import variables from a FreeCAD document {#import-variables}
@@ -405,7 +405,8 @@ These are outcome groupings, not release numbers. Independent small items can sh
 
 - **Outcome:** build a truss, a braced frame or a table with a cross-rail.
 - **Implemented.** Butt joints choose a straight pair or the longest member. **Butt (first edge through)** gives priority to the first selected edge and its straight continuation. Replay and cut lists share that decision. The planner refuses a member consumed by cuts, including a reversed span.
-- **Remaining.** Add a starter truss macro, check residual branch collisions and verify connected beam meshes for spatial joints. The current review covers open skeleton ends only.
+- **Connected mesh.** Beam export shares skeleton vertices across members. Tests cover three to six incident edges and a solved three-member joint in KKSS.
+- **Remaining.** Add a starter truss macro and check residual branch collisions. Verify spatial joints under load and add explicit member releases.
 - **First test:** a triangulated truss builds with no overlapping solids, and its cut list matches lengths worked out by hand.
 - **Failure case:** a member left with no length, or two cut members that still collide, is named at its joint. Gussets, welds and copes on round tube are out of scope and stated.
 - **Parity:** the `frameMembers` op, `frame_cut_list` and the Frame form share the joint plan, as today.

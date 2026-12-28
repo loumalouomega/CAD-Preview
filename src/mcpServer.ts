@@ -69,6 +69,7 @@ import {
   getMassProperties,
   generateBomTool,
   frameCutListTool,
+  exportFrameMeshTool,
   frameJoinReviewTool,
   generateHoleTableTool,
   findSmallFeaturesTool,
@@ -345,6 +346,7 @@ export const MCP_WRITE_TOOLS: ReadonlySet<string> = new Set([
   ...Object.keys(REVISION_GUARDED_TOOLS),
   "save_model",
   "export_brep",
+  "export_frame_mesh",
   "export_mesh",
   "export_tessellated_stl",
   "export_svg_silhouette",
@@ -733,6 +735,19 @@ server.registerTool(
     inputSchema: { path: modelPath },
   },
   wrap((args: { path: string }) => generateBomTool(ctx, args))
+);
+
+server.registerTool(
+  "export_frame_mesh",
+  {
+    description: "Export all replayable frameMembers design lines to a new Kratos .mdpa in metres and .mdpa.handoff.json. Shared skeleton endpoints connect, gaps and interior crossings stay separate. One named SubModelPart per edge, section data and LOCAL_AXIS_2. Review frame_join_review first. No supports, loads or material constants. Refuses angles, missing frames, later solid edits and existing files.",
+    inputSchema: {
+      path: modelPath,
+      outputPath: z.string().describe("New .mdpa path"),
+      divisions: z.number().int().min(1).max(1000).optional().describe("Equal elements per member, default 1"),
+    },
+  },
+  wrap((args: { path: string; outputPath: string; divisions?: number }) => exportFrameMeshTool(ctx, args))
 );
 
 server.registerTool(
