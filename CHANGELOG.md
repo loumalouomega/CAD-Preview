@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 
 ## [Unreleased]
 
+- Export optional local bending releases on shared beam joints. Name the node when a release would leave no fully connected member.
+
 - Add a parametric king-post truss starter and list possible support locations in read-only frame joint reviews.
 
 - Export a connected Kratos beam mesh from CAD frame skeletons with per-member sections, local axes and a handoff manifest.

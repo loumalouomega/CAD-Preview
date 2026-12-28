@@ -50,3 +50,26 @@ it("refuses nearly coincident endpoints instead of silently snapping a joint", (
   const offset = record(2, "IPE100", [{ ...stem, start: [0, 0, 0.00001] }]);
   expect(() => frameBeamMesh([record(1, "IPE100", [beam]), offset])).toThrow(/Distinct endpoints/);
 });
+
+it("condenses selected local bending rotations only at the requested design ends", () => {
+  const endPost = { ...stem, id: "edge-2", start: beam.end, end: [1000, 0, 1000] as [number, number, number] };
+  const frame = record(3, "IPE100", [beam, stem, endPost]);
+  const start = { opIndex: 3, edgeId: beam.id, end: "start", axis: 2 } as const;
+  const releases = [start, { ...start, axis: 3 }, { ...start, end: "end", axis: 3 }] as const;
+  const coarse = frameBeamMesh([frame], 1, [...releases]);
+  expect(coarse.mdpa).toContain("Begin ElementalData CONDENSED_DOF_LIST\n1 [3](4, 5, 11)\nEnd ElementalData");
+  const fine = frameBeamMesh([frame], 4, [...releases]);
+  expect(fine.mdpa).toContain("Begin ElementalData CONDENSED_DOF_LIST\n1 [2](4, 5)\nEnd ElementalData\nBegin ElementalData CONDENSED_DOF_LIST\n4 [1](11)\nEnd ElementalData");
+  expect(fine.parts[0].member.releases).toEqual(releases.map(({ end, axis }) => ({ end, axis })));
+  expect(fine.parts[1].member.releases).toBeUndefined();
+  expect(frameBeamMesh([frame]).mdpa).not.toContain("CONDENSED_DOF_LIST");
+});
+
+it("names unsupported and fully released joints and rejects stale or repeated references", () => {
+  const frame = record(2, "IPE100", [beam, stem]);
+  const release = { opIndex: 2, edgeId: beam.id, end: "start", axis: 2 } as const;
+  expect(() => frameBeamMesh([frame], 1, [release, { ...release, edgeId: stem.id }])).toThrow(/Node 1/);
+  expect(() => frameBeamMesh([frame], 1, [{ ...release, end: "end" }])).toThrow(/Node 2/);
+  expect(() => frameBeamMesh([frame], 1, [release, release])).toThrow(/Duplicate release/);
+  expect(() => frameBeamMesh([frame], 1, [{ ...release, opIndex: 3 }])).toThrow(/Invalid release/);
+});

@@ -740,14 +740,18 @@ server.registerTool(
 server.registerTool(
   "export_frame_mesh",
   {
-    description: "Export all replayable frameMembers design lines to a new Kratos .mdpa in metres and .mdpa.handoff.json. Shared skeleton endpoints connect, gaps and interior crossings stay separate. One named SubModelPart per edge, section data and LOCAL_AXIS_2. Review frame_join_review first. No supports, loads or material constants. Refuses angles, missing frames, later solid edits and existing files.",
+    description: "Export all replayable frameMembers design lines to a new Kratos .mdpa in metres and .mdpa.handoff.json. Shared skeleton endpoints connect, gaps and interior crossings stay separate. One named SubModelPart per edge, section data and LOCAL_AXIS_2. Review frame_join_review first. Optional bending releases use local axes 2 or 3 at shared joints. Keep at least one unreleased member end per node. No supports, loads or material constants. Refuses angles, missing frames, later solid edits and existing files.",
     inputSchema: {
       path: modelPath,
       outputPath: z.string().describe("New .mdpa path"),
       divisions: z.number().int().min(1).max(1000).optional().describe("Equal elements per member, default 1"),
+      releases: z.array(z.object({
+        opIndex: z.number().int().nonnegative(), edgeId: z.string().min(1),
+        end: z.enum(["start", "end"]), axis: z.union([z.literal(2), z.literal(3)]),
+      }).strict()).optional().describe("Explicit local bending releases at design line ends for static CrLinearBeamElement3D2N."),
     },
   },
-  wrap((args: { path: string; outputPath: string; divisions?: number }) => exportFrameMeshTool(ctx, args))
+  wrap((args: Parameters<typeof exportFrameMeshTool>[1]) => exportFrameMeshTool(ctx, args))
 );
 
 server.registerTool(
