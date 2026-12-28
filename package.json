@@ -631,7 +631,7 @@
     "probe": "node scripts/probe/run.mjs",
     "build:cad-wasm": "node scripts/build-cad-wasm.mjs",
     "bench:wasm": "node scripts/bench/run.mjs",
-    "test:webview": "npm run build && node scripts/screenshots/make-fixtures.mjs && node scripts/webview-test/run.mjs",
+    "test:webview": "npm run build && node scripts/screenshots/make-fixtures.mjs --webview && node scripts/webview-test/run.mjs",
     "test:integration": "npm run build && node test/integration/run.mjs",
     "test:render": "npm run build && node scripts/screenshots/make-fixtures.mjs && node scripts/render-regression/run.mjs",
     "compat": "npm run build && node scripts/compat/run.mjs",

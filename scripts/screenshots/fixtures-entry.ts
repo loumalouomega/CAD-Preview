@@ -251,8 +251,18 @@ async function main(): Promise<void> {
     { name: "tutorial-enclosure-extruded", ops: enclosureExtrudedOps },
     { name: "tutorial-enclosure-done", ops: enclosureDoneOps },
   ];
+  // The zebra webview test consumes the finished bracket. The other
+  // tutorial stages only feed documentation screenshots and animations.
+  const webview = process.argv.includes("--webview");
   for (const step of tutorialSteps) {
+    if (webview && step.name !== "tutorial-bracket-done") continue;
     const r = await loadBRep(ROOT, blockBytes, "step", step.ops as never[]);
+    if (step.name === "tutorial-enclosure-done") {
+      const shell = r.opOutcomes.find(outcome => outcome.kind === "shell");
+      if (!shell?.applied || r.groups[1]?.faces.length !== 11) {
+        throw new Error(`Invalid enclosure fixture: ${shell?.diagnostic ?? "expected an open box with 11 faces"}`);
+      }
+    }
     writeJson(`${step.name}-geometry.json`, {
       type: "geometry",
       meshes: r.groups.flatMap((g) =>
@@ -270,6 +280,23 @@ async function main(): Promise<void> {
     console.log(`  tutorial fixture: ${step.name} (${r.groups.length} solids)`);
   }
 
+  if (!webview) await writeTutorialMesh(blockBytes, bracketOps);
+
+  // Real B-rep -> VRML export fixture (inch scale, block.stp is 3×4×5 mm), so
+  // test:webview can load it through the viewer's VRMLLoader and assert the
+  // exported geometry measures the converted size end to end.
+  {
+    const blockBytes = new Uint8Array(fs.readFileSync(path.join(ROOT, "examples", "STP", "block.stp")));
+    const wrlBytes = await exportBRep(ROOT, blockBytes, "step", "wrl", [], "in");
+    fs.writeFileSync(path.join(OUT, "block-in.wrl"), wrlBytes);
+    console.log(`  wrote block-in.wrl (${(wrlBytes.length / 1024).toFixed(0)} KB)`);
+  }
+
+  writeJson("meta.json", { model: path.basename(MODEL), diagonal: diag, generatedAt: new Date().toISOString() });
+  console.log("Fixtures ready.");
+}
+
+async function writeTutorialMesh(blockBytes: Uint8Array, bracketOps: unknown[]): Promise<void> {
   // FEA-prep overlay: the finished bracket meshed at the tutorial's own
   // Size max = 4, so the shot shows the overlay the reader gets.
   console.log("  running Gmsh for the tutorial bracket (fea-prep shot)…");
@@ -289,26 +316,9 @@ async function main(): Promise<void> {
     elementCount: tutorialMesh.elementCount,
     elapsedMs: Date.now() - tutorialMeshStartedAt,
   });
-
-  // Real B-rep -> VRML export fixture (inch scale, block.stp is 3×4×5 mm), so
-  // test:webview can load it through the viewer's VRMLLoader and assert the
-  // exported geometry measures the converted size end to end.
-  {
-    const blockBytes = new Uint8Array(fs.readFileSync(path.join(ROOT, "examples", "STP", "block.stp")));
-    const wrlBytes = await exportBRep(ROOT, blockBytes, "step", "wrl", [], "in");
-    fs.writeFileSync(path.join(OUT, "block-in.wrl"), wrlBytes);
-    console.log(`  wrote block-in.wrl (${(wrlBytes.length / 1024).toFixed(0)} KB)`);
-  }
-
-  writeJson("meta.json", { model: path.basename(MODEL), diagonal: diag, generatedAt: new Date().toISOString() });
-  console.log("Fixtures ready.");
 }
 
 main().catch((err) => {
   console.error("Fixture generation failed:", err);
-  // OCCT can exhaust the WASM stack after several independent models.
-  // Let the launcher distinguish this from a broken model or fixture.
-  const wasmOverflow = err instanceof RangeError && err.message.includes("Maximum call stack size exceeded")
-    && err.stack?.includes("wasm-function");
-  process.exit(wasmOverflow ? 75 : 1);
+  process.exit(1);
 });

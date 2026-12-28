@@ -29,10 +29,10 @@ await esbuild.build(nodeCjsBase({
   outfile,
 }));
 
-const generate = () => spawnSync(process.execPath, [outfile], { stdio: "inherit" });
-let res = generate();
-if (res.status === 75) {
-  console.warn("WASM stack overflow. Regenerating all fixtures once in a clean process.");
-  res = generate();
-}
+// Only the screenshot pipeline needs the deep OCCT enclosure shell call.
+// Give its child extra V8 stack space without changing the viewer or test runner.
+const webview = process.argv.includes("--webview");
+const args = webview ? [outfile, "--webview"] : ["--stack-size=4096", outfile];
+const res = spawnSync(process.execPath, args, { stdio: "inherit" });
+if (res.error) throw res.error;
 process.exit(res.status ?? 1);
