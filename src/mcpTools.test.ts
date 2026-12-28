@@ -17,6 +17,7 @@ import {
   rebuildBrepFromSurfaceTool,
   generateBomTool,
   frameCutListTool,
+  exportFrameMeshTool,
   generateHoleTableTool,
   findSmallFeaturesTool,
   findInterfacesTool,
@@ -5560,6 +5561,33 @@ describe("mesh presets (save/list/apply)", () => {
     expect(listed.profiles.find((p) => p.name === "mine")?.widthMm).toBe(25);
     expect(listed.profiles.find((p) => p.name === "angle-20x20x2")).toBeTruthy();
     expect(listed.warnings.some((w) => /missing\.json/.test(w))).toBe(true);
+  });
+
+  it("exports a frame without overwriting either file or leaving an orphan manifest", async () => {
+    const profile = STARTER_FRAME_PROFILES[0];
+    const skeleton = [{ id: "edge-0", start: [0, 0, 0], end: [1000, 0, 0] }] as import("./frameMembers").FrameEdgeInput[];
+    const record: FramePlanRecord = { opIndex: 0, edgeIds: ["edge-0"], profile, skeleton,
+      angleDeg: 0, corner: "butt", plan: planFrameMembers(skeleton, profile) };
+    const frame: EditOp = { op: "frameMembers", edgeIds: record.edgeIds, profile };
+    await writeEdits(stpModel, [frame], [], 0);
+    const context = ctx(fakePipeline({ computeBom: vi.fn(async () => ({ rows: [], warnings: [], framePlans: [record] })) }));
+    const outputPath = path.join(dir, "beams.mdpa");
+    const run = () => exportFrameMeshTool(context, { path: stpModel, outputPath });
+    const companion = outputPath + ".handoff.json";
+    await fs.writeFile(outputPath, "original");
+    await expect(run()).rejects.toMatchObject({ code: "EEXIST" });
+    expect(await fs.readFile(outputPath, "utf8")).toBe("original");
+    await expect(fs.stat(companion)).rejects.toMatchObject({ code: "ENOENT" });
+    await fs.unlink(outputPath);
+    await fs.writeFile(companion, "original");
+    await expect(run()).rejects.toMatchObject({ code: "EEXIST" });
+    expect(await fs.readFile(companion, "utf8")).toBe("original");
+    await expect(fs.stat(outputPath)).rejects.toMatchObject({ code: "ENOENT" });
+    await fs.unlink(companion);
+    expect(await run()).toMatchObject({ nodeCount: 2, memberCount: 1, manifestPath: companion });
+    expect((await checkHandoffManifestTool({ manifestPath: companion })).current).toBe(true);
+    await writeEdits(stpModel, [frame, { op: "translate", targets: ["solid-0"], vec: [1, 0, 0] }], [], 0);
+    await expect(run()).rejects.toThrow(/after translate/);
   });
 
   it("frame_cut_list resolves the op's edges and writes a centreline DXF; generate_bom embeds the cut list and section table", async () => {

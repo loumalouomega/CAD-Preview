@@ -732,6 +732,14 @@ I and U profiles have sharp corners and parallel flanges. UPN taper and root fil
 
 Use `frame_join_review` to inspect skeleton endpoints before butt or mitre cuts. The optional `maxGapMm` search radius defaults to 1 mm. A null suggestion means there is no other member endpoint in range. The review does not move geometry or detect intersections in the middle of a member.
 
+### Export design lines as beams
+
+Run `frame_join_review` first. Use `export_frame_mesh` with a B-rep `path`, new `.mdpa` `outputPath` and optional `divisions` (1–1,000 equal elements per edge, 100,000 elements total). Both the mesh and its `.mdpa.handoff.json` companion must be new. Use `check_handoff_manifest` to check the source, edits and mesh hashes later.
+
+Each straight edge becomes a named SubModelPart with its own property ID. Elements are `CrLinearBeamElement3D2N` in metres with `LOCAL_AXIS_2` aligned to profile height. Identical endpoints share nodes across operations. Manufacturing offsets, interior crossings and coincident subdivision points do not create joints. Split the skeleton at the intended joints. Resolve near-coincident endpoints that map to one CAD vertex before exporting.
+
+The manifest records per-member section dimensions for rectangles, boxes and pipes. I and U members carry area in m² and centroidal moments and approximate torsion constants in m⁴. The thin-wall estimate sums strip lengths times thickness cubed divided by three. Channel offsets, releases, material constants, loads and supports require engineering review. Angle sections, duplicate spans, unavailable frame operations and subsequent solid edits stop the export.
+
 ### The Command Bar
 
 A one-line **command bar** sits just above the status bar for typing edit operations instead of clicking through a form. A line is `<command> [<json-body>]`: the command is the operation's name (case-insensitive) and the body is the same JSON object an agent passes to `apply_edit_ops`. `$sel` stands for the live selection wherever an id or list of ids goes, expanded by the type of the field — a `targets` field takes the selected solids, `edges` the selected edges, `profile` exactly one selected face, a curve's `points` the selected points.

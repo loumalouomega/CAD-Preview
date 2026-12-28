@@ -368,7 +368,7 @@ Two op-model conventions worth knowing (the "Cheap thin-wrapper ops" feature):
 Generated from the live `server.registerTool` calls in `src/mcpServer.ts` (including injected `expectedRevision` and `configuration` parameters). Do not edit inside the markers by hand — run `npm run docs:gen` to update.
 
 <!-- GENERATED:MCP_TOOLS:START -->
-Total registered MCP tools: **151**.
+Total registered MCP tools: **152**.
 
 | Tool | Writes | Parameters | Summary |
 | --- | --- | --- | --- |
@@ -376,6 +376,7 @@ Total registered MCP tools: **151**.
 | `load_model` | no | `path` (string), `configuration?` (string) | Load a CAD model (with its sidecar edits replayed) and return its component tree, entity-id inventory (solid/face/edge/point ids for use as op operands), bounding box, and sidecar summary. |
 | `get_mass_properties` | no | `path` (string), `entityId?` (string), `configuration?` (string) | Volume, surface area, length, center of mass, and moments of inertia (about the centroid) for the whole model or one entity — B-rep sources via OCCT BRepGProp; STL/OBJ/PLY/glTF/Collada/AMF/USD/VRML/FBX sources via headless triangle integration; 3MF and meshio-only formats via the boundary surface meshio++ extracts (marked surfaceDerived; volume is withheld unless that boundary is watertight, and bbox is included). |
 | `generate_bom` | no | `path` (string) | One bill-of-materials row per Part: name, entity counts, and volume/area (SUM of member solids' individual volumes — sum-of-parts procurement convention, NOT a combined-solid volume; overlapping members count their overlap twice). |
+| `export_frame_mesh` | yes | `path` (string), `outputPath` (string), `divisions?` (number) | Export all replayable frameMembers design lines to a new Kratos .mdpa in metres and .mdpa.handoff.json. |
 | `frame_join_review` | no | `path` (string), `maxGapMm?` (number) | List open skeleton ends across replayable frameMembers operations before manufacturing cuts. |
 | `frame_cut_list` | no | `path` (string), `opIndex?` (number), `outputPath?` (string) | Resolve one `frameMembers` op's skeleton edges against the exact pre-op shape and return the per-member manufacture cut list (edgeId, final centreline from/to, cutLengthMm, sectionAreaMm2, volumeMm3, endCutCount, endCuts with end/type/angleDeg) with totals, a ready-to-paste TSV `table` (including an EndCuts column), and the exact analytic profile `sectionTable` (area, centroid, principal Imin/Imax, principal angle). |
 | `generate_hole_table` | no | `path` (string) | One hole-schedule row per (diameter, axis-direction) group of cylindrical faces: diameter, canonical axis, count, face-N/solid-N ids, and the nearest standard designation (designation + standard + which table column matched + signed delta — always reported, so a far match reads as far, never as a verdict). |

@@ -70,7 +70,7 @@ export interface HandoffManifest {
   replay: { opCount: number; bakedThrough: number; fingerprint: string; editsBaked: boolean };
   /** Stated once: `meshOptions` sizes are native mm; geometry AND sizes were scaled by `scaleFactor` into `unit` at export. */
   unit: { unit: string; scaleFactor: number };
-  meshOptions: MeshOptions;
+  meshOptions: MeshOptions | { dimension: 1; divisions: number };
   engineUsed: string;
   kernels: KernelVersions;
   outputs: Array<{ path: string; format: string; sha256: string }>;

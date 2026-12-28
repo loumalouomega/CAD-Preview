@@ -1,0 +1,109 @@
+import { frameProfileBasis, frameProfileSectionProperties, frameVertexKey, type FramePlanRecord, type FrameProfile, type V3 } from "./frameMembers";
+import type { ManifestPart } from "./handoffManifest";
+
+// Kratos uses local axis 2 for height and local axis 3 for width.
+// Handoff material dimensions are in metres, independent of the CAD unit.
+function sectionFields(p: FrameProfile) {
+  const width = p.widthMm / 1000, height = p.heightMm / 1000, wall = p.wallMm / 1000;
+  switch (p.section) {
+    case "bar": return { shape: "rectangle", width, height };
+    case "tube": return { shape: "box", width, height, wall };
+    case "round-tube": return { shape: "pipe", diameter: width, wall };
+    case "angle": throw new Error("Angle sections require a principal-axis rotation. Export stopped.");
+    case "i":
+    case "u": {
+      const props = frameProfileSectionProperties(p);
+      const flange = p.flangeMm! / 1000;
+      // The symmetry axis makes the centroidal axes principal, even for
+      // a channel. Do not assume the taller direction is always stronger.
+      const majorAlongWidth = Math.abs(props.principalAngleDeg) < 45;
+      const i22 = majorAlongWidth ? props.principalMinMm4 : props.principalMaxMm4;
+      const i33 = majorAlongWidth ? props.principalMaxMm4 : props.principalMinMm4;
+      const torsionalInertia = (2 * width * flange ** 3 + (height - 2 * flange) * wall ** 3) / 3;
+      return { shape: "custom", area: props.areaMm2 / 1e6, i22: i22 / 1e12, i33: i33 / 1e12, torsionalInertia };
+    }
+  }
+}
+
+export interface BeamPart extends ManifestPart {
+  section: ReturnType<typeof sectionFields>;
+  member: { opIndex: number; edgeId: string; nodeIds: number[]; elementIds: number[] };
+}
+
+/** Mesh design lines, never the extended or inset manufacturing spines. */
+export function frameBeamMesh(records: FramePlanRecord[], divisions = 1) {
+  if (!Number.isInteger(divisions) || divisions < 1 || divisions > 1000) throw new Error("divisions must be an integer from 1 to 1000.");
+  const nodes: V3[] = [];
+  const endpoints = new Map<string, number>();
+  const spans = new Set<string>();
+  const elements: string[] = [], axes: string[] = [], groups: string[] = [];
+  const parts: BeamPart[] = [];
+  const notes = new Set(["Skeleton endpoints only. Check free ends, supports, material values and member releases before solving."]);
+  function endpoint(p: V3) {
+    const key = frameVertexKey(p);
+    let id = endpoints.get(key);
+    if (id !== undefined) {
+      const existing = nodes[id - 1];
+      if (p.some((x, i) => x !== existing[i])) {
+        throw new Error(`Distinct endpoints share the CAD joint key ${key}. Align or separate them before export.`);
+      }
+    } else {
+      id = nodes.push(p);
+      endpoints.set(key, id);
+    }
+    return id;
+  }
+  for (const { opIndex, profile, angleDeg, plan, skeleton } of records) {
+    if (!plan.ok || !skeleton?.length || skeleton.length !== plan.members.length) {
+      throw new Error(`Incomplete frame skeleton at operation ${opIndex}.`);
+    }
+    const section = sectionFields(profile);
+    if (section.shape === "custom") notes.add("I and U sections use sharp corners and a thin-wall torsion estimate. Check torsional stiffness before solving.");
+    if (profile.section === "u") notes.add("Channel centrelines follow the skeleton. Centroid and shear-centre offsets are omitted.");
+    for (const edge of skeleton) {
+      if (elements.length + divisions > 100000) throw new Error("Frame exceeds 100000 elements. Reduce divisions.");
+      const start = endpoint(edge.start), end = endpoint(edge.end);
+      const span = [Math.min(start, end), Math.max(start, end)].join("-");
+      if (start === end || spans.has(span)) throw new Error(`Duplicate or collapsed span at operation ${opIndex}, ${edge.id}.`);
+      spans.add(span);
+      const a = nodes[start - 1], b = nodes[end - 1];
+      const delta: V3 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+      const { e2 } = frameProfileBasis(delta, angleDeg);
+      const tag = parts.length + 1;
+      const name = `Member_${opIndex}_${edge.id.replace(/-/g, "_")}`;
+      const nodeIds = [start], elementIds: number[] = [];
+      for (let i = 1; i <= divisions; i++) {
+        // Interior subdivision nodes are private. Crossing members need
+        // explicit skeleton vertices to form a joint.
+        const next = i === divisions ? end : nodes.push(a.map((x, k) => x + delta[k] * i / divisions) as V3);
+        const id = elements.length + 1;
+        elements.push(`${id} ${tag} ${nodeIds[i - 1]} ${next}`);
+        axes.push(`${id} [3](${e2.join(", ")})`);
+        nodeIds.push(next);
+        elementIds.push(id);
+      }
+      parts.push({
+        name, status: "resolved", requested: { volumes: 0, surfaces: 0, lines: 1, points: 0 },
+        groups: [{ dim: 1, physicalTag: tag, entityCount: 1, elementCount: divisions }],
+        section, member: { opIndex, edgeId: edge.id, nodeIds, elementIds },
+      });
+      groups.push(`Begin SubModelPart ${name}
+  Begin SubModelPartNodes
+    ${nodeIds.join("\n    ")}
+  End SubModelPartNodes
+  Begin SubModelPartElements
+    ${elementIds.join("\n    ")}
+  End SubModelPartElements
+End SubModelPart`);
+    }
+  }
+  if (!parts.length) throw new Error("No replayable frame members to export.");
+  const mdpa = [
+    "Begin ModelPartData", "End ModelPartData",
+    ...parts.map((_, i) => `Begin Properties ${i + 1}\nEnd Properties`),
+    "Begin Nodes", ...nodes.map((p, i) => `${i + 1} ${p.map(x => x / 1000).join(" ")}`), "End Nodes",
+    "Begin Elements CrLinearBeamElement3D2N", ...elements, "End Elements",
+    "Begin ElementalData LOCAL_AXIS_2", ...axes, "End ElementalData", ...groups, "",
+  ].join("\n");
+  return { mdpa, parts, notes: [...notes], mesh: { nodeCount: nodes.length, elementCount: elements.length } };
+}
