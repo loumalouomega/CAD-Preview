@@ -740,6 +740,10 @@ Run `frame_join_review` first. Use `export_frame_mesh` with a B-rep `path`, new 
 
 Each straight edge becomes a named SubModelPart with its own property ID. Elements are `CrLinearBeamElement3D2N` in metres with `LOCAL_AXIS_2` aligned to profile height. Identical endpoints share nodes across operations. Manufacturing offsets, interior crossings and coincident subdivision points do not create joints. Split the skeleton at the intended joints. Resolve near-coincident endpoints that map to one CAD vertex before exporting.
 
+**Optional bending releases.** Inspect the frame cut list to identify the operation and edge. For example, add `"releases": [{"opIndex": 5, "edgeId": "edge-2", "end": "start", "axis": 3}]` to the export arguments. This frees bending about local axis 3 on the first element only. Choose `end` for the last element and axis 2 for the other bending direction. Request both axes with separate entries. The default is rigid. The manifest lists each request on the corresponding member. The MDPA records `CONDENSED_DOF_LIST` in separate blocks for each vector length.
+
+Use these releases with static `CrLinearBeamElement3D2N`. Keep one member end fully connected at each joint. Free tips, fully released joints, duplicates and unknown members are refused. This local check cannot detect every mechanism. Review supports, loads and stability before solving. Preserve the element data when transferring the file.
+
 The manifest records per-member section dimensions for rectangles, boxes and pipes. I and U members carry area in m² and centroidal moments and approximate torsion constants in m⁴. The thin-wall estimate sums strip lengths times thickness cubed divided by three. Channel offsets, releases, material constants, loads and supports require engineering review. Angle sections, duplicate spans, unavailable frame operations and subsequent solid edits stop the export.
 
 ### The Command Bar

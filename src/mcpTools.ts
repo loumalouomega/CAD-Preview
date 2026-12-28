@@ -16,7 +16,7 @@ import { exportSimulation } from "../problemtypes/cad/storage.js";
  * opt-in `save_model` tool (every other writer still refuses it via
  * `assertNotSourcePath`).
  */
-import { frameBeamMesh } from "./frameBeamMesh";
+import { frameBeamMesh, type FrameRelease } from "./frameBeamMesh";
 import { reviewFrameEnds } from "./frameJoinReview";
 import { sheetPartOptions } from "./sheetParts";
 import { checkSketch } from "./sketchCheck";
@@ -1679,7 +1679,7 @@ export async function generateBomTool(
 }
 
 /** Export original skeletons together. Never infer section assignments from solid order. */
-export async function exportFrameMeshTool(ctx: ToolContext, params: { path: string; outputPath: string; divisions?: number }) {
+export async function exportFrameMeshTool(ctx: ToolContext, params: { path: string; outputPath: string; divisions?: number; releases?: FrameRelease[] }) {
   const modelPath = path.resolve(params.path);
   const outputPath = path.resolve(params.outputPath);
   const manifestPath = outputPath + HANDOFF_MANIFEST_SUFFIX;
@@ -1707,7 +1707,7 @@ export async function exportFrameMeshTool(ctx: ToolContext, params: { path: stri
     if (op.op === "frameMembers" && !applied.has(i)) throw new Error(`Missing frame operation ${i}. Check failed or suppressed edits before export.`);
   });
   const divisions = params.divisions ?? 1;
-  const { mdpa, mesh, parts, notes } = frameBeamMesh(records, divisions);
+  const { mdpa, mesh, parts, notes } = frameBeamMesh(records, divisions, params.releases);
   const manifest = {
     version: HANDOFF_MANIFEST_VERSION, kind: "cad-preview-handoff", deterministic: true,
     source: { path: modelPath, format: route.format, sha256: sha256Hex(new Uint8Array(await fs.readFile(modelPath))) },

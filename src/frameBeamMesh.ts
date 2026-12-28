@@ -27,11 +27,60 @@ function sectionFields(p: FrameProfile) {
 
 export interface BeamPart extends ManifestPart {
   section: ReturnType<typeof sectionFields>;
-  member: { opIndex: number; edgeId: string; nodeIds: number[]; elementIds: number[] };
+  member: { opIndex: number; edgeId: string; nodeIds: number[]; elementIds: number[];
+    releases?: Pick<FrameRelease, "end" | "axis">[] };
+}
+
+export interface FrameRelease {
+  opIndex: number;
+  edgeId: string;
+  end: "start" | "end";
+  axis: 2 | 3;
+}
+
+/** CrLinearBeamElement3D2N uses zero-based local DOFs. A fully connected
+ * neighbour is a conservative prerequisite, not a global stability test. */
+function releaseData(parts: BeamPart[], releases: FrameRelease[]): string[] {
+  if (!releases.length) return [];
+  const byMember = new Map(parts.map(p => [p.member.opIndex + ":" + p.member.edgeId, p.member]));
+  const incident = new Map<number, number>();
+  for (const { member: { nodeIds } } of parts) {
+    for (const id of [nodeIds[0], nodeIds[nodeIds.length - 1]]) incident.set(id, (incident.get(id) ?? 0) + 1);
+  }
+  const condensed = new Map<number, number[]>();
+  for (const { opIndex, edgeId, end, axis } of releases) {
+    const member = byMember.get(opIndex + ":" + edgeId);
+    if (!member || (end !== "start" && end !== "end") || (axis !== 2 && axis !== 3)) {
+      throw new Error(`Invalid release at operation ${opIndex}, ${edgeId}, ${end}, local axis ${axis}.`);
+    }
+    const { nodeIds, elementIds } = member;
+    const node = end === "start" ? nodeIds[0] : nodeIds[nodeIds.length - 1];
+    const element = end === "start" ? elementIds[0] : elementIds[elementIds.length - 1];
+    const dof = (end === "start" ? 0 : 6) + axis + 2;
+    const list = condensed.get(element) ?? [];
+    if (list.includes(dof)) throw new Error(`Duplicate release on element ${element}, DOF ${dof}.`);
+    const entries = member.releases ??= [];
+    if (!entries.some(r => r.end === end)) {
+      const remaining = incident.get(node)! - 1;
+      if (!remaining) throw new Error(`Node ${node} needs at least one member end without releases. Check for a free rotation.`);
+      incident.set(node, remaining);
+    }
+    entries.push({ end, axis });
+    condensed.set(element, [...list, dof]);
+  }
+  // Mesh stores rectangular fields. Separate widths so a shorter vector
+  // cannot be padded with zero (a real translational DOF in Kratos).
+  const blocks = new Map<number, string[]>();
+  for (const [element, list] of condensed) {
+    const rows = blocks.get(list.length) ?? [];
+    rows.push(`${element} [${list.length}](${list.sort((a, b) => a - b).join(", ")})`);
+    blocks.set(list.length, rows);
+  }
+  return [...blocks.values()].flatMap(rows => ["Begin ElementalData CONDENSED_DOF_LIST", ...rows, "End ElementalData"]);
 }
 
 /** Mesh design lines, never the extended or inset manufacturing spines. */
-export function frameBeamMesh(records: FramePlanRecord[], divisions = 1) {
+export function frameBeamMesh(records: FramePlanRecord[], divisions = 1, releases: FrameRelease[] = []) {
   if (!Number.isInteger(divisions) || divisions < 1 || divisions > 1000) throw new Error("divisions must be an integer from 1 to 1000.");
   const nodes: V3[] = [];
   const endpoints = new Map<string, number>();
@@ -98,12 +147,14 @@ End SubModelPart`);
     }
   }
   if (!parts.length) throw new Error("No replayable frame members to export.");
+  const releaseBlock = releaseData(parts, releases);
+  if (releaseBlock.length) notes.add("Bending releases require CrLinearBeamElement3D2N and CONDENSED_DOF_LIST. Verify stability and preserve ElementalData.");
   const mdpa = [
     "Begin ModelPartData", "End ModelPartData",
     ...parts.map((_, i) => `Begin Properties ${i + 1}\nEnd Properties`),
     "Begin Nodes", ...nodes.map((p, i) => `${i + 1} ${p.map(x => x / 1000).join(" ")}`), "End Nodes",
     "Begin Elements CrLinearBeamElement3D2N", ...elements, "End Elements",
-    "Begin ElementalData LOCAL_AXIS_2", ...axes, "End ElementalData", ...groups, "",
+    "Begin ElementalData LOCAL_AXIS_2", ...axes, "End ElementalData", ...releaseBlock, ...groups, "",
   ].join("\n");
   return { mdpa, parts, notes: [...notes], mesh: { nodeCount: nodes.length, elementCount: elements.length } };
 }
