@@ -43,6 +43,8 @@ The webview DOM is the single source of truth in `src/viewerDom.ts` (`viewerBody
 npm run test:webview   # build → fixtures → assertions
 ```
 
+`test:webview` passes `--webview` to the fixture generator. It builds the shared viewer fixtures, the finished bracket for the zebra test and the VRML export. Running the generator without flags also builds the full tutorial sequence, checks the shelled enclosure and meshes the tutorial bracket.
+
 ## Adding or changing a shot
 
 Edit the `SHOTS` array in `capture.mjs`: each entry is `{ file, setup(page), target }`, where `target` is `{}` (full page), `{ sel: "#id" }` (element crop), or `{ clip: {x,y,width,height} }`. Then re-run `npm run docs:screenshots` and embed the new PNG in the relevant `doc/*.md` page with `![alt](/screenshots/<file>.png)`.

@@ -69,6 +69,7 @@ import {
   getMassProperties,
   generateBomTool,
   frameCutListTool,
+  frameJoinReviewTool,
   generateHoleTableTool,
   findSmallFeaturesTool,
   featureSizesTool,
@@ -732,6 +733,18 @@ server.registerTool(
     inputSchema: { path: modelPath },
   },
   wrap((args: { path: string }) => generateBomTool(ctx, args))
+);
+
+server.registerTool(
+  "frame_join_review",
+  {
+    description: "List open skeleton ends across replayable frameMembers operations before manufacturing cuts. For each end, suggest the nearest other member endpoint within maxGapMm and its distance, or null. Free ends may be intentional. Read-only, never snaps geometry. B-rep only.",
+    inputSchema: {
+      path: modelPath,
+      maxGapMm: z.number().positive().optional().describe("Search radius in mm (default 1). Does not change the joint tolerance."),
+    },
+  },
+  wrap((args: { path: string; maxGapMm?: number }) => frameJoinReviewTool(ctx, args))
 );
 
 server.registerTool(
@@ -3361,9 +3374,9 @@ server.registerTool(
   "list_frame_profiles",
   {
     description:
-      "List available frame profiles for the `frameMembers` op: the bundled starter table (tube-20x20x2, tube-40x40x3, tube-30x20x2, bar-20x20, angle-20x20x2) unioned with caller profile-library JSON files. Each profile has {name, section: tube|bar|angle, widthMm, heightMm, wallMm, description?}; later libraryPaths win same-name collisions over earlier files and starters. A missing or empty file is warned and skipped, never an error. Pass the chosen profile's dimensions into the `frameMembers` op (`profile` is snapshotted at apply time). Kernel-free, touches no model.",
+      "List available frame profiles for the `frameMembers` op: the bundled starter table (tube-20x20x2, tube-40x40x3, tube-30x20x2, bar-20x20, angle-20x20x2, IPE100, HEA100, UPN100, CHS48.3x3.2) unioned with caller profile-library JSON or FreeCAD CSV files. Each profile has {name, section: tube|bar|angle|i|u|round-tube, widthMm, heightMm, wallMm, flangeMm? (required for i/u), description?}; later libraryPaths win same-name collisions over earlier files and starters. A missing or empty file is warned and skipped, never an error. Pass the chosen profile's dimensions into the `frameMembers` op (`profile` is snapshotted at apply time). Kernel-free, touches no model.",
     inputSchema: {
-      libraryPaths: z.array(z.string()).optional().describe("Absolute or cwd-relative frame-profile library JSON files, applied in order on top of the bundled starters"),
+      libraryPaths: z.array(z.string()).optional().describe("Absolute or cwd-relative frame-profile library JSON or FreeCAD CSV files, applied in order on top of the bundled starters"),
     },
   },
   wrap((args: { libraryPaths?: string[] }) => listFrameProfiles(args))

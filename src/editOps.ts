@@ -19,6 +19,7 @@
  */
 
 import { parseFieldPath, getNumericField, parseExprSyntax } from "./paramExpr";
+import { frameDimensions, validateFrameProfile } from "./frameMembers";
 import { validateSelectorQuery, type SelectorQuery } from "./selectorQuery";
 
 export type Vec3 = [number, number, number];
@@ -211,10 +212,7 @@ export interface WrapOp {
   targets?: string[];
 }
 /** Profile dimensions snapshotted into a `frameMembers` op (resolved from a named starter/caller profile at build time, so replay never depends on the table). */
-export interface FrameProfileSpec {
-  section: "tube" | "bar" | "angle";
-  widthMm: number; heightMm: number; wallMm: number;
-}
+export type FrameProfileSpec = ReturnType<typeof frameDimensions>;
 /**
  * Weldment-style frame: sweep a standard profile along each selected
  * straight skeleton edge and trim the joints (mitre bisector planes or
@@ -226,7 +224,9 @@ export interface FrameMembersOp {
   profile: FrameProfileSpec;
   /** Profile rotation about each member axis, degrees (default 0). */
   angleDeg?: number;
-  /** Joint style at degree-2 vertices (default "mitre"). */
+  /** Prefer edgeIds[0] at butt joints incident to it. */
+  throughFirst?: boolean;
+  /** Joint style (default "mitre"). */
   corner?: "mitre" | "butt";
 }
 /** Add a box centred at `center` with full extents `size`. A cube is a box with equal `size` components. */
@@ -1519,19 +1519,15 @@ function validateEditOpCore(raw: unknown): EditOp | null {
       if (!edgeIds) return null;
       const p = o.profile;
       if (!p || typeof p !== "object" || Array.isArray(p)) return null;
-      const pr = p as Record<string, unknown>;
-      const { section, widthMm, heightMm, wallMm } = pr;
-      if (section !== "tube" && section !== "bar" && section !== "angle") return null;
-      if (!isPositive(widthMm) || !isPositive(heightMm) || !isFiniteNumber(wallMm) || (wallMm as number) < 0) return null;
-      const w = widthMm as number, h = heightMm as number, t = wallMm as number;
-      if (section === "tube" && !(t > 0 && 2 * t < Math.min(w, h))) return null;
-      if (section === "angle" && !(t > 0 && t < Math.min(w, h))) return null;
-      if (section === "bar" && t !== 0) return null;
+      const profile = validateFrameProfile({ ...p, name: "op" });
+      if (!profile) return null;
       if (o.angleDeg !== undefined && !isFiniteNumber(o.angleDeg)) return null;
       if (o.corner !== undefined && o.corner !== "mitre" && o.corner !== "butt") return null;
+      if (o.throughFirst !== undefined && (typeof o.throughFirst !== "boolean" || (o.throughFirst && o.corner !== "butt"))) return null;
       return {
         op: "frameMembers", edgeIds,
-        profile: { section, widthMm: w, heightMm: h, wallMm: t },
+        ...(o.throughFirst ? { throughFirst: true } : {}),
+        profile: frameDimensions(profile),
         ...(isFiniteNumber(o.angleDeg) ? { angleDeg: o.angleDeg as number } : {}),
         ...(o.corner !== undefined ? { corner: o.corner } : {}),
       };

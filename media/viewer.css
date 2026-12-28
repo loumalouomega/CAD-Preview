@@ -7292,6 +7292,31 @@ body:has(.panel-compact) { --side-width: 40px !important; }
    header, and its content is clipped instead of painting over the next header. */
 #side:not(.panel-tabs) > :is(.side-section, .browser-section) { min-height: 36px; overflow: hidden; }
 
+/* Stacked sections share the available height. A zero flex basis for
+   Edits used to leave only its header once Simulation and FE Mesh were
+   both open. Reserve room for the sticky footer and several fields, and
+   let the mesh and simulation bodies scroll within their own panels. */
+@media (min-height: 601px) {
+  #side:not(.panel-tabs) { overflow-y: auto; }
+  /* Keep short lists at their natural height. Longer lists already have
+     scrollable bodies, so a populated tree cannot consume the full column. */
+  #side:not(.panel-tabs) > :is(#tree-panel, #parts-panel, #layers-panel):not(.collapsed) {
+    flex-shrink: 0;
+    max-height: 30%;
+  }
+  #side:not(.panel-tabs) > #edits-panel:not(.collapsed) { min-height: 160px; }
+  #side:not(.panel-tabs) > #meshing-panel:not(.collapsed) {
+    flex-shrink: 1;
+    min-height: 128px;
+  }
+  #side:not(.panel-tabs) > #simulation-panel:not(.collapsed):not([hidden]) {
+    display: flex;
+    flex-direction: column;
+    min-height: 96px;
+    max-height: 35%;
+  }
+}
+
 /* Short viewports (<= 600px tall): scroll the stacked sidebar vertically so
    edits and variable controls stay reachable instead of collapsing to zero height. */
 @media (max-height: 600px) {

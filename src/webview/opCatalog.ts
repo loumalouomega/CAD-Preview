@@ -302,7 +302,7 @@ function describeOpBase(op: EditOp): string {
     }
     case "frameMembers": {
       const f = op as Extract<EditOp, { op: "frameMembers" }>;
-      return `Frame ${f.edgeIds.length} × ${f.profile.section} ${f.profile.widthMm}×${f.profile.heightMm}${f.profile.section === "bar" ? "" : `×${f.profile.wallMm}`} (${f.corner ?? "mitre"})`;
+      return `Frame ${f.edgeIds.length} × ${f.profile.section} ${f.profile.widthMm}×${f.profile.heightMm}${f.profile.section === "bar" ? "" : `×${f.profile.wallMm}${f.profile.flangeMm ? `×${f.profile.flangeMm}` : ""}`} (${f.corner ?? "mitre"}${f.throughFirst ? ` → ${f.edgeIds[0]}` : ""})`;
     }
     case "revolve": return `Revolve ${profileLabel(op)} ${op.angleDeg}°${thinLabel(op)}`;
     case "sweep": return `Sweep ${profileLabel(op)} → ${[op.path, ...(op.pathMore ?? [])].join(", ")}${thinLabel(op)}`;

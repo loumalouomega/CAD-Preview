@@ -348,11 +348,9 @@ These are outcome groupings, not release numbers. Independent small items can sh
 *Area: Geometry. Effort: M.*
 
 - **Outcome:** build a frame from IPE, HEA, UPN or round tube by name.
-- **Evidence today:** `FrameSectionKind` is `tube`, `bar` or `angle`, so an I-beam cannot be described even in a caller's own library. FreeCAD's `profiles.csv` lists 1,268 sections, of which 493 are I/H, 168 round tube and 61 U.
-- **First increment:** add the `i`, `u` and `round-tube` kinds to `frameMembers`, with their section properties, cut lists and handoff `sections`. Then import a CSV in FreeCAD's column layout as a profile library.
-- **First test:** IPE 100 area and both second moments match published tables. State the difference caused by leaving out root fillets instead of hiding it.
-- **Failure case:** a row with an unsupported class (T, slotted) is listed as skipped.
-- **Parity:** `list_frame_profiles`, `frame_cut_list` and the Frame form read the same kinds. Bundling the table needs the LGPL notice; importing the user's copy does not.
+- **Implemented.** The Frame form and `list_frame_profiles` share IPE100, HEA100, UPN100 and CHS48.3x3.2 starters and accept user-supplied FreeCAD CSV files. Unsupported classes and duplicates are reported by row. The library itself is not bundled.
+- **Verified.** Solid volumes agree with the cut list. Section tables and handoff records include web and flange dimensions. The IPE 100 test quantifies the difference from a rolled section without hiding the missing root fillets.
+- **Remaining.** Link the section records to named mesh parts and verify a beam mesh for each kind. An operation index alone cannot establish that mapping.
 - **Done when:** one frame using each new kind builds, meshes as beams and carries correct properties in the handoff manifest.
 
 #### 2.10 Import variables from a FreeCAD document {#import-variables}
@@ -406,8 +404,8 @@ These are outcome groupings, not release numbers. Independent small items can sh
 *Area: Geometry. Effort: M.*
 
 - **Outcome:** build a truss, a braced frame or a table with a cross-rail.
-- **Evidence today:** `frameMembers.ts` refuses any vertex where three or more members meet, because no single mitre plane exists. That rules out every truss. FreeCAD generates trusses from height, angle and slant type (`ArchTruss.py`).
-- **First increment:** at such a joint, one member runs through and the others are cut back to its faces; the user can choose which. Then add a starter macro that draws the wireframe of a simple truss.
+- **Implemented.** Butt joints choose a straight pair or the longest member. **Butt (first edge through)** gives priority to the first selected edge and its straight continuation. Replay and cut lists share that decision. The planner refuses a member consumed by cuts, including a reversed span.
+- **Remaining.** Add a starter truss macro, check residual branch collisions and verify connected beam meshes for spatial joints. The current review covers open skeleton ends only.
 - **First test:** a triangulated truss builds with no overlapping solids, and its cut list matches lengths worked out by hand.
 - **Failure case:** a member left with no length, or two cut members that still collide, is named at its joint. Gussets, welds and copes on round tube are out of scope and stated.
 - **Parity:** the `frameMembers` op, `frame_cut_list` and the Frame form share the joint plan, as today.
