@@ -1,4 +1,4 @@
-import { simulationEditor } from "../../problemtypes/cad/editor.js";
+import { simulationEditor } from "../../../problemtypes/cad/editor.js";
 import { setupPanelNavigation } from "./panelNavigation";
 import { planPipeTee } from "../pipeTee";
 import * as THREE from "three";

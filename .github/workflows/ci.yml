@@ -16,7 +16,6 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
         with:
-          submodules: recursive
           # Pin the commit under test. `github.ref` on its own is a moving
           # target: v3.27.0's tag was force-moved to a later commit four
           # minutes after it was pushed, and this run's checkout then died
@@ -26,6 +25,8 @@ jobs:
           # default merge-ref checkout — `github.sha` is the PR's merge commit
           # and the merge ref already pins it.
           ref: ${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+
+      - uses: ./.github/actions/standalone-problemtypes
 
       - name: Setup Node.js
         uses: actions/setup-node@v7
@@ -139,10 +140,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
         with:
-          submodules: recursive
           # Same pin as the build job: the run packages exactly the commit it
           # was triggered for.
           ref: ${{ github.sha }}
+
+      - uses: ./.github/actions/standalone-problemtypes
 
       # A tag push is the release trigger, so the tag must not move while the
       # run is in flight. The artifact below is built from the checked-out

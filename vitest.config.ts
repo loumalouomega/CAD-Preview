@@ -17,6 +17,6 @@ export default defineConfig({
     // fails on ("No test suite found") — so running the integration suite once
     // would break every later `npm test`. Exclude it, plus vitest's own defaults
     // (which are replaced, not merged, when this option is set).
-    exclude: ["**/problemtypes/**", "**/node_modules/**", "**/dist/**", "**/.vscode-test/**", "**/.{idea,git,cache,output,temp}/**"],
+    exclude: ["**/node_modules/**", "**/dist/**", "**/.vscode-test/**", "**/.{idea,git,cache,output,temp}/**"],
   },
 });

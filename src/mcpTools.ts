@@ -1,4 +1,4 @@
-import { exportSimulation } from "../problemtypes/cad/storage.js";
+import { exportSimulation } from "../../problemtypes/cad/storage.js";
 /**
  * MCP tool handlers — the headless counterpart of `provider.ts`'s message
  * handlers, callable from the stdio server entry (`mcpServer.ts`) and from
