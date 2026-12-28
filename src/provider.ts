@@ -1,4 +1,4 @@
-import { simulationRequest, exportSimulation } from "../problemtypes/cad/storage.js";
+import { simulationRequest, exportSimulation } from "../../problemtypes/cad/storage.js";
 import * as vscode from "vscode";
 import { sizeHistogram } from "./featureSizes";
 import { probedModel, variableRangeOf } from "./variableRange";
