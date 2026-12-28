@@ -5631,7 +5631,7 @@ test("context menu: Copy reference appends a stored query for a face produced by
 test("collapse: every sidebar section has a working chevron", async (page) => {
   await populate(page);
   const panels = [
-    "tree-panel", "parts-panel", "edits-panel", "scad-panel", "meshing-panel",
+    "tree-panel", "parts-panel", "simulation-panel", "edits-panel", "scad-panel", "meshing-panel",
     "advanced-group",
     "mass-panel",
     "clash-panel", "brep-health-panel", "small-features-panel", "feature-sizes-panel", "surface-tools-panel",
@@ -7851,6 +7851,27 @@ test("look at face: the context-menu entry fetches the face normal and turns the
   await sleep(700);
   const dir = await page.evaluate(() => (window.__sent ?? []).filter((m) => m.type === "viewChanged").at(-1)?.view?.viewDirection ?? null);
   assert(Array.isArray(dir) && Math.abs(Math.abs(dir[0]) - 1) < 1e-6 && Math.abs(dir[1]) < 1e-6 && Math.abs(dir[2]) < 1e-6, `the camera looks along ±X (got ${JSON.stringify(dir)})`);
+});
+
+test("form ergonomics: stacked Simulation and FE Mesh leave room for Edits", async (page) => {
+  await populate(page);
+  for (const [width, height] of [[1360, 900], [820, 640]]) {
+    await page.setViewportSize({ width, height });
+    const report = await page.evaluate(() => {
+      const area = document.getElementById("edits-scroll");
+      area.scrollIntoView({ block: "nearest" });
+      const rect = area.getBoundingClientRect();
+      const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+      return {
+        reachable: area.contains(hit),
+        height: rect.height,
+        simulation: document.getElementById("pt-section").clientHeight,
+        meshing: document.getElementById("meshing-body").clientHeight,
+      };
+    });
+    assert(report.reachable && report.height >= 80 && report.simulation > 0 && report.meshing > 0,
+      `stacked panels retain usable bodies at ${width}×${height} (got ${JSON.stringify(report)})`);
+  }
 });
 
 test("form ergonomics: the Apply row stays inside the scrolling Edits area on a long form at a short height", async (page) => {
