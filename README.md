@@ -3,7 +3,7 @@
 [![CI](https://github.com/loumalouomega/CAD-Preview/actions/workflows/ci.yml/badge.svg)](https://github.com/loumalouomega/CAD-Preview/actions/workflows/ci.yml) [![Docs](https://img.shields.io/badge/docs-online-blue)](https://loumalouomega.github.io/CAD-Preview/) [![VS Code Engine](https://img.shields.io/badge/VS%20Code-%5E1.80-blue?logo=visualstudiocode)](https://code.visualstudio.com/) [![Three.js](https://img.shields.io/badge/Three.js-r160-black?logo=threedotjs)](https://threejs.org/) [![OpenCascade.js](https://img.shields.io/badge/OpenCascade.js-1.x-orange)](https://ocjs.org/) [![License](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](LICENSE) [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-blue?logo=typescript)](https://www.typescriptlang.org/) [![Rust](https://img.shields.io/badge/Rust-WASM-orange?logo=rust)](https://www.rust-lang.org/)
 
 <a href="https://github.com/loumalouomega/meshioplusplus">
-  <img src="https://raw.githubusercontent.com/loumalouomega/meshioplusplus/master/doc/logo/powered-by-meshioplusplus.svg" alt="Powered by meshio++" width="240">
+  <img src="https://raw.githubusercontent.com/loumalouomega/meshioplusplus/master/doc/logo/powered-by-meshioplusplus.png" alt="Powered by meshio++" width="240">
 </a>
 
 [![Set local mesh sizes, generate and inspect a Gmsh mesh, shell an enclosure, pattern flange holes, and fillet and counterbore a bracket.](images/workflow.gif)](https://loumalouomega.github.io/CAD-Preview/tutorials/)
@@ -234,6 +234,8 @@ Dependencies are kept current and vetted by two mechanisms in `.github/`: [Depen
 </details>
 
 ## Licensing
+
+[kkss-common](https://www.npmjs.com/package/kkss-common) 1.0.3 supplies batched loop areas under MIT. The bundles include the Wasm bytes for offline use and ship the notice in `dist/kkss-common-LICENSE.txt`. Small inputs and calls before initialization use the scalar implementation.
 
 CAD-Preview is distributed under the **GPL-3.0-or-later**. See [LICENSE](LICENSE) for the full text; bundled dependencies retain their respective licenses and notices.
 

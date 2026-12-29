@@ -1038,3 +1038,8 @@ Filing upstream Gmsh issues for rows 1–4 is the maintainer's call. **When a ne
 - **Two-pass progressive tessellation for large assemblies (`draft` → `standard`)** — rejected after probe (`scripts/probe/examples/progressive-tess.ts`, 2026-12-21): OCCT's `STEPControl_Reader` is whole-file and dominates open latency (90.5% on `boeing_part.stp`, 67.3% on 40-solid `rear.stp`), yielding only 0.95× / 1.09× TTFF speedup while raising worker RSS by +50.1% / +44.4%. **Revive only** if a streaming STEP parser replaces `STEPControl_Reader`.
 
 Shared case definitions, materials and solver tasks live in the [Problemtypes roadmap](https://github.com/loumalouomega/KKSS-Problemtypes/blob/master/doc/roadmap.md). CAD owns Part identity, geometry and export.
+
+## Common geometry
+
+- [x] Reuse loop areas across depth and hole assignment. Use the same signed area convention for CSG and nesting. Load Common lazily for collections with at least 20,000 vertices.
+- [ ] Benchmark the crossover on imported outlines in the packaged viewer and MCP server. Keep even-odd containment local until boundary behavior is covered by shared tests.

@@ -1,3 +1,6 @@
+import { absoluteAreas } from "./loopAreas";
+import { signedDoubleAreas } from "kkss-common/node";
+
 import { describe, it, expect } from "vitest";
 import { signedArea2d, pointInPolygon, loopDepths, nestLoops, type Loop2d } from "./loopNesting";
 
@@ -106,4 +109,18 @@ describe("nestLoops — degenerate loops are dropped, never crash", () => {
   it("returns no regions for an all-degenerate input", () => {
     expect(nestLoops([[[0, 0], [1, 1]]])).toEqual([]);
   });
+});
+
+it("batches large loops without changing degenerate or failure semantics", () => {
+  const rings = Array.from({ length: 5000 }, (_, i) => square(i, 1, 2, 1, !!(i % 2)));
+  const expected = rings.map(l => Math.abs(signedArea2d(l)));
+  let calls = 0;
+  expect(absoluteAreas(rings, (xy, offsets) => {
+    calls++;
+    expect(offsets[1]).toBe(4);
+    return signedDoubleAreas(xy, offsets);
+  })).toEqual(expected);
+  expect(calls).toBe(1);
+  expect(absoluteAreas(rings, () => { throw new RangeError(); })).toEqual(expected);
+  expect(absoluteAreas([[], ...rings], signedDoubleAreas)).toEqual([0, ...expected]);
 });

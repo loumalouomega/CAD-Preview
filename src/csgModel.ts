@@ -36,6 +36,7 @@
  * `applyEditsBRep`'s contract.
  */
 
+import { signedArea2d } from "./loopAreas";
 import type { CsgNode } from "./csgImport";
 import { resolveSegments } from "./csgImport";
 import { buildFlatFace } from "./occtOperations";
@@ -200,18 +201,8 @@ interface ProfileLoops2D {
   holes: Point2[][];
 }
 
-function signedArea2(loop: ReadonlyArray<Point2>): number {
-  let a = 0;
-  for (let i = 0; i < loop.length; i++) {
-    const [x0, y0] = loop[i];
-    const [x1, y1] = loop[(i + 1) % loop.length];
-    a += x0 * y1 - x1 * y0;
-  }
-  return a / 2;
-}
-
 function normalizeLoop(loop: Point2[]): Point2[] {
-  return signedArea2(loop) < 0 ? [...loop].reverse() : loop;
+  return signedArea2d(loop) < 0 ? [...loop].reverse() : loop;
 }
 
 /** 2D profile loops for a polygon/square/circle node: outer boundary plus any

@@ -16,6 +16,7 @@ import {
 import { runtimePackages } from "./scripts/runtimeAssets.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const commonWasm = JSON.stringify(fs.readFileSync(path.join(__dirname, "node_modules/kkss-common/common.wasm"), "base64"));
 const watch = process.argv.includes("--watch");
 
 /** Extension host bundle: Node/CJS.  opencascade.js is bundled (not external)
@@ -74,6 +75,7 @@ const extensionConfig = {
   plugins: [wasmPathPlugin],
   banner: { js: IMPORT_META_URL_BANNER },
   define: {
+    __KKSS_COMMON_WASM__: commonWasm,
     ...IMPORT_META_URL_DEFINE,
     __KERNEL_VERSIONS__: KERNEL_VERSIONS_DEFINE,
   },
@@ -103,6 +105,7 @@ const mcpConfig = {
   plugins: [wasmPathPlugin],
   banner: { js: IMPORT_META_URL_BANNER },
   define: {
+    __KKSS_COMMON_WASM__: commonWasm,
     ...IMPORT_META_URL_DEFINE,
     __KERNEL_VERSIONS__: KERNEL_VERSIONS_DEFINE,
   },
@@ -128,6 +131,7 @@ const kernelConfig = {
   plugins: [wasmPathPlugin],
   banner: { js: IMPORT_META_URL_BANNER },
   define: {
+    __KKSS_COMMON_WASM__: commonWasm,
     ...IMPORT_META_URL_DEFINE,
     __KERNEL_VERSIONS__: KERNEL_VERSIONS_DEFINE,
   },
@@ -172,7 +176,7 @@ const webviewConfig = {
   // `Invalid URL` — taking the WHOLE webview down at startup, not just glTF.
   // The default is never used: `meshLoaders.ts` always calls `setDecoderPath`.
   // (Not the Node `IMPORT_META_URL_DEFINE` above, which is `require("url")`.)
-  define: { "import.meta.url": JSON.stringify("https://decoder.invalid/") },
+  define: { __KKSS_COMMON_WASM__: commonWasm, "import.meta.url": JSON.stringify("https://decoder.invalid/") },
   // manifold-3d's glue imports `node:module` only inside its Node branch, which
   // never runs in a webview; keep it as an unresolved dynamic import.
   external: ["node:module"],
@@ -316,6 +320,7 @@ function copyDracoDecoders() {
  *  worker. The build output under `src/wasm/cad-core/` is committed, so this
  *  needs no Rust; if it is missing every caller simply runs its TypeScript twin. */
 function copyCadCore() {
+  fs.copyFileSync(path.join(__dirname, "node_modules/kkss-common/LICENSE"), path.join(__dirname, "dist/kkss-common-LICENSE.txt"));
   const src = path.join(__dirname, "src", "wasm", "cad-core");
   const dst = path.join(__dirname, "dist", "cad-core");
   fs.rmSync(dst, { recursive: true, force: true });
