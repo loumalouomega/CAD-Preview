@@ -66,7 +66,7 @@ shaped, non-empty mesh that is the wrong mesh.
 
 Copied verbatim from **meshio++'s own test suite**,
 `tests/python/meshes/ensight/`, which is MIT-licensed; this project is
-GPL-3.0-or-later, so the copy is fine in that direction.
+MIT-licensed, so the copy is fine in that direction.
 
 That is the point. Every other fixture under `examples/` was written by
 meshio++'s own writer and then read back by meshio++ — a **same-library** round

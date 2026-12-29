@@ -219,7 +219,7 @@ Second look at the three programs, limited to what is new or was missed before, 
 
 ### What the GPL-3.0 relicense unlocks {#relicense-unlocks}
 
-CAD-Preview moved from `GPL-2.0-or-later` to `GPL-3.0-or-later` on 2026-09-24. Besides the OpenSCAD port it was made for, this admits Apache-2.0 dependencies: `manifold-3d` shipped for mesh booleans/holes (`three-bvh-csg` remains the fallback), and `draco3d` shipped with compressed glTF. It does **not** admit AGPL code, so TetGen stays rejected. Every new bundled dependency still gets the licence check the Definition of done asks for.
+The packaged `.vsix` distribution moved its combined-work floor from `GPL-2.0-or-later` to `GPL-3.0-or-later` on 2026-09-24; CAD-Preview's own source code was subsequently restored to **MIT** (with `THIRD_PARTY_NOTICES.md` covering the shipped WASM modules). Besides the OpenSCAD port it was made for, the GPL-3.0-compatible distribution floor admits Apache-2.0 dependencies: `manifold-3d` shipped for mesh booleans/holes (`three-bvh-csg` remains the fallback), and `draco3d` shipped with compressed glTF. It does **not** admit AGPL code, so TetGen stays rejected. Every new bundled dependency still gets the licence check the Definition of done asks for.
 
 ## Open items
 
