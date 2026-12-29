@@ -12,6 +12,9 @@
  * No OCCT, no THREE, no DOM — unit-tested headless in `loopNesting.test.ts`.
  */
 
+import { absoluteAreas } from "./loopAreas";
+export { signedArea2d } from "./loopAreas";
+
 export type Loop2d = readonly (readonly [number, number])[];
 
 export interface LoopRegion {
@@ -19,17 +22,6 @@ export interface LoopRegion {
   outer: number;
   /** Indices of the loops that are holes in that outer (depth exactly 1). */
   holes: number[];
-}
-
-/** Shoelace signed area; positive for a counter-clockwise loop. */
-export function signedArea2d(loop: Loop2d): number {
-  let a = 0;
-  for (let i = 0; i < loop.length; i++) {
-    const [x1, y1] = loop[i];
-    const [x2, y2] = loop[(i + 1) % loop.length];
-    a += x1 * y2 - x2 * y1;
-  }
-  return a / 2;
 }
 
 /** Even-odd ray-cast point-in-polygon. Boundary points are unspecified. */
@@ -52,7 +44,10 @@ export function pointInPolygon(pt: readonly [number, number], loop: Loop2d): boo
  * never part of a region.
  */
 export function loopDepths(loops: readonly Loop2d[]): number[] {
-  const areas = loops.map((l) => Math.abs(signedArea2d(l)));
+  return depthsFromAreas(loops, absoluteAreas(loops));
+}
+
+function depthsFromAreas(loops: readonly Loop2d[], areas: number[]): number[] {
   return loops.map((loop, i) => {
     if (loop.length < 3 || !(areas[i] > 0)) return -1;
     let depth = 0;
@@ -71,8 +66,8 @@ export function loopDepths(loops: readonly Loop2d[]): number[] {
  * back in input order of their outer loop. Degenerate loops are dropped.
  */
 export function nestLoops(loops: readonly Loop2d[]): LoopRegion[] {
-  const depths = loopDepths(loops);
-  const areas = loops.map((l) => Math.abs(signedArea2d(l)));
+  const areas = absoluteAreas(loops);
+  const depths = depthsFromAreas(loops, areas);
   const regions: LoopRegion[] = [];
   const regionByOuter = new Map<number, LoopRegion>();
   for (let i = 0; i < loops.length; i++) {
