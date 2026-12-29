@@ -1042,4 +1042,7 @@ Shared case definitions, materials and solver tasks live in the [Problemtypes ro
 ## Common geometry
 
 - [x] Reuse loop areas across depth and hole assignment. Use the same signed area convention for CSG and nesting. Load Common lazily for collections with at least 20,000 vertices.
-- [ ] Benchmark the crossover on imported outlines in the packaged viewer and MCP server. Keep even-odd containment local until boundary behavior is covered by shared tests.
+- [x] Limit containment tests to outlines whose bounding boxes cover the probe vertex. Check half-open edge behavior in both windings and compare hole assignment with exhaustive searches on shuffled, concave and crossing inputs.
+- [ ] Benchmark the Common area crossover on imported outlines in the packaged viewer and MCP server. Keep even-odd containment local until a shared kernel matches the boundary fixtures.
+
+Run `npm run bench:wasm -- outlines` for the Node nesting benchmark. It imports grids of circular SVG outlines with holes and verifies every region in input order. On Linux x64 with Node 24.22.3, the median of five calls at 9,600 / 20,480 / 40,960 vertices changed from 230 / 885 / 3,268 ms at `44ecea2c` to 8 / 15 / 27 ms with the sweep. The runner uses scalar areas and excludes parsing and surface construction. Deeply nested outlines can still require pairwise tests.
