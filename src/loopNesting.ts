@@ -44,19 +44,50 @@ export function pointInPolygon(pt: readonly [number, number], loop: Loop2d): boo
  * never part of a region.
  */
 export function loopDepths(loops: readonly Loop2d[]): number[] {
-  return depthsFromAreas(loops, absoluteAreas(loops));
+  return classify(loops).depths;
 }
 
-function depthsFromAreas(loops: readonly Loop2d[], areas: number[]): number[] {
-  return loops.map((loop, i) => {
-    if (loop.length < 3 || !(areas[i] > 0)) return -1;
-    let depth = 0;
-    for (let j = 0; j < loops.length; j++) {
-      if (j === i || loops[j].length < 3 || !(areas[j] > areas[i])) continue;
-      if (pointInPolygon(loop[0], loops[j])) depth++;
+// Sweep first vertices from left to right. Only outlines whose bounds
+// contain the vertex need the full ray test. Keep indices in input order
+// for the caller even when a hole precedes its enclosing outline.
+function classify(loops: readonly Loop2d[]) {
+  const areas = absoluteAreas(loops);
+  const depths = loops.map((loop, i) => loop.length >= 3 && areas[i] > 0 ? 0 : -1);
+  const parents = loops.map(() => -1);
+  type Bounds = { i: number; left: number; right: number; bottom: number; top: number };
+  const boxes: Bounds[] = [];
+  for (let i = 0; i < loops.length; i++) {
+    if (depths[i] < 0) continue;
+    let left = Infinity, bottom = Infinity, right = -Infinity, top = -Infinity;
+    for (const [x, y] of loops[i]) {
+      left = Math.min(left, x);
+      right = Math.max(right, x);
+      bottom = Math.min(bottom, y);
+      top = Math.max(top, y);
     }
-    return depth;
-  });
+    boxes.push({ i, left, right, bottom, top });
+  }
+  const probes = boxes.map(box => box.i).sort((a, b) => loops[a][0][0] - loops[b][0][0]);
+  boxes.sort((a, b) => a.left - b.left);
+  const active = new Set<Bounds>();
+  let next = 0;
+  for (const i of probes) {
+    const [x, y] = loops[i][0];
+    while (next < boxes.length && boxes[next].left <= x) active.add(boxes[next++]);
+    for (const box of active) {
+      if (box.right < x) {
+        active.delete(box);
+        continue;
+      }
+      const j = box.i;
+      if (y < box.bottom || y > box.top || areas[j] <= areas[i]) continue;
+      if (!pointInPolygon(loops[i][0], loops[j])) continue;
+      depths[i]++;
+      const best = parents[i];
+      if (best < 0 || areas[j] < areas[best] || (areas[j] === areas[best] && j < best)) parents[i] = j;
+    }
+  }
+  return { depths, parents, areas };
 }
 
 /**
@@ -66,8 +97,7 @@ function depthsFromAreas(loops: readonly Loop2d[], areas: number[]): number[] {
  * back in input order of their outer loop. Degenerate loops are dropped.
  */
 export function nestLoops(loops: readonly Loop2d[]): LoopRegion[] {
-  const areas = absoluteAreas(loops);
-  const depths = depthsFromAreas(loops, areas);
+  const { depths, parents, areas } = classify(loops);
   const regions: LoopRegion[] = [];
   const regionByOuter = new Map<number, LoopRegion>();
   for (let i = 0; i < loops.length; i++) {
@@ -79,6 +109,13 @@ export function nestLoops(loops: readonly Loop2d[]): LoopRegion[] {
   }
   for (let i = 0; i < loops.length; i++) {
     if (depths[i] < 0 || depths[i] % 2 === 0) continue;
+    const parent = parents[i];
+    if (parent >= 0 && depths[parent] === depths[i] - 1) {
+      regionByOuter.get(parent)?.holes.push(i);
+      continue;
+    }
+    // Crossing outlines can disagree on depth. Preserve the original
+    // depth-constrained search for these malformed inputs.
     let best = -1;
     for (let j = 0; j < loops.length; j++) {
       if (j === i || depths[j] !== depths[i] - 1 || !(areas[j] > areas[i])) continue;

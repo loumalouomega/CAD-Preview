@@ -124,3 +124,43 @@ it("batches large loops without changing degenerate or failure semantics", () =>
   expect(absoluteAreas(rings, () => { throw new RangeError(); })).toEqual(expected);
   expect(absoluteAreas([[], ...rings], signedDoubleAreas)).toEqual([0, ...expected]);
 });
+
+describe("outline sweep", () => {
+  it("preserves half-open ray tests at signed zero and bounding edges", () => {
+    const box = square(1, 1, 1, 1);
+    for (const ring of [box, [...box].reverse()]) {
+      expect(pointInPolygon([-Number.EPSILON, 1], ring)).toBe(false);
+      expect(pointInPolygon([-0, 1], ring)).toBe(true);
+      expect(pointInPolygon([1, 0], ring)).toBe(true);
+      expect(pointInPolygon([2, 1], ring)).toBe(false);
+      expect(pointInPolygon([1, 2], ring)).toBe(false);
+      const left: Loop2d = [[-0, 1], [0.2, 0.8], [0.2, 1.2]];
+      const right: Loop2d = [[2, 1], [1.8, 0.8], [1.8, 1.2]];
+      expect(loopDepths([left, ring, right])).toEqual([1, 0, 0]);
+    }
+  });
+
+  it("matches exhaustive containment on shuffled, concave and crossing outlines", () => {
+    const loops: Loop2d[] = [
+      [[0, 0], [20, 0], [20, 4], [4, 4], [4, 20], [0, 20]],
+      square(10, 10, 1, 1), square(2, 12, 1, 1), [],
+    ];
+    for (let i = 0; i < 80; i++) {
+      const x = 40 + (i * 13) % 39, y = (i * 7) % 23;
+      loops.push(square(x, y, 1, 1, true), square(x, y, 3 + i % 4, 5));
+    }
+    const areas = loops.map(loop => Math.abs(signedArea2d(loop)));
+    const containers = loops.map((loop, i) => loops.flatMap((other, j) =>
+      areas[i] && areas[j] > areas[i] && pointInPolygon(loop[0], other) ? [j] : []));
+    const depths = containers.map((ids, i) => areas[i] ? ids.length : -1);
+    expect(loopDepths(loops)).toEqual(depths);
+    const holes = loops.map(() => [] as number[]);
+    for (const [i, ids] of containers.entries()) {
+      if (depths[i] % 2 !== 1) continue;
+      const owner = ids.filter(j => depths[j] === depths[i] - 1).sort((a, b) => areas[a] - areas[b])[0];
+      if (owner !== undefined) holes[owner].push(i);
+    }
+    expect(nestLoops(loops)).toEqual(depths.flatMap((depth, i) =>
+      depth % 2 === 0 ? [{ outer: i, holes: holes[i] }] : []));
+  });
+});
