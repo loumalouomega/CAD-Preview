@@ -20,6 +20,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 
 ### Fixed
 
+- A single face the CAD kernel cannot process no longer stops a model from opening. The face is left out of the view and named, and the rest works. The CAD kernel also survives operations it refuses, such as a fillet too large for its edge.
+- Face numbers no longer shift after a face that cannot be drawn, so picks and Parts stay on the right face.
+
 - Volume, centre of mass and area were wrong for solids with an extruded or revolved spline profile, in the worst case found by 90 %.
 
 ### Added

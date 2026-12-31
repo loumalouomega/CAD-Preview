@@ -2093,9 +2093,7 @@ function wireIsClosed(oc: any, wire: any, cleanup: Array<{ delete(): void }>): b
  * spine of radius 10 gives 34.557519 by the same formula. So the band's total
  * width is `2·d`, and `thin` (a TOTAL thickness) maps to `d = thin / 2`.
  *
- * **A wire that is a single straight edge throws** (`___cxa_can_catch is not
- * defined` — an Emscripten exception-machinery failure surfacing as an
- * ordinary JS error, which the module survives). A lone straight line has no
+ * **A wire that is a single straight edge gives a null shape.** A lone straight line has no
  * offset direction defined; a lone ARC offsets fine. Splitting the line at its
  * midpoint into two collinear edges makes it work and yields the identical
  * exact area, so that is done rather than refusing what is otherwise a
@@ -5565,8 +5563,7 @@ function cross(a: Vec3, b: Vec3): Vec3 {
  * solid, appended last in whole-shape explorer order. This mirrors
  * `tessellateByGroup`'s free-face pass exactly (same `HashCode`+`IsSame` claiming
  * algorithm) so a `face-N` id picked in the view always resolves to the same live
- * face here. (It does not replay tessellation's skip-untriangulated-faces step, so
- * in the rare degenerate-face case an index could shift — accepted.)
+ * face here. A face that could not be tessellated keeps its number on both sides.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function collectFaces(oc: any, shape: any, cleanup: Array<{ delete(): void }>): any[] {

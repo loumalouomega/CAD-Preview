@@ -36,6 +36,7 @@
  * `applyEditsBRep`'s contract.
  */
 
+import { rethrowKernelFault } from "./occtExceptions";
 import { signedArea2d } from "./loopAreas";
 import type { CsgNode } from "./csgImport";
 import { resolveSegments } from "./csgImport";
@@ -308,7 +309,8 @@ function prismLoop(oc: Oc, loop: Point2[], height: number, cleanup: Cleanup): Sh
     const solid = keep(cleanup, keep(cleanup, new oc.BRepPrimAPI_MakePrism_1(face, vec, false, true)).Shape());
     if (typeof solid.IsNull === "function" && solid.IsNull()) return null;
     return orientPositive(oc, solid, cleanup);
-  } catch {
+  } catch (e) {
+    rethrowKernelFault(e);
     return null;
   }
 }
@@ -379,7 +381,8 @@ function loftLoop(
     const solid = keep(cleanup, new oc.BRepBuilderAPI_MakeSolid_3(oc.TopoDS.Shell_1(exp.Current())).Solid());
     if (typeof solid.IsNull === "function" && solid.IsNull()) return null;
     return orientPositive(oc, solid, cleanup);
-  } catch {
+  } catch (e) {
+    rethrowKernelFault(e);
     return null;
   }
 }
@@ -480,7 +483,8 @@ function buildRotateExtrude(oc: Oc, node: CsgNode, cleanup: Cleanup, warn: (m: s
       const solid = keep(cleanup, keep(cleanup, new oc.BRepPrimAPI_MakeRevol_1(face, ax, (angleDeg * Math.PI) / 180, false)).Shape());
       if (typeof solid.IsNull === "function" && solid.IsNull()) return null;
       return orientPositive(oc, solid, cleanup);
-    } catch {
+    } catch (e) {
+      rethrowKernelFault(e);
       return null;
     }
   };
@@ -546,6 +550,7 @@ function buildPolyhedron(oc: Oc, node: CsgNode, cleanup: Cleanup, warn: (m: stri
     if (!oriented) { warn(`polyhedron collapsed to zero volume — skipping`); return null; }
     return oriented;
   } catch (e) {
+    rethrowKernelFault(e);
     warn(`polyhedron build threw (${e instanceof Error ? e.message : String(e)}) — skipping`);
     return null;
   }
@@ -667,6 +672,7 @@ function applyMatrix(oc: Oc, shapes: Shape[], m: number[], cleanup: Cleanup, war
       for (let r = 1; r <= 3; r++) for (let c = 1; c <= 4; c++) g.SetValue(r, c, m[(r - 1) * 4 + (c - 1)]);
       out.push(keep(cleanup, new oc.BRepBuilderAPI_GTransform_2(s, g, true)).Shape());
     } catch (e) {
+      rethrowKernelFault(e);
       warn(`transform build threw (${e instanceof Error ? e.message : String(e)}) — dropping child`);
       return null;
     }
@@ -879,6 +885,7 @@ export function buildCsgShape(
     try {
       all.push(...evalShapes(oc, r, cleanup, warn, useMaxFN));
     } catch (e) {
+      rethrowKernelFault(e);
       warn(`${r.name}() subtree threw (${e instanceof Error ? e.message : String(e)}) — skipping`);
     }
   }
@@ -886,6 +893,7 @@ export function buildCsgShape(
     try {
       colorGroups.push(...topLevelColorGroups(oc, all, cleanup));
     } catch (e) {
+      rethrowKernelFault(e);
       // Colour is supplementary: a failure here must never fail the open.
       warn(`could not attribute colours to solids (${e instanceof Error ? e.message : String(e)}) — no Parts will be created from color()`);
     }

@@ -3,16 +3,16 @@ import * as path from "path";
 // Use the raw emscripten factory directly (NOT the initOpenCascade wrapper from
 // index.js, which takes no arguments and ignores wasmBinary). Passing wasmBinary
 // bypasses Node 18's built-in fetch(), which fails to parse filesystem paths.
+import { installOcctCatch, KERNEL_FAULT } from "./occtExceptions";
 import openCascadeFactory from "opencascade.js/dist/opencascade.wasm.js";
 import { tessellateByGroup, extractEdges, extractVertices, type SolidGroup, type EdgeLine, type PointEntity } from "./meshExtract";
 import { DEFAULT_DETAIL_EDGE_AREA_RATIO } from "./detailEdges";
 import { applyEditsBRep, scaleShapeForExport, collectSolids, bboxCenter, collectGuideIds, collectSketchOpEntities, type GuideCollector, type PointRefResolution, type SketchHandleEntry } from "./occtOperations";
 import type { BRepExportFormat } from "./exportTargets";
 import type { OpBucket } from "./opBuckets";
-import { volumePropertiesAdaptive } from "./brepGProp";
 import { isZip } from "./fcstd";
 import { buildFcstdShape, fcstdTree } from "./fcstdModel";
-import { readXcafAssembly, correlateAssemblyTree, type XcafAssemblyInfo } from "./xcafTree";
+import { readXcafAssembly, correlateAssemblyTree, volumeOf, type XcafAssemblyInfo } from "./xcafTree";
 import { buildXcafDocumentForExport, writeXcafStep, readXcafFallbackShape } from "./xcafWrite";
 import type { TreeNode, Part, SketchOpEntities } from "./protocol";
 import type { CadFormat } from "./fileRouter";
@@ -46,10 +46,16 @@ export function getOcct(extensionPath: string): Promise<any> {
   if (!_ocPromise) {
     const wasmPath = path.join(extensionPath, "dist", "opencascade.wasm.wasm");
     const wasmBinary = fs.readFileSync(wasmPath);
-    _ocPromise = openCascadeFactory({ wasmBinary }).catch((err) => {
-      _ocPromise = null;
-      throw err;
-    });
+    _ocPromise = openCascadeFactory({ wasmBinary }).then(
+      (oc) => {
+        installOcctCatch(oc);
+        return oc;
+      },
+      (err) => {
+        _ocPromise = null;
+        throw err;
+      },
+    );
   }
   return _ocPromise;
 }
@@ -129,7 +135,14 @@ export function resetOcct(): void {
  * exactly as safe to key on as `wasmtable` was.
  */
 function isOcctWasmAbort(message: string): boolean {
-  return /out of bounds|abort|RuntimeError|unreachable|null function|table index|function table|funcref table|wasmtable|signature mismatch/i.test(message) || /^\d+$/.test(message);
+  return KERNEL_FAULT.test(message) || /^\d+$/.test(message);
+}
+
+/** The warning for faces OCCT could not mesh. They are still in the model. */
+function undrawnNote(ids: string[]): string[] {
+  if (ids.length === 0) return [];
+  const list = ids.slice(0, 5).join(", ") + (ids.length > 5 ? ` and ${ids.length - 5} more` : "");
+  return [`${ids.length === 1 ? "1 face" : `${ids.length} faces`} could not be drawn, because the CAD kernel cannot process ${ids.length === 1 ? "its" : "their"} geometry: ${list}.`];
 }
 
 /**
@@ -481,7 +494,8 @@ export async function loadBRepCached(
       shape = applyEditsBRep(oc, baseShape, foldOps, opsCleanup, opOutcomes, guideCollector, opBuckets, pointRefs, sketchCollector, undefined, midSurfaceFacts);
     }
 
-    const groups = tessellateByGroup(oc, shape, quality);
+    const undrawn: string[] = [];
+    const groups = tessellateByGroup(oc, shape, quality, undrawn);
     const edges = extractEdges(oc, shape, options.detailEdgeAreaRatio ?? DEFAULT_DETAIL_EDGE_AREA_RATIO);
     const points = extractVertices(oc, shape);
     const tree = buildTree(oc, treeLabel(format, bytes), groups, shape, assemblyTreeCache ?? null);
@@ -497,8 +511,8 @@ export async function loadBRepCached(
     const result: BRepResult = { groups, edges, points, tree, opOutcomes, opBuckets, guideIds, sketchEntities, queryWarnings };
     if (midSurfaceFacts.length > 0) result.midSurfaceFacts = midSurfaceFacts;
     if (pointRefs.length > 0) result.pointRefs = pointRefs;
-    if (baseWarnings.length > 0) result.warnings = [...baseWarnings];
-    if (baseCsgColors.length > 0) result.csgColors = baseCsgColors.map((g) => ({ color: g.color, solidIds: [...g.solidIds] }));
+    if (baseWarnings.length + undrawn.length > 0) result.warnings = [...baseWarnings, ...undrawnNote(undrawn)];
+    if (baseCsgColors.length > 0) result.csgColors = baseCsgColors.map((g) => ({ ...g, solidIds: [...g.solidIds] }));
     if (assemblyTreeCache === undefined) result.assemblyPending = true;
     return { result, cache };
   } catch (err) {
@@ -547,7 +561,8 @@ export async function loadBRep(
       if (resolution.warnings.length > 0) queryWarnings = resolution.warnings;
     }
     const shape = applyEditsBRep(oc, baseShape, foldOps, cleanup, opOutcomes, guideCollector, opBuckets, pointRefs, sketchCollector, undefined, midSurfaceFacts);
-    const groups = tessellateByGroup(oc, shape, quality);
+    const undrawn: string[] = [];
+    const groups = tessellateByGroup(oc, shape, quality, undrawn);
     const edges = extractEdges(oc, shape, detailEdgeAreaRatio);
     const points = extractVertices(oc, shape);
     const tree = buildTree(oc, treeLabel(format, bytes), groups, shape, assemblyTreeCache);
@@ -558,7 +573,7 @@ export async function loadBRep(
     const result: BRepResult = { groups, edges, points, tree, opOutcomes, opBuckets, guideIds, sketchEntities, queryWarnings };
     if (midSurfaceFacts.length > 0) result.midSurfaceFacts = midSurfaceFacts;
     if (pointRefs.length > 0) result.pointRefs = pointRefs;
-    if (baseWarnings.length > 0) result.warnings = [...baseWarnings];
+    if (baseWarnings.length + undrawn.length > 0) result.warnings = [...baseWarnings, ...undrawnNote(undrawn)];
     if (baseCsgColors.length > 0) result.csgColors = baseCsgColors;
     return result;
   } catch (err) {
@@ -645,12 +660,7 @@ interface SolidSig { id: string; centre: [number, number, number]; volume: numbe
 function solidSignatures(oc: any, shape: unknown): SolidSig[] {
   const cleanup: Array<{ delete(): void }> = [];
   try {
-    return collectSolids(oc, shape, cleanup).map(({ id, solid }) => {
-      const props = new oc.GProp_GProps_1();
-      cleanup.push(props);
-      volumePropertiesAdaptive(oc, solid, props);
-      return { id, centre: bboxCenter(oc, solid, cleanup), volume: props.Mass() };
-    });
+    return collectSolids(oc, shape, cleanup).map(({ id, solid }) => ({ id, centre: bboxCenter(oc, solid, cleanup), volume: volumeOf(oc, solid, cleanup) }));
   } finally {
     for (let i = cleanup.length - 1; i >= 0; i--) {
       try { cleanup[i].delete(); } catch { /* ignore */ }

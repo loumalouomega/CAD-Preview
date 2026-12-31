@@ -1,9 +1,8 @@
 import type { CsgColorGroup } from "./csgColorParts";
 import { fcstdEntries, HISTORY_NOTE, isIdentityPlacement, readFcstd, type FcstdInstance, type Placement } from "./fcstd";
 import type { TreeNode } from "./protocol";
-import type { XcafAssemblyInfo, XcafLeafSignature } from "./xcafTree";
+import { volumeOf, type XcafAssemblyInfo, type XcafLeafSignature } from "./xcafTree";
 import { bboxCenter, collectSolids } from "./occtOperations";
-import { volumePropertiesAdaptive } from "./brepGProp";
 
 /**
  * Builds the visible model of a FreeCAD document with OCCT. `fcstd.ts` decides
@@ -67,14 +66,10 @@ export function buildFcstdShape(oc: any, bytes: Uint8Array, cleanup: Cleanup, wa
   for (const instance of model.instances) {
     const { entry } = instance;
     if (!stored.has(entry)) {
-      let shape: any | string;
-      try {
-        shape = readStored(oc, files[entry]!, cleanup);
-        if (shape.IsNull()) shape = "unreadable";
-        else if (!hasFace(oc, shape, cleanup)) shape = "lines";
-      } catch {
-        shape = "unreadable";
-      }
+      // Not caught: a throw here means the kernel is ruined, and the caller resets it.
+      let shape: any | string = readStored(oc, files[entry]!, cleanup);
+      if (shape.IsNull()) shape = "unreadable";
+      else if (!hasFace(oc, shape, cleanup)) shape = "lines";
       stored.set(entry, shape);
     }
     let shape = stored.get(entry);
@@ -137,17 +132,12 @@ export function fcstdTree(oc: any, bytes: Uint8Array): XcafAssemblyInfo | null {
       const into = ids.length > 1 ? holder([...instance.path, instance.label]) : holder(instance.path);
       ids.forEach((_, i) => {
         const { solid } = all[n++]!;
-        const props = new oc.GProp_GProps_1();
-        cleanup.push(props);
-        volumePropertiesAdaptive(oc, solid, props);
         const id = `fcstd-leaf-${sigs.length}`;
-        sigs.push({ id, centre: bboxCenter(oc, solid, cleanup), volume: props.Mass() });
+        sigs.push({ id, centre: bboxCenter(oc, solid, cleanup), volume: volumeOf(oc, solid, cleanup) });
         into.children!.push({ id, label: ids.length > 1 ? `${instance.label} ${i + 1}` : instance.label });
       });
     }
     return { tree: root, sigs, named: true };
-  } catch {
-    return null;
   } finally {
     for (let i = cleanup.length - 1; i >= 0; i--) try { cleanup[i]!.delete(); } catch { /* ignore */ }
   }
