@@ -53,6 +53,7 @@ import type { CadFormat } from "./fileRouter";
 import { formatScadValue, isValidScadName, type ScadValue } from "./scadParams";
 import { sha256Hex } from "./hash";
 import { envelope } from "./untrustedText";
+import { isZip } from "./fcstd";
 
 const execFileAsync = promisify(execFileCb);
 
@@ -793,6 +794,11 @@ export async function resolveEffectiveSource(opts: {
   /** WASM-first conversion (see {@link ScadConvertOptions.wasm}); when present `.scad` prefers the bundled WASM. */
   wasm?: ScadConvertOptions["wasm"];
 }): Promise<{ bytes: Uint8Array; format: CadFormat }> {
+  if (opts.format === "fcstd") {
+    const bytes = await opts.readBytes();
+    if (!isZip(bytes)) throw new Error("This is not a FreeCAD document: the file is not a zip archive.");
+    return { bytes, format: "brep" };
+  }
   if (opts.format !== "scad") {
     return { bytes: await opts.readBytes(), format: opts.format };
   }

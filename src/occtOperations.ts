@@ -1301,7 +1301,7 @@ function overlappingPairs(oc: any, copies: Array<{ shape: any; name: string }>, 
       cleanup.push(common);
       const props = new oc.GProp_GProps_1();
       cleanup.push(props);
-      oc.BRepGProp.VolumeProperties_1(common.Shape(), props, false, false, false);
+      volumePropertiesAdaptive(oc, common.Shape(), props);
       if (props.Mass() > 1e-9) found.push(`${copies[i].name} and ${copies[j].name}`);
     }
   }

@@ -462,6 +462,37 @@ try {
   assert(loaded.bbox && loaded.bbox.diagonal > 0, "load_model reports a bounding box");
   const { bbox } = loaded;
 
+  // FreeCAD documents: every solid where FreeCAD 26.3 and 0.18.4 put it
+  // (scripts/freecad-fixtures/placements.py prints volume and centre).
+  {
+    const truth = {
+      "placements.FCStd": [
+        ["Plate", 937.16815, 10.2006, 5.0, 26.9975], ["Plate001", 213.20575, 40.573, 21.2197, 3.6703], ["Plate001", 213.20575, 4.4017, -56.351, 4.7719],
+        ["Plate copy", 937.16815, 10.2006, 77.8422, 27.3716], ["Row 1", 27, 101.3636, 1.625, 1.5], ["Row 2", 27, 100.9959, 1.873, 11.5],
+        ["Row 3", 27, 100.5847, 2.0391, 21.5], ["Plate copy 2", 937.16815, 10.3352, 144.1826, 3.7089],
+      ],
+      "placements-0.18.FCStd": [["Plate", 937.16815, 10.2006, 5.0, 26.9975], ["Plate001", 213.20575, 40.573, 21.2197, 3.6703], ["Loose", 27, 45.0354, -1.7676, 1.5]],
+    };
+    for (const [file, solids] of Object.entries(truth)) {
+      const doc = path.join(dir, file);
+      fs.copyFileSync(path.join(ROOT, "examples", "FreeCAD", file), doc);
+      const loadedDoc = await call("load_model", { path: doc });
+      assert(loadedDoc.format === "fcstd" && loadedDoc.solids.length === solids.length, `${file} opens with ${solids.length} solids (got ${loadedDoc.format}, ${loadedDoc.solids?.length})`);
+      assert(loadedDoc.warnings.some((w) => /history is not imported/.test(w)), `${file} says the history is not imported`);
+      for (const [i, [name, volume, ...centre]] of solids.entries()) {
+        const m = await call("get_mass_properties", { path: doc, entityId: `solid-${i}` });
+        assert(Math.abs(m.volume - volume) < 1e-3 * volume && centre.every((c, k) => Math.abs(c - m.centerOfMass[k]) < 2e-3), `${file}: ${name} is where FreeCAD puts it (got ${m.volume}, ${m.centerOfMass})`);
+      }
+      const parts = JSON.parse(fs.readFileSync(`${doc}.parts.json`, "utf8")).parts;
+      assert(parts.length === solids.length && parts[0].name === "Plate" && parts[0].color === "#ff8000", `${file} gives a Part per object, named and coloured`);
+      const step = path.join(dir, `${file}.step`);
+      await call("apply_edit_ops", { path: doc, ops: [{ op: "addBox", center: [0, 0, -100], size: [1, 1, 1] }] });
+      await call("export_brep", { path: doc, targetFormat: "step", outputPath: step });
+      assert((await call("load_model", { path: step })).solids.length === solids.length + 1, `${file} keeps an edit in its sidecar and exports it`);
+      assert(fs.readFileSync(doc).equals(fs.readFileSync(path.join(ROOT, "examples", "FreeCAD", file))), `${file} is never written`);
+    }
+  }
+
   // OpenSCAD .csg import (path (a) of the OpenSCAD support feature) — parsed by the
   // pure `csgImport.ts`, built kernel-side into an opaque base shape (like a
   // STEP import, not an op history). bracket.csg's volume is hand-derived

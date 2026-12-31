@@ -21,6 +21,8 @@ import type { Part } from "./protocol";
 
 /** One colour and the base-shape solids carrying it. `color` is lowercase `#rrggbb`. */
 export interface CsgColorGroup {
+  /** Object name, for a source that has them (FreeCAD). The Part takes it; without one it is named after the colour. */
+  name?: string;
   color: string;
   solidIds: string[];
 }
@@ -110,7 +112,7 @@ export function buildPartsFromCsgColors(groups: readonly CsgColorGroup[]): Part[
   for (const g of groups) {
     if (g.solidIds.length === 0) continue;
     parts.push({
-      name: `Part ${csgColorName(g.color)}`,
+      name: g.name ?? `Part ${csgColorName(g.color)}`,
       color: g.color.toLowerCase(),
       volumes: [...g.solidIds],
       surfaces: [],
@@ -122,6 +124,7 @@ export function buildPartsFromCsgColors(groups: readonly CsgColorGroup[]): Part[
 }
 
 /** The warning `load_model`/the panel attach when Parts were created, stating the naming limit plainly. */
-export function csgColorPartsNote(count: number): string {
+export function csgColorPartsNote(count: number, groups: readonly CsgColorGroup[] = []): string {
+  if (groups.some((g) => g.name)) return `Created ${count} Part(s) from the objects in the FreeCAD document, with their names and colours.`;
   return `Created ${count} Part(s) from color() — one per distinct colour. A .csg carries no module names, so Parts are named after the colour; solids outside any color() have no Part.`;
 }

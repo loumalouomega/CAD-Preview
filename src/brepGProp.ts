@@ -45,14 +45,48 @@ type GProps = any;
  * numbers acts on. */
 export const MASS_INTEGRATION_EPS = 1e-3;
 
+/** `GeomAbs_SurfaceType` values whose integration misses detail: revolution, extrusion, offset. */
+const SWEPT = new Set([7, 8, 9]);
+
+/**
+ * `shape` with its extruded, revolved and offset faces rewritten as B-splines,
+ * for integration only. Both of OCCT's integrators split a B-spline face at its
+ * knots but sample a swept one as if it were smooth, whatever its profile. On
+ * the spline-profile block of FreeCAD's EngineBlock example the adaptive volume
+ * was 607,966 mm³ and FreeCAD's own 185,125, against a true 317,870 (its end
+ * face times its height); rewritten, it is 317,880.
+ */
+function integrable(oc: Oc, shape: unknown, cleanup: Array<{ delete(): void }>): unknown {
+  const keep = <T extends { delete(): void }>(h: T): T => { cleanup.push(h); return h; };
+  try {
+    const exp = keep(new oc.TopExp_Explorer_2(shape, oc.TopAbs_ShapeEnum.TopAbs_FACE, oc.TopAbs_ShapeEnum.TopAbs_SHAPE));
+    for (; exp.More(); exp.Next()) {
+      const surface = keep(new oc.BRepAdaptor_Surface_2(keep(oc.TopoDS.Face_1(exp.Current())), false));
+      if (SWEPT.has(surface.GetType().value)) return keep(oc.ShapeCustom.ConvertToBSpline(shape, true, true, true, false));
+    }
+  } catch {
+    /* the shape as it is */
+  }
+  return shape;
+}
+
+function integrate(oc: Oc, shape: unknown, run: (shape: unknown) => number): number {
+  const cleanup: Array<{ delete(): void }> = [];
+  try {
+    return run(integrable(oc, shape, cleanup));
+  } finally {
+    for (let i = cleanup.length - 1; i >= 0; i--) try { cleanup[i].delete(); } catch { /* ignore */ }
+  }
+}
+
 /** Adaptive volume integration — the drop-in replacement for every
  * `oc.BRepGProp.VolumeProperties_1(shape, props, false, false, false)` site. */
 export function volumePropertiesAdaptive(oc: Oc, shape: unknown, props: GProps): number {
-  return oc.BRepGProp.VolumeProperties2(shape, props, MASS_INTEGRATION_EPS, false, false);
+  return integrate(oc, shape, (s) => oc.BRepGProp.VolumeProperties2(s, props, MASS_INTEGRATION_EPS, false, false));
 }
 
 /** Adaptive boundary-area integration — the drop-in replacement for every
  * `oc.BRepGProp.SurfaceProperties_1(shape, props, false, false)` site. */
 export function surfacePropertiesAdaptive(oc: Oc, shape: unknown, props: GProps): number {
-  return oc.BRepGProp.SurfaceProperties2(shape, props, MASS_INTEGRATION_EPS, false);
+  return integrate(oc, shape, (s) => oc.BRepGProp.SurfaceProperties2(s, props, MASS_INTEGRATION_EPS, false));
 }

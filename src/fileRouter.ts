@@ -11,7 +11,7 @@
 export type RenderStrategy = "occt" | "three" | "meshio";
 
 export type CadFormat =
-  | "step" | "iges" | "brep" | "csg" | "scad" | "stl" | "obj" | "ply" | "gltf" | "3mf" | "dae" | "amf" | "usd" | "wrl" | "fbx"
+  | "step" | "iges" | "brep" | "csg" | "scad" | "fcstd" | "stl" | "obj" | "ply" | "gltf" | "3mf" | "dae" | "amf" | "usd" | "wrl" | "fbx"
   | "vtk" | "vtu" | "med" | "cgns" | "exodus" | "xdmf" | "mdpa"
   | "openfoam"
   | "gmsh" | "abaqus" | "unv" | "su2" | "medit"
@@ -168,6 +168,9 @@ const EXTENSION_MAP: Record<string, FileRoute> = {
   // `.csg` pipeline takes over — downstream only ever sees format "csg".
   // OCCT strategy: nothing may treat it as mesh.
   scad: { strategy: "occt", format: "scad" },
+  // FreeCAD document: a zip of B-rep files. `resolveEffectiveSource` hands its
+  // bytes on as "brep", and `readShape` recognises the zip (`src/fcstdModel.ts`).
+  fcstd: { strategy: "occt", format: "fcstd" },
   stl: { strategy: "three", format: "stl" },
   obj: { strategy: "three", format: "obj" },
   ply: { strategy: "three", format: "ply" },

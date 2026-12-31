@@ -115,6 +115,8 @@ export const EXPORT_EXTENSION: Record<CadFormat, string> = {
   // OpenSCAD source — import-only, same as .csg above (a .scad doc converts
   // to .csg on open and exports from there, never back to .scad).
   scad: "scad",
+  // FreeCAD document: import-only. Nothing here writes one.
+  fcstd: "FCStd",
   stl: "stl",
   obj: "obj",
   ply: "ply",
@@ -182,6 +184,7 @@ export const EXPORT_LABEL: Record<CadFormat, string> = {
   // Never offered by exportTargetsFor (see EXPORT_EXTENSION's comment) — present only for Record exhaustiveness.
   csg: "OpenSCAD CSG",
   scad: "OpenSCAD Source",
+  fcstd: "FreeCAD Document",
   stl: "STL",
   obj: "OBJ",
   ply: "PLY",

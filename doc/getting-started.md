@@ -92,6 +92,7 @@ New Blank Model only ever creates new files: if you point it at a path that alre
 | STEP        | `.step`, `.stp` | OpenCascade.js tessellation                |
 | IGES        | `.iges`, `.igs` | OpenCascade.js tessellation                |
 | BREP        | `.brep`         | OpenCascade.js tessellation                |
+| FreeCAD     | `.FCStd`        | Stored shapes → OpenCascade.js tessellation |
 | OpenSCAD CSG | `.csg`         | CSG parse → OCCT build → tessellation      |
 | OpenSCAD Src | `.scad`        | bundled OpenSCAD WASM → `.csg` → same as above (binary fallback) |
 | STL         | `.stl`          | Three.js `STLLoader`                       |

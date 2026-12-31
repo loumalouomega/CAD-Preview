@@ -665,7 +665,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
         // the final dot-segment only, so GiD's compound `post.msh` is covered by
         // the plain `msh` entry — a separate "post.msh" entry would never match.
         "CAD / Mesh": [
-          "stl", "obj", "ply", "gltf", "glb", "3mf", "dae", "amf", "usd", "usda", "usdc", "usdz", "wrl", "fbx", "step", "stp", "iges", "igs", "brep", "csg", "scad",
+          "stl", "obj", "ply", "gltf", "glb", "3mf", "dae", "amf", "usd", "usda", "usdc", "usdz", "wrl", "fbx", "step", "stp", "iges", "igs", "brep", "csg", "scad", "FCStd", "fcstd",
           "vtk", "vtu", "med", "cgns", "exo", "e", "xdmf", "mdpa", "foam",
           "msh", "msh2", "inp", "unv", "su2", "mesh", "bdf",
         ],
@@ -1794,7 +1794,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
         await writeParts(document.uri, parts);
         revisions.noteSynced("parts", await diskFingerprint("parts"));
         post({ type: "parts", parts });
-        post({ type: "status", text: csgColorPartsNote(parts.length) });
+        post({ type: "status", text: csgColorPartsNote(parts.length, groups) });
       } catch (err) {
         post({ type: "status", text: `Could not create Parts from color(): ${(err as Error).message}` });
       }
@@ -1892,7 +1892,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
           currentParts = parts;
         });
       } else {
-        const format = route.format as Extract<CadFormat, "step" | "iges" | "brep" | "csg" | "scad">;
+        const format = route.format as Extract<CadFormat, "step" | "iges" | "brep" | "csg" | "scad" | "fcstd">;
         const generation = ++brepLoadGeneration.current;
         const autoFit = !showProgress;
         // Tier 0: replay only the unbaked tail — the baked prefix already
@@ -5057,7 +5057,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
 
     private async handleBRep(
      uri: vscode.Uri,
-     format: Extract<CadFormat, "step" | "iges" | "brep" | "csg" | "scad">,
+     format: Extract<CadFormat, "step" | "iges" | "brep" | "csg" | "scad" | "fcstd">,
     post: (msg: HostToWebview) => void,
     ops: EditOp[] = [],
     documentKey: string,

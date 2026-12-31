@@ -10,6 +10,8 @@ import { applyEditsBRep, scaleShapeForExport, collectSolids, bboxCenter, collect
 import type { BRepExportFormat } from "./exportTargets";
 import type { OpBucket } from "./opBuckets";
 import { volumePropertiesAdaptive } from "./brepGProp";
+import { isZip } from "./fcstd";
+import { buildFcstdShape, fcstdTree } from "./fcstdModel";
 import { readXcafAssembly, correlateAssemblyTree, type XcafAssemblyInfo } from "./xcafTree";
 import { buildXcafDocumentForExport, writeXcafStep, readXcafFallbackShape } from "./xcafWrite";
 import type { TreeNode, Part, SketchOpEntities } from "./protocol";
@@ -395,7 +397,7 @@ export async function loadBRepCached(
       // comment for why this can't reuse `baseShape`/the plain reader's
       // shape. Best-effort: any failure degrades to `null` (flat tree),
       // never blocks the primary read.
-      assemblyTreeCache = format !== "step" ? null : options.deferAssemblyTree ? undefined : readXcafAssembly(oc, tmpName);
+      assemblyTreeCache = !hasAssembly(format, bytes) ? null : options.deferAssemblyTree ? undefined : isZip(bytes) ? fcstdTree(oc, bytes) : readXcafAssembly(oc, tmpName);
     } catch (err) {
       throw wrapOcctFault(err);
     } finally {
@@ -404,7 +406,7 @@ export async function loadBRepCached(
   }
   // A reused base whose assembly read was deferred earlier, now asked for
   // synchronously: pay the read here rather than leave the caller a flat tree.
-  if (assemblyTreeCache === undefined && format === "step" && !options.deferAssemblyTree) {
+  if (assemblyTreeCache === undefined && hasAssembly(format, bytes) && !options.deferAssemblyTree) {
     assemblyTreeCache = readAssemblyInfo(oc, bytes);
   }
 
@@ -482,7 +484,7 @@ export async function loadBRepCached(
     const groups = tessellateByGroup(oc, shape, quality);
     const edges = extractEdges(oc, shape, options.detailEdgeAreaRatio ?? DEFAULT_DETAIL_EDGE_AREA_RATIO);
     const points = extractVertices(oc, shape);
-    const tree = buildTree(oc, format, groups, shape, assemblyTreeCache ?? null);
+    const tree = buildTree(oc, treeLabel(format, bytes), groups, shape, assemblyTreeCache ?? null);
     const solidSigs = assemblyTreeCache === undefined ? solidSignatures(oc, shape) : undefined;
     const guideTmp: Array<{ delete(): void }> = [];
     const guideIds = collectGuideIds(oc, shape, guideCollector, guideTmp);
@@ -528,7 +530,7 @@ export async function loadBRep(
     const baseWarnings: string[] = [];
     const baseCsgColors: CsgColorGroup[] = [];
     const baseShape = readShape(oc, tmpName, format, cleanup, baseWarnings, baseCsgColors);
-    const assemblyTreeCache = format === "step" ? readXcafAssembly(oc, tmpName) : null;
+    const assemblyTreeCache = format === "step" ? readXcafAssembly(oc, tmpName) : hasAssembly(format, bytes) ? fcstdTree(oc, bytes) : null;
     const opOutcomes: OpOutcome[] = [];
     const opBuckets: OpBucket[] = [];
     const guideCollector: GuideCollector = { faces: [], edges: [], vertices: [] };
@@ -548,7 +550,7 @@ export async function loadBRep(
     const groups = tessellateByGroup(oc, shape, quality);
     const edges = extractEdges(oc, shape, detailEdgeAreaRatio);
     const points = extractVertices(oc, shape);
-    const tree = buildTree(oc, format, groups, shape, assemblyTreeCache);
+    const tree = buildTree(oc, treeLabel(format, bytes), groups, shape, assemblyTreeCache);
     const guideTmp: Array<{ delete(): void }> = [];
     const guideIds = collectGuideIds(oc, shape, guideCollector, guideTmp);
     const sketchEntities = collectSketchOpEntities(oc, shape, sketchCollector, guideTmp);
@@ -585,6 +587,15 @@ export async function loadBRep(
  * highlight, no hide) — only LEAF rows, which always carry a real `solid-N`
  * id, behave identically to the flat tree's rows.
  */
+/** Whether the source describes an assembly: STEP, or a FreeCAD document (which arrives as "brep"). */
+function hasAssembly(format: string, bytes: Uint8Array): boolean {
+  return format === "step" || (format === "brep" && isZip(bytes));
+}
+
+function treeLabel(format: string, bytes: Uint8Array): string {
+  return format === "brep" && isZip(bytes) ? "fcstd" : format;
+}
+
 function summarizeGroups(groups: SolidGroup[]): TreeGroupSummary[] {
   return groups.map((g) => ({ id: g.id, label: g.label, faceCount: g.faceCount }));
 }
@@ -594,6 +605,7 @@ function summarizeGroups(groups: SolidGroup[]): TreeGroupSummary[] {
  * effort: `readXcafAssembly` itself returns `null` on any failure. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function readAssemblyInfo(oc: any, bytes: Uint8Array): XcafAssemblyInfo | null {
+  if (isZip(bytes)) return fcstdTree(oc, bytes);
   const tmpName = "/in.step";
   oc.FS.writeFile(tmpName, bytes);
   try {
@@ -615,12 +627,12 @@ function readAssemblyInfo(oc: any, bytes: Uint8Array): XcafAssemblyInfo | null {
  */
 export async function resolveAssemblyTree(extensionPath: string, entry: BRepCacheEntry): Promise<TreeNode | null> {
   const oc = await getOcct(extensionPath);
-  if (entry.ocInstance !== oc || entry.format !== "step") return null;
+  if (entry.ocInstance !== oc || !hasAssembly(entry.format, entry.bytes)) return null;
   try {
     if (entry.assemblyTreeCache === undefined) entry.assemblyTreeCache = readAssemblyInfo(oc, entry.bytes);
     if (!entry.assemblyTreeCache) return null;
     const sigs = entry.solidSigs ?? solidSignatures(oc, entry.shape);
-    return treeFromSignatures(entry.format, entry.treeGroups, sigs, entry.assemblyTreeCache);
+    return treeFromSignatures(treeLabel(entry.format, entry.bytes), entry.treeGroups, sigs, entry.assemblyTreeCache);
   } catch (err) {
     throw wrapOcctFault(err);
   }
@@ -650,7 +662,7 @@ function solidSignatures(oc: any, shape: unknown): SolidSig[] {
 function treeFromSignatures(format: string, groups: TreeGroupSummary[], sigs: SolidSig[], assemblyTreeCache: XcafAssemblyInfo): TreeNode | null {
   const correlated = correlateAssemblyTree(assemblyTreeCache, sigs);
   if (correlated?.children) {
-    return { id: "root", label: format.toUpperCase(), children: correlated.children.map(attachFaceCounts.bind(null, groups)) };
+    return { id: "root", label: format.toUpperCase(), children: correlated.children.map((n) => attachFaceCounts(groups, n, assemblyTreeCache.named)) };
   }
   return null;
 }
@@ -689,12 +701,12 @@ function buildTree(oc: any, format: string, groups: TreeGroupSummary[], shape: u
  * this codebase has ever had, and stays more informative than a meaningless
  * renumbering) from the flat `groups` list onto an assembly-tree node,
  * recursing into group (`children`) nodes unchanged. */
-function attachFaceCounts(groups: TreeGroupSummary[], node: TreeNode): TreeNode {
+function attachFaceCounts(groups: TreeGroupSummary[], node: TreeNode, named = false): TreeNode {
   if (node.children) {
-    return { ...node, children: node.children.map(attachFaceCounts.bind(null, groups)) };
+    return { ...node, children: node.children.map((n) => attachFaceCounts(groups, n, named)) };
   }
   const match = groups.find((g) => g.id === node.id);
-  return match ? { ...node, label: match.label, faceCount: match.faceCount } : node;
+  return match ? { ...node, label: named ? node.label : match.label, faceCount: match.faceCount } : node;
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -753,6 +765,12 @@ export function readShape(oc: any, filePath: string, format: string, cleanup: Ar
   }
 
   if (format === "brep") {
+    const source: Uint8Array = oc.FS.readFile(filePath);
+    if (isZip(source)) {
+      const built = buildFcstdShape(oc, source, cleanup, csgWarnings ?? []);
+      csgColors?.push(...built.named);
+      return built.shape;
+    }
     const builder = new oc.BRep_Builder();
     cleanup.push(builder);
     const shape = new oc.TopoDS_Shape();

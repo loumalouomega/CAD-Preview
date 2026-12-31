@@ -9,6 +9,7 @@ CAD Preview supports two classes of 3D files: **B-rep** (boundary representation
 | STEP | `.step`, `.stp` | OCCT → BRepMesh | ✅ |
 | IGES | `.iges`, `.igs` | OCCT → BRepMesh | ✅ |
 | BREP | `.brep` | OCCT → BRepMesh | ✅ |
+| FreeCAD | `.FCStd` | stored shapes → OCCT → BRepMesh ([details](#freecad)) | ✅ |
 | OpenSCAD CSG | `.csg` | CSG parse → OCCT build → BRepMesh | ✅ |
 | OpenSCAD Source | `.scad` | bundled OpenSCAD WASM → `.csg` → same as above (user-installed `openscad` binary as fallback) | ✅ |
 | STL | `.stl` | Three.js STLLoader | — |
@@ -95,6 +96,17 @@ IGES (Initial Graphics Exchange Specification) is an older format. The OCCT read
 ### BREP
 
 BREP is OpenCascade's native binary topology format. It reads fast and has no conversion artifacts. The `BRepTools::Read` function parses directly into a `TopoDS_Shape`.
+
+### FreeCAD
+
+A `.FCStd` file opens without FreeCAD installed. You see the parts its author left visible, each with its name in Components and its colour, where FreeCAD puts it. A document of up to 150 objects also gets one Part per object, named and coloured, on first open; a larger one gets one Part per colour.
+
+- **Shapes, not history.** FreeCAD stores the finished shape of every step. CAD Preview reads those shapes as last saved. Sketches, features and spreadsheets are not imported, and nothing is recomputed. Your edits go to the usual sidecars and the `.FCStd` file is never written; export to STEP or BREP instead.
+- **What is shown.** Visible objects only, and of a Body only its final shape. A building floor stores a copy of everything on it, so its contents are shown and the copy is not. If everything is hidden, or the file does not say, you get each shape that no other shape was built from.
+- **Placement.** Parts inside parts, assemblies, links and link arrays are placed as in FreeCAD.
+- **Left out, and listed when you open the file:** links to another FreeCAD file, scaled links, objects saved without a shape, shapes that cannot be read, and objects made only of lines.
+
+Lengths are always millimetres. Files that a newer FreeCAD wrote in a newer shape format may not read: re-save them, or export STEP from FreeCAD.
 
 ### OpenSCAD CSG
 

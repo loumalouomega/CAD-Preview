@@ -89,6 +89,9 @@
             "filenamePattern": "*.scad"
           },
           {
+            "filenamePattern": "*.FCStd"
+          },
+          {
             "filenamePattern": "*.vtk"
           },
           {

@@ -21,6 +21,7 @@ B-rep (boundary-representation) formats are parsed and tessellated with [OpenCas
 | STEP        | `.step`, `.stp` | OpenCascade.js → `BRepMesh` tessellation   |
 | IGES        | `.iges`, `.igs` | OpenCascade.js → `BRepMesh` tessellation   |
 | BREP        | `.brep`         | OpenCascade.js → `BRepMesh` tessellation   |
+| FreeCAD     | `.FCStd`        | stored shapes → OpenCascade.js → `BRepMesh` |
 | OpenSCAD CSG | `.csg`         | CSG parse → OCCT build → `BRepMesh`        |
 | OpenSCAD Src | `.scad`        | bundled OpenSCAD WASM → `.csg` → same as above (user-installed `openscad` binary as fallback)   |
 | STL         | `.stl`          | Three.js `STLLoader`                       |

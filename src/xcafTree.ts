@@ -52,6 +52,8 @@ export interface XcafAssemblyInfo {
    * until `correlateAssemblyTree` relabels every leaf to a real `solid-N`. */
   tree: TreeNode;
   sigs: XcafLeafSignature[];
+  /** The leaves carry real names, to be kept over the flat list's "Solid N". */
+  named?: boolean;
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

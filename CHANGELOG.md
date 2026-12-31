@@ -18,7 +18,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 
 - Configure a simulation on named Parts. Save a draft and export a matching case with a single MDPA element mesh.
 
+### Fixed
+
+- Volume, centre of mass and area were wrong for solids with an extruded or revolved spline profile, in the worst case found by 90 %.
+
 ### Added
+
+- Open FreeCAD documents (`.FCStd`) without FreeCAD: the visible parts, with their names, colours and positions, including assemblies and links.
 
 - Accept project material snapshots from an embedder in Parts and `set_part`. Keep the chosen ID, label and density with the Part and in handoff exports. Wrap controls in narrow panels.
 - Separate the tutorial beam from the starter block before meshing.

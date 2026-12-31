@@ -128,7 +128,7 @@ Read [FreeCAD](https://github.com/FreeCAD/FreeCAD) at `85822bc` (LGPL-2.1-or-lat
 
 | Source evidence | Opportunity here |
 | --- | --- |
-| A `.FCStd` file is a zip holding `Document.xml` and one `.brp` per shape | [Open FreeCAD documents](#open-freecad-documents) (2.3) |
+| A `.FCStd` file is a zip holding `Document.xml` and one `.brp` per shape | [Open FreeCAD documents](./file-formats.md#freecad): shipped |
 | `TechDraw/TechDrawTools/TaskHoleShaftFit.py` | ISO 286 fits (shipped) |
 | `TechDraw/App/DrawViewBalloon.h`, `DrawBrokenView.h`, `DrawWeldSymbol.h`; `TechDraw/Gui/TaskSurfaceFinishSymbols.cpp` | [broken views](#broken-views) (2.6), [weld and surface-finish symbols](#sheet-symbols) (2.7) |
 | `Sketcher/App/SketchAnalysis.h` | Sketch check for missing constraints: shipped (`src/sketchMissingConstraints.ts`) |
@@ -228,7 +228,7 @@ CAD-Preview moved from `GPL-2.0-or-later` to `GPL-3.0-or-later` on 2026-09-24. B
 | Wave | Outcome | Start with | Exit signal |
 | --- | --- | --- | --- |
 | Upkeep (1.1) | The base stays honest, verified and doc-synced | Verification-debt burn-down (1.1, 10 open claims) | Verification debt stays ratcheted and drops only by closure |
-| Ready product work (2.1–2.43) | High-value user & agent workflows on shipped kernels | Additional UI locales (2.2); open FreeCAD documents (2.3), then its dependents (2.10, 2.12); drawing-sheet items (2.5–2.7, 2.19–2.23) in any order; frame joints (2.18) with standard sections (2.9); hex-readiness check (2.24), then the shape it verifies (2.25); Parts on a revised file (2.28); swept stacks (2.32) after 2.24; a working fillet size (2.36), which can reuse the variable range search; saved design rules (2.34); load areas on a face (2.37), because every load and support benefits; wall layers that fit (2.41) as a short win; structured stepped and ring faces (2.38) after 2.24 | Each ships with unit/smoke/webview coverage and MCP + interactive parity |
+| Ready product work (2.1–2.43) | High-value user & agent workflows on shipped kernels | Additional UI locales (2.2); FreeCAD variables and parts library (2.10, 2.12); drawing-sheet items (2.5–2.7, 2.19–2.23) in any order; frame joints (2.18) with standard sections (2.9); hex-readiness check (2.24), then the shape it verifies (2.25); Parts on a revised file (2.28); swept stacks (2.32) after 2.24; a working fillet size (2.36), which can reuse the variable range search; saved design rules (2.34); load areas on a face (2.37), because every load and support benefits; wall layers that fit (2.41) as a short win; structured stepped and ring faces (2.38) after 2.24 | Each ships with unit/smoke/webview coverage and MCP + interactive parity |
 | Geometry & meshing probes (3.1–3.8, 4.2–4.4) | Decide the hypotheses from the FreeCAD, SALOME and second PrePoMax reviews; track failed probes with revival gates | History-derived references (3.2), because every stored reference benefits; FreeCAD FEM set-ups (3.1) after 2.3; XAO (3.5), because KKSS needs it to bring in SALOME studies; matching an existing mesh (3.7) before fitted blocks (3.8), which is the larger bet; edge divisions that agree (4.4) before quads that follow the shape (4.3), which needs a new WASM build; quality-driven local repair loop (4.2, failed) | Each probe passes its discriminating gate and moves to Section 2 or Non-goals |
 | Platform probes & remainders (5.1–5.3) | Close cross-repo contracts and improve large-assembly latency | Part rename/delete carry-over check (5.1, KKSS); shared design-layer adoption (5.2, sibling/KKSS + icon polish); progressive large-assembly tessellation probe (5.3) | Cross-repo checks verified; progressive loading gate decided |
 | Strategic (6.1–6.2) | Remove the OCCT 7.4 ceiling; settle kinematic authoring scope | Self-built OCCT WASM (6.1, unscheduled: no OCCT checkout); kinematic-mates authoring scope decision (6.2 — checking-only shipped) | Suites pass unchanged against new OCCT build; kinematic authoring either admitted or closed to Rejected scope |
@@ -257,12 +257,11 @@ These are outcome groupings, not release numbers. Independent small items can sh
 | ID | Item | Area | Effort | Depends on |
 | --- | --- | --- | --- | --- |
 | 2.2 | [Additional UI locales beyond Spanish](#additional-ui-locales) | Interface, Platform | S / locale | Shipped l10n gates |
-| 2.3 | [Open FreeCAD documents](#open-freecad-documents) | Formats | M | Shipped `.brep` route |
 | 2.6 | [Broken views for long parts](#broken-views) | Drawings | M | — |
 | 2.7 | [Weld and surface-finish symbols](#sheet-symbols) | Drawings | M | — |
 | 2.9 | [Standard steel sections for frames](#standard-steel-sections) | Geometry | M | Shipped `frameMembers` |
-| 2.10 | [Import variables from a FreeCAD document](#import-variables) | Interface | S | 2.3 for the FreeCAD half |
-| 2.12 | [FreeCAD parts library as a second source](#freecad-parts-library) | Ecosystem | M | 2.3 for documents without STEP |
+| 2.10 | [Import variables from a FreeCAD document](#import-variables) | Interface | S | Shipped FreeCAD reader |
+| 2.12 | [FreeCAD parts library as a second source](#freecad-parts-library) | Ecosystem | M | Shipped FreeCAD reader, for documents without STEP |
 | 2.15 | [Sweep along several connected edges](#multi-edge-sweep) | Geometry | M | — |
 | 2.16 | [Use model edges in a sketch](#sketch-model-edges) | Geometry | M | Shipped sketch constraints; 3.2 improves it |
 | 2.18 | [Frames and trusses with three or more members at a joint](#multi-member-joints) | Geometry | M | Shipped `frameMembers`; pairs with 2.9 |
@@ -294,19 +293,6 @@ These are outcome groupings, not release numbers. Independent small items can sh
 - **Done so far (2026-12-21):** French (`fr`) and German (`de`) VS Code manifest and host l10n catalogues shipped (`package.nls.fr.json`, `package.nls.de.json`, `l10n/bundle.l10n.fr.json`, `l10n/bundle.l10n.de.json`) and are gated by `src/l10n.test.ts` (zero missing keys or placeholder mismatches across `en`, `es`, `fr`, `de`).
 - **What is left:** add `src/webviewStrings.fr.json` and `src/webviewStrings.de.json` (2,554 keys each, plus wire them into `src/webviewI18n.ts` and `src/webviewStrings.test.ts`) and a `test:webview` locale-switch clipping assertion.
 - **Parity:** interactive VS Code manifest and host notifications/quick-picks are now localised in `es`/`fr`/`de`. MCP server tool messages and schemas stay English by contract.
-
-#### 2.3 Open FreeCAD documents {#open-freecad-documents}
-
-*Area: Formats. Effort: M.*
-
-- **Outcome:** open a `.FCStd` file directly and see the parts its author left visible, with their names and colours, without installing FreeCAD.
-- **Evidence today:** `fileRouter.ts` has no `fcstd` entry. The kernel question is settled: the [FreeCAD review](#freecad-review) loaded 3,219 of 3,219 stored shapes through the shipped `.brep` call. `fflate` and the zip-bomb limits in `preprocessArchive.ts` already exist.
-- **First increment:** read `Document.xml` and `GuiDocument.xml`; show only visible, top-level results (a Body's final shape, not each Pad and Pocket under it); compose `App::Part` and `App::Link` placements; map `Label` to the tree name and `ShapeAppearance` (1.x) or `ShapeColor`/`DiffuseColor` (older) to colours.
-- **Traps:** each feature stores its own shape, so loading every `.brp` would stack intermediate solids on top of the result. Length is always millimetres. Object names are unique, labels are not.
-- **First test:** `data/examples/AssemblyExample.FCStd` from FreeCAD: thirteen source shapes, with all thirteen linked instances at its assembled position. Compare total volume with the STEP export of the same assembly.
-- **Failure case:** a document with no stored shapes (eight in the library) says so by name. A linked external document that is missing is listed, never silently skipped. State plainly that feature history is not imported and cannot be edited.
-- **Parity:** `load_model`, `list_workspace_models` and every B-rep tool inherit the route; `describe_capabilities` lists it. Read-only: `.FCStd` is never an export target.
-- **Done when:** `npm run compat` opens a FreeCAD document from 0.15, 0.18 and 1.x, and edits persist to sidecars exactly as for STEP.
 
 #### 2.6 Broken views for long parts {#broken-views}
 
@@ -355,11 +341,11 @@ These are outcome groupings, not release numbers. Independent small items can sh
 
 #### 2.10 Import variables from a FreeCAD document {#import-variables}
 
-*Area: Interface. Effort: S. After 2.3.*
+*Area: Interface. Effort: S.*
 
 - **Outcome:** bring a FreeCAD document's dimensions into the Variables panel.
 - **Evidence today:** the panel and `import_variables` import CSV and JSON after a preview. In the FreeCAD library, 568 of 3,237 documents carry a spreadsheet and 32 a `VarSet`.
-- **First increment:** once 2.3 lands, offer the document's spreadsheet aliases and `VarSet` properties in the same preview.
+- **First increment:** offer the document's spreadsheet aliases and `VarSet` properties in the same preview.
 - **Failure case:** formulas this evaluator cannot read are listed row by row. Imported values do not drive a FreeCAD shape, because its history is not re-run, and the preview says so.
 - **Done when:** a document's aliases arrive with their names and values.
 
@@ -681,7 +667,7 @@ Probes are grouped by area. Each group has its own order table. The order is the
 
 - **Hypothesis:** a FreeCAD analysis can open here as named Parts with roles and materials, because each constraint stores plain references such as `Box` / `Face1`.
 - **Evidence today:** in FreeCAD's `FEMExample.FCStd`, `ConstraintFixed` refers to `Face1` of `Box` with normal (−1, 0, 0). Reading that shape with this repository's OCCT build and first-visit face order puts face 1 at x = 0, which agrees. The file also stores the material card and a `.unv` mesh. One box does not prove the numbering in general.
-- **Probe (S), after 2.3:** compare face and edge numbering on shapes with seams, shared faces and compounds, using each constraint's stored `Normals` and `Points` as an independent check.
+- **Probe (S):** compare face and edge numbering on shapes with seams, shared faces and compounds, using each constraint's stored `Normals` and `Points` as an independent check.
 - **Gate:** every reference in at least three real analyses resolves to a face whose position and normal match the stored values.
 - **If admitted (M):** create Parts named after the constraints; map fixed supports to `fixed`, forces and pressures to `loaded`, and contact pairs to the contact roles; read density from the card; keep load values as facts in the handoff manifest.
 - **Failure case:** a reference whose stored normal disagrees is reported and left unassigned. Constraint kinds with no matching role are listed by name.
