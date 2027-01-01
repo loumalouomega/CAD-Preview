@@ -236,7 +236,7 @@ To close a gap: write the harness case, bug-inject it (confirm the fault turns i
 
 **Rewrite the claim before closing it.** An entry's text often bundles a decidable claim with a look-and-feel one ("the panel's click-through has not been exercised" + "how it reads in the light theme"). Narrow the text to the part a harness can decide, close the entry by a test that decides exactly that part, and leave the residual in the entry's `note` — where it stays visible instead of disappearing. An entry closed by rewording, with no test behind it, is the failure this gate exists to prevent.
 
-`WEBVIEW_TEST_ONLY="<substring>" node scripts/webview-test/run.mjs` runs only the matching `test:webview` cases, which is the fast loop for writing one. `WEBVIEW_JOBS=3` runs the whole suite as three processes side by side, as CI does, and adds up their check counts; `WEBVIEW_SHARD=2/3` runs one of those parts alone. If Playwright wants a newer Chromium than the one installed and you cannot download one, point its expected path at the installed headless shell instead of reinstalling.
+`WEBVIEW_TEST_ONLY="<substring>" node scripts/webview-test/run.mjs` runs only the matching `test:webview` cases, which is the fast loop for writing one. `WEBVIEW_SHARD=2/3` runs the second third of the cases, as CI does on three machines. Do not run the parts side by side on one machine: some cases time an animation and fail when several browsers share the CPU. If Playwright wants a newer Chromium than the one installed and you cannot download one, point its expected path at the installed headless shell instead of reinstalling.
 
 `/tmp/cad-preview-test-only` does the same for the integration suite: one case-name substring per line, and the launcher reads the file (it cannot forward an env var into the test VS Code). It is how the second host-side increment was written — seven new cases, iterated in minutes instead of in the ~12 minutes the whole suite takes.
 
@@ -255,9 +255,11 @@ Also watch out for stale duplicate entries in `~/.vscode-server/extensions/` if 
 
 ## CI Pipeline
 
-See `.github/workflows/ci.yml`. Two jobs:
+See `.github/workflows/ci.yml`. Branch protection requires one check, **Build & test**. It passes when the two jobs below pass. A newer push to a pull request cancels the older run.
 
-**`build-and-test`** (every push/PR to `master`):
+**`webview`** (every push/PR to `master`): `npm run test:webview`, the Playwright assertions over the real viewer bundle (under `xvfb-run`), on three machines with a third of the cases each.
+
+**`build`** (every push/PR to `master`):
 
 1. Checkout + Node 20 setup
 2. `npm ci` — clean install
@@ -268,7 +270,7 @@ See `.github/workflows/ci.yml`. Two jobs:
 6. `npm run docs:build` — VitePress build, which is also the only dead-link check over `doc/**`
    - `npm run ui:tokens` (`scripts/ui-tokens.mjs`): checks that the `GENERATED:UI_TOKENS` section in `media/viewer.css` matches canonical `design/ui-tokens.json` AND that the `GENERATED:UI_RECIPES` section matches canonical `design/ui-recipes.json` (also enforced by `scripts/ui-tokens.test.mjs` in `npm test`). Edit either JSON file and run `npm run ui:tokens -- --write`; `--emit-css` prints both generated sections for a consumer repo, and `--emit-recipes-css`/`--emit-recipes-json` emit the recipe half alone.
    - Then `npm run ui:drift` (`scripts/ui-drift-check.mjs`): fetches VSCode-MDPA-Preview's `webview/design-system.css` and `src/toolbarIcons.ts` and prints the `--ui-*` token and icon-id differences against this repository. Unallowed `--ui-*` drift exits 1 (a missing/unreachable remote prints "skipped" and exits 0); icon sets differ by design (each extension has its own surfaces), so only the tokens gate.
-7. `npm run test:webview` — Playwright assertions over the real viewer bundle (under `xvfb-run`)
+7. `npm run icons:check` — the icon contact sheet: every icon present and visible in each theme
 8. `npm run test:integration` — the host-side suite in a real VS Code (under `xvfb-run`, retried on network flakes). The optional multilingual gate runs with the Spanish language pack installed into the test extensions dir: `code --extensions-dir .vscode-test/extensions --install-extension ms-ceintl.vscode-language-pack-es`, then `CAD_PREVIEW_TEST_LOCALE=es npm run test:integration` (the launcher seeds the fresh user-data dir's `languagepacks.json` from that pack and passes `--locale=es`; without the pack the l10n case asserts English).
 9. `npm run package` — produce `.vsix`
 10. `npm run compat:vsix` — assert the packaged archive holds every runtime file the kernel loaders resolve (derived from `.vscodeignore`'s carve-outs) and no dev/test file
