@@ -2,7 +2,10 @@
 
 import { chooseHatches, type HatchFileInput } from "./hatchFile";
 import type { HatchPattern } from "./sectionHatch";
+import type { LayerDrawSubset } from "./layersSidecar";
 import type { Part } from "./protocol";
+import type { ResolvedSheetSettings } from "./sheetSettings";
+import type { DrawingSheetOptions } from "./svgSilhouetteHost";
 
 export interface SheetPartOptions {
   partHatches?: Array<{ volumes: string[]; material?: string; hatch?: HatchPattern }>;
@@ -53,4 +56,34 @@ export function sheetPartOptions(
     }
   }
   return out;
+}
+
+/** True when the settings draw something from the model's Parts, so that the caller has to read them. */
+export const needsParts = (settings: ResolvedSheetSettings): boolean =>
+  settings.partHatching || settings.partsList || settings.hatchPatterns?.use !== undefined;
+
+/** The kernel's options for a sheet. The caller adds the annotations and the date. */
+export function sheetExportOptions(settings: ResolvedSheetSettings, fromParts: SheetPartOptions, layerFilter?: LayerDrawSubset[]): Omit<DrawingSheetOptions, "annotations" | "date"> {
+  return {
+    views: settings.views.map((view) => {
+      const cut = settings.viewSections.find((s) => s.view === view.name);
+      return cut ? { ...view, sectionPlane: { origin: cut.origin, normal: cut.normal, flip: cut.flip } } : view;
+    }),
+    sections: settings.sections,
+    ...(settings.detailViews.length > 0 ? { detailViews: settings.detailViews } : {}),
+    ...(settings.breaks.length > 0 ? { breaks: settings.breaks } : {}),
+    format: settings.format,
+    paper: settings.paper,
+    projection: settings.projection,
+    scale: settings.scale,
+    ...(layerFilter ? { layerFilter } : {}),
+    ...(settings.holeCallouts ? { holeCallouts: true } : {}),
+    ...(settings.holeDimensions.length > 0 ? { holeDimensions: settings.holeDimensions } : {}),
+    ...(fromParts.partHatches ? { partHatches: fromParts.partHatches, hatchesDiffer: fromParts.hatchesDiffer } : {}),
+    ...(fromParts.cutHatch ? { cutHatch: fromParts.cutHatch } : {}),
+    ...(fromParts.partsList ? { partsList: fromParts.partsList } : {}),
+    ...(fromParts.balloonView ? { balloonView: fromParts.balloonView } : {}),
+    title: settings.title,
+    fields: settings.fields,
+  };
 }

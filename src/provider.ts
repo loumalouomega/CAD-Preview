@@ -12,7 +12,7 @@ import { routeFile } from "./fileRouter";
 import { showDrawingSheetForm } from "./drawingSheetForm";
 import { parsePatFile } from "./hatchFile";
 import { readHatchFile } from "./hatchFileStore";
-import { sheetPartOptions } from "./sheetParts";
+import { needsParts, sheetExportOptions, sheetPartOptions } from "./sheetParts";
 import type { Axis } from "./printability";
 import { resolveSheetSettings, type ResolvedSheetSettings, type SheetSettingsInput } from "./sheetSettings";
 import {
@@ -6926,32 +6926,12 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
       format === "dxf" ? "DXF Drawing" : format === "pdf" ? "PDF Drawing" : "SVG Drawing",
       async () => {
         const source = await this.resolveDrawingCompareSource(uri, route, ops, bakedThrough, post);
-        const needsParts = settings.partHatching || settings.partsList || settings.hatchPatterns?.use !== undefined;
         const hatchText = settings.hatchPatterns ? await readHatchFile(uri.fsPath, settings.hatchPatterns.file) : undefined;
-        const fromParts = sheetPartOptions(settings, needsParts ? await readParts(uri) : [], source.kind === "brep", hatchText);
+        const fromParts = sheetPartOptions(settings, needsParts(settings) ? await readParts(uri) : [], source.kind === "brep", hatchText);
         for (const w of fromParts.warnings) post({ type: "status", text: w });
         const result = await this.docPipeline(uri).exportDrawingSheet(this.context.extensionPath, source, {
-          views: settings.views.map((view) => {
-            const cut = settings.viewSections.find((s) => s.view === view.name);
-            return cut ? { ...view, sectionPlane: { origin: cut.origin, normal: cut.normal, flip: cut.flip } } : view;
-          }),
-          sections: settings.sections,
-          ...(settings.detailViews.length > 0 ? { detailViews: settings.detailViews } : {}),
-          ...(settings.breaks.length > 0 ? { breaks: settings.breaks } : {}),
-          format,
-          paper: settings.paper,
-          projection: settings.projection,
-          scale: settings.scale,
+          ...sheetExportOptions(settings, fromParts, sheetLayerFilter),
           annotations,
-          ...(sheetLayerFilter ? { layerFilter: sheetLayerFilter } : {}),
-          ...(settings.holeCallouts ? { holeCallouts: true } : {}),
-          ...(settings.holeDimensions.length > 0 ? { holeDimensions: settings.holeDimensions } : {}),
-          ...(fromParts.partHatches ? { partHatches: fromParts.partHatches, hatchesDiffer: fromParts.hatchesDiffer } : {}),
-          ...(fromParts.cutHatch ? { cutHatch: fromParts.cutHatch } : {}),
-          ...(fromParts.partsList ? { partsList: fromParts.partsList } : {}),
-          ...(fromParts.balloonView ? { balloonView: fromParts.balloonView } : {}),
-          title: settings.title,
-          fields: settings.fields,
           date: new Date().toISOString().slice(0, 10),
         });
         for (const warning of result.warnings) post({ type: "status", text: warning });
