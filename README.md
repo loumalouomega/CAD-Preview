@@ -1,6 +1,6 @@
 # CAD-Preview
 
-[![CI](https://github.com/loumalouomega/CAD-Preview/actions/workflows/ci.yml/badge.svg)](https://github.com/loumalouomega/CAD-Preview/actions/workflows/ci.yml) [![Docs](https://img.shields.io/badge/docs-online-blue)](https://loumalouomega.github.io/CAD-Preview/) [![VS Code Engine](https://img.shields.io/badge/VS%20Code-%5E1.80-blue?logo=visualstudiocode)](https://code.visualstudio.com/) [![Three.js](https://img.shields.io/badge/Three.js-r160-black?logo=threedotjs)](https://threejs.org/) [![OpenCascade.js](https://img.shields.io/badge/OpenCascade.js-1.x-orange)](https://ocjs.org/) [![License](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](LICENSE) [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-blue?logo=typescript)](https://www.typescriptlang.org/) [![Rust](https://img.shields.io/badge/Rust-WASM-orange?logo=rust)](https://www.rust-lang.org/)
+[![CI](https://github.com/loumalouomega/CAD-Preview/actions/workflows/ci.yml/badge.svg)](https://github.com/loumalouomega/CAD-Preview/actions/workflows/ci.yml) [![Docs](https://img.shields.io/badge/docs-online-blue)](https://loumalouomega.github.io/CAD-Preview/) [![VS Code Engine](https://img.shields.io/badge/VS%20Code-%5E1.80-blue?logo=visualstudiocode)](https://code.visualstudio.com/) [![Three.js](https://img.shields.io/badge/Three.js-r160-black?logo=threedotjs)](https://threejs.org/) [![OpenCascade.js](https://img.shields.io/badge/OpenCascade.js-1.x-orange)](https://ocjs.org/) [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE) [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-blue?logo=typescript)](https://www.typescriptlang.org/) [![Rust](https://img.shields.io/badge/Rust-WASM-orange?logo=rust)](https://www.rust-lang.org/)
 
 <a href="https://github.com/loumalouomega/meshioplusplus">
   <img src="https://raw.githubusercontent.com/loumalouomega/meshioplusplus/master/doc/logo/powered-by-meshioplusplus.png" alt="Powered by meshio++" width="240">
@@ -239,20 +239,14 @@ Dependencies are kept current and vetted by two mechanisms in `.github/`: [Depen
 
 [kkss-common](https://www.npmjs.com/package/kkss-common) 1.0.3 supplies batched loop areas under MIT. The bundles include the Wasm bytes for offline use and ship the notice in `dist/kkss-common-LICENSE.txt`. Small inputs and calls before initialization use the scalar implementation.
 
-CAD-Preview is distributed under the **GPL-3.0-or-later**. See [LICENSE](LICENSE) for the full text; bundled dependencies retain their respective licenses and notices.
+CAD-Preview's own source code is distributed under the **MIT License** — see [LICENSE](LICENSE). The packaged VS Code extension (`.vsix`) also ships separately loaded WebAssembly modules and other third-party components (including GPL- and LGPL-licensed kernels) that retain their respective licenses, notices, and source/relinking obligations; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) (included in the `.vsix`).
 
 <details>
 <summary>Dependency licenses and licensing history</summary>
 
 CAD-Preview bundles [`@loumalouomega/gmsh-wasm`](https://github.com/loumalouomega/GMSH-JS), which compiles the Gmsh mesh generator and statically links it (together with OpenCASCADE Technology) into a single WebAssembly binary. Gmsh is distributed under the **GNU General Public License, version 2 or later** (GPL-2.0-or-later), with a linking exception that covers Netgen, METIS, OpenCASCADE, and ParaView.
 
-CAD-Preview itself is distributed under the **GPL-3.0-or-later** — see [LICENSE](LICENSE).
-It was GPL-2.0-or-later until 2026-09-24, when the project committed to the
-OpenSCAD WASM port: its CGAL/Manifold backends require GPLv3-compatible terms.
-That dependency has now landed as [`@loumalouomega/openscad-wasm`](https://github.com/loumalouomega/openscad-wasm)
-(see below; shipped in 3.26.0). The now-bundled LGPL-3.0-or-later MMG runtime is also
-compatible with the GPLv3 combined work and independently requires
-GPLv3-compatible terms for that combination.
+The packaged `.vsix` ships these WASM modules as separate runtime files rather than linking them into CAD-Preview's own source code, so CAD-Preview itself is licensed **MIT** (restored from `GPL-3.0-or-later`, which it used for the combined distribution starting 2026-09-24 when the OpenSCAD WASM port landed). The **combined `.vsix` distribution** still carries GPL-3.0-compatible obligations for the shipped [`@loumalouomega/openscad-wasm`](https://github.com/loumalouomega/openscad-wasm) (GPL-3.0-or-later), [`@loumalouomega/gmsh-wasm`](https://github.com/loumalouomega/GMSH-JS) (GPL-2.0-or-later), and LGPL-3.0-or-later MMG/meshio++ binaries; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 OpenCASCADE Technology (OCCT) is used in two places in this extension: directly, via [`opencascade.js`](https://github.com/donalffons/opencascade.js), for the native B-rep read/export pipeline, and indirectly, inside gmsh-wasm's meshing pipeline. OCCT is licensed under the **GNU Lesser General Public License, version 2.1**, with an additional exception granted by its authors.
 
@@ -264,7 +258,7 @@ Since 18.0.0 the FULL `@meshioplusplus/wasm` artifact additionally links **MMG 5
 
 [`manifold-3d`](https://github.com/elalish/manifold) (mesh booleans and holes whose output is closed and manifold; `manifold.wasm` is staged at `dist/manifold/` with its licence text) is **Apache-2.0**-licensed, compatible with the combined work's **GPL-3.0-or-later**.
 
-[`float-tetwild-wasm`](https://github.com/loumalouomega/fTetWild) (the optional, alternative volume-mesh engine for dirty triangle meshes — see [Features](#features) below) is **MPL-2.0**-licensed, including the compiled `.wasm` binaries as shipped in its npm package. MPL-2.0 is a weak, file-level copyleft license that is explicitly compatible with GPL relicensing (MPL-2.0 §3.3) — the "Incompatible With Secondary Licenses" notice that would block that is not attached to this codebase's source, confirmed by checking its actual license file. Bundling it does not, on its own, require any particular GPL version — fTetWild's own dependency set (geogram, libigl, Eigen, spdlog, fmt) is BSD-3/MPL-2.0/MIT throughout, with no CGAL or GMP in the compiled binary. CAD-Preview's overall license is GPL-3.0-or-later regardless; see `doc/roadmap.md`'s "Non-goals" for TetGen/CGAL/ParMmg.
+[`float-tetwild-wasm`](https://github.com/loumalouomega/fTetWild) (the optional, alternative volume-mesh engine for dirty triangle meshes — see [Features](#features) below) is **MPL-2.0**-licensed, including the compiled `.wasm` binaries as shipped in its npm package. MPL-2.0 is a weak, file-level copyleft license that is explicitly compatible with GPL relicensing (MPL-2.0 §3.3) — the "Incompatible With Secondary Licenses" notice that would block that is not attached to this codebase's source, confirmed by checking its actual license file. Bundling it does not, on its own, require any particular GPL version — fTetWild's own dependency set (geogram, libigl, Eigen, spdlog, fmt) is BSD-3/MPL-2.0/MIT throughout, with no CGAL or GMP in the compiled binary. CAD-Preview's own source is MIT while the combined `.vsix` distribution remains GPL-3.0-compatible; see `doc/roadmap.md`'s "Non-goals" for TetGen/CGAL/ParMmg.
 
 [`@loumalouomega/mmg-wasm`](https://github.com/loumalouomega/MMG-WASM) **0.1.0**
 (MMG **5.8.0**, the optional remesher) is **LGPL-3.0-or-later**, compatible with
@@ -310,7 +304,7 @@ copyleft effect on the combined work.
 
 [`draco3d`](https://github.com/google/draco) (Google Draco, **Apache-2.0**; decodes `KHR_draco_mesh_compression` glTF) and [`meshoptimizer`](https://github.com/zeux/meshoptimizer) (**MIT**; decodes `EXT_meshopt_compression` glTF) are bundled for compressed glTF/GLB support. Apache-2.0 is compatible with the combined work's GPL-3.0-or-later (not with GPLv2, which is why this arrived with the relicense). The Draco decoder WebAssembly and its loader glue ship under `dist/draco/` beside the Apache-2.0 text (`dist/draco/LICENSE`); no modifications are made. Both decoders run only when a compressed file is opened.
 
-The Rust/WASM `crates/cad-core` compute core statically links `wasm-bindgen` and `ryu`, both dual-licensed **MIT / Apache-2.0** — GPL-compatible with this extension's GPL-3.0-or-later terms. `ryu` supplies shortest round-trip float digits for the ASCII STL writers (`weldedMeshToStlBytes`, `scaleStlBytes`).
+The Rust/WASM `crates/cad-core` compute core (licensed **MIT** with CAD-Preview) statically links `kkss-common` (**MIT**), which holds the kernels CAD-Preview shares with Mesh, and `wasm-bindgen` and `ryu`, both dual-licensed **MIT / Apache-2.0** — compatible with both MIT and the combined `.vsix`'s GPL-3.0-compatible terms. `ryu` supplies shortest round-trip float digits for the ASCII STL writers (`weldedMeshToStlBytes`, `scaleStlBytes`).
 
 [`node-hid`](https://github.com/node-hid/node-hid) (SpaceMouse 6DOF input — only the extension-host bundle, loaded lazily) is **MIT OR X11**-licensed, including the per-platform `.node` prebuilds as shipped in its npm package — GPL-compatible, so bundling the linux-x64 / darwin-arm64 / darwin-x64 / win32-x64 prebuilds is fine. Only those four prebuilds ship (other platforms get a clear message, not a crash); the package is never imported by the MCP/kernel bundles.
 
@@ -329,7 +323,7 @@ The Rust/WASM `crates/cad-core` compute core statically links `wasm-bindgen` and
 
 ## License
 
-See [LICENSE](LICENSE).
+This extension's own source code is licensed under the **MIT License** — see [LICENSE](LICENSE). Bundled WebAssembly modules and other third-party components in the generated `.vsix` keep their own licenses and notices — see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 <details>
 <summary>Planar Kratos exports</summary>

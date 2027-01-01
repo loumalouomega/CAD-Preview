@@ -39,7 +39,7 @@ Closed. All four transferable gaps it found have shipped: narrow-passage preflig
 
 ### Meshing library review — 2026-09-24 {#meshing-library-review}
 
-**Licence decision, recorded:** MMG is LGPL-3.0-or-later, directly compatible with CAD-Preview's own `GPL-3.0-or-later` (relicensed from `GPL-2.0-or-later` on 2026-09-24 — see the README's "Licensing" section). It ships as an `external` package loaded from its own `.wasm` file (separately replaceable, as LGPL §4 expects), with a `.vscodeignore` carve-out and its own attribution.
+**Licence decision, recorded:** MMG is LGPL-3.0-or-later, compatible with the combined `.vsix`, which is distributed under GPL-3.0-compatible terms (CAD-Preview's own source is MIT — see the README's "Licensing" section). It ships as an `external` package loaded from its own `.wasm` file (separately replaceable, as LGPL §4 expects), with a `.vscodeignore` carve-out and its own attribution.
 
 | Library / capability | Outcome |
 | --- | --- |
@@ -219,7 +219,7 @@ Second look at the three programs, limited to what is new or was missed before, 
 
 ### What the GPL-3.0 relicense unlocks {#relicense-unlocks}
 
-CAD-Preview moved from `GPL-2.0-or-later` to `GPL-3.0-or-later` on 2026-09-24. Besides the OpenSCAD port it was made for, this admits Apache-2.0 dependencies: `manifold-3d` shipped for mesh booleans/holes (`three-bvh-csg` remains the fallback), and `draco3d` shipped with compressed glTF. It does **not** admit AGPL code, so TetGen stays rejected. Every new bundled dependency still gets the licence check the Definition of done asks for.
+The packaged `.vsix` distribution moved its combined-work floor from `GPL-2.0-or-later` to `GPL-3.0-or-later` on 2026-09-24; CAD-Preview's own source code was subsequently restored to **MIT** (with `THIRD_PARTY_NOTICES.md` covering the shipped WASM modules). Besides the OpenSCAD port it was made for, the GPL-3.0-compatible distribution floor admits Apache-2.0 dependencies: `manifold-3d` shipped for mesh booleans/holes (`three-bvh-csg` remains the fallback), and `draco3d` shipped with compressed glTF. It does **not** admit AGPL code, so TetGen stays rejected. Every new bundled dependency still gets the licence check the Definition of done asks for.
 
 ## Open items
 
@@ -626,7 +626,7 @@ Probes are grouped by area. Each group has its own order table. The order is the
 *Area: Formats.*
 
 - **Hypothesis:** `web-ifc` can read a building model in the kernel worker, and beams and columns can become `frameMembers` with a real section and axis instead of triangles.
-- **Evidence today:** there is no IFC route here. FreeCAD supports IFC through `BIM/importers/` and `BIM/nativeifc/`. `web-ifc` 0.0.81 is MPL-2.0, compatible with this project's GPL-3.0-or-later, and unpacks to about 26 MB.
+- **Evidence today:** there is no IFC route here. FreeCAD supports IFC through `BIM/importers/` and `BIM/nativeifc/`. `web-ifc` 0.0.81 is MPL-2.0, compatible with the combined `.vsix`'s GPL-3.0-compatible terms, and unpacks to about 26 MB.
 - **Probe (S):** load a small and a large public IFC4 file. Record package size, worker memory and time, and how many beams and columns expose a standard profile and a straight axis.
 - **Gate:** worker memory grows by less than 500 MB on the large file, and at least 90% of straight members in the small file give a usable section and axis.
 - **If admitted (L):** first a read-only view with the building tree, names and layers; then a separate, reviewed step that creates frame members using 2.9's sections.
@@ -702,7 +702,7 @@ Probes are grouped by area. Each group has its own order table. The order is the
 *Area: Meshing.*
 
 - **Hypothesis:** QuadWild-BiMDF, compiled to WebAssembly, can give shell parts an all-quad mesh whose lines follow the edges and curvature.
-- **Evidence today:** quads come from pairing triangles, so on free-form faces they run in no clear direction and some triangles stay. meshio++'s `remeshQuads` needs an installed program and always fails in WebAssembly. PrePoMax ships QuadWild-BiMDF (GPL-3.0, compatible with this extension's licence) for shells and as the start of swept solids.
+- **Evidence today:** quads come from pairing triangles, so on free-form faces they run in no clear direction and some triangles stay. meshio++'s `remeshQuads` needs an installed program and always fails in WebAssembly. PrePoMax ships QuadWild-BiMDF (GPL-3.0, compatible with the combined `.vsix`'s terms) for shells and as the start of swept solids.
 - **Probe (S):** native build first. Run it on the tessellated skins of `block.stp`, `bull.stp` and a filleted bracket. Count the quads, measure the angles and the distance to the real surface, and check that sharp edges survive.
 - **Gate:** only quads, no inverted element, sharp edges kept, a distance to the surface no larger than today's mesh of the same size, and less than a minute on `bull.stp`. Its solver libraries must also be available for WebAssembly under a compatible licence; find this out before building anything.
 - **If admitted (L):** publish the WASM build like the other kernels, then add it as a surface engine. Swept solids can use its faces afterwards.
@@ -917,12 +917,12 @@ Filing upstream Gmsh issues for rows 1–4 is the maintainer's call. **When a ne
 
 - **Other meshing kernels: TetGen, CGAL meshers, ParMmg, standalone Netgen** — rejected, recorded so they are not proposed again. The [meshing library review](#meshing-library-review) covers what is proposed instead.
   - **TetGen** is AGPL-3.0: a stronger copyleft than anything bundled so far. It adds nothing fTetWild (robust tets from dirty input) and Gmsh (constrained Delaunay, which already uses tetgen-derived boundary recovery) do not already cover.
-  - **CGAL's Mesh_3 and Polygon_mesh_processing remeshers** are GPL-3.0-or-later — no longer a licence barrier now that CAD-Preview is itself `GPL-3.0-or-later`, so this is *not pursued* rather than *blocked*. There is no standalone WASM build of them, and their capabilities are covered by MMG (isotropic surface remeshing) and meshio++'s clustering `remesh`. (The shipped OpenSCAD WASM build does statically link CGAL internally; that does not expose CGAL's meshers to JS.)
+  - **CGAL's Mesh_3 and Polygon_mesh_processing remeshers** are GPL-3.0-or-later — not a licence barrier for the combined `.vsix`, which already ships GPL-3.0-or-later modules, so this is *not pursued* rather than *blocked*. There is no standalone WASM build of them, and their capabilities are covered by MMG (isotropic surface remeshing) and meshio++'s clustering `remesh`. (The shipped OpenSCAD WASM build does statically link CGAL internally; that does not expose CGAL's meshers to JS.)
   - **ParMmg** is MMG over MPI. A single-process WASM worker has no MPI, and the meshes this extension handles fit a sequential MMG.
   - **A standalone Netgen** would duplicate the copy already linked into the bundled Gmsh, which is reachable through the shipped `optimize: "netgen"` mode (see `doc/gmsh-integration.md#mesh-optimisation`).
 
   **What would change our mind:**
-  - For TetGen: a relicensing decision to AGPL-3.0-or-later made for other reasons (its licence is a stronger copyleft than the project's own `GPL-3.0-or-later`).
+  - For TetGen: a relicensing decision to AGPL-3.0-or-later made for other reasons (its licence is a stronger copyleft than anything in the combined `.vsix`).
   - For CGAL: a concrete capability MMG and meshio++ demonstrably cannot supply, plus a WASM build to consume — its licence no longer blocks it.
   - For ParMmg: a real mesh that sequential MMG cannot handle within the kernel watchdog.
   - For Netgen: a capability the shipped in-Gmsh Netgen demonstrably lacks that a standalone build supplies (the bundled copy passed its probe: repeatable min/mean gain on `bull.stp`).

@@ -3,7 +3,7 @@ name = "cad-core"
 version = "0.1.0"
 edition = "2021"
 description = "Rust/WASM compute kernels for CAD-Preview's host-side mesh analysis (roadmap 6.5)"
-license = "GPL-3.0-or-later"
+license = "MIT"
 publish = false
 
 [lib]
