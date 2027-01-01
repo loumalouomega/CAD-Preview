@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 
 ## [Unreleased]
 
+- Share the Rust mesh kernels with Mesh through KKSS-Common. Results and behaviour are unchanged.
+
 - Speed up surface creation from SVGs with many separate outlines by skipping containment tests outside each outline’s bounds.
 
 - Export optional local bending releases on shared beam joints. Name the node when a release would leave no fully connected member.

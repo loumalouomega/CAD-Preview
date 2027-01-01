@@ -40,7 +40,7 @@ npm install
 
 ### Rust/WASM core
 
-`crates/cad-core` compiles to `src/wasm/cad-core/` (Node) and `src/wasm/cad-core-web/` (webview), and both directories are committed. Rerun `npm run build:cad-wasm` after any change under `crates/cad-core/` and commit the output in the same change — CI rebuilds the crate and fails unless `src/wasm/` is unchanged.
+The kernels live in [KKSS-Common](https://github.com/loumalouomega/KKSS-Common), which `crates/cad-core/Cargo.toml` pins by commit; the crate here holds their bindings. `crates/cad-core` compiles to `src/wasm/cad-core/` (Node) and `src/wasm/cad-core-web/` (webview), and both directories are committed. Rerun `npm run build:cad-wasm` after any change under `crates/cad-core/` and commit the output in the same change — CI rebuilds the crate and fails unless `src/wasm/` is unchanged.
 
 `rust-toolchain.toml` pins Rust 1.100.1 with the `wasm32-unknown-unknown` target (rustup installs it automatically inside the repo), and `wasm-bindgen` must match the `wasm-bindgen` pin in `crates/cad-core/Cargo.toml` (0.2.130). Use the official prebuilt release binary (`wasm-bindgen-0.2.130-x86_64-unknown-linux-musl.tar.gz` from the wasm-bindgen GitHub release), not a `cargo install`ed CLI: the prebuilt binary embeds its git hash in the wasm `producers` section, while a cargo-installed one omits it and produces different bytes. The script sets `RUSTFLAGS="--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=cargo"` (the same recipe as KKSS), builds with `--locked`, and rejects a mismatched CLI version. That exact toolchain reproduces the committed bytes, so bumping the pin is a deliberate change that reruns the build and commits the refreshed artifacts.
 

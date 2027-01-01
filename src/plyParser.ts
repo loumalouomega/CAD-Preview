@@ -153,7 +153,7 @@ const TYPE_CODES: Record<string, number> = {
 /**
  * The PLY body in `cad-core` (roadmap 6.5). The header stays here; the kernel
  * gets the element layout and returns `undefined` for anything it cannot prove
- * it reads like `parsePlyTs` (see `crates/cad-core/src/ply.rs`), and so does
+ * it reads like `parsePlyTs` (see `src/formats/ply.rs` in KKSS-Common), and so does
  * this function for layouts outside that simple shape.
  */
 export function parsePlyWasmBody(

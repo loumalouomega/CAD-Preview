@@ -2,32 +2,18 @@
 //! of a pure TypeScript function that stays in `src/` as the oracle and the
 //! fallback; `src/cadCoreWasm.ts` loads the `wasm-bindgen --target nodejs`
 //! build and the TS callers dispatch when an export exists. Bulk data crosses
-//! as typed arrays only.
+//! as typed arrays only. The kernels themselves live in KKSS-Common, shared with
+//! Mesh; this crate holds the bindings.
 //!
 //! **Array getters on the result handles are read-once:** they move the buffer
 //! out (`std::mem::take`) rather than clone it, because wasm-bindgen copies it
 //! into JS anyway. A second call returns an empty array.
 
-pub mod clip;
-pub mod crinkle;
-pub mod edges;
-pub mod facet_merge;
-pub mod fxhash;
-pub mod hidden_line;
-pub mod jsmath;
-pub mod jsnum;
-pub mod mass;
-pub mod obj;
-pub mod ply;
-pub mod ray_grid;
-pub mod sample;
-pub mod stats;
-pub mod stl_write;
-pub mod stl_ascii;
-pub mod tri_grid;
-pub mod walks;
-pub mod weld;
 
+use kkss_common::formats::{obj, ply, stl_ascii, stl_write};
+use kkss_common::surface::{
+    clip, crinkle, edges, facet_merge, hidden_line, mass, ray_grid, sample, stats, tri_grid, walks, weld,
+};
 use wasm_bindgen::prelude::*;
 
 /// `weldTriangleSoup(soup, epsilon)`; `inv` is the caller's `1 / epsilon`.
