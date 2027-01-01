@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { validateSketchConstraints, describeSketchConstraint, MAX_SKETCH_CONSTRAINTS } from "./sketchConstraints";
+import { validateSketchConstraints, describeSketchConstraint, indicesWithout, remapSketchConstraints, sameIndices, MAX_SKETCH_CONSTRAINTS, type SketchConstraint } from "./sketchConstraints";
 
 describe("validateSketchConstraints", () => {
   it("keeps well-formed entries of every kind", () => {
@@ -65,6 +65,35 @@ describe("validateSketchConstraints", () => {
   it("caps at MAX_SKETCH_CONSTRAINTS", () => {
     const raw = Array.from({ length: MAX_SKETCH_CONSTRAINTS + 50 }, () => ({ kind: "fixed", at: { op: 0, at: "start" } }));
     expect(validateSketchConstraints(raw)).toHaveLength(MAX_SKETCH_CONSTRAINTS);
+  });
+});
+
+describe("remapSketchConstraints", () => {
+  const list: SketchConstraint[] = [
+    { kind: "symmetric", a: { op: 1, at: "start" }, b: { op: 2, at: "end" }, line: { op: 3 } },
+    { kind: "pointSymmetric", a: { op: 2, at: "start" }, b: { op: 2, at: "end" }, about: { op: 1, at: "position" } },
+    { kind: "diameter", entity: { op: 3 }, value: 2, expr: "D" },
+    { kind: "fixed", at: { op: 0, at: "position" } },
+  ];
+
+  it("rewrites every reference, whatever the constraint calls it", () => {
+    expect(remapSketchConstraints(list, [3, 0, 1, 2])).toEqual([
+      { kind: "symmetric", a: { op: 0, at: "start" }, b: { op: 1, at: "end" }, line: { op: 2 } },
+      { kind: "pointSymmetric", a: { op: 1, at: "start" }, b: { op: 1, at: "end" }, about: { op: 0, at: "position" } },
+      { kind: "diameter", entity: { op: 2 }, value: 2, expr: "D" },
+      { kind: "fixed", at: { op: 3, at: "position" } },
+    ]);
+  });
+
+  it("drops a constraint with any op it used, and keeps the given list as it was", () => {
+    const before = JSON.stringify(list);
+    expect(remapSketchConstraints(list, indicesWithout(4, 1))).toEqual([
+      { kind: "diameter", entity: { op: 2 }, value: 2, expr: "D" },
+      { kind: "fixed", at: { op: 0, at: "position" } },
+    ]);
+    expect(remapSketchConstraints(list, sameIndices(1))).toEqual([{ kind: "fixed", at: { op: 0, at: "position" } }]);
+    expect(remapSketchConstraints(list, sameIndices(4))).toEqual(list);
+    expect(JSON.stringify(list)).toBe(before);
   });
 });
 

@@ -98,6 +98,7 @@ import {
   listStandardHoleSizes,
   explainEditOpRejection,
   removeEditOp,
+  moveEditOp,
   setEditOpState,
   setVariables,
   setConfiguration,
@@ -8553,6 +8554,39 @@ describe("set_configuration (design table)", () => {
     expect((await readEdits(stpModel)).configurations?.find((x) => x.name === "lean")?.suppressed).toEqual([0]);
     await setConfiguration({ path: stpModel, name: "lean", unsuppress: [0] });
     expect((await readEdits(stpModel)).configurations?.find((x) => x.name === "lean")).toEqual({ name: "lean", overrides: {} });
+  });
+
+  it("sketch constraints follow their curves when an op is removed or moved, and go with a removed curve", async () => {
+    const c = ctx();
+    const line = (y: number): EditOp => ({ op: "addLine", start: [0, y, 0], end: [10, y + 1, 0] });
+    await applyEditOps(c, {
+      path: stpModel,
+      ops: [line(0), line(5), { op: "addPoint", position: [0, 9, 0] }, line(9)],
+      sketchConstraints: [
+        { kind: "vertical", line: { op: 0 } },
+        { kind: "coincident", a: { op: 2, at: "position" }, b: { op: 3, at: "start" } },
+        { kind: "horizontal", line: { op: 3 } },
+      ],
+    });
+    const constraints = async (): Promise<unknown> => (await readEdits(stpModel)).sketchConstraints;
+    const removed = await removeEditOp(c, { path: stpModel, index: 0 });
+    expect(removed.warnings).toContain("Removed 1 sketch constraint(s) that used this op: vertical op0.");
+    expect(await constraints()).toEqual([
+      { kind: "coincident", a: { op: 1, at: "position" }, b: { op: 2, at: "start" } },
+      { kind: "horizontal", line: { op: 2 } },
+    ]);
+    await applyEditOps(c, { path: stpModel, ops: [{ op: "translate", targets: ["solid-0"], vec: [1, 0, 0] }] });
+    await moveEditOp(c, { path: stpModel, from: 3, to: 0 });
+    expect(await constraints()).toEqual([
+      { kind: "coincident", a: { op: 2, at: "position" }, b: { op: 3, at: "start" } },
+      { kind: "horizontal", line: { op: 3 } },
+    ]);
+    // An archive restored elsewhere keeps them as well.
+    const zipPath = path.join(dir, "constraints.zip");
+    const copy = path.join(dir, "copy.stp");
+    await savePreprocessTool({ path: stpModel, outputPath: zipPath });
+    await loadPreprocessTool({ zipPath, outputPath: copy });
+    expect((await readEdits(copy)).sketchConstraints).toEqual(await constraints());
   });
 
   it("batch_export writes one file per configuration as <stem>-<config>.<ext>, evaluating each without changing the stored one", async () => {

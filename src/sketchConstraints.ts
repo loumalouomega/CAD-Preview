@@ -71,6 +71,33 @@ export type SketchConstraint =
   | { kind: "concentric"; a: SketchCurveRef; b: SketchCurveRef }
   | { kind: "fixed"; at: SketchPointRef };
 
+/**
+ * The constraints after the op list changed: `indexMap[old]` is an op's new
+ * index, or -1 when it is gone. An index the map does not cover is gone too. A
+ * constraint goes with any op it used.
+ */
+export function remapSketchConstraints(constraints: readonly SketchConstraint[], indexMap: readonly number[]): SketchConstraint[] {
+  const out: SketchConstraint[] = [];
+  for (const c of constraints) {
+    const next: Record<string, unknown> = { ...c };
+    let kept = true;
+    for (const [key, ref] of Object.entries(c)) {
+      if (!ref || typeof ref !== "object") continue;
+      const op = indexMap[(ref as SketchLineRef).op] ?? -1;
+      if (op < 0) kept = false;
+      next[key] = { ...ref, op };
+    }
+    if (kept) out.push(next as unknown as SketchConstraint);
+  }
+  return out;
+}
+
+/** The index map of an unchanged list of `length` ops: constraints on anything past its end go. */
+export const sameIndices = (length: number): number[] => Array.from({ length }, (_, i) => i);
+
+/** The index map after the op at `index` was taken out of a list of `length`. */
+export const indicesWithout = (length: number, index: number): number[] => sameIndices(length).map((i) => (i === index ? -1 : i > index ? i - 1 : i));
+
 /** Hard cap per document (each becomes a solver primitive set). */
 export const MAX_SKETCH_CONSTRAINTS = 512;
 
