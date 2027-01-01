@@ -5304,7 +5304,9 @@ try {
     const a = fs.readFileSync(xcafDetOut, "latin1");
     const b = fs.readFileSync(xcafDetOut2, "latin1");
     const maskNumbers = (t) => t.replace(/-?\d+\.\d*(?:E[-+]?\d+)?/gi, "#");
-    assert(maskNumbers(a) === maskNumbers(b), "two deterministic named-Part STEP exports differ in numeric values at most (no timestamp, counter, id or structure drift)");
+    const [maskedA, maskedB] = [maskNumbers(a).split("\n"), maskNumbers(b).split("\n")];
+    const drift = maskedA.findIndex((line, i) => line !== maskedB[i]);
+    assert(maskNumbers(a) === maskNumbers(b), `two deterministic named-Part STEP exports differ in numeric values at most (no timestamp, counter, id or structure drift${drift < 0 ? "" : `; line ${drift + 1}: ${JSON.stringify([a.split("\n").slice(drift - 1, drift + 3), b.split("\n").slice(drift - 1, drift + 3)])}`})`);
     const la = a.split("\n");
     const lb = b.split("\n");
     let differing = 0;

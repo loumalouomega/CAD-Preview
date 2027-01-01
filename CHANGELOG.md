@@ -27,6 +27,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 
 ### Fixed
 
+- Two reproducible STEP exports of the same model could still differ in the label that describes a spline's knots. It now has one fixed value, which the STEP standard allows and readers ignore.
 - A `.brep` file written by a current CAD program opened as an empty model, without a message. OCCT 7.6 and later write topology version 3 by default; it is now converted when read. A file with no readable shape now says so.
 - After very long sessions the CAD kernel could stop with "Maximum call stack size exceeded", and nothing worked until a restart. It is now replaced and the operation tried once more, as for other kernel faults.
 - A single face the CAD kernel cannot process no longer stops a model from opening. The face is left out of the view and named, and the rest works. The CAD kernel also survives operations it refuses, such as a fillet too large for its edge.
