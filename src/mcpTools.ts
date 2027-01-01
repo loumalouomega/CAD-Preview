@@ -407,7 +407,7 @@ import {
   geoScriptPath,
   saveJournalPath,
 } from "./mcpSidecars";
-import { validateSketchConstraints, describeSketchConstraint, MAX_SKETCH_CONSTRAINTS, type SketchConstraint } from "./sketchConstraints";
+import { validateSketchConstraints, describeSketchConstraint, indicesWithout, remapSketchConstraints, MAX_SKETCH_CONSTRAINTS, type SketchConstraint } from "./sketchConstraints";
 import { extendSketchOp, trimSketchOp } from "./sketchTrimExtend";
 import { currentRevision, revisionsOf } from "./mcpRevision";
 import {
@@ -6964,11 +6964,14 @@ export async function removeEditOp(ctx: ToolContext, params: { path: string; ind
   const oldOps = current.fullOps;
   const newOps = [...oldOps.slice(0, params.index), ...oldOps.slice(params.index + 1)];
   const removed = oldOps[params.index];
-  // A configuration's suppressed indices are positional: keep them naming the same ops.
+  // Suppressed indices and sketch constraints are positional: keep them naming the same ops.
   const shifted = shiftSuppressedAfterRemove({ configurations: current.configurations, activeConfiguration: current.activeConfiguration }, params.index);
-  await writeEdits(modelPath, newOps, current.variables, current.bakedThrough, shifted);
+  const indexMap = indicesWithout(oldOps.length, params.index);
+  await writeEdits(modelPath, newOps, current.variables, current.bakedThrough, shifted, remapSketchConstraints(current.sketchConstraints, indexMap));
 
   const warnings: string[] = [];
+  const gone = current.sketchConstraints.filter((c) => remapSketchConstraints([c], indexMap).length === 0);
+  if (gone.length > 0) warnings.push(`Removed ${gone.length} sketch constraint(s) that used this op: ${gone.map(describeSketchConstraint).join(", ")}.`);
   const rebind = await maybeRebindParts(ctx, modelPath, route, oldOps, newOps, warnings, current.bakedThrough);
   if (rebind) {
     warnings.push(rebindWarningText(rebind, "after removing a topology-changing op"));
@@ -7002,7 +7005,7 @@ export async function moveEditOp(ctx: ToolContext, params: { path: string; from:
   if (!plan.ok) throw new Error(plan.reason);
   const oldOps = current.fullOps;
   const remapped = remapSuppressedAfterMove({ configurations: current.configurations, activeConfiguration: current.activeConfiguration }, plan.mapping);
-  await writeEdits(modelPath, plan.ops, current.variables, current.bakedThrough, remapped);
+  await writeEdits(modelPath, plan.ops, current.variables, current.bakedThrough, remapped, remapSketchConstraints(current.sketchConstraints, plan.mapping));
   const warnings: string[] = [];
   const rebind = await maybeRebindParts(ctx, modelPath, route, oldOps, plan.ops, warnings, current.bakedThrough);
   if (rebind) warnings.push(rebindWarningText(rebind, "after moving an op"));
@@ -11659,7 +11662,7 @@ export async function loadPreprocessTool(params: { zipPath: string; outputPath: 
   }
   if (contents.edits !== undefined) {
     const parsed = parseEditsJson(contents.edits);
-    await writeEdits(outputPath, parsed.ops, parsed.variables, parsed.bakedThrough, { configurations: parsed.configurations, activeConfiguration: parsed.activeConfiguration });
+    await writeEdits(outputPath, parsed.ops, parsed.variables, parsed.bakedThrough, { configurations: parsed.configurations, activeConfiguration: parsed.activeConfiguration }, parsed.sketchConstraints);
   }
   if (contents.meshOptions !== undefined) {
     // mcpSidecars' writeMeshOptions writes <out>.mesh.json AND regenerates the

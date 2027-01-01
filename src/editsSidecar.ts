@@ -1,7 +1,7 @@
 import { validateEditOp, type EditOp } from "./editOps";
 import { validateVariables, evaluateVariables, resolveEditOps, type ParamVariable } from "./editVariables";
 import { validateConfigurationState, effectiveVariables, type Configuration, type ConfigurationState } from "./configurations";
-import { validateSketchConstraints, type SketchConstraint } from "./sketchConstraints";
+import { remapSketchConstraints, validateSketchConstraints, type SketchConstraint } from "./sketchConstraints";
 
 /**
  * Pure (vscode-free) parse/serialize for the edits sidecar `<model>.edits.json`
@@ -65,16 +65,17 @@ export function parseEditsJson(text: string): ParsedEdits {
   const variables = validateVariables(file?.variables);
   const config = validateConfigurationState(file?.configurations, file?.activeConfiguration);
   const configFields = config.configurations.length > 0 ? { configurations: config.configurations, activeConfiguration: config.activeConfiguration } : {};
-  const sketchConstraints = validateSketchConstraints(file?.sketchConstraints);
-  const sketchFields = sketchConstraints ? { sketchConstraints } : {};
   const rawOps = file?.ops;
-  if (!Array.isArray(rawOps)) return { ops: [], variables, ...configFields, ...sketchFields, bakedThrough: 0 };
+  if (!Array.isArray(rawOps)) return { ops: [], variables, ...configFields, bakedThrough: 0 };
 
   const ops: EditOp[] = [];
-  for (const raw of rawOps) {
+  const indexMap = rawOps.map((raw) => {
     const op = validateEditOp(raw);
-    if (op) ops.push(op);
-  }
+    return op ? ops.push(op) - 1 : -1;
+  });
+  // A constraint on an op that is not in the list would take hold of the next op added there.
+  const sketchConstraints = remapSketchConstraints(validateSketchConstraints(file?.sketchConstraints) ?? [], indexMap);
+  const sketchFields = sketchConstraints.length > 0 ? { sketchConstraints } : {};
   const bakedRaw = file?.bakedThrough;
   const bakedThrough =
     typeof bakedRaw === "number" && Number.isInteger(bakedRaw)

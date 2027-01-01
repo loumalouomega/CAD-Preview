@@ -26,9 +26,10 @@ describe("sketch constraints (roadmap: constrained 2D sketches, Phase 1)", () =>
     { kind: "fixed", at: { op: 0, at: "start" } },
     { kind: "distanceX", a: { op: 0, at: "start" }, b: { op: 0, at: "end" }, value: 10 },
   ] as const;
+  const line: EditOp = { op: "addLine", start: [0, 0, 0], end: [10, 0, 0] };
 
   it("round-trips through serialize/parse", () => {
-    const text = serializeEditsJson("m.stp", [], [], 0, undefined, [...cons]);
+    const text = serializeEditsJson("m.stp", [line], [], 0, undefined, [...cons]);
     expect(text).toContain("sketchConstraints");
     const parsed = parseEditsJson(text);
     expect(parsed.sketchConstraints).toEqual(cons);
@@ -42,8 +43,16 @@ describe("sketch constraints (roadmap: constrained 2D sketches, Phase 1)", () =>
   });
 
   it("drops malformed entries at parse, keeps valid ones", () => {
-    const text = JSON.stringify({ version: 1, source: "m.stp", ops: [], sketchConstraints: [...cons, { kind: "bogus" }, { kind: "fixed", at: { op: -1, at: "start" } }] });
+    const text = JSON.stringify({ version: 1, source: "m.stp", ops: [line], sketchConstraints: [...cons, { kind: "bogus" }, { kind: "fixed", at: { op: -1, at: "start" } }] });
     expect(parseEditsJson(text).sketchConstraints).toEqual(cons);
+  });
+
+  it("drops a constraint whose op is not in the list, and follows an op past a malformed one", () => {
+    const read = (ops: unknown[], at: number): unknown =>
+      parseEditsJson(JSON.stringify({ version: 1, source: "m.stp", ops, sketchConstraints: [{ kind: "horizontal", line: { op: at } }] })).sketchConstraints;
+    expect(read([line], 1)).toBeUndefined();
+    expect(read([{ op: "no-such-op" }, line], 1)).toEqual([{ kind: "horizontal", line: { op: 0 } }]);
+    expect(read([{ op: "no-such-op" }, line], 0)).toBeUndefined();
   });
 });
 

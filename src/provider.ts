@@ -81,7 +81,7 @@ import { readAnnotations, writeAnnotations, annotationsSidecarUri } from "./anno
 import { readPlanes, writePlanes, planesSidecarUri } from "./planesStore";
 import { readScadOverrides, writeScadOverrides, scadOverridesSidecarUri } from "./scadOverridesStore";
 import { readEdits, writeEdits, editsSidecarUri } from "./editsStore";
-import { describeSketchConstraint, MAX_SKETCH_CONSTRAINTS, type SketchConstraint } from "./sketchConstraints";
+import { describeSketchConstraint, MAX_SKETCH_CONSTRAINTS, remapSketchConstraints, sameIndices, validateSketchConstraints, type SketchConstraint } from "./sketchConstraints";
 import { prepareSketchDimension } from "./sketchDimension";
 import { createSketchEntities, validateSketchCreateRequest } from "./sketchCreate";
 import { mergeFrameProfileLibraries } from "./frameMembers";
@@ -999,7 +999,9 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
     // sidecar wherever the ops are; the panel lists them and Solve runs
     // them host-side. `lastSketchReport` is the last solve's facts (cleared
     // when the ops change underneath it).
+    /** Keeps the constraints of an undone op too, since redo brings the op back. Everything else reads `liveSketchConstraints`. */
     let currentSketchConstraints: SketchConstraint[] = [];
+    const liveSketchConstraints = (): SketchConstraint[] => remapSketchConstraints(currentSketchConstraints, sameIndices(currentEdits.length));
     let lastSketchReport: SketchSolveReport | null = null;
     let lastSketchSkipped: Array<{ index: number; reason: string }> = [];
     const configState = (): ConfigurationState => ({ configurations: currentConfigurations, activeConfiguration: currentActiveConfiguration });
@@ -1079,7 +1081,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
         .map(({ op, index }) => ({ op: index, kind: op.op }));
       post({
         type: "sketchState",
-        constraints: currentSketchConstraints.map((c, index) => ({ index, description: describeSketchConstraint(c) })),
+        constraints: liveSketchConstraints().map((c, index) => ({ index, description: describeSketchConstraint(c) })),
         report: lastSketchReport,
         skipped: lastSketchSkipped,
         curves,
@@ -1428,7 +1430,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
         const watermarkBefore = currentBakedThrough;
         currentBakedThrough = currentEdits.length;
         try {
-          await writeEdits(document.uri, currentEdits, currentVariables, currentBakedThrough, configState());
+          await writeEdits(document.uri, currentEdits, currentVariables, currentBakedThrough, configState(), liveSketchConstraints());
         } catch (wmErr) {
           currentBakedThrough = watermarkBefore;
           try {
@@ -1661,7 +1663,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
         const watermarkBefore = currentBakedThrough;
         currentBakedThrough = currentEdits.length;
         try {
-          await writeEdits(document.uri, currentEdits, currentVariables, currentBakedThrough, configState());
+          await writeEdits(document.uri, currentEdits, currentVariables, currentBakedThrough, configState(), liveSketchConstraints());
         } catch (wmErr) {
           currentBakedThrough = watermarkBefore;
           try {
@@ -1746,7 +1748,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
       currentLayersNextId = layersFile.nextId;
       currentAnnotations = annotations;
       currentPlanes = planes;
-      await writeEdits(document.uri, currentEdits, currentVariables, currentBakedThrough, configState());
+      await writeEdits(document.uri, currentEdits, currentVariables, currentBakedThrough, configState(), liveSketchConstraints());
       postEdits();
       post({ type: "parts", parts: currentParts });
       post({ type: "layers", layers: currentLayers, nextId: currentLayersNextId });
@@ -2131,7 +2133,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
 
     /** Writes local state now, bypassing the conflict gate (an explicit overwrite). */
     const writeLocal = async (kind: SidecarKind): Promise<void> => {
-      if (kind === "edits") await writeEdits(document.uri, currentEdits, currentVariables, currentBakedThrough, configState());
+      if (kind === "edits") await writeEdits(document.uri, currentEdits, currentVariables, currentBakedThrough, configState(), liveSketchConstraints());
       else if (kind === "parts") await writeParts(document.uri, currentParts);
       else if (kind === "layers") await writeLayers(document.uri, currentLayers, currentLayersNextId);
       else if (kind === "planes") await writePlanes(document.uri, currentPlanes);
@@ -2367,7 +2369,8 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
       const parsed = await readEdits(document.uri);
       const { ops: resolvedOps } = resolvePlaneRefs(parsed.ops, currentPlanes);
       if (JSON.stringify(resolvedOps) === JSON.stringify(currentEdits) && JSON.stringify(parsed.variables) === JSON.stringify(currentVariables) &&
-        JSON.stringify([parsed.configurations ?? [], parsed.activeConfiguration ?? null]) === JSON.stringify([currentConfigurations, currentActiveConfiguration])) {
+        JSON.stringify([parsed.configurations ?? [], parsed.activeConfiguration ?? null]) === JSON.stringify([currentConfigurations, currentActiveConfiguration]) &&
+        JSON.stringify(parsed.sketchConstraints ?? []) === JSON.stringify(validateSketchConstraints(liveSketchConstraints()) ?? [])) {
         return null;
       }
       return {
@@ -2830,6 +2833,11 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
 
       if (msg.type === "editsChanged") {
         const previousOps = currentEdits;
+        if (msg.indexMap) {
+          const used = liveSketchConstraints().length - remapSketchConstraints(liveSketchConstraints(), msg.indexMap).length;
+          currentSketchConstraints = remapSketchConstraints(currentSketchConstraints, msg.indexMap);
+          if (used > 0) post({ type: "status", text: vscode.l10n.t("Removed {0} sketch constraint(s) together with the edit they used.", used) });
+        }
         currentEdits = msg.ops;
         currentVariables = msg.variables;
         // The ops moved: a prior solve report no longer describes them, and
@@ -4651,10 +4659,11 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
 
       if (msg.type === "sketchSolveRequest") {
         try {
+          const constraints = liveSketchConstraints();
           const { values: sketchValues } = evaluateVariables(effectiveVariables(currentVariables, configState()).variables);
           const result = await docPipeline.solveSketch({
             ops: currentEdits,
-            constraints: currentSketchConstraints,
+            constraints,
             values: sketchValues,
             ...(msg.drag ? { drag: msg.drag } : {}),
           });
@@ -4663,6 +4672,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
           const clean = result.supported && (result.report.status === 0 || result.report.status === 1) && result.report.conflicts.length === 0;
           if (clean) {
             currentEdits = result.ops;
+            currentSketchConstraints = constraints;
             await writeEdits(document.uri, currentEdits, currentVariables, currentBakedThrough, configState(), currentSketchConstraints);
             postEdits();
             if (route?.strategy === "occt") loadModel();
@@ -4670,7 +4680,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
           } else {
             postSketchState(result.supported ? undefined : result.reason);
             if (result.report.conflicts.length > 0) {
-              post({ type: "status", text: `Sketch NOT solved — conflicting constraint(s): ${result.report.conflicts.map((i) => `${i} (${describeSketchConstraint(currentSketchConstraints[i])})`).join(", ")}. Numbers unchanged.` });
+              post({ type: "status", text: `Sketch NOT solved — conflicting constraint(s): ${result.report.conflicts.map((i) => `${i} (${describeSketchConstraint(constraints[i])})`).join(", ")}. Numbers unchanged.` });
             }
           }
         } catch (err) {
@@ -4690,7 +4700,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
             postSketchState("Sketch creation request was malformed.");
             return;
           }
-          const created = createSketchEntities(currentEdits, currentSketchConstraints, request);
+          const created = createSketchEntities(currentEdits, liveSketchConstraints(), request);
           if (!created.ok) {
             postSketchState(`Sketch creation refused — ${created.reason}`);
             post({ type: "status", text: `Sketch creation refused — ${created.reason}` });
@@ -4777,11 +4787,11 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
             post({ type: "status", text: `Sketch dimension refused — ${prepared.reason}`, });
             return;
           }
-          if (currentSketchConstraints.length >= MAX_SKETCH_CONSTRAINTS) {
+          if (liveSketchConstraints().length >= MAX_SKETCH_CONSTRAINTS) {
             postSketchState(`Dimension refused — the sketch already has the maximum ${MAX_SKETCH_CONSTRAINTS} constraints.`);
             return;
           }
-          const nextConstraints = [...currentSketchConstraints, prepared.constraint];
+          const nextConstraints = [...liveSketchConstraints(), prepared.constraint];
           const result = await docPipeline.solveSketch({ ops: currentEdits, constraints: nextConstraints, values: prepared.values });
           lastSketchReport = result.report;
           lastSketchSkipped = result.skipped;
@@ -4825,6 +4835,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
             postSketchState(result.reason);
             post({ type: "status", text: `Sketch ${msg.action} refused — ${result.reason}` });
           } else {
+            currentSketchConstraints = liveSketchConstraints();
             currentEdits = result.ops;
             lastSketchReport = null;
             lastSketchSkipped = [];
@@ -7547,7 +7558,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
       }
       if (contents.edits !== undefined) {
         const parsed = parseEditsJson(contents.edits);
-        await writeEdits(destUri, parsed.ops, parsed.variables, parsed.bakedThrough, { configurations: parsed.configurations, activeConfiguration: parsed.activeConfiguration });
+        await writeEdits(destUri, parsed.ops, parsed.variables, parsed.bakedThrough, { configurations: parsed.configurations, activeConfiguration: parsed.activeConfiguration }, parsed.sketchConstraints);
       }
       if (contents.meshOptions !== undefined) {
         const options = parseMeshJson(contents.meshOptions);
