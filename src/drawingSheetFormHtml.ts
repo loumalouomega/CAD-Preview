@@ -83,7 +83,7 @@ ${formLayers.length > 0 ? `<fieldset><legend>Layers</legend><div class="views">
 </div></fieldset>
 <fieldset><legend>Sections &amp; details (optional, JSON)</legend>
   <div class="grid">
-  <span>Named sections</span><textarea id="sections" rows="3" cols="40" placeholder='[{"id":"A-A","view":"front","origin":[0,0,0],"normal":[0,1,0]}]'>${esc(initial.sections !== undefined ? JSON.stringify(initial.sections) : "")}</textarea>
+  <span>Named sections</span><textarea id="sections" rows="3" cols="40" placeholder='[{"id":"A-A","view":"front","origin":[0,0,0],"normal":[0,1,0]},{"id":"B-B","view":"top","points":[[0,0,0],[50,0,0],[50,0,20],[90,0,20]]}]'>${esc(initial.sections !== undefined ? JSON.stringify(initial.sections) : "")}</textarea>
   <span>In-place cuts</span><textarea id="viewSections" rows="2" cols="40" placeholder='{"front":{"origin":[0,0,0],"normal":[0,1,0]}}'>${esc(initial.viewSections !== undefined ? JSON.stringify(initial.viewSections) : "")}</textarea>
   <span>More hole dimensions</span><textarea id="dimMore" rows="2" cols="40" placeholder='[{"form":"chain","view":"top","holes":["face-7","face-9"],"from":"face-7","along":"row"}]'></textarea>
   <span>Detail callouts</span><textarea id="detailViews" rows="2" cols="40" placeholder='[{"label":"B","view":"front","center":[0,0],"radius":5,"magnification":2}]'>${esc(initial.detailViews !== undefined ? JSON.stringify(initial.detailViews) : "")}</textarea>

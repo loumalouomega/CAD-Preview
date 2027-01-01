@@ -24,8 +24,8 @@ checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 
 [[package]]
 name = "kkss-common"
-version = "1.0.3"
-source = "git+https://github.com/loumalouomega/KKSS-Common?rev=2d96882f000db3912f711882245c61ceacb79671#2d96882f000db3912f711882245c61ceacb79671"
+version = "1.1.0"
+source = "git+https://github.com/loumalouomega/KKSS-Common?rev=d4935176a59a45cd6d27964797a7271794c76f26#d4935176a59a45cd6d27964797a7271794c76f26"
 dependencies = [
  "ryu",
 ]

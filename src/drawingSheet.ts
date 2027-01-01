@@ -22,7 +22,7 @@
  */
 
 import { drawingBounds, viewBasis, type DimensionDrawing, type DimensionSource, type Vec3 } from "./svgSilhouette";
-import { hatchLoops, loopArea, type SectionMark } from "./drawingSection";
+import { hatchLoops, loopArea, SECTION_LABEL_HEIGHT, type SectionMark } from "./drawingSection";
 import { drawHoleDimensions, holeDimensionSpace, type HoleDimensionsInput } from "./sheetHoleDimensions";
 import { BALLOON, balloonSegments, placeBalloons } from "./sheetBalloons";
 import { hatchLoopsWithPattern, type HatchPattern } from "./sectionHatch";
@@ -45,6 +45,8 @@ export interface SectionCutInput {
    * unclosed boundary.
    */
   loops: Pt2[][];
+  /** The cut's outline where it is not simply every side of `loops`: a stepped section closes them along its steps, which are not drawn. */
+  outline?: Segment2[];
   /** Optional material/Part hatch pattern; omitted keeps the default 45° / 1.5 mm hatch. */
   hatchPattern?: HatchPattern;
   /** Hatch each body's own loops with its own pattern; replaces the hatch over `loops`. */
@@ -191,6 +193,8 @@ export interface PlacedView {
     id: string;
     label: string;
     loops: Pt2[][];
+    /** Draw this instead of every side of `loops`. */
+    outline?: Segment2[];
     hatch: Segment2[];
     loopCount: number;
   };
@@ -342,6 +346,14 @@ interface Measured {
   input: SheetViewInput;
   bounds: { minX: number; minY: number; maxX: number; maxY: number };
   cell: Cell;
+}
+
+/** Where a cutting-plane mark's label starts, clear of the arrow it stands behind. */
+function markLabelAt({ label, labelTowards }: SectionMark, [x, y]: Pt2): Pt2 {
+  if (!labelTowards) return [x, y];
+  const h = SECTION_LABEL_HEIGHT;
+  const reach = 1 + (Math.abs(labelTowards[0]) * label.length * h * 0.6) / 2 + (Math.abs(labelTowards[1]) * h) / 2;
+  return [x + labelTowards[0] * reach, y + labelTowards[1] * reach + h * 0.35];
 }
 
 /**
@@ -526,6 +538,7 @@ export function layoutSheet(inputs: ReadonlyArray<SheetViewInput>, options: Shee
             id: m.input.section.id,
             label: m.input.section.label,
             loops,
+            ...(m.input.section.outline ? { outline: m.input.section.outline.map(ts) } : {}),
             hatch: m.input.section.regions
               ? m.input.section.regions.flatMap((r) => hatchWith(r.loops.map((loop) => loop.map(tp)), r.hatchPattern))
               : hatchWith(loops, m.input.section.hatchPattern),
@@ -537,7 +550,7 @@ export function layoutSheet(inputs: ReadonlyArray<SheetViewInput>, options: Shee
       label: mark.label,
       segments: mark.segments.map(ts),
       arrows: mark.arrows.map(ts),
-      labelAt: tp(mark.labelAt),
+      labelAt: markLabelAt(mark, tp(mark.labelAt)),
     }));
     const hm = m.input.holeMarks;
     const holeMarks =

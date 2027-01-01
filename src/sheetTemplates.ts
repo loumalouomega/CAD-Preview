@@ -71,8 +71,7 @@ function validateTemplate(key: string, value: unknown): SheetTemplate | null {
         e.id.trim() !== "" &&
         typeof e.view === "string" &&
         e.view.trim() !== "" &&
-        isVec3(e.origin) &&
-        isVec3(e.normal) &&
+        (e.points === undefined ? isVec3(e.origin) && isVec3(e.normal) : Array.isArray(e.points) && e.points.length > 1 && e.points.every(isVec3)) &&
         (e.label === undefined || typeof e.label === "string") &&
         (e.flip === undefined || typeof e.flip === "boolean")
       );

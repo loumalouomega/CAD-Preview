@@ -22,6 +22,7 @@
 
 import { fitArcsInChains, countArcs } from "./dxfArcFit";
 import { segmentsToPolylines, viewBasis, dimensionDrawings, type Vec3, type ViewSpec, type DimensionSource, type DimensionDrawing } from "./svgSilhouette";
+import { SECTION_LABEL_HEIGHT } from "./drawingSection";
 import type { SheetLayout } from "./drawingSheet";
 
 export interface DxfOptions {
@@ -459,7 +460,7 @@ export function sheetDxf(layout: SheetLayout, options: { title?: string; fitted?
       for (const loop of view.section.loops) {
         for (let i = 0; i < loop.length; i++) loops.push([loop[i], loop[(i + 1) % loop.length]]);
       }
-      const cut = w.segments("SECTION", loops);
+      const cut = w.segments("SECTION", view.section.outline ?? loops);
       const hatch = w.segments("SECTION", view.section.hatch);
       chainCount += cut.chainCount + hatch.chainCount;
       lineCount += cut.lineCount + hatch.lineCount;
@@ -469,7 +470,7 @@ export function sheetDxf(layout: SheetLayout, options: { title?: string; fitted?
       const arrows = w.segments("SECTION", mark.arrows);
       chainCount += line.chainCount + arrows.chainCount;
       lineCount += line.lineCount + arrows.lineCount;
-      w.text("SECTION", mark.labelAt[0], mark.labelAt[1], 3.5, mark.label, "middle");
+      w.text("SECTION", mark.labelAt[0], mark.labelAt[1], SECTION_LABEL_HEIGHT, mark.label, "middle");
     }
     if (view.holeMarks) {
       const crosses = w.segments("CENTER", view.holeMarks.crosses);

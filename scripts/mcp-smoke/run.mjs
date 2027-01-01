@@ -7375,6 +7375,48 @@ try {
     });
     assert(missed.error && /Section "Z-Z" misses the model/i.test(missed.error), `a missing plane is refused by name (got ${JSON.stringify(missed)})`);
 
+    // A stepped section (roadmap "Stepped section views"): a 100 x 30 x 60 block
+    // with holes of 16 and 10 mm on two centre lines and a blind hole behind the cut.
+    const stepModel = path.join(dir, "sheet-stepped.brep");
+    fs.copyFileSync(path.join(ROOT, "examples", "BREP", "blank.brep"), stepModel);
+    await call("apply_edit_ops", {
+      path: stepModel,
+      ops: [
+        { op: "addBox", center: [50, 15, 30], size: [100, 30, 60] },
+        { op: "addHole", targets: ["solid-0"], position: [25, 30, 15], axis: [0, -1, 0], radius: 8, depth: 30 },
+        { op: "addHole", targets: ["solid-0"], position: [75, 30, 40], axis: [0, -1, 0], radius: 5, depth: 30 },
+        { op: "addHole", targets: ["solid-0"], position: [50, 15, 0], axis: [0, 0, 1], radius: 4, depth: 8 },
+      ],
+    });
+    const stepLine = [[0, 0, 15], [50, 0, 15], [50, 0, 40], [100, 0, 40]];
+    const stepSheet = async (name, sections, extra = {}) => {
+      const r = await callTolerant("export_drawing_sheet", { path: stepModel, outputPath: path.join(dir, name), views: ["top"], sections, ...extra });
+      return r.value ?? r;
+    };
+    const stepped = await stepSheet("sheet-stepped.svg", [{ id: "A-A", view: "top", points: stepLine }], { partHatching: true });
+    assert(stepped.sections?.[0].hatchLineCount > 0, `the stepped section is hatched (got ${JSON.stringify(stepped)})`);
+    const stepSvg = fs.readFileSync(path.join(dir, "sheet-stepped.svg"), "utf8");
+    const stepView = stepSvg.slice(stepSvg.indexOf('id="view-section-A-A"'));
+    const linesOf = (d = "") => [...d.matchAll(/M ([-\d.]+) ([-\d.]+) L ([-\d.]+) ([-\d.]+)/g)].map((m) => m.slice(1).map(Number));
+    const cutLines = linesOf(stepView.match(/stroke-width="0.5"[^>]* d="([^"]+)"/)?.[1]);
+    const upright = cutLines.filter(([x0, y0, x1, y1]) => Math.abs(x0 - x1) < 1e-3 && Math.abs(y0 - y1) > 1).map(([x]) => x);
+    const places = [...new Set(upright.map((x) => Math.round((x - Math.min(...upright)) * 10) / 10))].sort((a, b) => a - b);
+    assert(
+      JSON.stringify(places) === JSON.stringify([0, 17, 33, 70, 80, 100]),
+      `both holes are cut at full diameter and the step at 50 draws no edge (got ${JSON.stringify(places)})`
+    );
+    assert(/stroke-dasharray/.test(stepView), "the blind hole behind the cut is drawn hidden");
+    const seenLines = linesOf(stepView.match(/<path[^>]* stroke-width="0.35"[^>]* d="([^"]+)"/)?.[1]);
+    const slanted = seenLines.filter(([x0, y0, x1, y1]) => Math.abs(x0 - x1) > 1e-2 && Math.abs(y0 - y1) > 1e-2);
+    assert(seenLines.length > 0 && slanted.length === 0, `nothing of the blind hole's circle stays visible (got ${slanted.length} of ${seenLines.length} lines)`);
+    assert(/class="SECTION-MARK"[^>]*><path[^>]* d="(M [^M]+){3}"/.test(stepSvg), "the parent view marks the cutting line with its step");
+    const steppedDxf = await stepSheet("sheet-stepped.dxf", [{ id: "A-A", view: "top", points: stepLine, flip: true }], { format: "dxf" });
+    assert(steppedDxf.sections?.[0].loopCount > 0, `DXF carries the stepped section from the other side (got ${JSON.stringify(steppedDxf)})`);
+    const bent = await stepSheet("sheet-bent.svg", [{ id: "B-B", view: "top", points: [[0, 0, 15], [50, 0, 15], [100, 0, 40]] }]);
+    assert(/Section "B-B" cannot follow its cutting line: segment 2 turns by 27°/.test(bent.error ?? ""), `an angled line is refused (got ${JSON.stringify(bent)})`);
+    const beside = await stepSheet("sheet-beside.svg", [{ id: "C-C", view: "top", points: [[0, 0, 90], [50, 0, 90], [50, 0, 99], [100, 0, 99]] }]);
+    assert(/Section "C-C" misses the model/.test(beside.error ?? ""), `a stepped line beside the part is refused (got ${JSON.stringify(beside)})`);
+
     // A sheet with no sections still writes byte-identical output.
     await call("export_drawing_sheet", { path: sheetModel, outputPath: path.join(dir, "sheet-plain-a.svg"), deterministic: true });
     await call("export_drawing_sheet", { path: sheetModel, outputPath: path.join(dir, "sheet-plain-b.svg"), deterministic: true });

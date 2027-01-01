@@ -42,7 +42,7 @@ import { silhouetteDxf, polylinesDxf, layeredDxf } from "./dxfSilhouette";
 import type { LayerDrawSubset } from "./layersSidecar";
 import { unitScaleFactor, type DisplayUnit } from "./lengthUnits";
 import type { CompareSource } from "./modelDiffHost";
-import { hiddenLineDrawing, joinHiddenLineSlices, type HiddenLineResult } from "./hiddenLineRemoval";
+import { dropRepeatedHidden, hiddenLineDrawing, joinHiddenLineSlices, type HiddenLineResult } from "./hiddenLineRemoval";
 import { computePoolAvailable, runComputeJobs, shareArray } from "./computePool";
 import type { HiddenLineJob } from "./computeJobs";
 import { technicalDrawingSvg, viewBasis, dimensionDrawings, drawingBounds, sheetSvg } from "./svgSilhouette";
@@ -64,10 +64,19 @@ import {
 } from "./drawingSheet";
 import {
   buildCutLoops,
+  clipLoopToBand,
+  clipToBand,
   clipTrianglesToPlane,
   cuttingPlaneMark,
+  hideBehindCut,
+  planSteppedSection,
+  steppedSectionMark,
+  type Pt2,
   type SectionPlane,
   type SectionSpec,
+  type SectionStep,
+  type Segment2,
+  type SteppedSection,
 } from "./drawingSection";
 
 /**
@@ -195,7 +204,20 @@ export function weldedMeshFromTessellation(
       faceOrdinal++;
     }
   }
-  return { mesh: weldTriangleSoup(new Float32Array(soup)), triangleFace: new Uint32Array(triangleFace), triangleFaceId, triangleGroupId };
+  const mesh = weldTriangleSoup(new Float32Array(soup));
+  // OCCT closes the pole of a sphere or the tip of a cone with triangles that
+  // have a corner twice. Such a triangle counts for two at its one real edge,
+  // which would then be drawn as an edge between three faces.
+  const whole = (_: unknown, t: number): boolean => {
+    const [a, b, c] = mesh.indices.subarray(t * 3, t * 3 + 3);
+    return a !== b && b !== c && c !== a;
+  };
+  return {
+    mesh: { ...mesh, indices: mesh.indices.filter((_, i) => whole(_, Math.floor(i / 3))) },
+    triangleFace: new Uint32Array(triangleFace.filter(whole)),
+    triangleFaceId: triangleFaceId.filter(whole),
+    triangleGroupId: triangleGroupId.filter(whole),
+  };
 }
 
 function meshFromSource(source: CompareSource): WeldedMesh {
@@ -313,7 +335,7 @@ export async function exportSvgSilhouette(
             }
           }
           visible = drawing.visible;
-          hidden = drawing.hidden;
+          hidden = dropRepeatedHidden(drawing.visible, drawing.hidden);
         } else if (subIndices.length > 0) {
           for (const [a, b] of silhouetteEdges(positions, subIndices, options.direction)) {
             const pa = projectPt(positions[a * 3], positions[a * 3 + 1], positions[a * 3 + 2]);
@@ -400,13 +422,14 @@ export async function exportSvgSilhouette(
         tangentAngleDeg: tangentAngleForQuality(options.quality ?? "fine"),
       });
       warnings.push(...drawing.warnings);
+      const hidden = dropRepeatedHidden(drawing.visible, drawing.hidden);
       const shared = {
         title: options.title,
         annotations: options.annotations,
         dimensionScaleHint: dimensionScaleHintHL,
       };
       if (options.format === "dxf") {
-        const r = technicalDrawingDxf(drawing.visible, drawing.hidden, view, shared);
+        const r = technicalDrawingDxf(drawing.visible, hidden, view, shared);
         if (triangleCount === 0) warnings.push("The source produced no triangles — the drawing is empty.");
         return {
           svg: r.dxf, dxf: r.dxf, segmentCount: r.segmentCount, hiddenSegmentCount: r.hiddenSegmentCount,
@@ -417,7 +440,7 @@ export async function exportSvgSilhouette(
           ...(r.dimensionCount !== undefined ? { dimensionCount: r.dimensionCount } : {}),
         };
       }
-      const r = technicalDrawingSvg(drawing.visible, drawing.hidden, view, { ...shared, strokeWidth: options.strokeWidth });
+      const r = technicalDrawingSvg(drawing.visible, hidden, view, { ...shared, strokeWidth: options.strokeWidth });
       if (triangleCount === 0) warnings.push("The source produced no triangles — the drawing is empty.");
       else if (drawing.featureEdgeCount === 0) warnings.push("No feature edges were found for this view direction — the drawing is empty.");
       return {
@@ -659,11 +682,13 @@ const SLICES_PER_DRAWING = 4;
 /** ...unless the mesh is so large that every slice's own set-up would outweigh that. */
 const SLICE_MAX_TRIANGLES = 200_000;
 
+/** One planar cut of a section; a stepped section has several, side by side. */
+type SectionCut = { plane: SectionPlane; band?: SectionStep["band"] };
+
 /** The view direction that looks face-on at a section's cut. */
-function sectionDirection(spec: SectionSpec): Vec3 {
-  const n = spec.normal;
-  const nlen = Math.hypot(n[0], n[1], n[2]);
-  return spec.flip === true ? [-n[0] / nlen, -n[1] / nlen, -n[2] / nlen] : [n[0] / nlen, n[1] / nlen, n[2] / nlen];
+function sectionDirection({ normal: n, flip }: SectionPlane): Vec3 {
+  const nlen = Math.hypot(n[0], n[1], n[2]) * (flip === true ? -1 : 1);
+  return [n[0] / nlen, n[1] / nlen, n[2] / nlen];
 }
 
 /**
@@ -788,16 +813,13 @@ export async function exportDrawingSheet(
   interface BuiltSection {
     spec: SectionSpec;
     parentIndex: number;
+    /** One plane object per cut: `clipFor` is keyed by it. */
+    cuts: SectionCut[];
+    direction: Vec3;
+    stepped?: SteppedSection;
   }
   const builtSections: BuiltSection[] = [];
   const sectionIds = new Set<string>();
-  const sectionPlanes = new Map<SectionSpec, { origin: Vec3; normal: Vec3; flip?: boolean }>();
-  /** One plane object per section: `clipFor` is keyed by it. */
-  const sectionPlaneOf = (spec: SectionSpec): { origin: Vec3; normal: Vec3; flip?: boolean } => {
-    let plane = sectionPlanes.get(spec);
-    if (!plane) sectionPlanes.set(spec, (plane = { origin: spec.origin, normal: spec.normal, flip: spec.flip }));
-    return plane;
-  };
   const project3 = (p: readonly [number, number, number], basis: ReturnType<typeof viewBasis>): [number, number] => [
     p[0] * basis.right[0] + p[1] * basis.right[1] + p[2] * basis.right[2],
     -(p[0] * basis.up[0] + p[1] * basis.up[1] + p[2] * basis.up[2]),
@@ -818,9 +840,27 @@ export async function exportDrawingSheet(
       warnings.push(`Section "${id}" names view "${typeof spec.view === "string" ? spec.view : ""}" — valid: ${options.views.map((v) => v.name).join(", ")}. Skipped.`);
       return;
     }
-    const origin = spec.origin, normal = spec.normal;
-    if (!Array.isArray(origin) || origin.length !== 3 || !origin.every(Number.isFinite) || !Array.isArray(normal) || normal.length !== 3 || !normal.every(Number.isFinite)) {
-      warnings.push(`Section "${id}" needs a 3-number origin and normal — skipped.`);
+    const finite = (p: unknown): p is Vec3 => Array.isArray(p) && p.length === 3 && p.every(Number.isFinite);
+    const named = { ...spec, id, label: spec.label?.trim() || id };
+    if (spec.points !== undefined) {
+      if (!Array.isArray(spec.points) || spec.points.length < 2 || !spec.points.every(finite)) {
+        warnings.push(`Section "${id}" needs at least two 3-number points — skipped.`);
+        return;
+      }
+      const parent = options.views[parentIndex];
+      let stepped: SteppedSection;
+      try {
+        stepped = planSteppedSection(spec.points, viewBasis(parent.direction, parent.up), spec.flip === true);
+      } catch (err) {
+        throw new Error(`Section "${id}" cannot follow its cutting line: ${(err as Error).message}.`);
+      }
+      sectionIds.add(id);
+      builtSections.push({ spec: named, parentIndex, cuts: stepped.steps, direction: stepped.normal, stepped });
+      return;
+    }
+    const { origin, normal, flip } = spec;
+    if (!finite(origin) || !finite(normal)) {
+      warnings.push(`Section "${id}" needs a 3-number origin and normal, or points — skipped.`);
       return;
     }
     if (normal.every((v) => v === 0)) {
@@ -828,7 +868,8 @@ export async function exportDrawingSheet(
       return;
     }
     sectionIds.add(id);
-    builtSections.push({ spec: { ...spec, id, label: spec.label?.trim() || id }, parentIndex });
+    const plane: SectionPlane = { origin, normal, flip };
+    builtSections.push({ spec: named, parentIndex, cuts: [{ plane }], direction: sectionDirection(plane) });
   });
   const clips = new Map<object, ReturnType<typeof clipTrianglesToPlane>>();
   /** Memoised per plane object, so `prefetchDrawings` and the assembly share one clip. */
@@ -837,32 +878,71 @@ export async function exportDrawingSheet(
     if (!clipped) clips.set(plane, (clipped = clipTrianglesToPlane(positions, mesh.indices, triangleFace, plane)));
     return clipped;
   };
-  const clipOrThrow = (
-    plane: { origin: Vec3; normal: Vec3; flip?: boolean },
-    name: string
-  ): {
-    clipped: ReturnType<typeof clipTrianglesToPlane>;
-    loops: Array<{ points: Vec3[]; closed: boolean }>;
-    open: Array<{ points: Vec3[]; closed: boolean }>;
-  } => {
-    const clipped = clipFor(plane);
-    if (!clipped.crossed || clipped.cutSegments.length === 0) {
-      throw new Error(`Section "${name}" misses the model — no triangle crosses its plane, so it was refused rather than drawn empty.`);
+  const cutTolerance = Math.max(1e-9, modelDiag * 1e-7);
+  const closedLoops = (cutSegments: Array<[Vec3, Vec3]>, basis: ReturnType<typeof viewBasis>): { loops: Pt2[][]; open: Segment2[] } => {
+    const loops: Pt2[][] = [];
+    const open: Segment2[] = [];
+    for (const chain of buildCutLoops(cutSegments, cutTolerance)) {
+      const points = chain.points.map((p) => project3(p, basis));
+      if (chain.closed) {
+        if (points.length >= 3) loops.push(points);
+      } else points.slice(1).forEach((q, i) => open.push([points[i], q]));
     }
-    const chains = buildCutLoops(clipped.cutSegments, Math.max(1e-9, modelDiag * 1e-7));
-    const loops = chains.filter((c) => c.closed && c.points.length >= 3);
-    const open = chains.filter((c) => !c.closed && c.points.length >= 2);
-    if (loops.length === 0 && open.length === 0) {
-      throw new Error(`Section "${name}" produces no cut loop — it was refused rather than drawn empty.`);
+    return { loops, open };
+  };
+  const loopSides = (loop: Pt2[]): Segment2[] => loop.map((p, i) => [p, loop[(i + 1) % loop.length]]);
+  const bandOf = (cut: SectionCut, basis: ReturnType<typeof viewBasis>): [Pt2, number, number] | undefined =>
+    cut.band && [project3(cut.band.axis, basis), cut.band.from, cut.band.to];
+
+  /**
+   * What is left of the model behind the cut, seen along `direction`, with the
+   * cut loops to hatch. A stepped section draws each of its planes between the
+   * steps only, so the steps themselves leave no line.
+   */
+  const drawCut = (
+    cuts: readonly SectionCut[],
+    name: string,
+    basis: ReturnType<typeof viewBasis>,
+    direction: Vec3
+  ): { visible: Segment2[]; hidden: Segment2[]; section: Pick<SectionCutInput, "loops" | "outline" | "regions"> } => {
+    const visible: Segment2[] = [];
+    const hidden: Segment2[] = [];
+    const loops: Pt2[][] = [];
+    const outline: Segment2[] = [];
+    let met = false;
+    for (const cut of cuts) {
+      const clipped = clipFor(cut.plane);
+      const made = closedLoops(clipped.cutSegments, basis);
+      const runs = clipped.indices.length > 0 ? runsFor(clipped.indices, clipped.triangleFace, basis, direction, [], clipped.positions) : { visible: [], hidden: [] };
+      // Cut material hides what lies behind it only from its own side.
+      const towards = sectionDirection(cut.plane);
+      const faces = towards[0] * direction[0] + towards[1] * direction[1] + towards[2] * direction[2] > 1e-9;
+      const seen = faces ? hideBehindCut(runs.visible, made.loops) : { visible: runs.visible, hidden: [] };
+      const band = bandOf(cut, basis);
+      const within = (segments: Segment2[]): Segment2[] => (band ? clipToBand(segments, ...band) : segments);
+      const open = within(made.open);
+      const kept = band ? made.loops.map((loop) => clipLoopToBand(loop, ...band)).filter((loop) => loop.length >= 3) : made.loops;
+      met ||= kept.length > 0 || open.length > 0;
+      visible.push(...within(seen.visible), ...open);
+      hidden.push(...within([...runs.hidden, ...seen.hidden]));
+      loops.push(...kept);
+      if (band) outline.push(...within(made.loops.flatMap(loopSides)));
     }
-    return { clipped, loops, open };
+    if (!met) {
+      throw new Error(
+        cuts[0].band
+          ? `Section "${name}" misses the model — none of its cutting segments crosses it, so it was refused rather than drawn empty.`
+          : `Section "${name}" misses the model — no triangle crosses its plane, so it was refused rather than drawn empty.`
+      );
+    }
+    return { visible, hidden: dropRepeatedHidden([...visible, ...outline, ...(outline.length > 0 ? [] : loops.flatMap(loopSides))], hidden), section: { loops, ...(cuts[0].band ? { outline } : {}), regions: hatchRegions(cuts, basis) } };
   };
 
-  /** The loops of each solid cut by `plane`, with the pattern that tells it apart. */
+  /** The loops of each solid cut, with the pattern that tells it apart. */
   const hatchRegions = (
-    plane: { origin: Vec3; normal: Vec3; flip?: boolean },
+    cuts: readonly SectionCut[],
     basis: ReturnType<typeof viewBasis>
-  ): Array<{ loops: Array<Array<[number, number]>>; hatchPattern: HatchPattern }> | undefined => {
+  ): Array<{ loops: Pt2[][]; hatchPattern: HatchPattern }> | undefined => {
     const hatches = options.partHatches;
     if (!hatches || !triangleGroupId?.length) return undefined;
     const patternOf = new Map<string, HatchPattern>();
@@ -874,10 +954,11 @@ export async function exportDrawingSheet(
     return [...new Set(triangleGroupId)].flatMap((groupId) => {
       const hatchPattern = patternOf.get(groupId) ?? selectSectionHatchPattern({ partIndex: next++ });
       const { indices, face } = subsetFor({ id: groupId, name: groupId, color: "", faces: [], edges: [], volumes: [groupId] });
-      const cut = clipTrianglesToPlane(positions, indices, face, plane);
-      const loops = buildCutLoops(cut.cutSegments, Math.max(1e-9, modelDiag * 1e-7))
-        .filter((c) => c.closed && c.points.length >= 3)
-        .map((c) => c.points.map((p) => project3(p, basis)));
+      const loops = cuts.flatMap((cut) => {
+        const band = bandOf(cut, basis);
+        const made = closedLoops(clipTrianglesToPlane(positions, indices, face, cut.plane).cutSegments, basis).loops;
+        return band ? made.map((loop) => clipLoopToBand(loop, ...band)).filter((loop) => loop.length >= 3) : made;
+      });
       return loops.length > 0 ? [{ loops, hatchPattern }] : [];
     });
   };
@@ -945,7 +1026,7 @@ export async function exportDrawingSheet(
         prev = q;
       }
     }
-    return { visible, hidden };
+    return { visible, hidden: dropRepeatedHidden(visible, hidden) };
   };
   /** Triangle subset (indices + face ordinals) for one layer's members. */
   const subsets = new Map<LayerDrawSubset, { indices: Uint32Array; face: Uint32Array }>();
@@ -1006,9 +1087,9 @@ export async function exportDrawingSheet(
       const drawn = { positions: share(verts), indices: share(indices), ...(face ? { triangleFace: share(face) } : {}) };
       jobs.push({ kind: "hiddenLine", mesh: drawn, basis, options: hiddenLineOptions, source: indices });
     };
-    const addCut = (plane: { origin: Vec3; normal: Vec3; flip?: boolean }, basis: ReturnType<typeof viewBasis>): void => {
+    const addCut = (plane: SectionPlane, basis: ReturnType<typeof viewBasis>): void => {
       const clipped = clipFor(plane);
-      if (clipped.crossed) add(clipped.positions, clipped.indices, clipped.triangleFace, basis);
+      add(clipped.positions, clipped.indices, clipped.triangleFace, basis);
     };
     for (const view of options.views) {
       const basis = viewBasis(view.direction, view.up);
@@ -1020,7 +1101,7 @@ export async function exportDrawingSheet(
       } else if (!view.sectionPlane) add(positions, mesh.indices, triangleFace, basis);
       else if (isValidPlane(view.sectionPlane)) addCut(view.sectionPlane, basis);
     }
-    for (const { spec } of builtSections) addCut(sectionPlaneOf(spec), viewBasis(sectionDirection(spec)));
+    for (const { cuts, direction } of builtSections) for (const { plane } of cuts) addCut(plane, viewBasis(direction));
     const triangles = jobs.reduce((n, job) => n + job.source.length / 3, 0);
     const parallel = triangles >= PARALLEL_MIN_TRIANGLES && computePoolAvailable();
     const slices = jobs.map(({ source, ...job }) => {
@@ -1094,20 +1175,12 @@ export async function exportDrawingSheet(
     }
     // In-place cut: this view draws the retained half-space, with the cut
     // loops hatched. A miss names the view, like a named section names itself.
-    const { clipped, loops, open } = clipOrThrow(plane, `view "${view.name}"`);
-    const runs = runsFor(clipped.indices, clipped.triangleFace, basis, view.direction, [], clipped.positions);
-    const loops2D = loops.map((loop) => loop.points.map((p) => project3(p, basis)));
-    const open2D: Array<[[number, number], [number, number]]> = [];
-    for (const chain of open) {
-      const pts = chain.points.map((p) => project3(p, basis));
-      for (let k = 0; k + 1 < pts.length; k++) open2D.push([pts[k], pts[k + 1]]);
-    }
+    const { section, ...runs } = drawCut([{ plane }], `view "${view.name}"`, basis, view.direction);
     inputs.push({
       name: view.name,
       direction: view.direction,
-      visible: [...runs.visible, ...open2D],
-      hidden: runs.hidden,
-      section: { id: `view-${view.name}`, label: view.name, loops: loops2D, regions: hatchRegions(plane, basis) },
+      ...runs,
+      section: { id: `view-${view.name}`, label: view.name, ...section },
       ...(subset.length > 0 ? { dimensions: dimensionDrawings(subset, view, glyphScale) } : {}),
     });
   });
@@ -1124,14 +1197,7 @@ export async function exportDrawingSheet(
     const parentBasis = viewBasis(parent.direction, parent.up);
     const label = built.spec.label?.trim() || built.spec.id;
     const bounds = drawingBounds(parentInput.visible, parentInput.hidden, []);
-    const mark = bounds
-      ? cuttingPlaneMark(
-          { origin: built.spec.origin, normal: built.spec.normal, flip: built.spec.flip },
-          parentBasis,
-          bounds,
-          label
-        )
-      : null;
+    const mark = !bounds ? null : built.stepped ? steppedSectionMark(built.stepped, parentBasis, bounds, label) : cuttingPlaneMark(built.cuts[0].plane, parentBasis, bounds, label);
     if (mark) {
       parentInput.sectionMarks = [...(parentInput.sectionMarks ?? []), mark];
     } else {
@@ -1139,23 +1205,13 @@ export async function exportDrawingSheet(
         `Section "${built.spec.id}" is face-on to view "${parent.name}" — drawn without a cutting-plane mark.`
       );
     }
-    const sectionDir = sectionDirection(built.spec);
-    const sectionBasis = viewBasis(sectionDir);
-    const { clipped, loops, open } = clipOrThrow(sectionPlaneOf(built.spec), built.spec.id);
-    const runs = runsFor(clipped.indices, clipped.triangleFace, sectionBasis, sectionDir, [], clipped.positions);
-    const loops2D = loops.map((loop) => loop.points.map((p) => project3(p, sectionBasis)));
-    const open2D: Array<[[number, number], [number, number]]> = [];
-    for (const chain of open) {
-      const pts = chain.points.map((p) => project3(p, sectionBasis));
-      for (let k = 0; k + 1 < pts.length; k++) open2D.push([pts[k], pts[k + 1]]);
-    }
+    const { section, ...runs } = drawCut(built.cuts, built.spec.id, viewBasis(built.direction), built.direction);
     inputs.push({
       name: `section-${built.spec.id}`,
       labelText: `SECTION ${label}`,
-      direction: sectionDir,
-      visible: [...runs.visible, ...open2D],
-      hidden: runs.hidden,
-      section: { id: built.spec.id, label, loops: loops2D, regions: hatchRegions(sectionPlaneOf(built.spec), sectionBasis) },
+      direction: built.direction,
+      ...runs,
+      section: { id: built.spec.id, label, ...section },
     });
   }
 

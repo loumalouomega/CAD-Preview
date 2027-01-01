@@ -23,6 +23,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 
 - Hole dimensions on drawing sheets take a choice of holes, an origin (a corner, a hole or a point) and a direction, and a row of holes at an angle is dimensioned along itself. Several sets can share a view. `holeDimensions` accepts one set or a list beside the plain form, in `export_drawing_sheet`, the sheet form and templates.
 - Long hole callouts no longer run over the frame of a drawing sheet.
+- **Stepped sections** on drawing sheets cut through features that do not lie on one plane. Give a section a list of `points` in place of `origin` and `normal`, in `export_drawing_sheet`, the sheet form or a template. The parent view shows the cutting line with its steps, and a step draws no edge in the section.
+- Technical drawings and drawing sheets draw the outline of smooth surfaces. A shaft seen from the side had two ends and no sides.
+- What lies behind the cut of a section is drawn as hidden. It used to show through the hatching as visible lines.
+- Drawings of spheres and cones no longer carry a stray tick at the pole.
+- Dashed lines that fall on each other, such as the two rims of a hole, no longer add up to a solid line.
+- The arrows of a cutting line point the way the section is looked at, as ISO 128 has them. They pointed the other way.
 
 - Speed up surface creation from SVGs with many separate outlines by skipping containment tests outside each outline’s bounds.
 

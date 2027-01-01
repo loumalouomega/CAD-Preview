@@ -285,7 +285,7 @@ import { fitConstructionPlane, fitOpForKind, fitStoreWarning, FIT_DERIVED_FROM }
 import { emitPrimitiveOps } from "./primitiveEmit";
 import type { buildPrimitivesFile } from "./primitiveWrite";
 import type { exportTessellatedStl } from "./tessellationExport";
-import { resolveSheetSettings, DEFAULT_SHEET_VIEWS, type SheetSettingsInput } from "./sheetSettings";
+import { resolveSheetSettings, DEFAULT_SHEET_VIEWS, type SheetSectionInput, type SheetSettingsInput } from "./sheetSettings";
 export { DEFAULT_SHEET_VIEWS };
 import { mergeSheetTemplates, type SheetTemplate } from "./sheetTemplates";
 import type { TitleBlockFields } from "./drawingSheet";
@@ -11254,9 +11254,10 @@ export async function exportDrawingSheetTool(
     /**
      * Named section views (roadmap "Section views on drawing sheets"): each is
      * drawn looking along its plane normal from the clipped half-space, with
-     * its cutting-plane mark in the parent `view`.
+     * its cutting-plane mark in the parent `view`. `points` give a stepped
+     * cutting line in place of the plane.
      */
-    sections?: Array<{ id: string; label?: string; view: string; origin: [number, number, number]; normal: [number, number, number]; flip?: boolean }>;
+    sections?: SheetSectionInput[];
     /**
      * In-place cuts keyed by view name: this view draws the clipped half-space
      * instead of gaining a separate section view.
@@ -11368,7 +11369,7 @@ export async function saveSheetTemplate(params: {
   title?: string;
   fields?: TitleBlockFields;
   layers?: string[];
-  sections?: Array<{ id: string; label?: string; view: string; origin: [number, number, number]; normal: [number, number, number]; flip?: boolean }>;
+  sections?: SheetSectionInput[];
   viewSections?: Record<string, { origin: [number, number, number]; normal: [number, number, number]; flip?: boolean }>;
   holeCallouts?: boolean;
   holeDimensions?: SheetSettingsInput["holeDimensions"];

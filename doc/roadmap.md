@@ -262,7 +262,7 @@ These are outcome groupings, not release numbers. Independent small items can sh
 | 2.12 | [FreeCAD parts library as a second source](#freecad-parts-library) | Ecosystem | M | Shipped FreeCAD reader, for documents without STEP |
 | 2.15 | [Sweep along several connected edges](#multi-edge-sweep) | Geometry | M | — |
 | 2.16 | [Use model edges in a sketch](#sketch-model-edges) | Geometry | M | Shipped sketch constraints; 3.2 improves it |
-| 2.20 | [Stepped section views](#stepped-sections) | Drawings | M | Shipped section views |
+| 2.20 | [Aligned section views](#aligned-sections) | Drawings | M | Shipped stepped sections |
 | 2.21 | [Section hatching by material and Part](#section-hatching) | Drawings | S | — |
 | 2.22 | [Exploded assembly view on a sheet](#exploded-sheet-view) | Drawings | M | 2.5 for balloons |
 | 2.27 | [Pipe network from a table](#pipe-network) | Geometry | M | 2.15 for runs with several legs |
@@ -355,17 +355,12 @@ These are outcome groupings, not release numbers. Independent small items can sh
 - **Parity:** `solve_sketch` accepts model-edge references and reports lost ones.
 - **Done when:** line and circle references pass replay, reopen and lost-edge tests.
 
-#### 2.20 Stepped section views {#stepped-sections}
+#### 2.20 Aligned section views {#aligned-sections}
 
 *Area: Drawings. Effort: M.*
 
-- **Outcome:** show features that do not lie on one plane in a single section.
-- **Evidence today:** `drawingSection.ts` cuts with one plane. FreeCAD's `DrawComplexSection` follows a stepped line and offers offset and aligned projection.
-- **First increment:** a cutting line made of parallel steps, projected onto one plane, with the usual line and arrows in the parent view.
-- **First test:** two holes on different centre lines both appear at full diameter, and the step itself draws no edge.
-- **Failure case:** a cutting line that crosses itself or misses the part is refused. Aligned sections, where the line bends by an angle, come later and are refused until then.
-- **Parity:** a list of points in place of a plane on `export_drawing_sheet`.
-- **Done when:** hatching, hidden edges and dimensions are right on both sides of a step.
+- **Shipped:** a section can follow a stepped line, given as `points` in `export_drawing_sheet`, the sheet form and templates.
+- **What remains:** lines that bend by an angle, such as a cut through the spokes of a wheel. Each leg is turned into one plane before it is drawn. Until then such a line is refused with its angle.
 
 #### 2.21 Section hatching by material and Part {#section-hatching}
 

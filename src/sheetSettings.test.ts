@@ -92,6 +92,24 @@ describe("resolveSheetSettings", () => {
     expect(s.detailViews).toEqual([{ label: "B", view: "front", center: [1, 2], radius: 5, magnification: 2 }]);
     expect(s.warnings.join(" ")).toMatch(/repeated.*names view "right".*non-empty label.*radius must be positive.*magnification must be positive/s);
   });
+  it("takes a stepped cutting line in place of a plane", () => {
+    const points: Array<[number, number, number]> = [[0, 0, 0], [5, 0, 0], [5, 0, 3], [9, 0, 3]];
+    const s = resolveSheetSettings(
+      {
+        views: ["front"],
+        sections: [
+          { id: "A-A", view: "front", points, flip: true },
+          { id: "B-B", view: "front", points, origin: [0, 0, 0] },
+          { id: "C-C", view: "front", points: [[0, 0, 0]] },
+          { id: "D-D", view: "front" },
+        ],
+      },
+      undefined,
+      { title: "x" }
+    );
+    expect(s.sections).toEqual([{ id: "A-A", view: "front", flip: true, points }, { id: "B-B", view: "front", points }]);
+    expect(s.warnings.join(" ")).toMatch(/"B-B" has points and a plane.*"C-C" needs at least two.*"D-D" needs a 3-number origin and normal, or points/s);
+  });
 });
 
 describe("sheet templates", () => {
@@ -103,7 +121,10 @@ describe("sheet templates", () => {
         paper: "A3",
         scale: "1:5",
         fields: { author: "X" },
-        sections: [{ id: "A-A", view: "front", origin: [0, 0, 0], normal: [0, 1, 0] }],
+        sections: [
+          { id: "A-A", view: "front", origin: [0, 0, 0], normal: [0, 1, 0] },
+          { id: "B-B", view: "front", points: [[0, 0, 0], [5, 0, 0]] },
+        ],
         viewSections: { top: { origin: [0, 0, 0], normal: [0, 0, 1] } },
       },
     };

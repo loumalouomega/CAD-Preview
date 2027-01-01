@@ -37,9 +37,12 @@ export interface SheetSectionInput {
   id: string;
   label?: string;
   view: string;
-  origin: [number, number, number];
-  normal: [number, number, number];
+  /** The cutting plane; a section has either a plane or `points`. */
+  origin?: [number, number, number];
+  normal?: [number, number, number];
   flip?: boolean;
+  /** A stepped cutting line: cutting segments joined by steps at right angles, as seen in `view`. */
+  points?: Array<[number, number, number]>;
 }
 
 export interface SheetViewSectionInput {
@@ -282,7 +285,7 @@ function resolveSections(
 ): SheetSectionInput[] {
   if (raw === undefined) return [];
   if (!Array.isArray(raw)) {
-    warnings.push("sections must be an array of { id, view, origin, normal } — drawing no sections.");
+    warnings.push("sections must be an array of { id, view, origin, normal } or { id, view, points } — drawing no sections.");
     return [];
   }
   const seen = new Set<string>();
@@ -308,10 +311,27 @@ function resolveSections(
       warnings.push(`Section "${id}" names view "${typeof entry.view === "string" ? entry.view : ""}" — valid: ${views.map((v) => v.name).join(", ")}. Skipped.`);
       return;
     }
+    const common = {
+      id,
+      ...(typeof entry.label === "string" && entry.label.trim() !== "" ? { label: entry.label.trim().slice(0, 120) } : {}),
+      view: parent.name,
+      ...(entry.flip === true ? { flip: true } : {}),
+    };
+    if (entry.points !== undefined) {
+      const points = Array.isArray(entry.points) ? entry.points.map(vec3) : [];
+      if (points.length < 2 || !points.every((p) => p !== undefined)) {
+        warnings.push(`Section "${id}" needs at least two 3-number points — skipped.`);
+        return;
+      }
+      if (entry.origin !== undefined || entry.normal !== undefined) warnings.push(`Section "${id}" has points and a plane — drawn along its points.`);
+      seen.add(id);
+      out.push({ ...common, points });
+      return;
+    }
     const origin = vec3(entry.origin);
     const normal = vec3(entry.normal);
     if (!origin || !normal) {
-      warnings.push(`Section "${id}" needs a 3-number origin and normal — skipped.`);
+      warnings.push(`Section "${id}" needs a 3-number origin and normal, or points — skipped.`);
       return;
     }
     if (normal.every((v) => v === 0)) {
@@ -319,14 +339,7 @@ function resolveSections(
       return;
     }
     seen.add(id);
-    out.push({
-      id,
-      ...(typeof entry.label === "string" && entry.label.trim() !== "" ? { label: entry.label.trim().slice(0, 120) } : {}),
-      view: parent.name,
-      origin,
-      normal,
-      ...(entry.flip === true ? { flip: true } : {}),
-    });
+    out.push({ ...common, origin, normal });
   });
   return out;
 }

@@ -633,9 +633,13 @@ const sheetSectionSchema = z.object({
   id: z.string().describe("Stable section id, used in the report and the SVG group id"),
   label: z.string().optional().describe("Drawn label, e.g. A—A (default: the id)"),
   view: z.string().describe("Parent view the section is marked on; the section itself is drawn looking along the plane normal"),
-  origin: z.tuple([z.number(), z.number(), z.number()]).describe("A point on the cutting plane, in model millimetres"),
-  normal: z.tuple([z.number(), z.number(), z.number()]).describe("Cutting-plane normal; the negative side is kept unless flip is set"),
-  flip: z.boolean().optional().describe("Keep the positive-normal side and look from -normal"),
+  origin: z.tuple([z.number(), z.number(), z.number()]).optional().describe("A point on the cutting plane, in model millimetres"),
+  normal: z.tuple([z.number(), z.number(), z.number()]).optional().describe("Cutting-plane normal; the negative side is kept unless flip is set"),
+  flip: z.boolean().optional().describe("Keep the positive-normal side and look from -normal; with points, look from the left of the line"),
+  points: z
+    .array(z.tuple([z.number(), z.number(), z.number()]))
+    .optional()
+    .describe("In place of origin and normal: a stepped cutting line through these model points, as seen in the parent view. Cutting segments run one way and are joined by steps at right angles; the section is seen from the right of the line"),
 });
 const sheetHoleDimensionForm = z.enum(["chain", "baseline", "coordinate"]);
 const sheetHoleDimensionSet = z.object({
@@ -2318,7 +2322,7 @@ server.registerTool(
       template?: string;
       libraryPath?: string;
       layers?: string[];
-      sections?: Array<{ id: string; label?: string; view: string; origin: [number, number, number]; normal: [number, number, number]; flip?: boolean }>;
+      sections?: import("./sheetSettings").SheetSectionInput[];
       viewSections?: Record<string, { origin: [number, number, number]; normal: [number, number, number]; flip?: boolean }>;
       detailViews?: Array<{ label: string; view: string; center: [number, number]; radius: number; magnification: number }>;
       date?: string;

@@ -22,6 +22,7 @@ import { annotatedLabelText, type AnnotatedTolerance } from "./toleranceBand";
 import { resolveNamedView } from "./viewDirections";
 // Type-only: `drawingSheet.ts` imports `drawingBounds` from this module as a
 // VALUE, so a value import back would be a real cycle.
+import { SECTION_LABEL_HEIGHT } from "./drawingSection";
 import type { PlacedView, SheetLayout, SheetText } from "./drawingSheet";
 
 export type Vec3 = readonly [number, number, number];
@@ -408,8 +409,6 @@ const SHEET_STROKE = {
   sectionHatch: 0.18,
   centre: 0.18,
 } as const;
-/** Section labels use the same ISO 3098 series as view labels. */
-const SECTION_LABEL_HEIGHT = 3.5;
 
 /** An element id made safe from a view name (`iso-ftr` stays `iso-ftr`). */
 function viewId(name: string): string {
@@ -440,13 +439,14 @@ export function sheetSvg(layout: SheetLayout, options: { stroke?: string; title?
         .map(([a, b]) => `M ${fmt(a[0], decimals)} ${fmt(a[1], decimals)} L ${fmt(b[0], decimals)} ${fmt(b[1], decimals)}`)
         .join(" ");
       const clip = `${id}-clip`;
+      const cutD = view.section.outline ? seg(view.section.outline) : loopD;
       parts.push(
         `<g class="SECTION" id="${id}" data-section="${escapeXml(view.section.label)}">` +
           (loopD ? `<clipPath id="${clip}"><path fill-rule="evenodd" d="${loopD}"/></clipPath>` : "") +
           (hatchD
             ? `<path fill="none" stroke="${stroke}" stroke-width="${fmtStrokeWidth(SHEET_STROKE.sectionHatch)}" stroke-linecap="butt"${loopD ? ` clip-path="url(#${clip})"` : ""} d="${hatchD}"/>`
             : "") +
-          (loopD ? `<path fill="none" stroke="${stroke}" stroke-width="${fmtStrokeWidth(SHEET_STROKE.sectionCut)}" stroke-linejoin="round" d="${loopD}"/>` : "") +
+          (cutD ? `<path fill="none" stroke="${stroke}" stroke-width="${fmtStrokeWidth(SHEET_STROKE.sectionCut)}" stroke-linejoin="round" d="${cutD}"/>` : "") +
           `</g>`
       );
     }
