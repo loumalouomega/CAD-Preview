@@ -1353,7 +1353,8 @@ export type WebviewToHost =
    * geometry through `resolveEffectiveSource` with the values as `-D`
    * overrides. The source file itself is never written. */
   | { type: "scadApplyOverrides"; overrides: Record<string, unknown> }
-  | { type: "editsChanged"; ops: EditOp[]; variables: ParamVariable[]; configurations?: Configuration[]; activeConfiguration?: string | null }
+  /** `indexMap` comes with a change that moved or abandoned ops (`EditsModel.takeIndexMap`), so the host's sketch constraints follow their curves. */
+  | { type: "editsChanged"; ops: EditOp[]; variables: ParamVariable[]; configurations?: Configuration[]; activeConfiguration?: string | null; indexMap?: number[] }
   /** Parameters table export: the webview serialised the variables (`serializeVariablesCsv`/`Json`); the host only prompts for a path and writes. */
   | { type: "exportVariables"; format: "csv" | "json"; text: string }
   | { type: "viewChanged"; view: ViewState }

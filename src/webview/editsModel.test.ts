@@ -294,6 +294,17 @@ describe("EditsModel", () => {
     expect(m.list().map((o) => (o as { vec: number[] }).vec[0])).toEqual([1, 2, 3]);
   });
 
+  it("jumping back twice, or after an undo, keeps the undone ops in order", () => {
+    const m = new EditsModel(() => {});
+    m.load([T(1), T(2), T(3), T(4)]);
+    m.undo();
+    m.jumpTo(1);
+    m.jumpTo(0);
+    expect(m.redoList()).toEqual([T(2), T(3), T(4)]);
+    m.redo();
+    expect(m.list()).toEqual([T(1), T(2)]);
+  });
+
   it("push after a jump still clears the redo buffer (new branch)", () => {
     const m = new EditsModel(() => {});
     m.push(T(1));
@@ -303,6 +314,48 @@ describe("EditsModel", () => {
     m.push(T(9));
     expect(m.canRedo).toBe(false);
     expect(m.list().map((o) => (o as { vec: number[] }).vec[0])).toEqual([1, 9]);
+  });
+});
+
+describe("EditsModel.takeIndexMap", () => {
+  /** The map each change reports, read as the wiring reads it: inside `onChange`. */
+  const recorded = (n: number): { m: EditsModel; maps: Array<number[] | null> } => {
+    const maps: Array<number[] | null> = [];
+    const m: EditsModel = new EditsModel(() => maps.push(m.takeIndexMap()));
+    m.load(Array.from({ length: n }, (_, i) => T(i)));
+    return { m, maps };
+  };
+
+  it("says where the ops went after a delete, a move and a clear", () => {
+    const { m, maps } = recorded(4);
+    m.remove(1);
+    m.move(2, 0);
+    m.clear();
+    expect(maps).toEqual([[0, -1, 1, 2], [1, 2, 0], []]);
+  });
+
+  it("is null while undone ops can still come back, and covers only the kept ops once they cannot", () => {
+    const { m, maps } = recorded(3);
+    m.undo();
+    m.redo();
+    m.jumpTo(0);
+    m.jumpTo(1);
+    expect(maps).toEqual([null, null, null, null]);
+    m.push(T(9)); // op 3 is abandoned
+    expect(maps[maps.length - 1]).toEqual([0, 1]);
+    m.push(T(10));
+    expect(maps[maps.length - 1]).toBeNull();
+    m.undo();
+    m.replaceAt(0, T(5));
+    expect(maps[maps.length - 1]).toEqual([0, 1, 2]);
+  });
+
+  it("a fresh load forgets a map nobody read", () => {
+    const m = new EditsModel(() => {});
+    m.load([T(1), T(2)]);
+    m.remove(0);
+    m.load([T(3)]);
+    expect(m.takeIndexMap()).toBeNull();
   });
 });
 

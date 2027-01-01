@@ -24,6 +24,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 
 ### Fixed
 
+- Deleting or moving an edit left sketch constraints on the wrong curve, or on none. They now follow their curves, and a constraint goes with the curve it used. This covers the history panel, `remove_edit_op` and `move_edit_op`. Constraints on curves that no longer exist are dropped when the file opens.
+- A constraint added by an agent while the file was open did not show in the Sketch panel when nothing else had changed.
+- Restoring a pre-process archive lost the sketch constraints.
+- Redo brought edits back in the wrong order after you clicked back in the history twice, or once after an undo.
 - A `.brep` file written by a current CAD program opened as an empty model, without a message. OCCT 7.6 and later write topology version 3 by default; it is now converted when read. A file with no readable shape now says so.
 - After very long sessions the CAD kernel could stop with "Maximum call stack size exceeded", and nothing worked until a restart. It is now replaced and the operation tried once more, as for other kernel faults.
 - A single face the CAD kernel cannot process no longer stops a model from opening. The face is left out of the view and named, and the rest works. The CAD kernel also survives operations it refuses, such as a fillet too large for its edge.

@@ -1243,7 +1243,7 @@ type WebviewToHost =
   | { type: 'savePreprocessRequest' }
   | { type: 'loadPreprocessRequest' }
   | { type: 'scadApplyOverrides'; overrides: Record<string, unknown> }
-  | { type: 'editsChanged'; ops: EditOp[]; variables: ParamVariable[]; configurations?: Configuration[]; activeConfiguration?: string | null }
+  | { type: 'editsChanged'; ops: EditOp[]; variables: ParamVariable[]; configurations?: Configuration[]; activeConfiguration?: string | null; indexMap?: number[] }
   | { type: 'historyState'; canUndo: boolean; canRedo: boolean; undoLabel?: string; redoLabel?: string }
   | { type: 'exportVariables'; format: 'csv' | 'json'; text: string }
   | { type: 'viewChanged'; view: ViewState }
@@ -1401,6 +1401,8 @@ Sent whenever the user mutates the edit op-stack (apply / undo / redo / clear) *
   "variables": [ { "name": "L", "expr": "20", "value": 20 } ]
 }
 ```
+
+`indexMap` (optional) comes with a change that moved ops or abandoned undone ones: `indexMap[old]` is an op's new index, or -1 when it is gone, and an index past its end is gone too. The host's sketch constraints follow it. Undo, redo and a plain append send none.
 
 `configurations` (optional) and `activeConfiguration` carry the [design table](./file-formats.md#configurations-design-table): named sparse variable overrides and the applied one (`null` = the plain variables). The `ops` are resolved against the **active configuration's overlay** (webview `evaluateEffective`), while `variables` stay the base list, so picking a Config Table row posts a new `editsChanged` and the stored `exprs` never change. The host keeps both in memory and writes them with the ops; a host `edits` message carries them back the same way, and a message that omits them leaves the host's current set alone.
 

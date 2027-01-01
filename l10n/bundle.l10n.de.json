@@ -163,5 +163,6 @@
   "Compare": "Vergleichen",
   "Choose the previous revision of this file": "Vorherige Revision dieser Datei wählen",
   "CAD files": "CAD-Dateien",
-  "Choose another file name: this is the file you have open.": "Wählen Sie einen anderen Dateinamen: Diese Datei ist gerade geöffnet."
+  "Choose another file name: this is the file you have open.": "Wählen Sie einen anderen Dateinamen: Diese Datei ist gerade geöffnet.",
+  "Removed {0} sketch constraint(s) together with the edit they used.": "{0} Skizzenbedingung(en) zusammen mit der verwendeten Bearbeitung entfernt."
 }
