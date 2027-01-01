@@ -100,6 +100,16 @@ describe("setupGroups", () => {
     for (const bad of [undefined, null, "force", {}, { kind: 3 }]) expect(validateStated(bad)).toBeUndefined();
   });
 
+  it("says which analysis a condition belongs to when there are several", () => {
+    const on = [{ volumes: [], surfaces: ["face-1"], lines: [], points: [] }];
+    const setup = (name: string) => ({ name, materials: [], conditions: [{ name: "Fixed", kind: "fixed support", role: "fixed" as const, values: [], on }] });
+    expect(setupGroups([setup("Solid")], []).groups[0]!.stated).toEqual({ kind: "fixed support", values: [] });
+    const { groups, warnings } = setupGroups([setup("Solid"), setup("Shell")], []);
+    expect(groups.map((g) => [g.name, g.stated!.analysis])).toEqual([["Fixed", "Solid"], ["Fixed (2)", "Shell"]]);
+    expect(validateStated(groups[1]!.stated)).toEqual(groups[1]!.stated);
+    expect(warnings.join()).toMatch(/2 FreeCAD analyses .*one analysis at a time/);
+  });
+
   it("names what has no Part and why", () => {
     const { groups, warnings } = setupGroups([setup({
       conditions: [
@@ -115,7 +125,7 @@ describe("setupGroups", () => {
       'These apply to the whole FreeCAD set-up and have no Part: "G" (gravity).',
       'These Parts come from FreeCAD conditions that no Part role describes: "Hot" (temperature).',
       'Left out, because they are switched off in FreeCAD: "Off".',
-      'This document holds 2 FreeCAD analyses ("A", "B"). Their conditions are all here as Parts.',
+      'This document holds 2 FreeCAD analyses ("A", "B"). Their conditions are all here as Parts; use those of one analysis at a time.',
     ]);
     // Without a set-up nothing changes.
     expect(setupGroups([], objects)).toEqual({ groups: objects, warnings: [] });

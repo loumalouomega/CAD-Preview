@@ -211,7 +211,12 @@ export interface ProjectMaterial {
 /** One value, in the unit it names. A string is a formula or a word, kept as written. */
 export interface StatedQuantity { name: string; value: number | string | [number, number, number]; unit?: string }
 /** `kind` is plain words: "fixed support", "force", "contact"… (`fcstdFem.ts` lists them). */
-export interface StatedCondition { kind: string; values: StatedQuantity[] }
+export interface StatedCondition {
+  kind: string;
+  values: StatedQuantity[];
+  /** The analysis it belongs to, when the file holds several: only one of them is meant at a time. */
+  analysis?: string;
+}
 
 export interface PartMaterial {
   projectId?: string;

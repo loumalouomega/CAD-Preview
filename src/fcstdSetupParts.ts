@@ -59,7 +59,7 @@ export function setupGroups(setups: readonly FcstdSetup[], objects: readonly Csg
       else add(m.name, COLORS.material, ids, what);
     }
     for (const c of setup.conditions) {
-      const stated = { kind: c.kind, values: c.values }, words = conditionText(c);
+      const stated = { kind: c.kind, values: c.values, ...(setups.length > 1 ? { analysis: setup.name } : {}) }, words = conditionText(c);
       if (c.suppressed) { off.push(`"${c.name}"`); continue; }
       if (c.unplaced) { unplaced.push(`"${c.name}" (${words}): ${c.unplaced}`); continue; }
       if (c.on.length === 0) { everywhere.push(`"${c.name}" (${words})`); continue; }
@@ -83,6 +83,6 @@ export function setupGroups(setups: readonly FcstdSetup[], objects: readonly Csg
   if (everywhere.length) warnings.push(`These apply to the whole FreeCAD set-up and have no Part: ${list(everywhere)}.`);
   if (noRole.length) warnings.push(`These Parts come from FreeCAD conditions that no Part role describes: ${list(noRole)}.`);
   if (off.length) warnings.push(`Left out, because they are switched off in FreeCAD: ${list(off)}.`);
-  if (setups.length > 1) warnings.push(`This document holds ${setups.length} FreeCAD analyses (${list(setups.map((s) => `"${s.name}"`))}). Their conditions are all here as Parts.`);
+  if (setups.length > 1) warnings.push(`This document holds ${setups.length} FreeCAD analyses (${list(setups.map((s) => `"${s.name}"`))}). Their conditions are all here as Parts; use those of one analysis at a time.`);
   return { groups, warnings };
 }

@@ -6,7 +6,7 @@ const MAX = 24;
 const text = (v: unknown): string | undefined => (typeof v === "string" && v.length > 0 ? v.slice(0, 300) : undefined);
 
 export function validateStated(raw: unknown): StatedCondition | undefined {
-  const r = raw as { kind?: unknown; values?: unknown } | null | undefined;
+  const r = raw as { kind?: unknown; values?: unknown; analysis?: unknown } | null | undefined;
   const kind = text(r?.kind);
   if (!kind) return undefined;
   const values = (Array.isArray(r?.values) ? r.values : []).slice(0, MAX).flatMap((q: { name?: unknown; value?: unknown; unit?: unknown } | null): StatedQuantity[] => {
@@ -15,7 +15,8 @@ export function validateStated(raw: unknown): StatedCondition | undefined {
       ?? (Array.isArray(v) && v.length === 3 && v.every((x) => typeof x === "number" && Number.isFinite(x)) ? (v as [number, number, number]) : undefined);
     return name && value !== undefined ? [{ name, value, ...(unit ? { unit } : {}) }] : [];
   });
-  return { kind, values };
+  const analysis = text(r?.analysis);
+  return { kind, values, ...(analysis ? { analysis } : {}) };
 }
 
 /** E.g. "force: total force 9000000 N, direction (0, 0, -1)". */

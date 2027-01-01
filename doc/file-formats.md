@@ -120,7 +120,7 @@ If the document holds an FEM analysis and the model has no Parts yet, each condi
 | Material | name, density and the values on its card, on the Parts that hold its solids |
 | Displacement, temperature, spring and other conditions | Part without a role |
 
-- **Values are recorded, not applied.** "Total force 250 N, direction (0, 0, 1)" is shown when you point at the Part's name, and goes into the handoff file as `parts[].stated`. No load is set on any solver.
+- **Values are recorded, not applied.** "Total force 250 N, direction (0, 0, 1)" is shown when you point at the Part's name, and goes into the handoff file as `parts[].stated`. When the document holds several analyses, `parts[].stated.analysis` names the one each condition belongs to. No load is set on any solver.
 - **Checked.** FreeCAD also saves points on the chosen faces. If they are not on the face found here, the condition gets no Part and is listed with the reason.
 - **Listed when you open the file:** conditions for the whole model, such as gravity, those switched off, and those on something that is not in the visible model.
 

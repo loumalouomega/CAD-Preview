@@ -45,6 +45,17 @@ function extractBlock(text: string, beginLine: string, endLine: string): string[
 }
 
 describe("writeMdpa — Mode A (Elements + Conditions)", () => {
+  it("writes the edges a Part of a solid names after the faces, with 3D names", () => {
+    const f = baseFixture();
+    const edge: MdpaCell = { kind: "line2", nodeTags: [20, 40] };
+    const m = mesh({ surfaceCells: [edge, ...f.surfaceCells], groups: [{ name: "Edge", volumeCellIndices: [], surfaceCellIndices: [0], extraNodeTags: [20, 40] }] });
+    const text = writeMdpa(m, "elements");
+    expect(extractBlock(text, "Begin Conditions LineCondition3D2N", "End Conditions")).toEqual(["3 0 2 4"]);
+    expect(extractBlock(text, "Begin SubModelPartConditions", "End SubModelPartConditions")).toEqual(["3"]);
+    expect(writeMdpa(m, "geometries")).toContain("Begin Geometries Line3D2\n");
+    expect(writeMdpa({ ...m, dimension: 2, volumeCells: [f.surfaceCells[0]!], surfaceCells: [edge] }, "elements")).toContain("LineCondition2D2N");
+  });
+
   it("emits exact block structure, node renumbering, and connectivity", () => {
     const text = writeMdpa(mesh(), "elements");
 
