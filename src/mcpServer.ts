@@ -637,6 +637,18 @@ const sheetSectionSchema = z.object({
   normal: z.tuple([z.number(), z.number(), z.number()]).describe("Cutting-plane normal; the negative side is kept unless flip is set"),
   flip: z.boolean().optional().describe("Keep the positive-normal side and look from -normal"),
 });
+const sheetHoleDimensionForm = z.enum(["chain", "baseline", "coordinate"]);
+const sheetHoleDimensionSet = z.object({
+  form: sheetHoleDimensionForm,
+  view: z.string().optional().describe("Only in this view (default every view looking down the holes)"),
+  holes: z.array(z.string()).optional().describe('Faces of the holes to dimension, e.g. ["face-7"] (default all)'),
+  from: z
+    .union([z.string(), z.tuple([z.number(), z.number(), z.number()])])
+    .optional()
+    .describe('Where values are read from: bottom-left (default), bottom-right, top-left, top-right, a hole face ("face-7") or a model point'),
+  along: z.enum(["both", "horizontal", "vertical", "row"]).optional().describe("row = along a straight row of holes at any angle (default both)"),
+});
+const sheetHoleDimensionsSchema = z.union([sheetHoleDimensionForm, sheetHoleDimensionSet, z.array(z.union([sheetHoleDimensionForm, sheetHoleDimensionSet]))]);
 const sheetViewSectionSchema = z.object({
   origin: z.tuple([z.number(), z.number(), z.number()]),
   normal: z.tuple([z.number(), z.number(), z.number()]),
@@ -2250,10 +2262,9 @@ server.registerTool(
         .boolean()
         .optional()
         .describe("B-rep only, section cuts: hatch every cut solid differently. Solids of one Part share a pattern, chosen by its material. Default false (one 45° hatch)."),
-      holeDimensions: z
-        .enum(["chain", "baseline", "coordinate"])
+      holeDimensions: sheetHoleDimensionsSchema
         .optional()
-        .describe("B-rep only: dimension the hole centres in views looking down their axis, horizontally from the left edge and vertically from the bottom edge. A chain also gives the overall length as a reference value. Default off."),
+        .describe("B-rep only: dimension the hole centres in views looking down their axis. A form alone covers every hole, horizontally from the left edge and vertically from the bottom edge; a set (or a list of sets) chooses the view, the holes, the origin and the direction. A chain also gives the overall length as a reference value. Default off."),
       partsList: z
         .boolean()
         .optional()
@@ -2298,7 +2309,7 @@ server.registerTool(
       creaseAngleDeg?: number;
       tessellationQuality?: string;
       holeCallouts?: boolean;
-      holeDimensions?: "chain" | "baseline" | "coordinate";
+      holeDimensions?: z.infer<typeof sheetHoleDimensionsSchema>;
       partHatching?: boolean;
       partsList?: boolean;
       balloonView?: string;
@@ -2381,7 +2392,7 @@ server.registerTool(
       sections: z.array(sheetSectionSchema).optional().describe("Named section views, each cut from the same tessellation as its parent view"),
       viewSections: z.record(z.string(), sheetViewSectionSchema).optional().describe("In-place cuts keyed by view name"),
       holeCallouts: z.boolean().optional(),
-      holeDimensions: z.enum(["chain", "baseline", "coordinate"]).optional(),
+      holeDimensions: sheetHoleDimensionsSchema.optional(),
       partHatching: z.boolean().optional().describe("Hatch each cut Part differently"),
       partsList: z.boolean().optional().describe("Parts list with one balloon per Part"),
       balloonView: z.string().optional(),

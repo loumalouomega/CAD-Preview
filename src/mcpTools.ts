@@ -285,7 +285,7 @@ import { fitConstructionPlane, fitOpForKind, fitStoreWarning, FIT_DERIVED_FROM }
 import { emitPrimitiveOps } from "./primitiveEmit";
 import type { buildPrimitivesFile } from "./primitiveWrite";
 import type { exportTessellatedStl } from "./tessellationExport";
-import { resolveSheetSettings, DEFAULT_SHEET_VIEWS } from "./sheetSettings";
+import { resolveSheetSettings, DEFAULT_SHEET_VIEWS, type SheetSettingsInput } from "./sheetSettings";
 export { DEFAULT_SHEET_VIEWS };
 import { mergeSheetTemplates, type SheetTemplate } from "./sheetTemplates";
 import type { TitleBlockFields } from "./drawingSheet";
@@ -11236,8 +11236,8 @@ export async function exportDrawingSheetTool(
     tessellationQuality?: string;
     /** Centre marks + one leader callout per hole group in views looking down the hole axis. B-rep sources only. */
     holeCallouts?: boolean;
-    /** Dimension the hole centres: "chain", "baseline" or "coordinate". B-rep sources only. */
-    holeDimensions?: string;
+    /** Dimension the hole centres: "chain", "baseline" or "coordinate", or sets that choose the view, holes, origin and direction. B-rep sources only. */
+    holeDimensions?: SheetSettingsInput["holeDimensions"];
     /** Hatch each cut Part (and solid) differently, by material where a Part has one. B-rep sources only. */
     partHatching?: boolean;
     /** A numbered parts list with one balloon per Part. B-rep sources only. */
@@ -11313,7 +11313,7 @@ export async function exportDrawingSheetTool(
     creaseAngleDeg: params.creaseAngleDeg,
     ...(layerFilter ? { layerFilter } : {}),
     ...(settings.holeCallouts ? { holeCallouts: true } : {}),
-    ...(settings.holeDimensions ? { holeDimensions: settings.holeDimensions } : {}),
+    ...(settings.holeDimensions.length > 0 ? { holeDimensions: settings.holeDimensions } : {}),
     ...(fromParts.partHatches ? { partHatches: fromParts.partHatches } : {}),
     ...(fromParts.partsList ? { partsList: fromParts.partsList } : {}),
     ...(fromParts.balloonView ? { balloonView: fromParts.balloonView } : {}),
@@ -11371,7 +11371,7 @@ export async function saveSheetTemplate(params: {
   sections?: Array<{ id: string; label?: string; view: string; origin: [number, number, number]; normal: [number, number, number]; flip?: boolean }>;
   viewSections?: Record<string, { origin: [number, number, number]; normal: [number, number, number]; flip?: boolean }>;
   holeCallouts?: boolean;
-  holeDimensions?: string;
+  holeDimensions?: SheetSettingsInput["holeDimensions"];
   partHatching?: boolean;
   partsList?: boolean;
   balloonView?: string;

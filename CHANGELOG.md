@@ -21,6 +21,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 - **Frame ▸ Export beams…** writes the Kratos beam mesh that was only available through MCP.
 - Frames say when members touch only along a line, as on round tubes, and stay separate solids.
 
+- Hole dimensions on drawing sheets take a choice of holes, an origin (a corner, a hole or a point) and a direction, and a row of holes at an angle is dimensioned along itself. Several sets can share a view. `holeDimensions` accepts one set or a list beside the plain form, in `export_drawing_sheet`, the sheet form and templates.
+- Long hole callouts no longer run over the frame of a drawing sheet.
+
 - Speed up surface creation from SVGs with many separate outlines by skipping containment tests outside each outline’s bounds.
 
 - Export optional local bending releases on shared beam joints. Name the node when a release would leave no fully connected member.

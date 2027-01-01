@@ -7216,6 +7216,49 @@ try {
       );
     }
 
+    // Hole dimensions (roadmap "Chain, baseline and coordinate dimensions"):
+    // a 200 x 120 plate, five holes, three of them 50 mm apart along 3-4-5.
+    {
+      const plateModel = path.join(dir, "sheet-dims.brep");
+      fs.copyFileSync(path.join(ROOT, "examples", "BREP", "blank.brep"), plateModel);
+      const at = [[40, 20], [80, 50], [120, 80], [160, 20], [40, 90]];
+      const drilled = await call("apply_edit_ops", {
+        path: plateModel,
+        ops: [
+          { op: "addBox", center: [100, 60, 5], size: [200, 120, 10] },
+          ...at.map(([x, y], i) => ({ op: "addHole", targets: ["solid-0"], position: [x, y, 10], axis: [0, 0, -1], radius: 3 + i, depth: 10 })),
+        ],
+      });
+      assert(drilled.applied === 6, `the plate for hole dimensions builds (got ${JSON.stringify(drilled.warnings)})`);
+      // Every bore has its own radius, so the hole table tells them apart.
+      const bores = (await call("generate_hole_table", { path: plateModel })).rows;
+      const faceOf = (i) => bores.find((r) => Math.abs(r.radius - 3 - i) < 1e-6)?.faceIds[0];
+      const values = async (holeDimensions, format = "svg") => {
+        const outputPath = path.join(dir, `sheet-dims.${format}`);
+        const res = await call("export_drawing_sheet", { path: plateModel, outputPath, views: ["front", "top"], format, holeDimensions });
+        const text = fs.readFileSync(outputPath, "utf8");
+        assert(!/NaN|Infinity/.test(text), "no non-finite coordinates in a dimensioned sheet");
+        const found = format === "svg" ? [...(/class="DIMENSIONS"[^>]*>([\s\S]*?)<\/g>/.exec(text)?.[1] ?? "").matchAll(/>([^<>]+)<\/text>/g)].map((m) => m[1]) : text;
+        return { found, warnings: res.warnings };
+      };
+      const plain = await values("coordinate");
+      assert(plain.found.join(" ") === "0 40 80 120 160 200 0 20 50 80 90 120", `a form alone reads every hole from the left and bottom edges (got ${plain.found.join(" ")})`);
+      const row = { form: "chain", holes: [faceOf(0), faceOf(1), faceOf(2)], along: "row" };
+      const angled = await values(row);
+      assert(angled.found.join(" ") === "50 50 (100)" && angled.warnings.length === 0, `a row at an angle is dimensioned along itself (got ${angled.found.join(" ")}, ${JSON.stringify(angled.warnings)})`);
+      const fromHole = await values({ form: "baseline", from: faceOf(0), holes: [faceOf(0), faceOf(1), faceOf(3)] });
+      assert(fromHole.found.join(" ") === "40 120 30", `values are read from a chosen hole (got ${fromHole.found.join(" ")})`);
+      const sets = await values([{ form: "coordinate", from: "top-right", along: "horizontal" }, row]);
+      assert(sets.found.join(" ") === "200 160 120 80 40 0 50 50 (100)", `two sets, one read from the right edge (got ${sets.found.join(" ")})`);
+      const dxf = await values(row, "dxf");
+      assert(dxf.found.includes("\n(100)\n"), "DXF carries the row's overall length");
+      const refused = await values([{ form: "chain", along: "row" }, { form: "chain", holes: ["face-999"] }]);
+      assert(
+        refused.found.length === 0 && refused.warnings.some((w) => /5 holes .*do not lie on one line/.test(w)) && refused.warnings.some((w) => /face-999 is not a face of a hole/.test(w)),
+        `holes off one line and an unknown face are named (got ${JSON.stringify(refused.warnings)})`
+      );
+    }
+
     // A4 picks a standard ISO 5455 scale and reports the real sheet size.
     const a4 = await call("export_drawing_sheet", { path: sheetModel, outputPath: path.join(dir, "sheet-a4.svg"), paper: "A4" });
     assert(a4.paper === "A4" && a4.sheetSize[0] === 297 && a4.sheetSize[1] === 210, `A4 sheet reports its real size (got ${JSON.stringify(a4.sheetSize)})`);

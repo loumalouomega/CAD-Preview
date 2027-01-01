@@ -27,7 +27,7 @@
 import { sheetPdf } from "./sheetPdf";
 import { getOcct, readShape, wrapOcctFault } from "./occtService";
 import { applyEditsBRep, collectFaces, faceSurfaceInfo } from "./occtOperations";
-import type { DimensionForm, HoleDimensionsInput } from "./sheetHoleDimensions";
+import { holeDimensionPlanner, type HoleDimensionSpec, type HoleDimensionsInput } from "./sheetHoleDimensions";
 import { visiblePoint } from "./sheetBalloons";
 import { selectSectionHatchPattern, type HatchPattern } from "./sectionHatch";
 import { extractHoles, groupHoleCallouts, type ConeFace, type CylinderFace } from "./holeCallouts";
@@ -54,6 +54,7 @@ import {
   assignDimensionsToViews,
   layoutSheet,
   isOrthographic,
+  SHEET,
   type HoleMarksInput,
   type PaperSize,
   type ProjectionMethod,
@@ -595,7 +596,7 @@ export interface DrawingSheetOptions {
    */
   holeCallouts?: boolean;
   /** Dimension the hole centres in the views looking down their axis. B-rep sources only. */
-  holeDimensions?: DimensionForm;
+  holeDimensions?: HoleDimensionSpec[];
   /**
    * Hatch every cut solid differently (roadmap "Section hatching by material
    * and Part"). Solids listed here share a Part's pattern, chosen by its
@@ -686,7 +687,7 @@ export async function exportDrawingSheet(
   if (options.views.length === 0) throw new Error("A drawing sheet needs at least one view.");
   const quality = options.quality ?? "fine";
   const wantCallouts = options.holeCallouts === true;
-  const wantHoles = wantCallouts || options.holeDimensions !== undefined;
+  const wantHoles = wantCallouts || (options.holeDimensions?.length ?? 0) > 0;
   const { mesh, triangleFace, triangleFaceId, triangleGroupId, edgeLines, cylinders, cones } = await loadDrawingMesh(
     extensionPath,
     source,
@@ -739,29 +740,20 @@ export async function exportDrawingSheet(
     });
     return { crosses, callouts, holeCount };
   };
+  const holeDimensions = options.holeDimensions?.length && source.kind === "brep" ? holeDimensionPlanner(options.holeDimensions, holeGroups.flatMap((g) => g.holes)) : undefined;
   /** Dimensions of the hole centres seen end-on in one orthographic view. */
   const holeDimensionsFor = (
+    view: DrawingSheetOptions["views"][number],
     basis: ReturnType<typeof viewBasis>,
-    direction: Vec3,
-    visible: Array<[[number, number], [number, number]]>
-  ): HoleDimensionsInput | undefined => {
-    if (!options.holeDimensions || holeGroups.length === 0 || !isOrthographic(direction) || visible.length === 0) return undefined;
-    const fwd = basis.forward;
-    const centres = holeGroups
-      .filter((g) => Math.abs(g.axis[0] * fwd[0] + g.axis[1] * fwd[1] + g.axis[2] * fwd[2]) > 0.9999)
-      .flatMap((g) => g.holes.map((h) => project3(h.centre, basis)));
-    if (centres.length === 0) return undefined;
-    const box = { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity };
-    for (const segment of visible) {
-      for (const [x, y] of segment) {
-        box.minX = Math.min(box.minX, x);
-        box.maxX = Math.max(box.maxX, x);
-        box.minY = Math.min(box.minY, y);
-        box.maxY = Math.max(box.maxY, y);
-      }
-    }
-    return { form: options.holeDimensions, centres, box };
-  };
+    visible: Array<[[number, number], [number, number]]>,
+    marks: HoleMarksInput | undefined
+  ): HoleDimensionsInput[] =>
+    holeDimensions && isOrthographic(view.direction)
+      ? holeDimensions.forView({ name: view.name, forward: basis.forward, project: (p) => project3(p, basis) }, visible, {
+          segments: marks?.callouts.map((c) => c.leader) ?? [],
+          labels: marks?.callouts.map((c) => ({ at: c.at, width: c.text.length * 0.6 * SHEET.cellTextHeight, height: SHEET.cellTextHeight })) ?? [],
+        })
+      : [];
   const positions = mesh.positions;
   const triangleCount = Math.floor(mesh.indices.length / 3);
   if (triangleCount === 0) warnings.push("The source produced no triangles — the sheet is empty.");
@@ -1087,14 +1079,14 @@ export async function exportDrawingSheet(
     if (!plane) {
       const runs = runsFor(mesh.indices, triangleFace, basis, view.direction, []);
       const holeMarks = holeMarksFor(basis, view.direction, runs.visible);
-      const holeDimensions = holeDimensionsFor(basis, view.direction, runs.visible);
+      const dimensioned = holeDimensionsFor(view, basis, runs.visible, holeMarks);
       inputs.push({
         name: view.name,
         direction: view.direction,
         visible: runs.visible,
         hidden: runs.hidden,
         ...(holeMarks ? { holeMarks } : {}),
-        ...(holeDimensions ? { holeDimensions } : {}),
+        ...(dimensioned.length > 0 ? { holeDimensions: dimensioned } : {}),
         ...(i === balloonIndex && partsList.length > 0 ? { balloons: balloonsFor(view, basis) } : {}),
         ...(subset.length > 0 ? { dimensions: dimensionDrawings(subset, view, glyphScale) } : {}),
       });
@@ -1119,6 +1111,8 @@ export async function exportDrawingSheet(
       ...(subset.length > 0 ? { dimensions: dimensionDrawings(subset, view, glyphScale) } : {}),
     });
   });
+
+  warnings.push(...(holeDimensions?.warnings() ?? []));
 
   // Named sections, each appended as its own view looking along the plane
   // normal (face-on to the cut) — the same direction the parent mark's

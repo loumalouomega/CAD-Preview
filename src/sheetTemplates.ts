@@ -8,7 +8,7 @@
  * title-block fields; never geometry.
  */
 import type { TitleBlockFields } from "./drawingSheet";
-import type { SheetSectionInput, SheetSettingsInput, SheetViewSectionInput } from "./sheetSettings";
+import type { HoleDimensionInput, SheetSectionInput, SheetSettingsInput, SheetViewSectionInput } from "./sheetSettings";
 
 export const SHEET_TEMPLATE_LIBRARY_VERSION = 1;
 export const BUNDLED_SHEET_TEMPLATES_FILE = "starter-templates.json";
@@ -58,7 +58,9 @@ function validateTemplate(key: string, value: unknown): SheetTemplate | null {
   for (const k of ["format", "paper", "projection", "title"] as const) if (typeof r[k] === "string") t[k] = r[k] as string;
   for (const k of ["holeCallouts", "partHatching", "partsList"] as const) if (typeof r[k] === "boolean") t[k] = r[k] as boolean;
   if (typeof r.balloonView === "string") t.balloonView = r.balloonView;
-  if (typeof r.holeDimensions === "string") t.holeDimensions = r.holeDimensions;
+  // The settings resolver checks each set when the sheet is drawn.
+  const sets = [r.holeDimensions ?? []].flat().filter((d): d is string | HoleDimensionInput => typeof d === "string" || (!!d && typeof d === "object" && typeof (d as HoleDimensionInput).form === "string"));
+  if (sets.length > 0) t.holeDimensions = Array.isArray(r.holeDimensions) ? sets : sets[0];
   if (typeof r.scale === "number" || typeof r.scale === "string") t.scale = r.scale as number | string;
   if (Array.isArray(r.sections)) {
     const sections = r.sections.filter((s): s is SheetSectionInput => {

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { parseScale, resolveSheetSettings, STANDARD_SCALE_LABELS } from "./sheetSettings";
+import { parseScale, resolveSheetSettings, STANDARD_SCALE_LABELS, type SheetSettingsInput } from "./sheetSettings";
 import { mergeSheetTemplates, parseSheetTemplatesJson, serializeSheetTemplatesJson, type SheetTemplateLibrary } from "./sheetTemplates";
 import { layoutSheet, titleBlockExtraRows, SHEET } from "./drawingSheet";
 
@@ -133,5 +133,37 @@ describe("title-block fields", () => {
     const texts = withFields.titleBlock.texts.map((t) => t.text);
     expect(texts).toContain("Drawn Ann");
     expect(texts).toContain("Material Al");
+  });
+});
+
+describe("hole dimension settings", () => {
+  const resolve = (holeDimensions: SheetSettingsInput["holeDimensions"]) => resolveSheetSettings({ views: ["front", "top"], holeDimensions }, undefined, { title: "t" });
+
+  it("takes a form alone, one set or a list", () => {
+    expect(resolve("chain").holeDimensions).toEqual([{ form: "chain" }]);
+    expect(resolve("").holeDimensions).toEqual([]);
+    expect(resolve({ form: "baseline", view: "TOP", holes: ["face-7"], from: [1, 2, 3], along: "horizontal" }).holeDimensions).toEqual([
+      { form: "baseline", view: "top", holes: ["face-7"], from: [1, 2, 3], along: "horizontal" },
+    ]);
+    const list = resolve(["coordinate", { form: "chain", from: "face-2", along: "row" }]);
+    expect(list.holeDimensions).toEqual([{ form: "coordinate" }, { form: "chain", from: "face-2", along: "row" }]);
+    expect(list.warnings).toEqual([]);
+  });
+
+  it("names what it cannot use", () => {
+    expect(resolve("radial")).toMatchObject({ holeDimensions: [], warnings: [expect.stringMatching(/"radial" — valid: chain, baseline, coordinate/)] });
+    expect(resolve([{ form: "chain", view: "left" }])).toMatchObject({ holeDimensions: [], warnings: [expect.stringMatching(/\[0\] names view "left" — valid: front, top/)] });
+    expect(resolve({ form: "chain", holes: ["edge-2"] })).toMatchObject({ holeDimensions: [], warnings: [expect.stringMatching(/must list hole faces/)] });
+    expect(resolve({ form: "chain", from: "middle", along: "diagonal" })).toMatchObject({ holeDimensions: [{ form: "chain" }], warnings: [expect.stringMatching(/along "diagonal"/), expect.stringMatching(/from must be bottom-left/)] });
+    expect(resolve({ form: "chain", from: "top-left", along: "row" })).toMatchObject({ holeDimensions: [{ form: "chain", along: "row" }], warnings: [expect.stringMatching(/not from a corner/)] });
+  });
+
+  it("keeps sets in a template and drops entries without a form", () => {
+    const sets = ["chain", { form: "baseline", from: "face-3" }];
+    const parsed = parseSheetTemplatesJson(JSON.stringify({ version: 1, templates: { a: { name: "a", holeDimensions: [...sets, 7, { from: "face-1" }] }, b: { name: "b", holeDimensions: "chain" }, c: { name: "c", holeDimensions: 3 } } }));
+    expect(parsed.a.holeDimensions).toEqual(sets);
+    expect(parsed.b.holeDimensions).toBe("chain");
+    expect(parsed.c.holeDimensions).toBeUndefined();
+    expect(parseSheetTemplatesJson(serializeSheetTemplatesJson(parsed))).toEqual(parsed);
   });
 });

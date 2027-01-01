@@ -9,7 +9,15 @@
  * over the defaults. Every invalid value falls back with a warning, never a
  * throw — except a sheet with no usable view at all.
  */
-import { DIMENSION_FORMS, type DimensionForm } from "./sheetHoleDimensions";
+import {
+  DIMENSION_CORNERS,
+  DIMENSION_DIRECTIONS,
+  DIMENSION_FORMS,
+  type DimensionCorner,
+  type DimensionDirection,
+  type DimensionForm,
+  type HoleDimensionSpec,
+} from "./sheetHoleDimensions";
 import {
   PAPER_SIZES,
   PROJECTION_METHODS,
@@ -48,6 +56,15 @@ export interface SheetDetailViewInput {
   magnification: number;
 }
 
+/** One set of hole dimensions as a caller writes it; see `HoleDimensionSpec`. */
+export interface HoleDimensionInput {
+  form: string;
+  view?: string;
+  holes?: string[];
+  from?: string | number[];
+  along?: string;
+}
+
 export interface SheetSettingsInput {
   views?: string[];
   format?: string;
@@ -75,8 +92,12 @@ export interface SheetSettingsInput {
   detailViews?: SheetDetailViewInput[];
   /** Centre marks + leader callouts for holes (B-rep sources only). Absent = off. */
   holeCallouts?: boolean;
-  /** Dimension the hole centres: chain, baseline or coordinate (B-rep sources only). Absent = off. */
-  holeDimensions?: string;
+  /**
+   * Dimension the hole centres (B-rep sources only): a form (chain, baseline
+   * or coordinate) for every hole, or sets that choose the view, the holes,
+   * the origin and the direction. Absent = off.
+   */
+  holeDimensions?: string | HoleDimensionInput | Array<string | HoleDimensionInput>;
   /** Hatch each cut Part differently (B-rep sources only). Absent = off. */
   partHatching?: boolean;
   /** A parts list with one balloon per Part (B-rep sources only). Absent = off. */
@@ -98,7 +119,8 @@ export interface ResolvedSheetSettings {
   /** Validated sections; a section whose parent view is absent is skipped with a warning. */
   sections: SheetSectionInput[];
   holeCallouts: boolean;
-  holeDimensions: DimensionForm | undefined;
+  /** Validated sets of hole dimensions; empty = none. */
+  holeDimensions: HoleDimensionSpec[];
   partHatching: boolean;
   partsList: boolean;
   balloonView: string | undefined;
@@ -196,9 +218,7 @@ export function resolveSheetSettings(
   const rawHoles = pick("holeCallouts");
   if (rawHoles !== undefined && typeof rawHoles !== "boolean") warnings.push("holeCallouts must be true or false — drawing no hole callouts.");
   const holeCallouts = rawHoles === true;
-  const rawForm = pick("holeDimensions");
-  const holeDimensions = (DIMENSION_FORMS as readonly string[]).includes(rawForm ?? "") ? (rawForm as DimensionForm) : undefined;
-  if (rawForm !== undefined && rawForm !== "" && !holeDimensions) warnings.push(`Unknown hole dimension form "${rawForm}" — valid: ${DIMENSION_FORMS.join(", ")}.`);
+  const holeDimensions = resolveHoleDimensions(pick("holeDimensions"), views, warnings);
   const flag = (k: "partHatching" | "partsList"): boolean => {
     const raw = pick(k);
     if (raw !== undefined && typeof raw !== "boolean") warnings.push(`${k} must be true or false — leaving it off.`);
@@ -208,6 +228,51 @@ export function resolveSheetSettings(
   const partsList = flag("partsList");
   const balloonView = pick("balloonView")?.trim() || undefined;
   return { views, format, paper, projection, scale, title, fields, layers, sections, viewSections, detailViews, holeCallouts, holeDimensions, partHatching, partsList, balloonView, warnings };
+}
+
+function resolveHoleDimensions(
+  raw: SheetSettingsInput["holeDimensions"],
+  views: ResolvedSheetSettings["views"],
+  warnings: string[]
+): HoleDimensionSpec[] {
+  if (raw === undefined || raw === null || raw === "") return [];
+  return [raw].flat().flatMap((entry, i) => {
+    const where = Array.isArray(raw) ? `holeDimensions[${i}]` : "holeDimensions";
+    const given: HoleDimensionInput | undefined = typeof entry === "string" ? { form: entry } : entry && typeof entry === "object" ? entry : undefined;
+    if (!(DIMENSION_FORMS as readonly unknown[]).includes(given?.form)) {
+      warnings.push(`Unknown hole dimension form "${given?.form ?? String(entry)}"${Array.isArray(raw) ? ` in ${where}` : ""} — valid: ${DIMENSION_FORMS.join(", ")}.`);
+      return [];
+    }
+    const { form, view, holes, from, along } = given!;
+    const spec: HoleDimensionSpec = { form: form as DimensionForm };
+    if (view !== undefined) {
+      const canonical = typeof view === "string" ? resolveNamedView(view)?.canonical : undefined;
+      if (!canonical || !views.some((v) => v.name === canonical)) {
+        warnings.push(`${where} names view "${String(view)}" — valid: ${views.map((v) => v.name).join(", ")}. Skipped.`);
+        return [];
+      }
+      spec.view = canonical;
+    }
+    if (holes !== undefined) {
+      if (!Array.isArray(holes) || holes.length === 0 || !holes.every((h) => typeof h === "string" && /^face-\d+$/.test(h))) {
+        warnings.push(`${where}.holes must list hole faces such as "face-7" — skipped.`);
+        return [];
+      }
+      spec.holes = holes;
+    }
+    if (along !== undefined) {
+      if ((DIMENSION_DIRECTIONS as readonly unknown[]).includes(along)) spec.along = along as DimensionDirection;
+      else warnings.push(`${where}.along "${String(along)}" is unknown — valid: ${DIMENSION_DIRECTIONS.join(", ")}. Dimensioning both directions.`);
+    }
+    if (from !== undefined) {
+      const point = vec3(from);
+      const corner = (DIMENSION_CORNERS as readonly unknown[]).includes(from);
+      if (corner && spec.along === "row") warnings.push(`${where}.from: a row is read from one of its holes or a point, not from a corner — reading from its left end.`);
+      else if (point || corner || (typeof from === "string" && /^face-\d+$/.test(from))) spec.from = point ?? (from as DimensionCorner | string);
+      else warnings.push(`${where}.from must be ${DIMENSION_CORNERS.join(", ")}, a hole face such as "face-7" or a model point [x, y, z] — reading from the default origin.`);
+    }
+    return [spec];
+  });
 }
 
 function resolveSections(

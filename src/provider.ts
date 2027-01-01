@@ -1126,6 +1126,8 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
     // topology-anchored annotations", closed) — same "retained for Save to
     // flush" reason as `currentParts`.
     let currentAnnotations: Annotation[] = [];
+    /** Faces selected in the viewer, when the webview could name all of them. */
+    let selectedFaces: string[] = [];
     // Named construction planes (roadmap "Reusable construction planes") —
     // same "retained for Save to flush" reason as `currentParts`. Deliberately
     // NOT rebound across topology changes: a plane stores resolved vectors,
@@ -2562,7 +2564,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
         if (route) void this.handleExportSvg(document.uri, route, post, effectiveEdits(), currentViewState, "svg", currentAnnotations, currentLayers, true, currentBakedThrough);
       },
       exportSheet: () => {
-        if (route) void this.handleExportSheet(document.uri, route, post, effectiveEdits(), currentAnnotations, currentLayers, currentBakedThrough);
+        if (route) void this.handleExportSheet(document.uri, route, post, effectiveEdits(), currentAnnotations, currentLayers, currentBakedThrough, selectedFaces);
       },
       post,
     };
@@ -4248,8 +4250,14 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
         return;
       }
 
+      if (msg.type === "selectionChanged") {
+        const faces = msg.sample.filter((s) => s.entityType === "surface").map((s) => s.entityId);
+        selectedFaces = faces.length === msg.counts.surface ? faces : [];
+        return;
+      }
+
       if (msg.type === "exportSheetRequest") {
-        if (route) void this.handleExportSheet(document.uri, route, post, effectiveEdits(), currentAnnotations, currentLayers, currentBakedThrough);
+        if (route) void this.handleExportSheet(document.uri, route, post, effectiveEdits(), currentAnnotations, currentLayers, currentBakedThrough, selectedFaces);
         return;
       }
 
@@ -6836,7 +6844,8 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
     ops: EditOp[],
     annotations: Annotation[],
     layers: Layer[],
-    bakedThrough: number
+    bakedThrough: number,
+    selectedFaces: string[]
   ): Promise<void> {
     if (route.strategy !== "occt" && !COMPARABLE_MESH_FORMATS.has(route.format) && !isMeshioBoundaryRoute(route)) {
       post({
@@ -6865,6 +6874,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
       initial: this.lastSheetSettings,
       templates: mergedTemplates,
       layers: layers.map((l) => ({ id: l.id, name: l.name })),
+      ...(route.strategy === "occt" && selectedFaces.length > 0 ? { selectedFaces } : {}),
       saveTemplate: async (settings) => {
         const templateName = (await vscode.window.showInputBox({ prompt: vscode.l10n.t("Template name"), placeHolder: vscode.l10n.t("e.g. company-a3") }))?.trim();
         if (!templateName) return undefined;
@@ -6924,7 +6934,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
           annotations,
           ...(sheetLayerFilter ? { layerFilter: sheetLayerFilter } : {}),
           ...(settings.holeCallouts ? { holeCallouts: true } : {}),
-          ...(settings.holeDimensions ? { holeDimensions: settings.holeDimensions } : {}),
+          ...(settings.holeDimensions.length > 0 ? { holeDimensions: settings.holeDimensions } : {}),
           ...(fromParts.partHatches ? { partHatches: fromParts.partHatches } : {}),
           ...(fromParts.partsList ? { partsList: fromParts.partsList } : {}),
           ...(fromParts.balloonView ? { balloonView: fromParts.balloonView } : {}),

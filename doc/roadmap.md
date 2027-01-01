@@ -228,7 +228,7 @@ The packaged `.vsix` distribution moved its combined-work floor from `GPL-2.0-or
 | Wave | Outcome | Start with | Exit signal |
 | --- | --- | --- | --- |
 | Upkeep (1.1) | The base stays honest, verified and doc-synced | Verification-debt burn-down (1.1, 10 open claims) | Verification debt stays ratcheted and drops only by closure |
-| Ready product work (2.1–2.43) | High-value user & agent workflows on shipped kernels | Additional UI locales (2.2); FreeCAD parts library (2.12); drawing-sheet items (2.5–2.7, 2.19–2.23) in any order; saved design rules (2.34); wall layers that fit (2.41) as a short win; structured stepped and ring faces (2.38) | Each ships with unit/smoke/webview coverage and MCP + interactive parity |
+| Ready product work (2.1–2.43) | High-value user & agent workflows on shipped kernels | Additional UI locales (2.2); FreeCAD parts library (2.12); drawing-sheet items (2.6–2.7, 2.20–2.23) in any order; saved design rules (2.34); wall layers that fit (2.41) as a short win; structured stepped and ring faces (2.38) | Each ships with unit/smoke/webview coverage and MCP + interactive parity |
 | Geometry & meshing probes (3.2–3.8, 4.2–4.4) | Decide the hypotheses from the FreeCAD, SALOME and second PrePoMax reviews; track failed probes with revival gates | History-derived references (3.2), because every stored reference benefits; matching an existing mesh (3.7) before fitted blocks (3.8), which is the larger bet; edge divisions that agree (4.4) before quads that follow the shape (4.3), which needs a new WASM build; quality-driven local repair loop (4.2, failed) | Each probe passes its discriminating gate and moves to Section 2 or Non-goals |
 | Platform probes & remainders (5.1–5.3) | Close cross-repo contracts and improve large-assembly latency | Part rename/delete carry-over check (5.1, KKSS); shared design-layer adoption (5.2, sibling/KKSS + icon polish); progressive large-assembly tessellation probe (5.3) | Cross-repo checks verified; progressive loading gate decided |
 | Strategic (6.1–6.2) | Remove the OCCT 7.4 ceiling; settle kinematic authoring scope | Self-built OCCT WASM (6.1, unscheduled: no OCCT checkout); kinematic-mates authoring scope decision (6.2 — checking-only shipped) | Suites pass unchanged against new OCCT build; kinematic authoring either admitted or closed to Rejected scope |
@@ -262,7 +262,6 @@ These are outcome groupings, not release numbers. Independent small items can sh
 | 2.12 | [FreeCAD parts library as a second source](#freecad-parts-library) | Ecosystem | M | Shipped FreeCAD reader, for documents without STEP |
 | 2.15 | [Sweep along several connected edges](#multi-edge-sweep) | Geometry | M | — |
 | 2.16 | [Use model edges in a sketch](#sketch-model-edges) | Geometry | M | Shipped sketch constraints; 3.2 improves it |
-| 2.19 | [Chain, baseline and coordinate dimensions](#sheet-dimension-chains) | Drawings | S–M | — |
 | 2.20 | [Stepped section views](#stepped-sections) | Drawings | M | Shipped section views |
 | 2.21 | [Section hatching by material and Part](#section-hatching) | Drawings | S | — |
 | 2.22 | [Exploded assembly view on a sheet](#exploded-sheet-view) | Drawings | M | 2.5 for balloons |
@@ -355,13 +354,6 @@ These are outcome groupings, not release numbers. Independent small items can sh
 - **Failure case:** a reference edge that no longer exists is flagged and keeps its last position; it is never swapped for a nearby edge. A sketch cannot reference geometry made after it.
 - **Parity:** `solve_sketch` accepts model-edge references and reports lost ones.
 - **Done when:** line and circle references pass replay, reopen and lost-edge tests.
-
-#### 2.19 Chain, baseline and coordinate dimensions {#sheet-dimension-chains}
-
-*Area: Drawings. Effort: S.*
-
-- **Shipped:** `holeDimensions` dimensions every hole centre seen end-on, from the view's left and bottom edges.
-- **What remains:** choose which features and which origin, and dimension angled rows.
 
 #### 2.20 Stepped section views {#stepped-sections}
 

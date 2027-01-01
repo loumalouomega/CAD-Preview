@@ -15850,6 +15850,34 @@ test("sheet form panel: real standalone webview markup applies templates, filter
   sent = await page.evaluate(() => window.__sent.filter((m) => m.type === "export").at(-1));
   assert(!!sent && JSON.stringify(sent.settings.layers) === JSON.stringify(["layer-2"]), `Export returns the restricted layer list (got ${JSON.stringify(sent?.settings?.layers)})`);
 
+  // Hole dimensions: a form alone stays a plain word; holes, origin and
+  // direction make it a set, further sets come from the JSON field, and a
+  // template puts each back where it was.
+  const exported = async () => {
+    await page.evaluate(() => document.getElementById("export").click());
+    return page.evaluate(() => window.__sent.filter((m) => m.type === "export").at(-1).settings.holeDimensions);
+  };
+  assert((await exported()) === undefined, "hole dimensions are off by default");
+  await page.selectOption("#holeDimensions", "chain");
+  assert((await exported()) === "chain", "a form alone is sent as its name");
+  await page.click("#dimSelected");
+  await page.fill("#dimFrom", "10, 20.5 0");
+  await page.selectOption("#dimAlong", "row");
+  const set = { form: "chain", holes: ["face-7", "face-9"], from: [10, 20.5, 0], along: "row" };
+  let dims = await exported();
+  assert(JSON.stringify(dims) === JSON.stringify(set), `the selected faces, a point and a direction make one set (got ${JSON.stringify(dims)})`);
+  const second = { form: "baseline", view: "top", from: "top-left" };
+  await page.fill("#dimMore", JSON.stringify(second));
+  dims = await exported();
+  assert(JSON.stringify(dims) === JSON.stringify([set, second]), `a further set is added to the first (got ${JSON.stringify(dims)})`);
+  await page.evaluate((t) => window.postMessage({ type: "templates", templates: t }, "*"), [{ name: "sets", holeDimensions: [second, set] }, { name: "one", holeDimensions: [set, "coordinate"] }]);
+  await sleep(100);
+  for (const [name, want] of [["sets", [second, set]], ["one", [set, "coordinate"]]]) {
+    await page.selectOption("#template", name);
+    dims = await exported();
+    assert(JSON.stringify(dims) === JSON.stringify(want), `a template's sets survive the form (got ${JSON.stringify(dims)})`);
+  }
+
   // Save as template sends the current settings to the host and leaving the
   // panel posts cancel.
   await page.fill("#title", "Assembly sheet");

@@ -85,7 +85,7 @@ export interface SheetViewInput {
   /** Hole centre marks + callouts (B-rep sources, opt-in). */
   holeMarks?: HoleMarksInput;
   /** Chain, baseline or coordinate dimensions of the hole centres. */
-  holeDimensions?: HoleDimensionsInput;
+  holeDimensions?: HoleDimensionsInput[];
   /** Numbered balloons: each anchor is a point of its Part in the view's projected frame. */
   balloons?: Array<{ number: number; anchor: Pt2 }>;
 }
@@ -386,24 +386,40 @@ export function layoutSheet(inputs: ReadonlyArray<SheetViewInput>, options: Shee
   const cols = [...new Set(measured.map((m) => m.cell[0]))].sort((a, b) => a - b);
   const rows = [...new Set(measured.map((m) => m.cell[1]))].sort((a, b) => a - b);
 
-  const spaceAt = (m: Measured, s: number) => (m.input.holeDimensions ? holeDimensionSpace(m.input.holeDimensions, s) : { left: 0, bottom: 0 });
+  /** Sheet millimetres that hole dimensions and callout texts need around a view. */
+  const spaceAt = (m: Measured, s: number) => {
+    const space = holeDimensionSpace(m.input.holeDimensions ?? [], s);
+    for (const { text, at } of m.input.holeMarks?.callouts ?? []) {
+      const half = (text.length * 0.6 * SHEET.cellTextHeight) / 2;
+      space.left = Math.max(space.left, half - (at[0] - m.bounds.minX) * s);
+      space.right = Math.max(space.right, half - (m.bounds.maxX - at[0]) * s);
+      space.top = Math.max(space.top, 1.5 * SHEET.cellTextHeight - (at[1] - m.bounds.minY) * s);
+    }
+    return space;
+  };
   /** Sheet-mm content size at scale `s`, plus per-column/row sizes. */
   const sizeAt = (s: number) => {
-    const colLeft = cols.map((c) => Math.max(...measured.filter((m) => m.cell[0] === c).map((m) => spaceAt(m, s).left)));
-    const rowBottom = rows.map((r) => Math.max(...measured.filter((m) => m.cell[1] === r).map((m) => spaceAt(m, s).bottom)));
+    const space = new Map(measured.map((m) => [m, spaceAt(m, s)]));
+    const most = (axis: 0 | 1, at: readonly number[], side: "left" | "right" | "top" | "bottom"): number[] =>
+      at.map((c) => Math.max(...measured.filter((m) => m.cell[axis] === c).map((m) => space.get(m)![side])));
+    const colLeft = most(0, cols, "left");
+    const colRight = most(0, cols, "right");
+    const rowTop = most(1, rows, "top");
+    const rowBottom = most(1, rows, "bottom");
     const colW = cols.map(
-      (c, i) => Math.max(...measured.filter((m) => m.cell[0] === c).map((m) => (m.bounds.maxX - m.bounds.minX) * s)) + colLeft[i]
+      (c, i) => Math.max(...measured.filter((m) => m.cell[0] === c).map((m) => (m.bounds.maxX - m.bounds.minX) * s)) + colLeft[i] + colRight[i]
     );
     const rowH = rows.map(
       (r, i) =>
         Math.max(...measured.filter((m) => m.cell[1] === r).map((m) => (m.bounds.maxY - m.bounds.minY) * s)) +
+        rowTop[i] +
         rowBottom[i] +
         SHEET.labelBand +
         bandOf(r)
     );
     const width = colW.reduce((a, b) => a + b, 0) + SHEET.gap * (cols.length - 1);
     const height = rowH.reduce((a, b) => a + b, 0) + SHEET.gap * (rows.length - 1);
-    return { colW, rowH, width, height, colLeft, rowBottom };
+    return { colW, rowH, width, height, colLeft, colRight, rowTop, rowBottom };
   };
 
   const extraRows = titleBlockExtraRows(options.fields);
@@ -480,10 +496,11 @@ export function layoutSheet(inputs: ReadonlyArray<SheetViewInput>, options: Shee
     const ri = rows.indexOf(m.cell[1]);
     const left = size.colLeft[ci];
     const bottom = size.rowBottom[ri];
-    const cx = colX[ci] + left + (size.colW[ci] - left) / 2;
+    const top = size.rowTop[ri];
+    const cx = colX[ci] + left + (size.colW[ci] - left - size.colRight[ci]) / 2;
     const band = bandOf(m.cell[1]);
-    const drawH = size.rowH[ri] - SHEET.labelBand - band - bottom;
-    const cy = rowY[ri] + band + drawH / 2;
+    const drawH = size.rowH[ri] - SHEET.labelBand - band - top - bottom;
+    const cy = rowY[ri] + band + top + drawH / 2;
     const bcx = (m.bounds.minX + m.bounds.maxX) / 2;
     const bcy = (m.bounds.minY + m.bounds.maxY) / 2;
     const tp = (p: Pt2): Pt2 => [(p[0] - bcx) * scale + cx, (p[1] - bcy) * scale + cy];
@@ -544,7 +561,7 @@ export function layoutSheet(inputs: ReadonlyArray<SheetViewInput>, options: Shee
       const placed = placeBalloons(
         m.input.balloons.map((b) => ({ number: b.number, anchor: tp(b.anchor) })),
         cx,
-        cy - halfH - BALLOON.band / 2
+        cy - halfH - top - BALLOON.band / 2
       );
       balloons = {
         lines: placed.flatMap(balloonSegments),
