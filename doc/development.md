@@ -4,7 +4,7 @@
 
 - **Node.js 20** or later (LTS recommended)
 - **npm** (included with Node.js)
-- **VS Code 1.144+** (the `engines.vscode` floor in `package.json`) for running the Extension Development Host
+- **VS Code 1.150+** (the `engines.vscode` floor in `package.json`) for running the Extension Development Host
 - **Git**
 - **Rust 1.100.1** with the `wasm32-unknown-unknown` target and the official **`wasm-bindgen` 0.2.130** CLI — only needed to rebuild `crates/cad-core`; `rust-toolchain.toml` pins the toolchain (rustup installs it on first use in the repo) and the built files are committed
 
