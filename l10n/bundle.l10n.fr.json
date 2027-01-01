@@ -163,5 +163,6 @@
   "Compare": "Comparer",
   "Choose the previous revision of this file": "Choisissez la révision précédente de ce fichier",
   "CAD files": "Fichiers CAO",
-  "Choose another file name: this is the file you have open.": "Choisissez un autre nom de fichier : celui-ci est déjà ouvert."
+  "Choose another file name: this is the file you have open.": "Choisissez un autre nom de fichier : celui-ci est déjà ouvert.",
+  "Hatch patterns": "Motifs de hachures"
 }

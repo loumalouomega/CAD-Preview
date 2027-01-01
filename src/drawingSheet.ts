@@ -26,7 +26,7 @@ import { hatchLoops, loopArea, SECTION_LABEL_HEIGHT, type SectionMark } from "./
 import { drawHoleDimensions, holeDimensionSpace, type HoleDimensionsInput } from "./sheetHoleDimensions";
 import { leaderEnd, symbolGlyph, type DrawingSymbol, type SymbolGlyph } from "./drawingSymbols";
 import { BALLOON, balloonSegments, placeBalloons, segmentsCross } from "./sheetBalloons";
-import { hatchLoopsWithPattern, type HatchPattern } from "./sectionHatch";
+import { hatchLoopsFromFile, hatchLoopsWithPattern, type HatchPattern } from "./sectionHatch";
 
 export type Pt2 = [number, number];
 export type Segment2 = [Pt2, Pt2];
@@ -585,8 +585,14 @@ export function layoutSheet(inputs: ReadonlyArray<SheetViewInput>, options: Shee
           // Hatch spacing is SHEET millimetres, not model units: the whole
           // point of a drafting hatch is that it reads the same on an A4
           // sheet whether the part is 10 mm or 10 m.
-          const hatchWith = (all: Pt2[][], pattern?: HatchPattern): Segment2[] =>
-            pattern ? hatchLoopsWithPattern(filled(all), pattern) : hatchLoops(filled(all), { angleDeg: 45, spacing: 1.5 });
+          const { label } = m.input.section;
+          const hatchWith = (all: Pt2[][], pattern?: HatchPattern): Segment2[] => {
+            if (!pattern) return hatchLoops(filled(all), { angleDeg: 45, spacing: 1.5 });
+            if (!pattern.layers.some((l) => l.from)) return hatchLoopsWithPattern(filled(all), pattern);
+            const { segments, enlarged } = hatchLoopsFromFile(filled(all), pattern);
+            if (enlarged > 1) warnings.push(`Hatch pattern "${pattern.name}" is too fine for the size of section "${label}" — drawn ${enlarged} times larger.`);
+            return segments;
+          };
           return {
             id: m.input.section.id,
             label: m.input.section.label,

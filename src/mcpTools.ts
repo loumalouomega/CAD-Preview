@@ -192,6 +192,8 @@ import { convertScadToCsg, csgWarningDiagnostic, resolveEffectiveSource, ScadUna
 import { parseScadParameters, validateScadOverrides, type ScadParameter } from "./scadParams";
 import { validateSelectorQuery } from "./selectorQuery";
 import { isSymbolTool, readSymbol, symbolText, type DrawingSymbol } from "./drawingSymbols";
+import type { HatchFileInput } from "./hatchFile";
+import { readHatchFile } from "./hatchFileStore";
 import { clean, envelope } from "./untrustedText";
 import { parseMdpaConstraintLinks } from "./mdpaConstraints";
 import { MESH_EXPORT_FORMATS, meshExportFormat, companionSaveName, constraintExportWarning, type MeshExportFormat } from "./meshExportFormats";
@@ -11257,6 +11259,7 @@ export async function exportDrawingSheetTool(
     holeDimensions?: SheetSettingsInput["holeDimensions"];
     /** Hatch each cut Part (and solid) differently, by material where a Part has one. B-rep sources only. */
     partHatching?: boolean;
+    hatchPatterns?: HatchFileInput;
     /** A numbered parts list with one balloon per Part. B-rep sources only. */
     partsList?: boolean;
     /** The view that gets the balloons; default the first view that is not cut. */
@@ -11307,7 +11310,7 @@ export async function exportDrawingSheetTool(
   }
   // One resolver for this tool AND the extension's Export Drawing Sheet form.
   const settings = resolveSheetSettings(
-    { views: params.views, format: params.format, paper: params.paper, projection: params.projection, scale: params.scale, title: params.title, fields: params.fields, layers: params.layers, sections: params.sections, viewSections: params.viewSections, breaks: params.breaks, detailViews: params.detailViews, holeCallouts: params.holeCallouts, holeDimensions: params.holeDimensions, partHatching: params.partHatching, partsList: params.partsList, balloonView: params.balloonView },
+    { views: params.views, format: params.format, paper: params.paper, projection: params.projection, scale: params.scale, title: params.title, fields: params.fields, layers: params.layers, sections: params.sections, viewSections: params.viewSections, breaks: params.breaks, detailViews: params.detailViews, holeCallouts: params.holeCallouts, holeDimensions: params.holeDimensions, partHatching: params.partHatching, hatchPatterns: params.hatchPatterns, partsList: params.partsList, balloonView: params.balloonView },
     template,
     { title: path.basename(modelPath) }
   );
@@ -11316,7 +11319,9 @@ export async function exportDrawingSheetTool(
 
   const { source, annotations } = await resolveDrawingSource(ctx, modelPath, warnings, "export_drawing_sheet");
   const layerFilter = await resolveLayerFilterParam(modelPath, route, settings.layers, warnings);
-  const fromParts = sheetPartOptions(settings, settings.partHatching || settings.partsList ? await readParts(modelPath) : [], source.kind === "brep");
+  const needsParts = settings.partHatching || settings.partsList || settings.hatchPatterns?.use !== undefined;
+  const hatchText = settings.hatchPatterns ? await readHatchFile(modelPath, settings.hatchPatterns.file) : undefined;
+  const fromParts = sheetPartOptions(settings, needsParts ? await readParts(modelPath) : [], source.kind === "brep", hatchText);
   warnings.push(...fromParts.warnings);
   const sheetViews = views.map((view) => {
     const cut = settings.viewSections.find((s) => s.view === view.name);
@@ -11335,7 +11340,8 @@ export async function exportDrawingSheetTool(
     ...(layerFilter ? { layerFilter } : {}),
     ...(settings.holeCallouts ? { holeCallouts: true } : {}),
     ...(settings.holeDimensions.length > 0 ? { holeDimensions: settings.holeDimensions } : {}),
-    ...(fromParts.partHatches ? { partHatches: fromParts.partHatches } : {}),
+    ...(fromParts.partHatches ? { partHatches: fromParts.partHatches, hatchesDiffer: fromParts.hatchesDiffer } : {}),
+    ...(fromParts.cutHatch ? { cutHatch: fromParts.cutHatch } : {}),
     ...(fromParts.partsList ? { partsList: fromParts.partsList } : {}),
     ...(fromParts.balloonView ? { balloonView: fromParts.balloonView } : {}),
     paper,
@@ -11400,6 +11406,7 @@ export async function saveSheetTemplate(params: {
   holeCallouts?: boolean;
   holeDimensions?: SheetSettingsInput["holeDimensions"];
   partHatching?: boolean;
+  hatchPatterns?: HatchFileInput;
   partsList?: boolean;
   balloonView?: string;
   overwrite?: boolean;

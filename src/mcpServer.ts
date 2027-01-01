@@ -654,6 +654,14 @@ const sheetHoleDimensionSet = z.object({
   along: z.enum(["both", "horizontal", "vertical", "row"]).optional().describe("row = along a straight row of holes at any angle (default both)"),
 });
 const sheetHoleDimensionsSchema = z.union([sheetHoleDimensionForm, sheetHoleDimensionSet, z.array(z.union([sheetHoleDimensionForm, sheetHoleDimensionSet]))]);
+const sheetHatchSchema = z.object({
+  file: z.string().describe("Path of the .pat file; a relative path starts at the model's folder"),
+  scale: z.number().positive().optional().describe("Enlarges the patterns. Their lengths are read as sheet millimetres; use 25.4 for a file in inches that does not say so"),
+  use: z
+    .record(z.string(), z.string())
+    .optional()
+    .describe('Part or material name → pattern name, and "*" for every other cut, e.g. { "*": "ANSI31", "Bush": "ANSI33" }. Omit for the first pattern of the file everywhere'),
+});
 const sheetBreaksSchema = z.array(
   z.object({
     axis: z.enum(["x", "y", "z"]).describe("The model axis the part is long along"),
@@ -2271,6 +2279,9 @@ server.registerTool(
         .boolean()
         .optional()
         .describe("B-rep only: draw a centre cross on every hole and one leader callout per hole group (`4× Ø5 THRU`, or `↧depth` when blind, plus the nearest standard designation) in each orthographic view looking down the hole axis; on a CENTER group (SVG) / CENTER layer (DXF). Default false."),
+      hatchPatterns: sheetHatchSchema
+        .optional()
+        .describe("Hatch section cuts with patterns from a .pat file (the AutoCAD format). Names a pattern the file does not have, or a Part that does not exist, in warnings and keeps the usual hatch there. Patterns by Part or material need a B-rep source; `*` or no `use` works for every source. With partHatching, Parts that share a pattern get it at different angles."),
       partHatching: z
         .boolean()
         .optional()
@@ -2326,6 +2337,7 @@ server.registerTool(
       tessellationQuality?: string;
       holeCallouts?: boolean;
       holeDimensions?: z.infer<typeof sheetHoleDimensionsSchema>;
+      hatchPatterns?: import("./hatchFile").HatchFileInput;
       partHatching?: boolean;
       partsList?: boolean;
       balloonView?: string;
@@ -2411,6 +2423,7 @@ server.registerTool(
       breaks: sheetBreaksSchema.optional().describe("Stretches of a long part to leave out"),
       holeCallouts: z.boolean().optional(),
       holeDimensions: sheetHoleDimensionsSchema.optional(),
+      hatchPatterns: sheetHatchSchema.optional().describe("Hatch patterns from a .pat file"),
       partHatching: z.boolean().optional().describe("Hatch each cut Part differently"),
       partsList: z.boolean().optional().describe("Parts list with one balloon per Part"),
       balloonView: z.string().optional(),

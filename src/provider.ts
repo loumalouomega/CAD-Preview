@@ -10,6 +10,8 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { routeFile } from "./fileRouter";
 import { showDrawingSheetForm } from "./drawingSheetForm";
+import { parsePatFile } from "./hatchFile";
+import { readHatchFile } from "./hatchFileStore";
 import { sheetPartOptions } from "./sheetParts";
 import type { Axis } from "./printability";
 import { resolveSheetSettings, type ResolvedSheetSettings, type SheetSettingsInput } from "./sheetSettings";
@@ -6875,6 +6877,12 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
       templates: mergedTemplates,
       layers: layers.map((l) => ({ id: l.id, name: l.name })),
       ...(route.strategy === "occt" && selectedFaces.length > 0 ? { selectedFaces } : {}),
+      pickHatchFile: async () => {
+        const [picked] = (await vscode.window.showOpenDialog({ canSelectMany: false, filters: { [vscode.l10n.t("Hatch patterns")]: ["pat", "PAT"] } })) ?? [];
+        if (!picked) return undefined;
+        const { patterns, skipped } = parsePatFile(await readHatchFile(uri.fsPath, picked.fsPath));
+        return { file: picked.fsPath, names: [...patterns.values()].map((p) => p.name), skipped };
+      },
       saveTemplate: async (settings) => {
         const templateName = (await vscode.window.showInputBox({ prompt: vscode.l10n.t("Template name"), placeHolder: vscode.l10n.t("e.g. company-a3") }))?.trim();
         if (!templateName) return undefined;
@@ -6918,7 +6926,9 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
       format === "dxf" ? "DXF Drawing" : format === "pdf" ? "PDF Drawing" : "SVG Drawing",
       async () => {
         const source = await this.resolveDrawingCompareSource(uri, route, ops, bakedThrough, post);
-        const fromParts = sheetPartOptions(settings, settings.partHatching || settings.partsList ? await readParts(uri) : [], source.kind === "brep");
+        const needsParts = settings.partHatching || settings.partsList || settings.hatchPatterns?.use !== undefined;
+        const hatchText = settings.hatchPatterns ? await readHatchFile(uri.fsPath, settings.hatchPatterns.file) : undefined;
+        const fromParts = sheetPartOptions(settings, needsParts ? await readParts(uri) : [], source.kind === "brep", hatchText);
         for (const w of fromParts.warnings) post({ type: "status", text: w });
         const result = await this.docPipeline(uri).exportDrawingSheet(this.context.extensionPath, source, {
           views: settings.views.map((view) => {
@@ -6936,7 +6946,8 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
           ...(sheetLayerFilter ? { layerFilter: sheetLayerFilter } : {}),
           ...(settings.holeCallouts ? { holeCallouts: true } : {}),
           ...(settings.holeDimensions.length > 0 ? { holeDimensions: settings.holeDimensions } : {}),
-          ...(fromParts.partHatches ? { partHatches: fromParts.partHatches } : {}),
+          ...(fromParts.partHatches ? { partHatches: fromParts.partHatches, hatchesDiffer: fromParts.hatchesDiffer } : {}),
+          ...(fromParts.cutHatch ? { cutHatch: fromParts.cutHatch } : {}),
           ...(fromParts.partsList ? { partsList: fromParts.partsList } : {}),
           ...(fromParts.balloonView ? { balloonView: fromParts.balloonView } : {}),
           title: settings.title,

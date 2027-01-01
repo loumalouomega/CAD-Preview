@@ -27,6 +27,7 @@ import {
   type ProjectionMethod,
   type TitleBlockFields,
 } from "./drawingSheet";
+import type { HatchFileInput } from "./hatchFile";
 import { BREAK_AXES, type BreakSpec } from "./drawingBreak";
 import { NAMED_VIEW_NAMES, resolveNamedView } from "./viewDirections";
 
@@ -115,6 +116,8 @@ export interface SheetSettingsInput {
   holeDimensions?: string | HoleDimensionInput | Array<string | HoleDimensionInput>;
   /** Hatch each cut Part differently (B-rep sources only). Absent = off. */
   partHatching?: boolean;
+  /** Patterns from a `.PAT` file for section cuts. Absent = the built-in hatches. */
+  hatchPatterns?: HatchFileInput;
   /** A parts list with one balloon per Part (B-rep sources only). Absent = off. */
   partsList?: boolean;
   /** The view that gets the balloons; absent = the first view that is not cut. */
@@ -139,6 +142,8 @@ export interface ResolvedSheetSettings {
   /** Validated sets of hole dimensions; empty = none. */
   holeDimensions: HoleDimensionSpec[];
   partHatching: boolean;
+  /** Checked for its form only; the caller reads the file. */
+  hatchPatterns: HatchFileInput | undefined;
   partsList: boolean;
   balloonView: string | undefined;
   /** Validated in-place cuts, keyed by canonical view name. */
@@ -243,9 +248,30 @@ export function resolveSheetSettings(
     return raw === true;
   };
   const partHatching = flag("partHatching");
+  const hatchPatterns = resolveHatchPatterns(pick("hatchPatterns"), warnings);
   const partsList = flag("partsList");
   const balloonView = pick("balloonView")?.trim() || undefined;
-  return { views, format, paper, projection, scale, title, fields, layers, sections, viewSections, breaks, detailViews, holeCallouts, holeDimensions, partHatching, partsList, balloonView, warnings };
+  return { views, format, paper, projection, scale, title, fields, layers, sections, viewSections, breaks, detailViews, holeCallouts, holeDimensions, partHatching, hatchPatterns, partsList, balloonView, warnings };
+}
+
+function resolveHatchPatterns(raw: unknown, warnings: string[]): HatchFileInput | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  const r = raw as Partial<HatchFileInput>;
+  if (typeof raw !== "object" || typeof r.file !== "string" || r.file.trim() === "") {
+    warnings.push("hatchPatterns must be { file, scale?, use? } with the path of a .pat file — keeping the usual hatches.");
+    return undefined;
+  }
+  const out: HatchFileInput = { file: r.file.trim() };
+  if (r.scale !== undefined) {
+    if (Number.isFinite(r.scale) && r.scale > 0) out.scale = r.scale;
+    else warnings.push("hatchPatterns.scale must be a positive number — using 1.");
+  }
+  if (r.use !== undefined) {
+    const use = r.use && typeof r.use === "object" && !Array.isArray(r.use) ? Object.entries(r.use).filter((e): e is [string, string] => typeof e[1] === "string" && e[0].trim() !== "") : [];
+    if (use.length === 0) warnings.push('hatchPatterns.use must name patterns by Part or material, e.g. { "*": "ANSI31" } — using the first pattern of the file.');
+    else out.use = Object.fromEntries(use);
+  }
+  return out;
 }
 
 function resolveBreaks(

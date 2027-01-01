@@ -15956,6 +15956,34 @@ test("sheet form panel: real standalone webview markup applies templates, filter
   await page.evaluate(() => document.getElementById("export").click());
   assert(JSON.stringify((await exports()).at(-1)) === JSON.stringify(breaks), `a template's breaks fill the form and are exported (got ${JSON.stringify((await exports()).at(-1))})`);
 
+  // Hatch patterns: the host picks and reads the file, the panel names what is in
+  // it, and the pattern field gives one for the rest and others by Part.
+  const hatches = async () => {
+    await page.evaluate(() => document.getElementById("export").click());
+    return page.evaluate(() => window.__sent.filter((m) => m.type === "export").at(-1).settings.hatchPatterns);
+  };
+  assert((await hatches()) === undefined, "the usual hatches are the default");
+  await page.click("#hatchPick");
+  assert(await page.evaluate(() => window.__sent.some((m) => m.type === "pickHatchFile")), "Browse asks the host for a file");
+  await page.evaluate(() => window.postMessage({ type: "hatchFile", file: "/shop/a.pat", names: ["ANSI31", "ANSI33"], skipped: ['"BAD": line 9 has a spacing of zero'] }, "*"));
+  await sleep(100);
+  assert((await page.textContent("#hatchNames")) === "ANSI31, ANSI33" && /"BAD": line 9/.test(await page.textContent("#warn")), "the panel lists the patterns and says which cannot be drawn");
+  let hatch = await hatches();
+  assert(JSON.stringify(hatch) === '{"file":"/shop/a.pat"}', `a file alone is enough (got ${JSON.stringify(hatch)})`);
+  await page.fill("#hatchUse", "ANSI31; Bush = ANSI33 ;");
+  await page.fill("#hatchScale", "25.4");
+  const wantedHatch = { file: "/shop/a.pat", scale: 25.4, use: { "*": "ANSI31", Bush: "ANSI33" } };
+  hatch = await hatches();
+  assert(JSON.stringify(hatch) === JSON.stringify(wantedHatch), `patterns by Part and a scale are exported (got ${JSON.stringify(hatch)})`);
+  await page.evaluate((t) => window.postMessage({ type: "templates", templates: t }, "*"), [{ name: "shop", hatchPatterns: { ...wantedHatch, scale: 2 } }]);
+  await sleep(100);
+  await page.selectOption("#template", "shop");
+  hatch = await hatches();
+  assert(JSON.stringify(hatch) === JSON.stringify({ ...wantedHatch, scale: 2 }), `a template's patterns survive the form (got ${JSON.stringify(hatch)})`);
+  await page.evaluate(() => window.postMessage({ type: "hatchFile", problem: "Not a pattern file." }, "*"));
+  await sleep(100);
+  assert((await page.textContent("#warn")) === "Not a pattern file.", "a file that cannot be read is reported");
+
   // Save as template sends the current settings to the host and leaving the
   // panel posts cancel.
   await page.fill("#title", "Assembly sheet");

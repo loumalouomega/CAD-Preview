@@ -47,6 +47,7 @@ export function drawingSheetFormHtml(opts: DrawingSheetFormHtmlOptions, nonce: s
   .row { display: flex; gap: 8px; margin-top: 10px; }
   button { background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); border: none; padding: 4px 12px; cursor: pointer; font: inherit; }
   button.primary { background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
+  #hatchNames { opacity: 0.8; max-height: 4.5em; overflow-y: auto; }
   #warn { color: var(--vscode-errorForeground); min-height: 1.2em; }
 </style></head><body>
 <fieldset><legend>Template</legend>
@@ -73,6 +74,9 @@ ${formLayers.length > 0 ? `<fieldset><legend>Layers</legend><div class="views">
   <span>Parts list</span><label><input id="partsList" type="checkbox" ${initial.partsList ? "checked" : ""}/> List the Parts and number one balloon each (B-rep sources)</label>
   <span>Balloon view</span><input id="balloonView" type="text" size="10" placeholder="first view" value="${esc(initial.balloonView ?? "")}" />
   <span>Part hatching</span><label><input id="partHatching" type="checkbox" ${initial.partHatching ? "checked" : ""}/> Hatch each cut Part differently (B-rep sources)</label>
+  <span>Hatch patterns</span><span><input id="hatchFile" type="text" size="22" placeholder="none, or a .pat file" /> <button id="hatchPick">Browse…</button></span>
+  <span>· pattern</span><span><input id="hatchUse" type="text" size="30" placeholder="ANSI31; Bush = ANSI33" title="One pattern for every cut, and others by Part or material, separated by semicolons. Empty: the first pattern of the file." /><div id="hatchNames"></div></span>
+  <span>· scale</span><input id="hatchScale" type="text" size="6" placeholder="1" title="25.4 for a file in inches" />
 </div></fieldset>
 <fieldset><legend>Title block</legend><div class="grid">
   <span>Title</span><input id="title" type="text" value="${esc(initial.title ?? opts.defaultTitle)}" />
@@ -129,7 +133,25 @@ ${formLayers.length > 0 ? `<fieldset><legend>Layers</legend><div class="views">
     const more = parseJson("dimMore", "More hole dimensions");
     if (more === null) return undefined;
     const holeDimensions = [...(readDimensions() ?? []), ...(more === undefined ? [] : [more].flat())];
-    return { views, projection: $("projection").value, paper: $("paper").value, scale, format: $("format").value, title: $("title").value.trim(), fields, layers, sections, viewSections, breaks, detailViews, ...($("holeCallouts").checked ? { holeCallouts: true } : {}), ...(holeDimensions.length > 0 ? { holeDimensions: holeDimensions.length === 1 ? holeDimensions[0] : holeDimensions } : {}), ...($("partsList").checked ? { partsList: true } : {}), ...($("balloonView").value.trim() ? { balloonView: $("balloonView").value.trim() } : {}), ...($("partHatching").checked ? { partHatching: true } : {}) };
+    return { views, projection: $("projection").value, paper: $("paper").value, scale, format: $("format").value, title: $("title").value.trim(), fields, layers, sections, viewSections, breaks, detailViews, ...($("holeCallouts").checked ? { holeCallouts: true } : {}), ...(holeDimensions.length > 0 ? { holeDimensions: holeDimensions.length === 1 ? holeDimensions[0] : holeDimensions } : {}), ...($("partsList").checked ? { partsList: true } : {}), ...($("balloonView").value.trim() ? { balloonView: $("balloonView").value.trim() } : {}), ...($("partHatching").checked ? { partHatching: true } : {}), ...(readHatches() ? { hatchPatterns: readHatches() } : {}) };
+  }
+  // "ANSI31; Bush = ANSI33": a name alone is for every other cut.
+  function readHatches() {
+    const file = $("hatchFile").value.trim();
+    if (!file) return undefined;
+    const use = {};
+    for (const entry of $("hatchUse").value.split(";")) {
+      const at = entry.lastIndexOf("=");
+      const name = entry.slice(at + 1).trim();
+      if (name) use[at < 0 ? "*" : entry.slice(0, at).trim() || "*"] = name;
+    }
+    const scale = $("hatchScale").value.trim();
+    return { file, ...(scale ? { scale: Number(scale.replace(",", ".")) } : {}), ...(Object.keys(use).length > 0 ? { use } : {}) };
+  }
+  function applyHatches(h) {
+    $("hatchFile").value = h ? h.file : "";
+    $("hatchScale").value = h && h.scale !== undefined ? String(h.scale) : "";
+    $("hatchUse").value = Object.entries((h && h.use) || {}).map(([who, name]) => (who === "*" ? name : who + " = " + name)).join("; ");
   }
   // One set of hole dimensions has its own fields; further sets are JSON.
   function readDimensions() {
@@ -168,6 +190,7 @@ ${formLayers.length > 0 ? `<fieldset><legend>Layers</legend><div class="views">
       else { $("scale").value = "custom"; $("scaleCustom").value = String(t.scale); }
     }
     if (t.holeDimensions !== undefined) applyDimensions(t.holeDimensions);
+    if (t.hatchPatterns !== undefined) applyHatches(t.hatchPatterns);
     if (t.balloonView !== undefined) $("balloonView").value = t.balloonView;
     for (const k of ["holeCallouts", "partsList", "partHatching"]) if (t[k] !== undefined) $(k).checked = t[k] === true;
     if (t.title) $("title").value = t.title;
@@ -178,6 +201,8 @@ ${formLayers.length > 0 ? `<fieldset><legend>Layers</legend><div class="views">
     if (t.detailViews !== undefined) $("detailViews").value = typeof t.detailViews === "string" ? t.detailViews : JSON.stringify(t.detailViews);
   }
   applyDimensions(${JSON.stringify(initial.holeDimensions ?? "").replace(/</g, "\\u003c")});
+  applyHatches(${JSON.stringify(initial.hatchPatterns ?? null).replace(/</g, "\\u003c")});
+  $("hatchPick").addEventListener("click", () => vscode.postMessage({ type: "pickHatchFile" }));
   if ($("dimSelected")) $("dimSelected").addEventListener("click", () => { $("dimHoles").value = ${JSON.stringify((opts.selectedFaces ?? []).join(", ")).replace(/</g, "\\u003c")}; });
   $("template").addEventListener("change", () => { const t = templates.find((x) => x.name === $("template").value); if (t) apply(t); });
   $("export").addEventListener("click", () => {
@@ -189,6 +214,13 @@ ${formLayers.length > 0 ? `<fieldset><legend>Layers</legend><div class="views">
   $("save").addEventListener("click", () => vscode.postMessage({ type: "saveTemplate", settings: read() }));
   $("cancel").addEventListener("click", () => vscode.postMessage({ type: "cancel" }));
   window.addEventListener("message", (e) => {
+    if (e.data?.type === "hatchFile") {
+      if (e.data.problem) { $("warn").textContent = e.data.problem; return; }
+      $("warn").textContent = e.data.skipped.length > 0 ? "Not drawn: " + e.data.skipped.join("; ") + "." : "";
+      $("hatchFile").value = e.data.file;
+      $("hatchNames").textContent = e.data.names.join(", ");
+      return;
+    }
     if (e.data?.type !== "templates") return;
     templates = e.data.templates;
     const sel = $("template"); const keep = sel.value;

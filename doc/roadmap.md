@@ -228,7 +228,7 @@ The packaged `.vsix` distribution moved its combined-work floor from `GPL-2.0-or
 | Wave | Outcome | Start with | Exit signal |
 | --- | --- | --- | --- |
 | Upkeep (1.1) | The base stays honest, verified and doc-synced | Verification-debt burn-down (1.1, 10 open claims) | Verification debt stays ratcheted and drops only by closure |
-| Ready product work (2.1–2.43) | High-value user & agent workflows on shipped kernels | Additional UI locales (2.2); FreeCAD parts library (2.12); drawing-sheet items (2.20–2.22) in any order; saved design rules (2.34); wall layers that fit (2.41) as a short win; structured stepped and ring faces (2.38) | Each ships with unit/smoke/webview coverage and MCP + interactive parity |
+| Ready product work (2.1–2.43) | High-value user & agent workflows on shipped kernels | Additional UI locales (2.2); FreeCAD parts library (2.12); drawing-sheet items (2.20, 2.22) in any order; saved design rules (2.34); wall layers that fit (2.41) as a short win; structured stepped and ring faces (2.38) | Each ships with unit/smoke/webview coverage and MCP + interactive parity |
 | Geometry & meshing probes (3.2–3.8, 4.2–4.4) | Decide the hypotheses from the FreeCAD, SALOME and second PrePoMax reviews; track failed probes with revival gates | History-derived references (3.2), because every stored reference benefits; matching an existing mesh (3.7) before fitted blocks (3.8), which is the larger bet; edge divisions that agree (4.4) before quads that follow the shape (4.3), which needs a new WASM build; quality-driven local repair loop (4.2, failed) | Each probe passes its discriminating gate and moves to Section 2 or Non-goals |
 | Platform probes & remainders (5.1–5.3) | Close cross-repo contracts and improve large-assembly latency | Part rename/delete carry-over check (5.1, KKSS); shared design-layer adoption (5.2, sibling/KKSS + icon polish); progressive large-assembly tessellation probe (5.3) | Cross-repo checks verified; progressive loading gate decided |
 | Strategic (6.1–6.2) | Remove the OCCT 7.4 ceiling; settle kinematic authoring scope | Self-built OCCT WASM (6.1, unscheduled: no OCCT checkout); kinematic-mates authoring scope decision (6.2 — checking-only shipped) | Suites pass unchanged against new OCCT build; kinematic authoring either admitted or closed to Rejected scope |
@@ -261,7 +261,6 @@ These are outcome groupings, not release numbers. Independent small items can sh
 | 2.15 | [Sweep along several connected edges](#multi-edge-sweep) | Geometry | M | — |
 | 2.16 | [Use model edges in a sketch](#sketch-model-edges) | Geometry | M | Shipped sketch constraints; 3.2 improves it |
 | 2.20 | [Aligned section views](#aligned-sections) | Drawings | M | Shipped stepped sections |
-| 2.21 | [Section hatching by material and Part](#section-hatching) | Drawings | S | — |
 | 2.22 | [Exploded assembly view on a sheet](#exploded-sheet-view) | Drawings | M | 2.5 for balloons |
 | 2.27 | [Pipe network from a table](#pipe-network) | Geometry | M | 2.15 for runs with several legs |
 | 2.29 | [Editable sketch from a flat face](#sketch-from-face) | Geometry | M | Shipped sketch constraints |
@@ -335,13 +334,6 @@ These are outcome groupings, not release numbers. Independent small items can sh
 
 - **Shipped:** a section can follow a stepped line, given as `points` in `export_drawing_sheet`, the sheet form and templates.
 - **What remains:** lines that bend by an angle, such as a cut through the spokes of a wheel. Each leg is turned into one plane before it is drawn. Until then such a line is refused with its angle.
-
-#### 2.21 Section hatching by material and Part {#section-hatching}
-
-*Area: Drawings. Effort: S.*
-
-- **Shipped:** `export_drawing_sheet`'s `partHatching` hatches each cut solid differently, by material where a Part has one.
-- **What remains:** read a `.PAT` pattern file the user selects.
 
 #### 2.22 Exploded assembly view on a sheet {#exploded-sheet-view}
 

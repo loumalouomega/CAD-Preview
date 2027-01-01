@@ -7451,6 +7451,41 @@ try {
       assert(why.test(refused.error ?? ""), `the break is refused with its reason (got ${JSON.stringify(refused)})`);
     }
 
+    // Hatch patterns from a .pat file (roadmap "Section hatching by material and
+    // Part") on a cut through three solids that touch.
+    const hatchModel = path.join(dir, "sheet-hatch.brep");
+    fs.copyFileSync(path.join(ROOT, "examples", "BREP", "blank.brep"), hatchModel);
+    await call("apply_edit_ops", { path: hatchModel, ops: [0, 1, 2].map((i) => ({ op: "addBox", center: [40 * i + 20, 10, 25], size: [40, 20, 50] })) });
+    await call("set_part", { path: hatchModel, name: "Bolt", volumes: ["solid-0"] });
+    await call("set_part", { path: hatchModel, name: "Bush", volumes: ["solid-1"], material: "brass" });
+    fs.writeFileSync(path.join(dir, "shop.pat"), "; inches\n*LINES, level lines\n0, 0,0, 0,.25\n*UPRIGHT\n90, 0,0, 0,.2\n*DASHED, short strokes\n0, 0,0, .1,.25, .2,-.1\n*WRONG\n0, 0,0, 0,0\n");
+    const hatchSheet = async (name, extra) => {
+      const r = await callTolerant("export_drawing_sheet", { path: hatchModel, outputPath: path.join(dir, name), views: ["front"], scale: "1:1", sections: [{ id: "A-A", view: "front", origin: [0, 10, 0], normal: [0, 1, 0] }], ...extra });
+      if (r.error) return r;
+      const svg = fs.readFileSync(path.join(dir, name), "utf8");
+      const lines = linesOf(svg.match(/<path[^>]* clip-path="[^"]*"[^>]* d="([^"]+)"/)?.[1] ?? svg.match(/<path[^>]* d="([^"]+)"[^>]* clip-path=/)?.[1]);
+      // Strokes in each 40 mm wide solid, from left to right on the sheet, each as [width, height].
+      const left = Math.min(...lines.flatMap(([x0, , x1]) => [x0, x1]));
+      const bySolid = [0, 1, 2].map((i) => lines.filter(([x0, , x1]) => Math.floor(((x0 + x1) / 2 - left) / 40) === i).map(([x0, y0, x1, y1]) => [Math.abs(x1 - x0), Math.abs(y1 - y0)]));
+      return { ...r.value, bySolid };
+    };
+    const touching = await hatchSheet("sheet-hatch-0.svg", {});
+    assert(touching.sections[0].loopCount === 3, `solids that touch keep an outline each in a cut (got ${JSON.stringify(touching.sections)})`);
+    const shop = { file: "shop.pat", scale: 25.4 };
+    const hatched = await hatchSheet("sheet-hatch-1.svg", { hatchPatterns: { ...shop, use: { Bolt: "LINES", Brass: "upright", "*": "DASHED" } } });
+    const kinds = hatched.bySolid?.map((s) => (s.length === 0 ? "none" : s.every(([w, h]) => h < 1e-6 && Math.abs(w - 40) < 1e-3) ? "lines" : s.every(([w]) => w < 1e-6) ? "upright" : s.every(([w, h]) => h < 1e-6 && w < 5.09) ? "dashed" : "other"));
+    assert(JSON.stringify([...(kinds ?? [])].sort()) === JSON.stringify(["dashed", "lines", "upright"]) && kinds[1] === "upright", `each cut gets the pattern of its Part, its material or the rest (got ${JSON.stringify(kinds)}, ${JSON.stringify(hatched.error ?? hatched.warnings)})`);
+    const turned = await hatchSheet("sheet-hatch-2.svg", { hatchPatterns: { ...shop, use: { "*": "LINES" } }, partHatching: true });
+    const slopes = turned.bySolid?.map((s) => Math.round((Math.atan2(s[1]?.[1], s[1]?.[0]) * 180) / Math.PI));
+    assert(new Set(slopes).size === 3, `with partHatching a shared pattern is turned from Part to Part (got ${JSON.stringify(slopes)})`);
+    const askedFor = await hatchSheet("sheet-hatch-3.svg", { hatchPatterns: { file: "shop.pat", use: { "*": "WRONG", Nut: "LINES", Bolt: "LINES" } } });
+    for (const why of [/"WRONG": line 9 has a spacing of zero/, /called "Nut"/, /0.25 mm apart, too dense to read/]) assert(askedFor.warnings.some((w) => why.test(w)), `the warnings say ${why} (got ${JSON.stringify(askedFor.warnings)})`);
+    fs.writeFileSync(path.join(dir, "empty.pat"), "; nothing\n");
+    for (const [file, why] of [["none.pat", /was not found/], ["sheet-hatch.brep", /is not one/], ["empty.pat", /has no hatch pattern that can be drawn/]]) {
+      const refused = await hatchSheet("sheet-hatch-no.svg", { hatchPatterns: { file } });
+      assert(why.test(refused.error ?? ""), `${file} is refused with its reason (got ${JSON.stringify(refused)})`);
+    }
+
     // Weld and surface-finish symbols (roadmap "Weld and surface-finish symbols"):
     // a plate with a rib on it, a weld on the rib's foot and a finish on the plate's front.
     const symbolModel = path.join(dir, "sheet-symbols.brep");

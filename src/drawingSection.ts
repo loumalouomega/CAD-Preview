@@ -399,7 +399,16 @@ export interface HatchOptions {
   spacing?: number;
   /** Safety cap; a degenerate loop must not emit millions of lines. */
   maxLines?: number;
+  /** A point of the first line, from the lower left corner of the loops. Default: half a spacing inside them. */
+  from?: Pt2;
+  /** How far each next line lies further along its own direction; moves the dashes only. */
+  shift?: number;
+  /** Lengths along a line, starting at `from`: drawn when positive, left out when negative, a dot when zero. */
+  dashes?: readonly number[];
 }
+
+/** Length of a dot in a hatch, in sheet millimetres. */
+const HATCH_DOT = 0.2;
 
 /**
  * Hatching clipped to one or more closed loops.
@@ -420,8 +429,11 @@ export function hatchLoops(loops: ReadonlyArray<ReadonlyArray<Pt2>>, options: Ha
   const maxLines = options.maxLines ?? 4000;
 
   let minV = Infinity, maxV = -Infinity;
+  let left = Infinity, bottom = -Infinity;
   for (const loop of valid) {
     for (const [x, y] of loop) {
+      left = Math.min(left, x);
+      bottom = Math.max(bottom, y);
       const v = -x * sin + y * cos;
       if (v < minV) minV = v;
       if (v > maxV) maxV = v;
@@ -430,9 +442,22 @@ export function hatchLoops(loops: ReadonlyArray<ReadonlyArray<Pt2>>, options: Ha
   if (!Number.isFinite(minV) || !Number.isFinite(maxV)) return [];
   const out: Segment2[] = [];
   let emitted = 0;
+  const draw = (u0: number, u1: number, v: number): void => {
+    if (u1 - u0 <= 1e-9 || emitted >= maxLines) return;
+    out.push([
+      [u0 * cos - v * sin, u0 * sin + v * cos],
+      [u1 * cos - v * sin, u1 * sin + v * cos],
+    ]);
+    emitted++;
+  };
+  const { from, shift = 0, dashes } = options;
+  const period = dashes?.reduce((n, d) => n + Math.abs(d), 0) ?? 0;
+  const first = from ? -(left + from[0]) * sin + (bottom + from[1]) * cos : 0;
+  const start = from ? (left + from[0]) * cos + (bottom + from[1]) * sin : 0;
   // Offset by half a spacing so a symmetric part does not get a hatch line
   // exactly on its symmetry boundary.
-  for (let v = minV + spacing / 2; v <= maxV && emitted < maxLines; v += spacing) {
+  let v = from ? first + Math.ceil((minV - first) / spacing) * spacing : minV + spacing / 2;
+  for (; v <= maxV && emitted < maxLines; v += spacing) {
     const us: number[] = [];
     for (const loop of valid) {
       for (let i = 0; i < loop.length; i++) {
@@ -450,13 +475,19 @@ export function hatchLoops(loops: ReadonlyArray<ReadonlyArray<Pt2>>, options: Ha
     us.sort((a, b) => a - b);
     for (let i = 0; i + 1 < us.length; i += 2) {
       const u0 = us[i], u1 = us[i + 1];
-      if (u1 - u0 <= 1e-9) continue;
-      out.push([
-        [u0 * cos - v * sin, u0 * sin + v * cos],
-        [u1 * cos - v * sin, u1 * sin + v * cos],
-      ]);
-      emitted++;
-      if (emitted >= maxLines) break;
+      if (!dashes || !(period > 0)) {
+        draw(u0, u1, v);
+        continue;
+      }
+      const phase = start + Math.round((v - first) / spacing) * shift;
+      let u = phase + Math.floor((u0 - phase) / period) * period;
+      while (u < u1 && emitted < maxLines) {
+        for (const d of dashes) {
+          if (d > 0) draw(Math.max(u, u0), Math.min(u + d, u1), v);
+          else if (d === 0 && u >= u0 && u <= u1) draw(Math.max(u - HATCH_DOT / 2, u0), Math.min(u + HATCH_DOT / 2, u1), v);
+          u += Math.abs(d);
+        }
+      }
     }
   }
   return out;

@@ -29,7 +29,7 @@ import { getOcct, readShape, wrapOcctFault } from "./occtService";
 import { applyEditsBRep, collectFaces, faceSurfaceInfo } from "./occtOperations";
 import { holeDimensionPlanner, type HoleDimensionSpec, type HoleDimensionsInput } from "./sheetHoleDimensions";
 import { lineOfSight, visiblePoint } from "./sheetBalloons";
-import { selectSectionHatchPattern, type HatchPattern } from "./sectionHatch";
+import { selectSectionHatchPattern, turnedHatch, type HatchPattern } from "./sectionHatch";
 import { extractHoles, groupHoleCallouts, type ConeFace, type CylinderFace } from "./holeCallouts";
 import { enumerateEdges } from "./edgeEnumeration";
 import { tessellateByGroup } from "./meshExtract";
@@ -631,11 +631,15 @@ export interface DrawingSheetOptions {
   /** Dimension the hole centres in the views looking down their axis. B-rep sources only. */
   holeDimensions?: HoleDimensionSpec[];
   /**
-   * Hatch every cut solid differently (roadmap "Section hatching by material
-   * and Part"). Solids listed here share a Part's pattern, chosen by its
-   * material; other solids each get their own. B-rep sources only.
+   * Hatch the cut solids by Part (roadmap "Section hatching by material and
+   * Part"): with the Part's `hatch`, else `cutHatch`, else the usual hatch.
+   * B-rep sources only.
    */
-  partHatches?: Array<{ volumes: string[]; material?: string }>;
+  partHatches?: Array<{ volumes: string[]; material?: string; hatch?: HatchPattern }>;
+  /** With `partHatches`: no two Parts share a hatch, and the usual one follows the Part's material. */
+  hatchesDiffer?: boolean;
+  /** A pattern from a file for the cuts that have none of their own. */
+  cutHatch?: HatchPattern;
   /**
    * The Parts to list and balloon (roadmap "Balloons and parts list on drawing
    * sheets"), numbered in this order. B-rep sources only.
@@ -1019,6 +1023,29 @@ export async function exportDrawingSheet(
     }
     return { loops, open };
   };
+  const solidCuts = new Map<object, Array<{ id: string; cutSegments: Array<[Vec3, Vec3]> }>>();
+  /** What a plane cuts of each solid. Solids that touch share a line, and chaining them together would lose loops. */
+  const cutsOfSolids = (plane: SectionCut["plane"]): Array<{ id: string; cutSegments: Array<[Vec3, Vec3]> }> => {
+    let found = solidCuts.get(plane);
+    if (!found) {
+      const ids = [...new Set(triangleGroupId ?? [])];
+      found =
+        ids.length > 1
+          ? ids.map((id) => {
+              const { indices, face } = subsetFor(groupSubset(id));
+              return { id, cutSegments: clipTrianglesToPlane(positions, indices, face, plane).cutSegments };
+            })
+          : [{ id: ids[0] ?? "", cutSegments: clipFor(plane).cutSegments }];
+      solidCuts.set(plane, found);
+    }
+    return found;
+  };
+  const groupSubsets = new Map<string, LayerDrawSubset>();
+  const groupSubset = (id: string): LayerDrawSubset => {
+    let found = groupSubsets.get(id);
+    if (!found) groupSubsets.set(id, (found = { id, name: id, color: "", faces: [], edges: [], volumes: [id] }));
+    return found;
+  };
   const loopSides = (loop: Pt2[]): Segment2[] => loop.map((p, i) => [p, loop[(i + 1) % loop.length]]);
   const bandOf = (cut: SectionCut, basis: ReturnType<typeof viewBasis>): [Pt2, number, number] | undefined =>
     cut.band && [project3(cut.band.axis, basis), cut.band.from, cut.band.to];
@@ -1041,7 +1068,8 @@ export async function exportDrawingSheet(
     let met = false;
     for (const cut of cuts) {
       const clipped = clipFor(cut.plane);
-      const made = closedLoops(clipped.cutSegments, basis);
+      const solids = cutsOfSolids(cut.plane).map((c) => closedLoops(c.cutSegments, basis));
+      const made = { loops: solids.flatMap((c) => c.loops), open: solids.flatMap((c) => c.open) };
       const runs = clipped.indices.length > 0 ? runsFor(clipped.indices, clipped.triangleFace, basis, direction, [], clipped.positions) : { visible: [], hidden: [] };
       // Cut material hides what lies behind it only from its own side.
       const towards = sectionDirection(cut.plane);
@@ -1064,7 +1092,7 @@ export async function exportDrawingSheet(
           : `Section "${name}" misses the model — no triangle crosses its plane, so it was refused rather than drawn empty.`
       );
     }
-    return { visible, hidden: dropRepeatedHidden([...visible, ...outline, ...(outline.length > 0 ? [] : loops.flatMap(loopSides))], hidden), section: { loops, ...(cuts[0].band ? { outline } : {}), regions: hatchRegions(cuts, basis) } };
+    return { visible, hidden: dropRepeatedHidden([...visible, ...outline, ...(outline.length > 0 ? [] : loops.flatMap(loopSides))], hidden), section: { loops, ...(cuts[0].band ? { outline } : {}), regions: hatchRegions(cuts, basis), ...(options.cutHatch ? { hatchPattern: options.cutHatch } : {}) } };
   };
 
   /** The loops of each solid cut, with the pattern that tells it apart. */
@@ -1075,17 +1103,25 @@ export async function exportDrawingSheet(
     const hatches = options.partHatches;
     if (!hatches || !triangleGroupId?.length) return undefined;
     const patternOf = new Map<string, HatchPattern>();
+    const uses = new Map<string, number>();
+    const patternFor = (partIndex: number, part?: { material?: string; hatch?: HatchPattern }): HatchPattern => {
+      const own = part?.hatch ?? options.cutHatch;
+      if (!options.hatchesDiffer) return own ?? selectSectionHatchPattern();
+      if (!own) return selectSectionHatchPattern({ partIndex, material: part?.material });
+      const nth = uses.get(own.name) ?? 0;
+      uses.set(own.name, nth + 1);
+      return turnedHatch(own, nth);
+    };
     hatches.forEach((part, partIndex) => {
-      const hatchPattern = selectSectionHatchPattern({ partIndex, material: part.material });
+      const hatchPattern = patternFor(partIndex, part);
       for (const id of part.volumes) if (!patternOf.has(id)) patternOf.set(id, hatchPattern);
     });
     let next = hatches.length;
     return [...new Set(triangleGroupId)].flatMap((groupId) => {
-      const hatchPattern = patternOf.get(groupId) ?? selectSectionHatchPattern({ partIndex: next++ });
-      const { indices, face } = subsetFor({ id: groupId, name: groupId, color: "", faces: [], edges: [], volumes: [groupId] });
+      const hatchPattern = patternOf.get(groupId) ?? patternFor(next++);
       const loops = cuts.flatMap((cut) => {
         const band = bandOf(cut, basis);
-        const made = closedLoops(clipTrianglesToPlane(positions, indices, face, cut.plane).cutSegments, basis).loops;
+        const made = closedLoops(cutsOfSolids(cut.plane).find((c) => c.id === groupId)!.cutSegments, basis).loops;
         return band ? made.map((loop) => clipLoopToBand(loop, ...band)).filter((loop) => loop.length >= 3) : made;
       });
       return loops.length > 0 ? [{ loops, hatchPattern }] : [];

@@ -218,3 +218,24 @@ describe("breaks", () => {
     expect(resolveSheetSettings({}, parsed.a, { title: "t" }).breaks).toEqual(breaks);
   });
 });
+
+describe("hatch patterns", () => {
+  const resolve = (hatchPatterns: unknown) => resolveSheetSettings({ hatchPatterns: hatchPatterns as SheetSettingsInput["hatchPatterns"] }, undefined, { title: "t" });
+
+  it("takes a file, a scale and names, and says what is wrong with them", () => {
+    expect(resolve(undefined).hatchPatterns).toBeUndefined();
+    expect(resolve({ file: " a.pat ", scale: 25.4, use: { "*": "ANSI31", Bush: "ANSI33" } })).toMatchObject({ hatchPatterns: { file: "a.pat", scale: 25.4, use: { "*": "ANSI31", Bush: "ANSI33" } }, warnings: [] });
+    expect(resolve({ scale: 2 })).toMatchObject({ hatchPatterns: undefined, warnings: [expect.stringMatching(/path of a .pat file/)] });
+    const odd = resolve({ file: "a.pat", scale: 0, use: { Bush: 3 } });
+    expect(odd.hatchPatterns).toEqual({ file: "a.pat" });
+    expect(odd.warnings).toEqual([expect.stringMatching(/scale must be a positive number/), expect.stringMatching(/use must name patterns/)]);
+  });
+
+  it("keeps them in a template", () => {
+    const hatchPatterns = { file: "a.pat", use: { "*": "ANSI31" } };
+    const parsed = parseSheetTemplatesJson(JSON.stringify({ version: 1, templates: { a: { name: "a", hatchPatterns }, b: { name: "b", hatchPatterns: { scale: 2 } } } }));
+    expect(parsed.a.hatchPatterns).toEqual(hatchPatterns);
+    expect(parsed.b.hatchPatterns).toBeUndefined();
+    expect(parseSheetTemplatesJson(serializeSheetTemplatesJson(parsed))).toEqual(parsed);
+  });
+});
