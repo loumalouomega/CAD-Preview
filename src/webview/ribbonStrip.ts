@@ -6,7 +6,7 @@
  * it is built here from `ribbon.ts`'s tables, so the strip is generated from the
  * op catalog plus the small non-op table and cannot list a button that has no
  * form. Each section shows its everyday buttons; its name opens a list of the
- * rest (`ribbonTools.ts`). While the strip is shown the floating toolbar is
+ * rest (`kkss-common/ribbonTools`). While the strip is shown the floating toolbar is
  * hidden (`body.ribbon-replaces-toolbar`), its Select menu sits in the tab row
  * and its richer controls (`RIBBON_ADOPTED`) in the section lists; hiding the
  * strip puts all of them back. The elements are moved, never copied.
@@ -21,7 +21,7 @@
  * toggled with `hidden` has an explicit `#id[hidden]{display:none}` in
  * `viewer.css`; nothing here draws to the canvas or requests a render.
  */
-import { ribbonTools, type RibbonSection } from "./ribbonTools";
+import { ribbonTools, type RibbonSection } from "kkss-common/ribbonTools";
 import { TOOLBAR_ICONS } from "../toolbarIcons";
 import { UI_GLYPHS } from "../uiGlyphs";
 import { closeAllDropdowns, setupDropdown, type DropdownHandle } from "./dropdownMenu";

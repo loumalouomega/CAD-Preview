@@ -12,7 +12,7 @@
  *  - a **panel** — a sidebar section, expanded and scrolled into view.
  *
  * Each section shows its everyday commands; the rest (`more`) sit behind the
- * arrow beside the section's name and can be pinned (`ribbonTools.ts`). While
+ * arrow beside the section's name and can be pinned (`kkss-common/ribbonTools`). While
  * the strip is shown it replaces the floating toolbar, so every command there
  * must have an item here or live in an adopted control ({@link RIBBON_ADOPTED})
  * or in the Select menu, which moves to the tab row.
