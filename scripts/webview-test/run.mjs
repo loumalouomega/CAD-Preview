@@ -15494,6 +15494,20 @@ async function runCaseList(browser, base, list, dpr) {
   }
 }
 
+/**
+ * `WEBVIEW_SHARD=i/n` (1-based) runs every n-th case. Cases are dealt out one
+ * by one, so the slow families, which sit together in this file, spread evenly.
+ * Give each part a machine of its own: some cases time an animation, and the
+ * browser draws on the CPU, so they fail when several browsers share it.
+ */
+function shardOf(list) {
+  const raw = process.env.WEBVIEW_SHARD;
+  if (!raw) return list;
+  const [, i, n] = (/^(\d+)\/(\d+)$/.exec(raw) ?? []).map(Number);
+  if (!(i >= 1 && i <= n)) throw new Error(`WEBVIEW_SHARD must be i/n with 1 <= i <= n (got "${raw}")`);
+  return list.filter((_, k) => k % n === i - 1);
+}
+
 async function main() {
   if (!nodeSupportsPlaywright()) {
     // Not a failure: playwright-core would `process.exit(1)` at module load, so
@@ -15524,7 +15538,7 @@ async function main() {
 
   try {
     const only = process.env.WEBVIEW_TEST_ONLY; // substring filter for iterating on one case
-    const filtered = CASES.filter((x) => !only || x.name.includes(only));
+    const filtered = shardOf(CASES.filter((x) => !only || x.name.includes(only)));
     if (!process.env.WEBVIEW_DPR) {
       await runCaseList(browser, base, filtered, 1);
     }
