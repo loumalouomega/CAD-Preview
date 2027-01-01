@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 
 ## [Unreleased]
 
+- CAD-Preview's own source is MIT licensed again. The packaged extension still ships GPL and LGPL modules, listed with their licenses and source links in the new `THIRD_PARTY_NOTICES.md`.
+
 - Speed up surface creation from SVGs with many separate outlines by skipping containment tests outside each outline’s bounds.
 
 - Export optional local bending releases on shared beam joints. Name the node when a release would leave no fully connected member.

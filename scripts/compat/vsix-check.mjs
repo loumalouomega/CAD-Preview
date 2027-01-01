@@ -55,6 +55,8 @@ const carveOuts = fs
 
 const required = [...new Set([
   "package.json",
+  "LICENSE.txt", // vsce packages LICENSE under this name
+  "THIRD_PARTY_NOTICES.md",
   "package.nls.json",
   "package.nls.es.json",
   "l10n/bundle.l10n.json",

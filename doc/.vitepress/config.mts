@@ -7,7 +7,7 @@ export default defineConfig({
   // Links out of doc/ to repo-root files (AGENTS.md, README.md, LICENSE) are
   // valid on disk/GitHub but outside VitePress's srcDir, so its dead-link
   // checker can't resolve them — ignore just those.
-  ignoreDeadLinks: [/\.\.\/(AGENTS|README|LICENSE)/],
+  ignoreDeadLinks: [/\.\.\/(AGENTS|README|LICENSE|THIRD_PARTY_NOTICES)/],
   markdown: {
     // ```parametric blocks are JSON, and are the ones `src/docExamples.test.ts`
     // actually compiles on every `npm test` (the fence is the opt-in marker —
@@ -68,7 +68,7 @@ export default defineConfig({
       { icon: 'github', link: 'https://github.com/loumalouomega/CAD-Preview' },
     ],
     footer: {
-      message: 'Released under the GPL-3.0-or-later License.',
+      message: 'Released under the MIT License. Bundled components keep their own licenses.',
       copyright: 'Copyright © CAD-Preview contributors',
     },
     search: { provider: 'local' },

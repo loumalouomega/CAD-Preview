@@ -38,8 +38,9 @@ Per AGENTS.md's "Keep docs in sync" header — update everything the change touc
 ## Notes
 
 <!-- Verification gaps that no automated check reached, stated plainly. If a
-     new bundled dependency ships in the .vsix, note its license and say why
-     it is GPL-3.0-compatible (AGENTS.md's "Working rules" licence bullet). Roadmap items
+     new bundled dependency ships in the .vsix, list it in THIRD_PARTY_NOTICES.md
+     and say why its license is compatible with the combined package's GPL-3.0
+     terms (AGENTS.md's "Working rules" licence bullet). Roadmap items
      are named by heading, never "roadmap item N" — path names and quoted
      historical mentions excepted, see .github/PULL_REQUEST_TEMPLATE.md's
      sibling check in npm test. -->
