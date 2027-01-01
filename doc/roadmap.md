@@ -193,7 +193,7 @@ These came from reading the existing tools together with the KKSS and Mesh roadm
 
 | Gap found here | Item |
 | --- | --- |
-| Checks are not saved with the model, and pinned values are frozen | [Design rules that stay with the model](#saved-design-rules) (2.34) |
+| Checks are not saved with the model, and pinned values are frozen | Shipped as the Design Rules panel, which also adds up tolerances. Wall thickness is left: [A design rule for the thinnest wall](#wall-thickness-rule) (2.34) |
 | A sweep row does not say when an operation was skipped | Shipped as the variable range button and the KKSS sweep warning |
 | A failed fillet does not say which size or edge is the problem | [Offer a fillet or chamfer size that works](#working-fillet-size) (2.36) |
 
@@ -228,7 +228,7 @@ The packaged `.vsix` distribution moved its combined-work floor from `GPL-2.0-or
 | Wave | Outcome | Start with | Exit signal |
 | --- | --- | --- | --- |
 | Upkeep (1.1) | The base stays honest, verified and doc-synced | Verification-debt burn-down (1.1, 10 open claims) | Verification debt stays ratcheted and drops only by closure |
-| Ready product work (2.1–2.43) | High-value user & agent workflows on shipped kernels | Additional UI locales (2.2); FreeCAD parts library (2.12); drawing-sheet items (2.20, 2.22) in any order; saved design rules (2.34); wall layers that fit (2.41) as a short win; structured stepped and ring faces (2.38) | Each ships with unit/smoke/webview coverage and MCP + interactive parity |
+| Ready product work (2.1–2.43) | High-value user & agent workflows on shipped kernels | Additional UI locales (2.2); FreeCAD parts library (2.12); drawing-sheet items (2.20, 2.22) in any order; a wall thickness rule (2.34); wall layers that fit (2.41) as a short win; structured stepped and ring faces (2.38) | Each ships with unit/smoke/webview coverage and MCP + interactive parity |
 | Geometry & meshing probes (3.2–3.8, 4.2–4.4) | Decide the hypotheses from the FreeCAD, SALOME and second PrePoMax reviews; track failed probes with revival gates | History-derived references (3.2), because every stored reference benefits; matching an existing mesh (3.7) before fitted blocks (3.8), which is the larger bet; edge divisions that agree (4.4) before quads that follow the shape (4.3), which needs a new WASM build; quality-driven local repair loop (4.2, failed) | Each probe passes its discriminating gate and moves to Section 2 or Non-goals |
 | Platform probes & remainders (5.1–5.3) | Close cross-repo contracts and improve large-assembly latency | Part rename/delete carry-over check (5.1, KKSS); shared design-layer adoption (5.2, sibling/KKSS + icon polish); progressive large-assembly tessellation probe (5.3) | Cross-repo checks verified; progressive loading gate decided |
 | Strategic (6.1–6.2) | Remove the OCCT 7.4 ceiling; settle kinematic authoring scope | Self-built OCCT WASM (6.1, unscheduled: no OCCT checkout); kinematic-mates authoring scope decision (6.2 — checking-only shipped) | Suites pass unchanged against new OCCT build; kinematic authoring either admitted or closed to Rejected scope |
@@ -265,7 +265,7 @@ These are outcome groupings, not release numbers. Independent small items can sh
 | 2.27 | [Pipe network from a table](#pipe-network) | Geometry | M | 2.15 for runs with several legs |
 | 2.29 | [Editable sketch from a flat face](#sketch-from-face) | Geometry | M | Shipped sketch constraints |
 | 2.31 | [Select by solid and by opposite edge](#select-by-solid) | Interface | S–M | Shipped selector rules |
-| 2.34 | [Design rules that stay with the model](#saved-design-rules) | Interface, MCP | M | Shipped measurement checks |
+| 2.34 | [A design rule for the thinnest wall](#wall-thickness-rule) | Interface, MCP | S | Shipped design rules |
 | 2.38 | [Structured quads on stepped and ring-shaped faces](#stepped-structured-faces) | Meshing | M | Shipped hex-readiness check |
 | 2.39 | [Mirror-symmetric mesh for a symmetric part](#mirror-symmetric-mesh) | Meshing | M | Shipped symmetry search |
 | 2.40 | [Refine an edge or face within an element limit](#refine-within-limit) | Meshing, MCP | S–M | Shipped mesh estimate |
@@ -385,17 +385,16 @@ These are outcome groupings, not release numbers. Independent small items can sh
 - **Known limit:** `BRepClass3d_SolidClassifier`, the exact test, did not bind in any form tried (`scripts/probe/examples/occt-mid-surface.ts`). Points closer to the surface than the tessellation error are therefore reported as on it.
 - **Done when:** both rules re-evaluate after an edit, and curved envelopes agree with exact volumes from the interference check on the test models.
 
-#### 2.34 Design rules that stay with the model {#saved-design-rules}
+#### 2.34 A design rule for the thinnest wall {#wall-thickness-rule}
 
-*Area: Interface, MCP. Effort: M.*
+*Area: Interface, MCP. Effort: S.*
 
-- **Outcome:** write down what the part must satisfy, such as a wall of at least 3 mm, a mass under 2 kg or a 1 mm gap between two Parts, and see at once when an edit breaks it.
-- **Evidence today:** `check_tolerance`, `check_printability`, `check_interference_all` and mass properties each answer once and forget the question. A pinned measurement can store a tolerance band, but its measured value is frozen when it is pinned.
-- **First increment:** a list of rules saved in a sidecar, each naming one existing measurement, a limit and a unit. Start with mass, volume, exact distance and Part clearance, checked again after every edit. Slower checks such as wall thickness run on request and show the revision they belong to.
-- **First test:** a 10 × 20 × 30 mm steel box passes "mass below 50 g" at about 47 g. Making it 40 mm long takes it to about 63 g, and the rule turns red. Undo turns it green again.
-- **Failure case:** a rule whose face or Part no longer exists reads "cannot be checked" with its name, never "passed". A value from before the last edit is marked as out of date.
-- **Parity:** one tool lists the rules with their current values and one edits them, so an agent can check its own work against the same list. The rules travel with the handoff to KKSS.
-- **Done when:** rules survive close and reopen, follow their entities through the edits that annotations already follow, and give the same values in the panel and through MCP.
+- **Outcome:** a rule such as "no wall thinner than 3 mm" stays with the model and turns red when an edit breaks it.
+- **Evidence today:** design rules on mass, volume, distance and gap are saved with the model, follow their entities and are checked after each edit. `check_printability` measures wall thickness on request and then forgets the question.
+- **First increment:** a fifth quantity, `wall`, on a solid or the whole model, measured by the sampler of `check_printability` with its sampling density in the note.
+- **First test:** a 40 mm cube with a 30 mm pocket passes "at least 5 mm" and fails at 32 mm.
+- **Failure case:** the thickness is sampled, so a met rule says with how many samples. It never reads as a proof.
+- **Done when:** the panel and MCP give the same thickness as `check_printability` at the same density.
 
 #### 2.38 Structured quads on stepped and ring-shaped faces {#stepped-structured-faces}
 

@@ -1,3 +1,4 @@
+import { formatTolerance } from "../toleranceStack";
 import { enumerateNumericFields, exprUnit, withExprUnit, type ParamVariable } from "../editVariables";
 import type { EditOp } from "../editOps";
 import { TOOLBAR_ICONS } from "../toolbarIcons";
@@ -11,6 +12,8 @@ export interface VariablesPanelCallbacks {
   onSetExpr: (index: number, expr: string) => void;
   onRemove: (index: number) => void;
   onSetComment: (index: number, comment: string) => void;
+  /** Returns what is wrong with the text, or null when it was taken. */
+  onSetTolerance: (index: number, text: string) => string | null;
   onToggleFavourite: (index: number) => void;
   /** Returns null on success, or the refusal message. */
   onMove: (index: number, delta: number) => string | null;
@@ -448,6 +451,34 @@ export class VariablesPanel {
       value.textContent = `= ${formatValue(values[v.name])}`;
     }
     row.appendChild(value);
+
+    // In a narrow sidebar the row goes on below this point.
+    const fold = document.createElement("span");
+    fold.className = "variable-fold";
+    row.appendChild(fold);
+
+    const tol = document.createElement("input"), written = v.tol ? formatTolerance(v.tol) : "";
+    tol.type = "text";
+    tol.className = "variable-tol" + (v.tol ? " on" : "");
+    tol.value = written;
+    tol.placeholder = "±";
+    tol.title = "Tolerance of the made dimension: ±0.1, +0.2/-0.1, or an ISO 286 class such as H7. Design Rules shows how tolerances add up.";
+    tol.spellcheck = false;
+    tol.addEventListener("change", () => {
+      const wrong = this.cb.onSetTolerance(index, tol.value);
+      if (wrong === null) return;
+      this.cb.report(wrong, true);
+      tol.value = written;
+    });
+    tol.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") tol.blur();
+      else if (e.key === "Escape") {
+        e.stopPropagation();
+        tol.value = written;
+        tol.blur();
+      }
+    });
+    row.appendChild(tol);
 
     const comment = document.createElement("input");
     comment.type = "text";

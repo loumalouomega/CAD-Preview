@@ -88,7 +88,7 @@ function assertNoConfigSuppression(r: { configSuppressed: number[]; activeConfig
   }
 }
 
-async function readEditsResolved(modelPath: string): Promise<{ ops: EditOp[]; fullOps: EditOp[]; variables: ParamVariable[]; bakedThrough: number; configurations: Configuration[]; activeConfiguration: string | null; configSuppressed: number[]; sketchConstraints: import("./sketchConstraints").SketchConstraint[] }> {
+export async function readEditsResolved(modelPath: string): Promise<{ ops: EditOp[]; fullOps: EditOp[]; variables: ParamVariable[]; bakedThrough: number; configurations: Configuration[]; activeConfiguration: string | null; configSuppressed: number[]; sketchConstraints: import("./sketchConstraints").SketchConstraint[] }> {
   const parsed = await readEditsRaw(modelPath);
   const bakedThrough = parsed.bakedThrough;
   const configurations = parsed.configurations ?? [];
@@ -110,14 +110,11 @@ async function readEditsResolved(modelPath: string): Promise<{ ops: EditOp[]; fu
   }
   if (sweepOverrides && Object.keys(sweepOverrides).length > 0) {
     const baseState = { configurations, activeConfiguration };
-    const { values: baseValues } = evaluateEffective(parsed.variables, baseState, requested !== undefined ? requested : activeConfiguration);
-    const merged: Record<string, number> = { ...baseValues, ...sweepOverrides };
-    effectiveVars = parsed.variables.map((v) =>
-      Object.prototype.hasOwnProperty.call(sweepOverrides, v.name)
-        ? { ...v, expr: String(sweepOverrides[v.name]) }
-        : v
+    // The override replaces the variable's expression, so those computed from it follow.
+    effectiveVars = effectiveVariables(parsed.variables, baseState, requested !== undefined ? requested : activeConfiguration).variables.map((v) =>
+      Object.prototype.hasOwnProperty.call(sweepOverrides, v.name) ? { ...v, expr: String(sweepOverrides[v.name]) } : v
     );
-    parsedOps = resolveEditOps(parsed.ops, merged).ops;
+    parsedOps = resolveEditOps(parsed.ops, evaluateVariables(effectiveVars).values).ops;
   }
   try {
     const planes = await readPlanes(modelPath);
@@ -143,9 +140,12 @@ import {
   type SweepRow,
 } from "./variableSweep";
 import { probedModel, variableRangeOf } from "./variableRange";
+import { carryRules, describeRule } from "./designRules";
+import { formatTolerance, parseTolerance } from "./toleranceStack";
 import { diffOverlayFromModelDiff, type DiffOverlayPlan } from "./modelDiffOverlay";
 import {
   findConfiguration,
+  effectiveVariables,
   evaluateEffective,
   addConfiguration,
   removeConfiguration,
@@ -469,6 +469,7 @@ export interface Pipeline {
   hitTest: typeof hitTest;
   measureEntities: typeof measureEntities;
   measureExact: typeof measureExact;
+  measureRules: typeof import("./ruleMeasure").measureRules;
   checkInterference: typeof checkInterference;
   checkInterferenceAll: typeof checkInterferenceAll;
   checkInterferenceAllOverPoses: typeof checkInterferenceAllOverPoses;
@@ -748,7 +749,7 @@ function isBRepFormat(f: CadFormat): f is "step" | "iges" | "brep" {
 // ---------------------------------------------------------------------------
 // Shared helpers
 
-function requireRoute(modelPath: string): FileRoute {
+export function requireRoute(modelPath: string): FileRoute {
   const route = routeFile(modelPath);
   if (!route) {
     throw new Error(
@@ -772,7 +773,7 @@ async function readModelBytes(modelPath: string): Promise<Uint8Array> {
  * `{supported: false}` shape; every other failure is already a clear thrown
  * Error from scadService.ts.
  */
-async function readOcctSource(
+export async function readOcctSource(
   ctx: ToolContext | undefined,
   modelPath: string,
   route: FileRoute,
@@ -921,7 +922,7 @@ async function sidecarSummary(modelPath: string) {
   const parts = await readParts(modelPath);
   return {
     editOpCount: fullOps.length,
-    variables: variables.map((v) => ({ name: v.name, expr: v.expr, value: v.value, ...(v.comment ? { comment: v.comment } : {}), ...(v.favourite ? { favourite: true } : {}) })),
+    variables: variables.map((v) => ({ name: v.name, expr: v.expr, value: v.value, ...(v.comment ? { comment: v.comment } : {}), ...(v.favourite ? { favourite: true } : {}), ...(v.tol ? { tolerance: formatTolerance(v.tol) } : {}) })),
     parts: parts.map((p) => p.name),
   };
 }
@@ -5764,7 +5765,7 @@ export async function getState(params: { path: string }) {
   requireRoute(modelPath);
   const { fullOps, variables, bakedThrough, configurations, activeConfiguration } = await readEditsResolved(modelPath);
   const activeEval = activeConfiguration ? evaluateEffective(variables, { configurations, activeConfiguration }) : null;
-  const { parts, poses: namedPoses, joints } = await readPartsFile(modelPath);
+  const { parts, poses: namedPoses, joints, rules } = await readPartsFile(modelPath);
   const { layers } = await readLayers(modelPath);
   const annotations = await readAnnotations(modelPath);
   const planes = await readPlanes(modelPath);
@@ -5787,6 +5788,7 @@ export async function getState(params: { path: string }) {
       unit: variableDims[v.name] ?? "none",
       comment: v.comment ?? "",
       favourite: v.favourite === true,
+      tolerance: v.tol ? formatTolerance(v.tol) : "",
       error: errors.get(v.name) ?? null,
     })),
     // Design table: sparse variable overrides per named configuration. With one
@@ -5808,6 +5810,7 @@ export async function getState(params: { path: string }) {
     // keys are authoring Part names plus optional stable partIds; use one via
     // check_interference/check_interference_all `namedPose`).
     namedPoses,
+    designRules: rules.map((r) => ({ ...r, means: describeRule(r, parts) })),
     // Checking-only kinematic joints stored additively in the same parts
     // sidecar (`joints` list; one moving Part + resolved axis + limits); use
     // one via check_pose_sweep `joint`.
@@ -6021,8 +6024,9 @@ async function maybeRebindParts(
   selectorWarnings: string[];
 } | null> {
   if (route.strategy !== "occt" || (oldOps.length === newOps.length && JSON.stringify(oldOps) === JSON.stringify(newOps))) return null;
-  const [parts, annotations, { layers, nextId: layersNextId }] = await Promise.all([readParts(modelPath), readAnnotations(modelPath), readLayers(modelPath)]);
-  if (parts.length === 0 && annotations.length === 0 && layers.length === 0) return null;
+  const [{ parts, rules }, annotations, { layers, nextId: layersNextId }] = await Promise.all([readPartsFile(modelPath), readAnnotations(modelPath), readLayers(modelPath)]);
+  const carried = carryRules(parts, rules);
+  if (carried.parts.length === 0 && annotations.length === 0 && layers.length === 0) return null;
   // Tier 0 save-in-place: both lists replay against the current (possibly
   // baked) bytes, so both are tailed identically — the diff stays meaningful.
   const oldTail = replayTail(oldOps, bakedThrough);
@@ -6047,26 +6051,27 @@ async function maybeRebindParts(
     format as BRepFormat,
     oldTail,
     newTail,
-    parts,
+    carried.parts,
     annotations,
     layers
   );
+  const moved = carried.back(result.parts);
   const selected = await ctx.pipeline.resolvePartSelectors(
     ctx.extensionPath,
     bytes,
     format as BRepFormat,
     newTail,
-    result.parts
+    moved.parts
   );
   const finalParts = selected.parts;
-  const partsChanged = finalParts !== parts;
+  const partsChanged = finalParts !== parts || moved.rules !== rules;
   const annotationsChanged = result.annotations !== annotations;
   const layersChanged = result.layers !== layers;
   // A frozen selector still warns even when nothing persisted — dropping the
   // warnings here would make a silently-stale query, the failure this whole
   // feature exists to prevent.
   if (!partsChanged && !annotationsChanged && !layersChanged && selected.warnings.length === 0) return null; // nothing topology-changing, or nothing matched
-  if (partsChanged) await writeParts(modelPath, finalParts);
+  if (partsChanged) await writeParts(modelPath, finalParts, undefined, undefined, moved.rules);
   if (annotationsChanged) await writeAnnotations(modelPath, result.annotations);
   if (layersChanged) await writeLayers(modelPath, result.layers, layersNextId);
   return {
@@ -7498,10 +7503,16 @@ export async function importVariables(params: { path: string; text?: string; fro
 
 export async function setVariables(params: {
   path: string;
-  variables: Array<{ name: string; expr: string; comment?: string; favourite?: boolean }>;
+  variables: Array<{ name: string; expr: string; comment?: string; favourite?: boolean; tolerance?: string }>;
 }) {
   const modelPath = params.path;
   requireRoute(modelPath);
+  const toleranceOf = (v: { name: string; tolerance?: string }) => {
+    if (v.tolerance === undefined) return previousFull.get(v.name)?.tol;
+    const tol = parseTolerance(v.tolerance);
+    if (typeof tol === "string") throw new Error(`${v.name}: ${tol}`);
+    return tol ?? undefined;
+  };
   const current = await readEditsResolved(modelPath);
   const previous = new Map(current.variables.map((v) => [v.name, v.value]));
   const previousFull = new Map(current.variables.map((v) => [v.name, v]));
@@ -7512,11 +7523,12 @@ export async function setVariables(params: {
     name: v.name,
     expr: v.expr,
     value: previous.get(v.name) ?? 0,
-    // An omitted comment/favourite keeps the existing one (the list REPLACES, but
+    // An omitted comment/favourite/tolerance keeps the existing one (the list REPLACES, but
     // an agent that doesn't know these fields must not silently wipe them);
     // an explicit "" / false clears it.
     comment: v.comment !== undefined ? v.comment : previousFull.get(v.name)?.comment,
     favourite: v.favourite !== undefined ? v.favourite : previousFull.get(v.name)?.favourite,
+    tol: toleranceOf(v),
   }));
   const variables = validateVariables(candidate);
   const droppedCount = candidate.length - variables.length;
@@ -7541,6 +7553,7 @@ export async function setVariables(params: {
       value: v.value,
       comment: v.comment ?? "",
       favourite: v.favourite === true,
+      tolerance: v.tol ? formatTolerance(v.tol) : "",
       error: errors.get(v.name) ?? null,
     })),
     resolvedOpCount: ops.length,
@@ -10920,7 +10933,8 @@ export async function saveModelTool(ctx: ToolContext, params: { path: string }) 
   if (!src.ok) {
     throw new Error(`Cannot save ${path.basename(modelPath)} — ${src.reason}`);
   }
-  const parts = await readParts(modelPath);
+  const { parts, rules } = await readPartsFile(modelPath);
+  const carried = carryRules(parts, rules);
   const annotations = await readAnnotations(modelPath);
   const { layers, nextId: layersNextId } = await readLayers(modelPath);
   // Save at native mm (no conversion): a save must preserve the file's own
@@ -10997,7 +11011,7 @@ export async function saveModelTool(ctx: ToolContext, params: { path: string }) 
         newBytes,
         newFormat,
         [],
-        parts,
+        carried.parts,
         annotations,
         layers
       );
@@ -11011,7 +11025,8 @@ export async function saveModelTool(ctx: ToolContext, params: { path: string }) 
       if (!/kernel has been reset/i.test((err as Error)?.message ?? "")) throw err;
       rebindResult = await rebind();
     }
-    if (rebindResult.parts !== parts) await writeParts(modelPath, rebindResult.parts);
+    const moved = carried.back(rebindResult.parts);
+    if (rebindResult.parts !== carried.parts) await writeParts(modelPath, moved.parts, undefined, undefined, moved.rules);
     if (rebindResult.annotations !== annotations) await writeAnnotations(modelPath, rebindResult.annotations);
     if (rebindResult.layers !== layers) await writeLayers(modelPath, rebindResult.layers, layersNextId);
   } catch (err) {

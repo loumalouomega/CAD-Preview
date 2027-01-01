@@ -210,6 +210,7 @@ import {
   type OwnedJobRecord,
   type ProgressCallback,
 } from "./mcpTools";
+import { analyzeTolerances, checkDesignRules, deleteDesignRule, setDesignRule } from "./mcpRuleTools";
 import type { MeshRepairOptions } from "./meshRepairService";
 import { HOLE_STANDARDS } from "./holeStandards";
 import { NAMED_VIEW_NAMES } from "./viewDirections";
@@ -2830,15 +2831,15 @@ server.registerTool(
   "set_variables",
   {
     description:
-      "Replace the model's named parametric variables (e.g. L = 20) and re-resolve every op expression against them — geometry rebuilds from the new values on the next load/mesh. A variable's expression may reference only variables defined above it in the list. Optional `comment` (a note) and `favourite` (pin in the Parameters table) are kept from the current list when omitted and cleared by an empty string or false. Op fields bind to variables via each op's `exprs` map.",
+      "Replace the model's named parametric variables (e.g. L = 20) and re-resolve every op expression against them — geometry rebuilds from the new values on the next load/mesh. A variable's expression may reference only variables defined above it in the list. Optional `comment` (a note) and `favourite` (pin in the Parameters table) are kept from the current list when omitted and cleared by an empty string or false. Optional `tolerance` is how far the made dimension may be off, for analyze_tolerances: ±0.1, +0.2/-0.1, or an ISO 286 class such as H7 when the variable is a diameter. Kept when omitted, cleared by an empty string. Op fields bind to variables via each op's `exprs` map.",
     inputSchema: {
       path: modelPath,
       variables: z
-        .array(z.object({ name: z.string(), expr: z.string(), comment: z.string().optional(), favourite: z.boolean().optional() }))
+        .array(z.object({ name: z.string(), expr: z.string(), comment: z.string().optional(), favourite: z.boolean().optional(), tolerance: z.string().optional() }))
         .describe("Full ordered variable list"),
     },
   },
-  wrap((args: { path: string; variables: Array<{ name: string; expr: string; comment?: string; favourite?: boolean }> }) => setVariables(args))
+  wrap((args: { path: string; variables: Array<{ name: string; expr: string; comment?: string; favourite?: boolean; tolerance?: string }> }) => setVariables(args))
 );
 
 server.registerTool(
@@ -3069,6 +3070,53 @@ server.registerTool(
     },
   },
   wrap((args: { path: string; name: string }) => deleteJoint(args))
+);
+
+const ruleSides = {
+  a: z.string().optional().describe("A Part by name, or an entity id (solid-N, face-N, edge-N, point-N). mass/volume: omit for the whole model"),
+  b: z.string().optional().describe("distance/gap: the other side, written the same way"),
+  min: z.number().optional().describe("Lowest allowed value: g, mm³ or mm"),
+  max: z.number().optional().describe("Highest allowed value"),
+};
+const ruleQuantity = z.enum(["mass", "volume", "distance", "gap"]).describe("mass (g, needs a material or density on the Part), volume (mm³), distance (mm, never negative) or gap (mm, negative where two flat faces or a hole and its shaft overlap; a hole and a shaft are compared by diameter)");
+
+server.registerTool(
+  "set_design_rule",
+  {
+    description:
+      "Create or replace a design rule: a named limit on the mass or volume of a Part (or of the whole model), or on the distance or gap between two things. Saved in the parts sidecar. The editor checks rules after each edit; check_design_rules checks them here. Faces a rule names follow the model through edits like a Part's do. Returns the stored rule, what it means in words, all rule names and the new revision. Never writes the CAD source.",
+    inputSchema: { path: modelPath, name: z.string().describe("Rule name; an existing rule of this name is replaced"), quantity: ruleQuantity, ...ruleSides },
+  },
+  wrap((args: { path: string; name: string; quantity: string; a?: string; b?: string; min?: number; max?: number }) => setDesignRule(args))
+);
+
+server.registerTool(
+  "delete_design_rule",
+  {
+    description: "Delete a design rule by name. Returns deleted, the remaining rule names and the new revision. Never writes the CAD source.",
+    inputSchema: { path: modelPath, name: z.string().describe("Rule name") },
+  },
+  wrap((args: { path: string; name: string }) => deleteDesignRule(args))
+);
+
+server.registerTool(
+  "check_design_rules",
+  {
+    description:
+      "Measure the current model against its design rules (set_design_rule). Each rule is met, broken, or unchecked with the reason: a Part or face that is gone, a Part without a density, or two bodies that overlap where the depth cannot be read. Values are exact surface measurements. Read-only. B-rep sources only.",
+    inputSchema: { path: modelPath },
+  },
+  wrap((args: { path: string }) => checkDesignRules(ctx, args))
+);
+
+server.registerTool(
+  "analyze_tolerances",
+  {
+    description:
+      "How the tolerances of the variables add up in one measurement: a stored design rule, or quantity/a/b given here. Give variables a tolerance with set_variables first. Rebuilds the model with each toleranced variable at both of its limits, then rebuilds the two worst corners to check the sum. Returns the nominal value, worst (smallest and largest), likely (99.7% of the parts when each dimension spreads evenly around the middle of its tolerance), each dimension's share of the likely spread, `coupled` when the dimensions act on each other, and `outside`, the share of parts expected beyond the limits. At most 12 toleranced variables, 2 rebuilds each plus 3. Variables computed from a toleranced one move with it. Read-only. B-rep sources only.",
+    inputSchema: { path: modelPath, rule: z.string().optional().describe("Name of a stored design rule. Or give quantity, a and b"), quantity: ruleQuantity.optional(), ...ruleSides },
+  },
+  wrap((args: { path: string; rule?: string; quantity?: string; a?: string; b?: string; min?: number; max?: number }) => analyzeTolerances(ctx, args))
 );
 
 server.registerTool(

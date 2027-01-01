@@ -361,6 +361,50 @@ export function viewerBodyHtml(): string {
           <div id="clash-interfaces"></div>
         </div>
       </div>
+      <div id="rules-panel" class="side-section" hidden>
+        <div id="rules-header" class="panel-header">
+          <button class="panel-chevron" type="button" aria-expanded="true" title="Collapse section">${glyph("chevronDown")}</button>
+          <span class="panel-icon" aria-hidden="true">${glyph("listChecks")}</span>
+          <span id="rules-title" class="panel-title">Design Rules</span>
+          <button id="rules-check" title="Measure every rule again on the model as it is now">Check</button>
+        </div>
+        <div id="rules-body">
+          <div id="rules-state" role="status"></div>
+          <div id="rules-list"></div>
+          <div id="rules-form">
+            <label>Measure
+              <select id="rules-quantity" title="What the rule limits">
+                <option value="gap">Gap</option>
+                <option value="distance">Distance</option>
+                <option value="mass">Mass</option>
+                <option value="volume">Volume</option>
+              </select>
+            </label>
+            <label>First
+              <input id="rules-a" type="text" list="rules-parts" autocomplete="off" spellcheck="false" placeholder="Part, or face-3" title="A Part, or the id of a solid, face, edge or point. Mass and volume of the whole model when empty." />
+            </label>
+            <label id="rules-b-row">Second
+              <input id="rules-b" type="text" list="rules-parts" autocomplete="off" spellcheck="false" placeholder="Part, or face-7" title="The other Part or entity" />
+            </label>
+            <button id="rules-pick" type="button" title="Take the one or two entities selected in the view">From selection</button>
+            <datalist id="rules-parts"></datalist>
+            <label>At least
+              <input id="rules-min" type="text" inputmode="decimal" autocomplete="off" placeholder="no limit" title="Lowest value allowed, in mm, mm³ or g" />
+            </label>
+            <label>At most
+              <input id="rules-max" type="text" inputmode="decimal" autocomplete="off" placeholder="no limit" title="Highest value allowed, in mm, mm³ or g" />
+            </label>
+            <label>Name
+              <input id="rules-name" type="text" autocomplete="off" spellcheck="false" maxlength="128" placeholder="optional" title="Saving under the name of an existing rule replaces it" />
+            </label>
+            <div id="rules-buttons">
+              <button id="rules-save" type="button" title="Save these limits with the model and check them after each edit">Save rule</button>
+              <button id="rules-analyse" type="button" title="How much this measurement varies with the tolerances of the variables. Limits are optional.">Analyse tolerances</button>
+            </div>
+          </div>
+          <div id="rules-analysis"></div>
+        </div>
+      </div>
       <div id="brep-health-panel" class="side-section" hidden>
         <div id="brep-health-header" class="panel-header">
           <button class="panel-chevron" type="button" aria-expanded="true" title="Collapse section">${glyph("chevronDown")}</button>

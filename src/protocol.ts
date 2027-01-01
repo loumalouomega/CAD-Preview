@@ -44,6 +44,8 @@ import type { SketchSolveReport, SketchDragRequest } from "./sketchSolver";
 import type { SketchCreateRequest } from "./sketchCreate";
 import type { NamedPose } from "./poseTransforms";
 import type { Joint } from "./joints";
+import type { DesignRule, RuleQuantity, RuleResult } from "./designRules";
+import type { ToleranceReport } from "./toleranceAnalysis";
 
 export type { EditOp } from "./editOps";
 export type { ParamVariable } from "./editVariables";
@@ -710,6 +712,16 @@ export type HostToWebview =
    * changes so the viewer joint picker can scrub a joint across its limits
    * display-only (no geometry/op writes). */
   | { type: "joints"; joints: Joint[] }
+  /** Full replacement of the design rules, sent on `ready`, after an edit moved
+   * their ids, and when the parts sidecar changes externally. */
+  | { type: "designRules"; rules: DesignRule[] }
+  /** The model changed since the last check. `checking` says that a result
+   * follows by itself; on a slow model the person asks for it. */
+  | { type: "designRulesOutdated"; checking: boolean }
+  | { type: "designRulesResult"; results: RuleResult[]; skipped: string[] }
+  | { type: "designRulesError"; message: string }
+  | { type: "toleranceResult"; requestId: string; quantity: RuleQuantity; report: ToleranceReport }
+  | { type: "toleranceError"; requestId: string; message: string }
   /** Full replacement of the document's layers — sent on the `ready`
    * handshake and whenever `<model>.layers.json` changes externally.
    * Applied silently by the webview's layers model (no `onChange` echo), the
@@ -1353,6 +1365,11 @@ export type WebviewToHost =
    * name and never touches the source file. */
   | { type: "recordTurntable"; dataB64: string; mime: string; kind?: "turntable" | "explode" | "configuration-sweep" }
   | { type: "partsChanged"; parts: Part[] }
+  /** Full replacement of the design rules, saved at once and checked. */
+  | { type: "designRulesChanged"; rules: DesignRule[] }
+  | { type: "designRulesCheck" }
+  /** Tolerance analysis of one measurement. `limited` is false when the rule only carries the targets. */
+  | { type: "toleranceRequest"; requestId: string; rule: DesignRule; limited: boolean }
   | { type: "layersChanged"; layers: Layer[]; nextId: number }
   | { type: "annotationsChanged"; annotations: Annotation[] }
   | { type: "planesChanged"; planes: ConstructionPlane[] }

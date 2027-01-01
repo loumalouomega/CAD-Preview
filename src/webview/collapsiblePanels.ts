@@ -42,6 +42,7 @@ export const COLLAPSIBLE_PANELS: readonly { readonly panel: string; readonly hea
   { panel: "advanced-group", header: "advanced-header" },
   { panel: "mass-panel", header: "mass-header" },
   { panel: "clash-panel", header: "clash-header" },
+  { panel: "rules-panel", header: "rules-header" },
   { panel: "brep-health-panel", header: "brep-health-header" },
   { panel: "small-features-panel", header: "small-features-header" },
   { panel: "feature-sizes-panel", header: "feature-sizes-header" },
@@ -134,6 +135,7 @@ export function setupCollapsiblePanels(onChange: () => void): CollapsiblePanelsH
 export const ADVANCED_CHILDREN: readonly string[] = [
   "mass-panel",
   "clash-panel",
+  "rules-panel",
   "brep-health-panel",
   "small-features-panel",
   "feature-sizes-panel",

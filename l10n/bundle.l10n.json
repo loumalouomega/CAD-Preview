@@ -165,5 +165,7 @@
   "CAD files": "CAD files",
   "Choose another file name: this is the file you have open.": "Choose another file name: this is the file you have open.",
   "Hatch patterns": "Hatch patterns",
-  "Removed {0} sketch constraint(s) together with the edit they used.": "Removed {0} sketch constraint(s) together with the edit they used."
+  "Removed {0} sketch constraint(s) together with the edit they used.": "Removed {0} sketch constraint(s) together with the edit they used.",
+  "Analysing tolerances…": "Analysing tolerances…",
+  "{0} models rebuilt": "{0} models rebuilt"
 }

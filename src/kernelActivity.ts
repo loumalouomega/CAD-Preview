@@ -62,6 +62,7 @@ export const KERNELS_BY_FUNCTION: Record<keyof DocumentPipeline, readonly Kernel
   hitTest: O,
   measureEntities: O,
   measureExact: O,
+  measureRules: O,
   checkInterference: O,
   checkInterferenceAll: O,
   checkInterferenceAllOverPoses: O,

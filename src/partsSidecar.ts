@@ -6,6 +6,7 @@ import { validateDensity } from "./materialDensity";
 import { validateMeshBoundaryLayer, validateMeshGrading, validateMeshStructured, validateMeshSwept } from "./meshOptions";
 import { validateNamedPoses, type NamedPose } from "./poseTransforms";
 import { validateJoints, type Joint } from "./joints";
+import { validateRules, type DesignRule } from "./designRules";
 
 /** Pure (vscode-free) parse/serialize for the parts sidecar — unit-testable. */
 
@@ -19,6 +20,16 @@ interface SidecarFile {
   poses?: NamedPose[];
   /** Additive checking-only kinematic joint list (roadmap 6.2); omitted when empty. */
   joints?: Joint[];
+  /** Limits on mass, volume, distance or gap; omitted when empty. */
+  rules?: DesignRule[];
+}
+
+/** What a parts sidecar holds. */
+export interface PartsFile {
+  parts: Part[];
+  poses: NamedPose[];
+  joints: Joint[];
+  rules: DesignRule[];
 }
 
 function asStringArray(value: unknown): string[] {
@@ -46,18 +57,19 @@ function validatePartMaterial(value: unknown): PartMaterial | undefined {
  * malformed entries are dropped rather than throwing, so a hand-edited or
  * partially-corrupt sidecar never blocks opening the model.
  */
-export function parsePartsFile(text: string): { parts: Part[]; poses: NamedPose[]; joints: Joint[] } {
+export function parsePartsFile(text: string): PartsFile {
   let data: unknown;
   try {
     data = JSON.parse(text);
   } catch {
-    return { parts: [], poses: [], joints: [] };
+    return { parts: [], poses: [], joints: [], rules: [] };
   }
   const file = data as Partial<SidecarFile> | null;
   const poses = validateNamedPoses(file?.poses);
   const joints = validateJoints(file?.joints);
+  const rules = validateRules(file?.rules);
   const rawParts = file?.parts;
-  if (!Array.isArray(rawParts)) return { parts: [], poses, joints };
+  if (!Array.isArray(rawParts)) return { parts: [], poses, joints, rules };
 
   const parts: Part[] = [];
   for (const raw of rawParts) {
@@ -107,7 +119,7 @@ export function parsePartsFile(text: string): { parts: Part[]; poses: NamedPose[
       ...(stated ? { stated } : {}),
     });
   }
-  return { parts, poses, joints };
+  return { parts, poses, joints, rules };
 }
 
 /** Parses + validates the parts sidecar's Part list (kept for callers that do not need named poses). */
@@ -115,12 +127,13 @@ export function parsePartsJson(text: string): Part[] {
   return parsePartsFile(text).parts;
 }
 
-/** Serializes parts (and optional named poses / joints) to the sidecar JSON text (pretty-printed, trailing newline). */
+/** Serializes parts (and optional named poses, joints and design rules) to the sidecar JSON text (pretty-printed, trailing newline). */
 export function serializePartsFile(
   sourceName: string,
   parts: Part[],
   poses: readonly NamedPose[] = [],
-  joints: readonly Joint[] = []
+  joints: readonly Joint[] = [],
+  rules: readonly DesignRule[] = []
 ): string {
   const file: SidecarFile = {
     version: SIDECAR_VERSION,
@@ -128,6 +141,7 @@ export function serializePartsFile(
     parts,
     ...(poses.length > 0 ? { poses: [...poses] } : {}),
     ...(joints.length > 0 ? { joints: [...joints] } : {}),
+    ...(rules.length > 0 ? { rules: [...rules] } : {}),
   };
   return JSON.stringify(file, null, 2) + "\n";
 }

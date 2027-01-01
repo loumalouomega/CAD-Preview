@@ -165,5 +165,7 @@
   "CAD files": "Fichiers CAO",
   "Choose another file name: this is the file you have open.": "Choisissez un autre nom de fichier : celui-ci est déjà ouvert.",
   "Hatch patterns": "Motifs de hachures",
-  "Removed {0} sketch constraint(s) together with the edit they used.": "{0} contrainte(s) d'esquisse supprimée(s) avec la modification qu'elles utilisaient."
+  "Removed {0} sketch constraint(s) together with the edit they used.": "{0} contrainte(s) d'esquisse supprimée(s) avec la modification qu'elles utilisaient.",
+  "Analysing tolerances…": "Analyse des tolérances…",
+  "{0} models rebuilt": "{0} modèles reconstruits"
 }

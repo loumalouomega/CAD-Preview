@@ -1,5 +1,6 @@
 import { applyVariableImport, canMoveVariable, type ParamVariable, type VariableImportResult } from "../editVariables";
 import { isValidVariableName } from "../paramExpr";
+import { formatTolerance, parseTolerance } from "../toleranceStack";
 
 /**
  * In-webview store of the document's named parametric variables. Pure data +
@@ -122,6 +123,17 @@ export class VariablesModel {
     this.onChange();
   }
 
+  /** Writes the tolerance as typed ("±0.1", "H7", "" for none). Returns what is wrong with it, or null. */
+  setTolerance(index: number, text: string): string | null {
+    const v = this.vars[index], tol = parseTolerance(text);
+    if (typeof tol === "string") return tol;
+    if (!v || (v.tol ? formatTolerance(v.tol) : "") === (tol ? formatTolerance(tol) : "")) return null;
+    if (tol) v.tol = tol;
+    else delete v.tol;
+    this.onChange();
+    return null;
+  }
+
   /** Moves a variable by `delta` places. Returns `null` on success or the refusal message (define-above rule). */
   move(index: number, delta: number): string | null {
     const to = index + delta;
@@ -152,5 +164,6 @@ function clone(v: ParamVariable): ParamVariable {
   const out: ParamVariable = { name: v.name, expr: v.expr, value: v.value };
   if (v.comment) out.comment = v.comment;
   if (v.favourite) out.favourite = true;
+  if (v.tol) out.tol = { ...v.tol };
   return out;
 }

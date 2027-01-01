@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 
 ## [Unreleased]
 
+- **Design Rules** (Advanced ▸ Analysis) keep limits on a mass, volume, distance or gap with the model and say when an edit breaks one. Rules follow their faces through edits; one whose face is gone reads "cannot be checked". Also as `set_design_rule`, `delete_design_rule` and `check_design_rules`.
+- **Tolerances:** give a variable ±0.1, +0.2/-0.1 or an ISO 286 class such as H7, and see what it does to a gap: worst case, likely range, parts expected outside the limits and the share of each dimension. Also as `analyze_tolerances`.
+- `sweep_variables` also moves the variables computed from the swept one. They kept their old values, so the swept models were wrong.
+- Variable rows use two lines in a narrow sidebar, so the name and expression stay readable.
+
 - Share the Rust mesh kernels with Mesh through KKSS-Common. Results and behaviour are unchanged.
 - Take the command bar, menu folding, panel navigation and navigation cube from KKSS-Common, which Mesh uses too. Nothing changes on screen.
 - CAD-Preview's own source is MIT licensed again. The packaged extension still ships GPL and LGPL modules, listed with their licenses and source links in the new `THIRD_PARTY_NOTICES.md`.
