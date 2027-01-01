@@ -92,6 +92,9 @@
             "filenamePattern": "*.FCStd"
           },
           {
+            "filenamePattern": "*.xao"
+          },
+          {
             "filenamePattern": "*.vtk"
           },
           {

@@ -1,3 +1,4 @@
+import { readableBrep } from "./brepText";
 import type { CsgColorGroup } from "./csgColorParts";
 import { fcstdEntries, HISTORY_NOTE, isIdentityPlacement, readFcstd, storedEntries, type FcstdInstance, type Placement } from "./fcstd";
 import { readFcstdAnalyses, type FcstdCondition, type FcstdReference } from "./fcstdFem";
@@ -28,6 +29,7 @@ function locationOf(oc: any, placement: Placement, cleanup: Cleanup): any {
 function readStored(oc: any, bytes: Uint8Array, cleanup: Cleanup): any {
   const keep = <T extends { delete(): void }>(h: T): T => { cleanup.push(h); return h; };
   const shape = keep(new oc.TopoDS_Shape());
+  try { bytes = readableBrep(bytes); } catch { return shape; }
   oc.FS.writeFile("/fc.brep", bytes);
   try {
     oc.BRepTools.Read_2(shape, "/fc.brep", keep(new oc.BRep_Builder()), keep(new oc.Handle_Message_ProgressIndicator_1()));
@@ -112,7 +114,7 @@ function namedGroups(solids: FcstdShape["solids"]): CsgColorGroup[] {
 const HASH = 2147483647;
 
 /** `TopExp::MapShapes`, FreeCAD's numbering: explorer order, each shape once. `find` gives the position of `IsSame`. */
-function indexed(oc: any, shape: any, type: any, cleanup: Cleanup): { items: any[]; find(s: any): number[] } {
+export function indexed(oc: any, shape: any, type: any, cleanup: Cleanup): { items: any[]; find(s: any): number[] } {
   const exp = new oc.TopExp_Explorer_2(shape, type, oc.TopAbs_ShapeEnum.TopAbs_SHAPE);
   cleanup.push(exp);
   const items: any[] = [];
@@ -125,7 +127,7 @@ function indexed(oc: any, shape: any, type: any, cleanup: Cleanup): { items: any
   return { items, find: list.find };
 }
 
-function lookup(items: any[]): { find(s: any): number[]; add(s: any): void } {
+export function lookup(items: any[]): { find(s: any): number[]; add(s: any): void } {
   const buckets = new Map<number, number[]>();
   const put = (s: any, i: number): void => { const h = s.HashCode(HASH); const b = buckets.get(h); if (b) b.push(i); else buckets.set(h, [i]); };
   items.forEach(put);

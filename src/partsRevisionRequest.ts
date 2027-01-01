@@ -14,7 +14,7 @@ import type { PartsRevision } from "./partsRevision";
 import type { RevisionSource } from "./partsRevisionHost";
 
 /** File types a previous revision can have. */
-export const REVISION_EXTENSIONS = ["step", "stp", "iges", "igs", "brep", "FCStd", "fcstd", "csg", "scad"];
+export const REVISION_EXTENSIONS = ["step", "stp", "iges", "igs", "brep", "FCStd", "fcstd", "xao", "csg", "scad"];
 
 export interface CarryPartsHost {
   modelPath: string;

@@ -18,7 +18,7 @@ describe("wrapOcctFault", () => {
   });
 
   it("recognizes RuntimeError/unreachable/null function/table index as aborts too", () => {
-    for (const raw of ["RuntimeError: abort(...)", "unreachable executed", "null function or function signature mismatch", "table index is out of bounds"]) {
+    for (const raw of ["RuntimeError: abort(...)", "unreachable executed", "null function or function signature mismatch", "table index is out of bounds", "Maximum call stack size exceeded"]) {
       expect(wrapOcctFault(new Error(raw)).message).toMatch(/^OCCT crashed/);
     }
   });

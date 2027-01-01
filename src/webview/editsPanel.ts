@@ -116,6 +116,7 @@ export type ModifyDraft = (
   | { kind: "midSurface" }
   | { kind: "splitByPlane"; planePoint: Vec3; planeNormal: Vec3; planeId?: string; extendFace?: string; extrudeEdges?: { dir: Vec3 }; keep: "both" | "positive" | "negative" }
   | { kind: "splitFace"; p1: Vec3; p2: Vec3 }
+  | { kind: "addFaceArea"; shape: "circle" | "rectangle" | "polygon"; center: Vec3; radius: number; width: number; height: number; direction: Vec3; points: Vec3[] }
   | { kind: "section"; planePoint: Vec3; planeNormal: Vec3; planeId?: string }
   | { kind: "drill"; dir: Vec3; length?: number; upToFace?: string }
 ) & { exprs?: ExprMap; pickRaw?: string };
@@ -144,6 +145,8 @@ export interface EditsPanelCallbacks {
   /** Suppress/unsuppress and/or rename the op at `index` (wired to `EditsModel.setState`). */
   /** ⚠ row's "Report" button: draft an issue about this op. */
   onReportIssue?: (index: number) => void;
+  /** A fillet or chamfer row's "Use <size>" button. */
+  onUseWorkingSize?: (index: number) => void;
   onSetOpState: (index: number, state: { suppressed?: boolean; label?: string | null }) => void;
   /** Put ops `from..to` (inclusive) into history folder `name`, or out of any folder with `null` (wired to `EditsModel.setFolder`). */
   onSetFolder?: (from: number, to: number, name: string | null) => void;
@@ -158,6 +161,8 @@ export interface EditsPanelCallbacks {
   onApplyTransform: (draft: TransformDraft) => void;
   /** The currently picked `point-N` entities in pick order, each with its position in model coordinates — feeds the curve forms' "Use picked points" (roadmap "Define lines, arcs and curves from preexisting points"). Empty (with a status hint from the wiring) when no point is picked. */
   onUsePickedPoints: () => Array<{ id: string; position: Vec3 }>;
+  /** Centre of the one selected face in model coordinates; null when not exactly one is selected. */
+  onFaceCentre: () => Vec3 | null;
   /** Capture the current selection as boolean operand A; returns its size. */
   onCaptureBooleanA: () => number;
   /** Apply a boolean of captured-A against the current selection (operand B). */
@@ -779,6 +784,9 @@ export class EditsPanel {
    * valid against the model state at their own op's step — later ops may
    * have renumbered them — so the chip tooltip says so.
    */
+  /** The size offered on the row of a fillet or chamfer that did not build; shown by the next {@link render}. */
+  workingSize: { index: number; size: number; title: string } | null = null;
+
   /** Index of the first op appended by another writer (an agent), or null.
    * Rows from here on carry an "external" badge until the next local edit
    * clears it — webview memory only, never persisted. */
@@ -944,11 +952,23 @@ export class EditsPanel {
         }
         // A skipped op's warning marker sits between the label and the remove
         // button so it can't be mistaken for a row-level action.
-        if (outcome && !outcome.applied && !outcome.suppressed) {
+        if (outcome && ((!outcome.applied && !outcome.suppressed) || outcome.sizeFault)) {
           const warn = document.createElement("span");
           warn.className = "edit-skip-warning";
           warn.textContent = "⚠";
+          if (outcome.applied && outcome.note) warn.title = outcome.note;
           li.appendChild(warn);
+          if (this.workingSize?.index === i) {
+            const use = document.createElement("button");
+            use.className = "edit-report edit-use-size";
+            use.textContent = `Use ${this.workingSize.size}`;
+            use.title = this.workingSize.title;
+            use.addEventListener("click", (e) => {
+              e.stopPropagation();
+              this.cb.onUseWorkingSize?.(i);
+            });
+            li.appendChild(use);
+          }
           if (this.cb.onReportIssue) {
             const rep = document.createElement("button");
             rep.className = "edit-report";
@@ -1613,6 +1633,38 @@ export class EditsPanel {
         f.appendChild(this.hint("Selected edges win over the points: clear the Line selection to use P1→P2"));
         this.applyButtonDraft("Apply", "Split the selected face into two regions", (): ModifyDraft => ({ kind: "splitFace", p1: this.readVec("p1"), p2: this.readVec("p2") }), (d) => this.cb.onApplyModify(d));
         break;
+      case "addFaceArea": {
+        f.appendChild(this.hint("Makes an area of the selected flat face (Surf mode) a face of its own, to load or hold only there"));
+        const shape = this.choiceField("areaShape", "Shape", [["circle", "Circle"], ["rectangle", "Rectangle"], ["polygon", "Polygon"]]);
+        const centre = this.vecField("center", "Centre", this.cb.onFaceCentre() ?? [0, 0, 0]);
+        const take = document.createElement("button");
+        take.type = "button";
+        take.className = "compose-btn";
+        take.textContent = "Centre of the face";
+        take.addEventListener("click", () => {
+          const at = this.cb.onFaceCentre();
+          if (!at) return;
+          this.setVecField("center", at);
+          this.cb.onPreviewDraftChanged();
+        });
+        const rows: Record<string, HTMLElement[]> = {
+          circle: [centre, take, this.numField("radius", "Radius", 5)],
+          rectangle: [centre, take, this.numField("width", "Width", 10), this.numField("height", "Height", 5), this.vecField("direction", "Width along", [0, 0, 0])],
+          polygon: [this.pointListField("points", "Corners", [[0, 0, 0], [10, 0, 0], [0, 10, 0]], 3)],
+        };
+        f.append(shape, ...new Set(Object.values(rows).flat()));
+        const select = shape.querySelector("select")!;
+        const reveal = (): void => {
+          for (const row of new Set(Object.values(rows).flat())) row.hidden = !rows[select.value]!.includes(row);
+        };
+        select.addEventListener("change", reveal);
+        reveal();
+        this.applyButtonDraft("Apply", "Make the area a face of its own", (): ModifyDraft => ({
+            kind: "addFaceArea", shape: select.value as "circle", center: this.readVec("center"), radius: this.readNum("radius"),
+            width: this.readNum("width"), height: this.readNum("height"), direction: this.readVec("direction"), points: this.readPoints("points"),
+          }), (d) => this.cb.onApplyModify(d));
+        break;
+      }
       case "section":
         f.appendChild(this.hint("Adds the planar cross-section of the selected volumes (Vol mode) as a sketch face"));
         f.appendChild(this.planeSelectField());
@@ -2619,6 +2671,20 @@ export class EditsPanel {
     el.className = "compose-hint";
     el.textContent = text;
     return el;
+  }
+
+  private choiceField(name: string, label: string, options: [value: string, text: string][]): HTMLElement {
+    const row = document.createElement("label");
+    row.className = "ui-field";
+    const span = document.createElement("span");
+    span.className = "compose-label";
+    span.textContent = label;
+    const select = document.createElement("select");
+    select.className = "compose-select";
+    select.dataset.name = name;
+    for (const [value, text] of options) select.add(new Option(text, value));
+    row.append(span, select);
+    return row;
   }
 
   private vecField(name: string, label: string, def: Vec3): HTMLElement {

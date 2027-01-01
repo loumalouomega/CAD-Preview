@@ -1,0 +1,628 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<XAO version="1.0" author="Gmsh">
+  <geometry name="">
+    <shape format="BREP"><![CDATA[
+CASCADE Topology V1, (c) Matra-Datavision
+Locations 0
+Curve2ds 48
+1 0 0 1 0 
+1 0 0 1 0 
+1 10 0 0 -1 
+1 0 0 0 1 
+1 0 -10 1 0 
+1 0 0 1 0 
+1 0 0 0 -1 
+1 0 0 0 1 
+1 0 0 0 1 
+1 0 0 1 0 
+1 0 0 1 0 
+1 0 10 1 0 
+1 10 0 0 1 
+1 0 0 1 0 
+1 10 0 0 1 
+1 0 10 1 0 
+1 10 0 0 -1 
+1 10 0 0 1 
+1 0 10 1 0 
+2 0 0 1 0 -0 1 2
+2 5 5 1 0 -0 1 2
+1 0 0 0 1 
+1 0 10 1 0 
+1 0 -10 1 0 
+1 0 10 1 0 
+1 0 0 0 -1 
+1 10 0 0 1 
+1 0 0 1 0 
+2 0 0 1 0 -0 1 2
+2 5 5 1 0 -0 1 2
+1 6.2831853071795862 -0 0 1 
+1 0 -0 0 1 
+1 0 0 1 0 
+1 0 20 1 0 
+1 10 0 0 -1 
+1 20 0 0 1 
+1 0 -10 1 0 
+1 0 20 1 0 
+1 0 0 0 -1 
+1 20 0 0 1 
+1 0 0 0 1 
+1 0 0 1 0 
+1 10 0 0 1 
+1 0 0 1 0 
+1 0 0 0 1 
+1 0 10 1 0 
+1 10 0 0 1 
+1 0 10 1 0 
+Curves 23
+1 0 0 0 0 0 1 
+1 0 0 10 -0 1 0 
+1 0 10 0 0 0 1 
+1 0 0 0 -0 1 0 
+1 0 0 0 1 0 -0 
+1 10 0 0 0 0 1 
+1 0 0 10 1 0 -0 
+1 0 10 10 1 0 -0 
+1 10 0 10 -0 1 0 
+2 5 5 10 0 0 1 1 0 -0 -0 1 0 2
+1 0 10 0 1 0 -0 
+1 10 10 0 0 0 1 
+1 10 0 0 -0 1 0 
+2 5 5 0 0 0 1 1 0 -0 -0 1 0 2
+1 7 4.9999999999999991 0 0 0 1 
+1 30 0 0 0 0 1 
+1 30 0 10 -0 1 0 
+1 30 10 0 0 0 1 
+1 30 0 0 -0 1 0 
+1 10 0 0 1 0 -0 
+1 10 0 10 1 0 -0 
+1 10 10 0 1 0 -0 
+1 10 10 10 1 0 -0 
+Polygon3D 0
+PolygonOnTriangulations 0
+Surfaces 14
+1 0 0 0 1 0 -0 0 0 1 0 -1 0 
+1 0 0 0 -0 1 0 0 0 1 1 0 -0 
+1 0 0 10 0 0 1 1 0 -0 -0 1 0 
+1 0 10 0 -0 1 0 0 0 1 1 0 -0 
+1 0 0 0 0 0 1 1 0 -0 -0 1 0 
+1 10 0 0 1 0 -0 0 0 1 0 -1 0 
+2 5 5 0 0 0 1 1 0 -0 -0 1 0 2
+1 5 5 10 0 0 1 1 0 -0 -0 1 0 
+1 5 5 0 0 0 1 1 0 -0 -0 1 0 
+1 30 0 0 1 0 -0 0 0 1 0 -1 0 
+1 10 0 0 -0 1 0 0 0 1 1 0 -0 
+1 10 0 10 0 0 1 1 0 -0 -0 1 0 
+1 10 10 0 -0 1 0 0 0 1 1 0 -0 
+1 10 0 0 0 0 1 1 0 -0 -0 1 0 
+Triangulations 0
+
+TShapes 68
+Ve
+1e-07
+0 0 10
+0 0
+
+0101101
+*
+Ve
+1e-07
+0 0 0
+0 0
+
+0101101
+*
+Ed
+ 1e-07 1 1 0
+1  1 0 0 10
+2  1 1 0 0 10
+2  2 2 0 0 10
+0
+
+0101000
+-68 0 +67 0 *
+Ve
+1e-07
+0 10 10
+0 0
+
+0101101
+*
+Ed
+ 1e-07 1 1 0
+1  2 0 0 10
+2  3 1 0 0 10
+2  4 3 0 0 10
+0
+
+0101000
+-65 0 +68 0 *
+Ve
+1e-07
+0 10 0
+0 0
+
+0101101
+*
+Ed
+ 1e-07 1 1 0
+1  3 0 0 10
+2  5 1 0 0 10
+2  6 4 0 0 10
+0
+
+0101000
+-65 0 +63 0 *
+Ed
+ 1e-07 1 1 0
+1  4 0 0 10
+2  7 1 0 0 10
+2  8 5 0 0 10
+0
+
+0101000
+-63 0 +67 0 *
+Wi
+
+0101100
+-66 0 -64 0 +62 0 +61 0 *
+Fa
+0  1e-07 1 0
+
+0111000
++60 0 *
+Ve
+1e-07
+10 0 0
+0 0
+
+0101101
+*
+Ed
+ 1e-07 1 1 0
+1  5 0 0 10
+2  9 2 0 0 10
+2  10 5 0 0 10
+0
+
+0101000
++67 0 -58 0 *
+Ve
+1e-07
+10 0 10
+0 0
+
+0101101
+*
+Ed
+ 1e-07 1 1 0
+1  6 0 0 10
+2  11 6 0 0 10
+2  12 2 0 0 10
+0
+
+0101000
++58 0 -56 0 *
+Ed
+ 1e-07 1 1 0
+1  7 0 0 10
+2  13 2 0 0 10
+2  14 3 0 0 10
+0
+
+0101000
++68 0 -56 0 *
+Wi
+
+0101100
+-57 0 -55 0 +54 0 +66 0 *
+Fa
+0  1e-07 2 0
+
+0101000
++53 0 *
+Ve
+1e-07
+10 10 10
+0 0
+
+0101101
+*
+Ed
+ 1e-07 1 1 0
+1  8 0 0 10
+2  15 4 0 0 10
+2  16 3 0 0 10
+0
+
+0101000
++65 0 -51 0 *
+Ed
+ 1e-07 1 1 0
+1  9 0 0 10
+2  17 6 0 0 10
+2  18 3 0 0 10
+0
+
+0101000
++56 0 -51 0 *
+Wi
+
+0101100
+-64 0 -50 0 +54 0 +49 0 *
+Ve
+1e-07
+7 5 10
+0 0
+
+0101101
+*
+Ed
+ 1e-07 1 1 0
+1  10 0 0 6.28318530717959
+2  19 7 0 0 6.28318530717959
+2  20 8 0 0 6.28318530717959
+2  21 3 0 0 6.28318530717959
+0
+
+0101000
++47 0 -47 0 *
+Wi
+
+0101100
+-46 0 *
+Fa
+0  1e-07 3 0
+
+0101000
++48 0 +45 0 *
+Ve
+1e-07
+10 10 0
+0 0
+
+0101101
+*
+Ed
+ 1e-07 1 1 0
+1  11 0 0 10
+2  22 4 0 0 10
+2  23 5 0 0 10
+0
+
+0101000
++63 0 -43 0 *
+Ed
+ 1e-07 1 1 0
+1  12 0 0 10
+2  24 6 0 0 10
+2  25 4 0 0 10
+0
+
+0101000
++43 0 -51 0 *
+Wi
+
+0101100
+-42 0 -41 0 +50 0 +62 0 *
+Fa
+0  1e-07 4 0
+
+0101000
++40 0 *
+Ed
+ 1e-07 1 1 0
+1  13 0 0 10
+2  26 6 0 0 10
+2  27 5 0 0 10
+0
+
+0101000
++58 0 -43 0 *
+Wi
+
+0101100
+-61 0 -42 0 +57 0 +38 0 *
+Ve
+1e-07
+7 5 0
+0 0
+
+0101101
+*
+Ed
+ 1e-07 1 1 0
+1  14 0 0 6.28318530717959
+2  28 7 0 0 6.28318530717959
+2  29 9 0 0 6.28318530717959
+2  30 5 0 0 6.28318530717959
+0
+
+0101000
++36 0 -36 0 *
+Wi
+
+0101100
+-35 0 *
+Fa
+0  1e-07 5 0
+
+0101000
++37 0 +34 0 *
+Wi
+
+0101100
+-55 0 -49 0 +41 0 +38 0 *
+Fa
+0  1e-07 6 0
+
+0101000
++32 0 *
+Ed
+ 1e-07 1 1 0
+1  15 0 0 10
+3  31 32CN 7 0 0 10
+0
+
+0101000
+-47 0 +36 0 *
+Wi
+
+0101100
+-46 0 +30 0 +35 0 -30 0 *
+Fa
+0  1e-07 7 0
+
+0111000
++29 0 *
+Sh
+
+0101100
+-59 0 -52 0 +44 0 +39 0 -33 0 +31 0 -28 0 *
+So
+
+0100000
++27 0 *
+Ve
+1e-07
+30 0 10
+0 0
+
+0101101
+*
+Ve
+1e-07
+30 0 0
+0 0
+
+0101101
+*
+Ed
+ 1e-07 1 1 0
+1  16 0 0 10
+2  33 10 0 0 10
+2  34 11 0 0 10
+0
+
+0101000
+-25 0 +24 0 *
+Ve
+1e-07
+30 10 10
+0 0
+
+0101101
+*
+Ed
+ 1e-07 1 1 0
+1  17 0 0 10
+2  35 10 0 0 10
+2  36 12 0 0 10
+0
+
+0101000
+-22 0 +25 0 *
+Ve
+1e-07
+30 10 0
+0 0
+
+0101101
+*
+Ed
+ 1e-07 1 1 0
+1  18 0 0 10
+2  37 10 0 0 10
+2  38 13 0 0 10
+0
+
+0101000
+-22 0 +20 0 *
+Ed
+ 1e-07 1 1 0
+1  19 0 0 10
+2  39 10 0 0 10
+2  40 14 0 0 10
+0
+
+0101000
+-20 0 +24 0 *
+Wi
+
+0101100
+-23 0 -21 0 +19 0 +18 0 *
+Fa
+0  1e-07 10 0
+
+0111000
++17 0 *
+Ed
+ 1e-07 1 1 0
+1  20 0 0 20
+2  41 11 0 0 20
+2  42 14 0 0 20
+0
+
+0101000
++58 0 -24 0 *
+Ed
+ 1e-07 1 1 0
+1  21 0 0 20
+2  43 11 0 0 20
+2  44 12 0 0 20
+0
+
+0101000
++56 0 -25 0 *
+Wi
+
+0101100
+-15 0 -23 0 +14 0 +55 0 *
+Fa
+0  1e-07 11 0
+
+0101000
++13 0 *
+Ed
+ 1e-07 1 1 0
+1  22 0 0 20
+2  45 13 0 0 20
+2  46 14 0 0 20
+0
+
+0101000
++43 0 -20 0 *
+Ed
+ 1e-07 1 1 0
+1  23 0 0 20
+2  47 13 0 0 20
+2  48 12 0 0 20
+0
+
+0101000
++51 0 -22 0 *
+Wi
+
+0101100
+-11 0 -19 0 +10 0 +41 0 *
+Fa
+0  1e-07 13 0
+
+0101000
++9 0 *
+Wi
+
+0101100
+-38 0 -11 0 +18 0 +15 0 *
+Fa
+0  1e-07 14 0
+
+0101000
++7 0 *
+Wi
+
+0101100
+-49 0 -10 0 +21 0 +14 0 *
+Fa
+0  1e-07 12 0
+
+0101000
++5 0 *
+Sh
+
+0101100
+-31 0 +16 0 -12 0 +8 0 -6 0 +4 0 *
+So
+
+0100000
++3 0 *
+Co
+
+1100000
++26 0 +2 0 *
+
++1 0 ]]></shape>
+    <topology>
+      <vertices count="14">
+        <vertex index="0" name="" reference="7" tag="1"/>
+        <vertex index="1" name="" reference="8" tag="2"/>
+        <vertex index="2" name="" reference="10" tag="3"/>
+        <vertex index="3" name="" reference="12" tag="4"/>
+        <vertex index="4" name="" reference="17" tag="5"/>
+        <vertex index="5" name="" reference="19" tag="6"/>
+        <vertex index="6" name="" reference="24" tag="7"/>
+        <vertex index="7" name="" reference="28" tag="8"/>
+        <vertex index="8" name="" reference="32" tag="9"/>
+        <vertex index="9" name="" reference="39" tag="10"/>
+        <vertex index="10" name="" reference="50" tag="11"/>
+        <vertex index="11" name="" reference="51" tag="12"/>
+        <vertex index="12" name="" reference="53" tag="13"/>
+        <vertex index="13" name="" reference="55" tag="14"/>
+      </vertices>
+      <edges count="23">
+        <edge index="0" name="" reference="6" tag="1"/>
+        <edge index="1" name="" reference="9" tag="2"/>
+        <edge index="2" name="" reference="11" tag="3"/>
+        <edge index="3" name="" reference="13" tag="4"/>
+        <edge index="4" name="" reference="16" tag="5"/>
+        <edge index="5" name="" reference="18" tag="6"/>
+        <edge index="6" name="" reference="20" tag="7"/>
+        <edge index="7" name="" reference="23" tag="8"/>
+        <edge index="8" name="" reference="25" tag="9"/>
+        <edge index="9" name="" reference="27" tag="10"/>
+        <edge index="10" name="" reference="31" tag="11"/>
+        <edge index="11" name="" reference="33" tag="12"/>
+        <edge index="12" name="" reference="36" tag="13"/>
+        <edge index="13" name="" reference="38" tag="14"/>
+        <edge index="14" name="" reference="44" tag="15"/>
+        <edge index="15" name="" reference="49" tag="16"/>
+        <edge index="16" name="" reference="52" tag="17"/>
+        <edge index="17" name="" reference="54" tag="18"/>
+        <edge index="18" name="" reference="56" tag="19"/>
+        <edge index="19" name="" reference="59" tag="20"/>
+        <edge index="20" name="" reference="60" tag="21"/>
+        <edge index="21" name="" reference="63" tag="22"/>
+        <edge index="22" name="" reference="64" tag="23"/>
+      </edges>
+      <faces count="12">
+        <face index="0" name="" reference="4" tag="1"/>
+        <face index="1" name="" reference="14" tag="2"/>
+        <face index="2" name="" reference="21" tag="3"/>
+        <face index="3" name="" reference="29" tag="4"/>
+        <face index="4" name="" reference="34" tag="5"/>
+        <face index="5" name="" reference="40" tag="6"/>
+        <face index="6" name="" reference="42" tag="7"/>
+        <face index="7" name="" reference="47" tag="8"/>
+        <face index="8" name="" reference="57" tag="9"/>
+        <face index="9" name="" reference="61" tag="10"/>
+        <face index="10" name="" reference="65" tag="11"/>
+        <face index="11" name="" reference="67" tag="12"/>
+      </faces>
+      <solids count="2">
+        <solid index="0" name="" reference="2" tag="1"/>
+        <solid index="1" name="" reference="45" tag="2"/>
+      </solids>
+    </topology>
+  </geometry>
+  <groups count="6">
+    <group name="Corner" dimension="vertex" tag="6" count="1">
+      <element index="0"/>
+    </group>
+    <group name="Two edges" dimension="edge" tag="5" count="2">
+      <element index="0"/>
+      <element index="1"/>
+    </group>
+    <group name="Fixed end" dimension="face" tag="1" count="1">
+      <element index="0"/>
+    </group>
+    <group name="Interface & co" dimension="face" tag="2" count="1">
+      <element index="5"/>
+    </group>
+    <group name="Bore" dimension="face" tag="3" count="1">
+      <element index="6"/>
+    </group>
+    <group name="Long block" dimension="solid" tag="4" count="1">
+      <element index="1"/>
+    </group>
+  </groups>
+  <fields count="0"/>
+</XAO>

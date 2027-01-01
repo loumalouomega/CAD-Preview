@@ -54,6 +54,7 @@ import { formatScadValue, isValidScadName, type ScadValue } from "./scadParams";
 import { sha256Hex } from "./hash";
 import { envelope } from "./untrustedText";
 import { isZip } from "./fcstd";
+import { isXao } from "./xao";
 
 const execFileAsync = promisify(execFileCb);
 
@@ -797,6 +798,11 @@ export async function resolveEffectiveSource(opts: {
   if (opts.format === "fcstd") {
     const bytes = await opts.readBytes();
     if (!isZip(bytes)) throw new Error("This is not a FreeCAD document: the file is not a zip archive.");
+    return { bytes, format: "brep" };
+  }
+  if (opts.format === "xao") {
+    const bytes = await opts.readBytes();
+    if (!isXao(bytes)) throw new Error("This is not an XAO file: it has no <XAO> element.");
     return { bytes, format: "brep" };
   }
   if (opts.format !== "scad") {

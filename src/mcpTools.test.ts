@@ -1019,8 +1019,8 @@ describe("describe_capabilities", () => {
 
   it("excludes the source's own format and mesh targets from brep export targets", () => {
     const caps = describeCapabilities();
-    expect(caps.brepExportTargets.step).toEqual(["iges", "brep", "wrl"]);
-    expect(caps.brepExportTargets.brep).toEqual(["step", "iges", "wrl"]);
+    expect(caps.brepExportTargets.step).toEqual(["iges", "brep", "xao", "wrl"]);
+    expect(caps.brepExportTargets.brep).toEqual(["step", "iges", "xao", "wrl"]);
   });
 });
 

@@ -1,6 +1,6 @@
 import { loopSelfIntersects } from "./parametricCurve";
 import { chainPath, planPathPattern, sharpCorner, type PathEdge } from "./pathPattern";
-import type { EditOp, EditOpKind, Vec3, OpOutcome, OutcomeFail, RegionPick } from "./editOps";
+import type { AddFaceAreaOp, EditOp, EditOpKind, Vec3, OpOutcome, OutcomeFail, RegionPick } from "./editOps";
 import { TOPOLOGY_CHANGING_OPS, COINCIDENT_CURVE_KINDS, curveEndpointSlots, getVec3Slot, setVec3Slot, MAX_PATTERN_PATH_COUNT } from "./editOps";
 import type { OpBucket } from "./opBuckets";
 import { PRODUCED_ROLE } from "./opBuckets";
@@ -14,6 +14,7 @@ import { volumePropertiesAdaptive, surfacePropertiesAdaptive } from "./brepGProp
 import { planeBasis as planeFrameBasis } from "./planeFrame";
 import { distanceToLine, planPipeTee } from "./pipeTee";
 import { planFrameMembers, frameSectionPolygons, frameProfileBasis, type FrameEdgeInput, type FrameProfile, type FramePlan, type FramePlanRecord } from "./frameMembers";
+import { faceAreaOutline, type FacePlane } from "./faceArea";
 import { pairMidFaces, type MidFaceFact } from "./midSurface";
 import { tessellationParamsFor } from "./tessellationQuality";
 import { signedArea2d, nestLoops } from "./loopNesting";
@@ -438,6 +439,7 @@ export function applyEditsBRep(oc: any, baseShape: any, ops: EditOp[], cleanup: 
       if (hint) outcome.hint = hint;
     };
     fail.note = (text) => { outcome.note = text; };
+    fail.sizeFault = () => { outcome.sizeFault = true; };
     const refSink: Array<Omit<PointRefResolution, "opIndex">> | undefined = pointRefCollector && op.pointRefs ? [] : undefined;
     try {
       shape = applyOneOp(oc, shape, op, cleanup, fail, guideCollector, refSink);
@@ -642,6 +644,11 @@ function collectBucketForOp(oc: any, before: any, after: any, index: number, op:
       } else if (producedIdx.length > 0) {
         roles.produced = producedIdx.map((i) => `face-${i}`);
       }
+    } else if (op.op === "addFaceArea" && producedIdx.length > 0) {
+      const area = faceAreaIndex(oc, afterFaces, op, tmp);
+      if (area >= 0) roles.area = [`face-${area}`];
+      const rest = producedIdx.filter((i) => i !== area);
+      if (rest.length) roles.produced = rest.map((i) => `face-${i}`);
     } else if (kind === "splitByPlane" && producedIdx.length > 0) {
       // Split by an inline plane: separate the cut faces lying on the split
       // plane from the rest of the rebuilt faces so callers (symmetry Cut to
@@ -746,6 +753,8 @@ export function applyOneOp(oc: any, shape: any, op: EditOp, cleanup: Array<{ del
       return frameMembersShape(oc, shape, op as Extract<EditOp, { op: "frameMembers" }>, cleanup, fail, guideCollector);
     case "midSurface":
       return midSurfaceShape(oc, shape, cleanup, fail, guideCollector);
+    case "addFaceArea":
+      return addFaceArea(oc, shape, op, cleanup, fail);
     case "splitFace":
       return splitFaceByEdge(oc, shape, op as Extract<EditOp, { op: "splitFace" }>, cleanup, fail);
     case "section":
@@ -1628,6 +1637,7 @@ function filletEdges(oc: any, shape: any, op: Extract<EditOp, { op: "fillet" | "
   try {
     result = maker.Shape();
   } catch {
+    fail?.sizeFault?.();
     const d = isFillet ? (op as Extract<EditOp, { op: "fillet" }>).radius : op.distance;
     fail?.(
       `the ${op.op} build threw — the ${isFillet ? "radius" : "distance"} ${d} is likely too large for the geometry`,
@@ -1636,11 +1646,22 @@ function filletEdges(oc: any, shape: any, op: Extract<EditOp, { op: "fillet" | "
     return shape;
   }
   if (!maker.IsDone()) {
+    fail?.sizeFault?.();
     const d = isFillet ? (op as Extract<EditOp, { op: "fillet" }>).radius : op.distance;
     fail?.(`the ${op.op} did not complete (IsDone() false)`, `the ${isFillet ? "radius" : "distance"} ${d} may be too large for the selected edges`);
     return shape;
   }
   cleanup.push(result);
+  // OCCT can report success on a solid whose faces overlap.
+  const sound = (s: unknown): boolean => {
+    const analyzer = new oc.BRepCheck_Analyzer(s, true);
+    cleanup.push(analyzer);
+    return analyzer.IsValid_2();
+  };
+  if (!sound(result) && sound(shape)) {
+    fail?.sizeFault?.();
+    fail?.note?.(`the solid is faulty after this ${op.op}: the ${isFillet ? "radius" : "distance"} is too large for the geometry`);
+  }
   return result;
 }
 
@@ -1698,6 +1719,7 @@ function variableFilletLaws(
       const dims = [0, 1, 2].map((k) => ext.max[k] - ext.min[k]).filter((d) => d > 1e-4); // OCC bboxes carry ~1e-7 padding, so a planar face is not "thick"
       const bound = dims.length ? Math.min(...dims) / 2 : Infinity;
       if (rMax > bound) {
+        fail?.sizeFault?.();
         fail?.(
           `radius ${rMax} does not fit the faces next to an edge (limit about ${Number(bound.toPrecision(3))})`,
           "use smaller radii, or fillet fewer edges at once — an oversized radius would corrupt the OCCT kernel"
@@ -6146,6 +6168,108 @@ function splitFaceByEdge(oc: any, shape: any, op: Extract<EditOp, { op: "splitFa
     fail?.("the face split builder threw");
     return shape;
   }
+}
+
+/** The plane of a flat face; null for a curved one. */
+function planeOfFace(oc: any, face: any, cleanup: Array<{ delete(): void }>): FacePlane | null {
+  const params = faceSurfaceInfo(oc, face, cleanup).params;
+  return params?.kind === "plane" ? { origin: params.origin, normal: params.normal } : null;
+}
+
+/** Cuts a load area out of a flat face as a face of its own. */
+function addFaceArea(oc: any, shape: any, op: AddFaceAreaOp, cleanup: Array<{ delete(): void }>, fail?: OutcomeFail): any {
+  const keep = <T extends { delete(): void }>(h: T): T => { cleanup.push(h); return h; };
+  const faces = collectFaces(oc, shape, cleanup);
+  const target = faces[faceIndex(op.face)];
+  if (!target) {
+    fail?.(`face ${op.face} did not resolve`, "re-check face-N ids after topology-changing ops — load_model re-lists them");
+    return shape;
+  }
+  const plane = planeOfFace(oc, target, cleanup);
+  if (!plane) {
+    fail?.(`${op.face} is not flat`, "load areas can be drawn on flat faces only");
+    return shape;
+  }
+  const outline = faceAreaOutline(op, plane);
+  if (typeof outline === "string") {
+    fail?.(outline);
+    return shape;
+  }
+  try {
+    let wire: any;
+    if (outline.radius !== undefined) {
+      const circle = keep(new oc.gp_Circ_2(keep(new oc.gp_Ax2_3(keep(pnt(oc, outline.points[0]!)), keep(dir(oc, plane.normal)))), outline.radius));
+      const make = keep(new oc.BRepBuilderAPI_MakeWire_1());
+      make.Add_1(keep(keep(new oc.BRepBuilderAPI_MakeEdge_8(circle)).Edge()));
+      wire = keep(make.Wire());
+    } else {
+      const make = keep(new oc.BRepBuilderAPI_MakePolygon_1());
+      for (const p of outline.points) make.Add_1(keep(pnt(oc, p)));
+      make.Close();
+      wire = keep(make.Wire());
+    }
+    // The outline must lie inside the face, clear of its edges, holes and earlier areas.
+    const area = keep(keep(new oc.BRepBuilderAPI_MakeFace_15(wire, true)).Face());
+    const common = keep(new oc.BRepAlgoAPI_Common_3(area, target));
+    const inside = faceArea(oc, keep(common.Shape()), cleanup);
+    if (inside < outline.area * (1 - 1e-6)) {
+      fail?.(
+        inside > outline.area * 1e-6 ? `the outline is not inside ${op.face}: it crosses the edge, a hole or another load area` : `the outline lies outside ${op.face}, in a hole or on another load area`,
+        "move it or make it smaller"
+      );
+      return shape;
+    }
+    const split = keep(new oc.BRepFeat_SplitShape_2(shape));
+    split.Add_2(wire, target);
+    split.Build();
+    const result = split.IsDone() ? keep(split.Shape()) : null;
+    const after = result ? collectFaces(oc, result, cleanup) : [];
+    if (after.length !== faces.length + 1) {
+      fail?.("the face could not be divided along the outline", "try an outline that does not touch the edge of the face");
+      return shape;
+    }
+    const id = faceAreaIndex(oc, after, op, cleanup);
+    if (id >= 0) fail?.note?.(`the load area is face-${id}`);
+    return result;
+  } catch {
+    fail?.("the face could not be divided along the outline", "try an outline that does not touch the edge of the face");
+    return shape;
+  }
+}
+
+/**
+ * The index of the face a load area has become, in `faces` of a shape built
+ * with that edit; -1 when a later edit moved or removed it. Later cuts inside
+ * the area keep its box, so the box decides and not the area.
+ */
+export function faceAreaIndex(oc: any, faces: any[], op: AddFaceAreaOp, cleanup: Array<{ delete(): void }>): number {
+  const reference = op.shape === "polygon" ? op.points![0]! : op.center!;
+  let best = -1, nearest = Infinity;
+  faces.forEach((face, i) => {
+    const plane = planeOfFace(oc, face, cleanup);
+    const outline = plane && faceAreaOutline(op, plane);
+    if (!plane || !outline || typeof outline === "string") return;
+    const n = normalized(plane.normal), lo: Vec3 = [Infinity, Infinity, Infinity], hi: Vec3 = [-Infinity, -Infinity, -Infinity];
+    for (const p of outline.points) for (let k = 0; k < 3; k++) {
+      const reach = outline.radius === undefined ? 0 : outline.radius * Math.sqrt(Math.max(0, 1 - n[k]! ** 2));
+      lo[k] = Math.min(lo[k]!, p[k]! - reach);
+      hi[k] = Math.max(hi[k]!, p[k]! + reach);
+    }
+    const { min, max } = bboxExtent(oc, face, cleanup);
+    const tolerance = 1e-4 * Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) + 1e-6;
+    if ([0, 1, 2].some((k) => Math.abs(min[k]! - lo[k]!) > tolerance || Math.abs(max[k]! - hi[k]!) > tolerance)) return;
+    // The same outline can lie on both sides of a plate.
+    const away = Math.abs(n[0] * (reference[0] - plane.origin[0]) + n[1] * (reference[1] - plane.origin[1]) + n[2] * (reference[2] - plane.origin[2]));
+    if (away < nearest - 1e-9) { nearest = away; best = i; }
+  });
+  return best;
+}
+
+function faceArea(oc: any, shape: any, cleanup: Array<{ delete(): void }>): number {
+  const props = new oc.GProp_GProps_1();
+  cleanup.push(props);
+  surfacePropertiesAdaptive(oc, shape, props);
+  return props.Mass();
 }
 
 /**

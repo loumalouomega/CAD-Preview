@@ -493,6 +493,36 @@ try {
     }
   }
 
+  // XAO: groups Gmsh wrote arrive as Parts on the same geometry, and go back out.
+  // BREP topology version 3 (OCCT 7.6+) used to open empty.
+  {
+    const v3 = path.join(dir, "v3.brep");
+    fs.copyFileSync(path.join(ROOT, "examples", "BREP", "topology-v3.brep"), v3);
+    const volume = (await call("get_mass_properties", { path: v3 })).volume;
+    assert(Math.abs(volume - 5623.0089) < 0.01, `a version 3 .brep has its volume (got ${volume})`);
+    const expected = { "Fixed end": [1, 100, 0], "Interface & co": [2, 100, 10], Bore: [1, 125.6637, 5] };
+    const check = async (file) => {
+      const model = await call("load_model", { path: file });
+      const parts = JSON.parse(fs.readFileSync(`${file}.parts.json`, "utf8")).parts;
+      for (const [name, [count, area, x]] of Object.entries(expected)) {
+        const ids = parts.find((p) => p.name === name)?.surfaces ?? [];
+        assert(ids.length === count, `${path.basename(file)}: "${name}" has ${count} face(s) (got ${ids})`);
+        for (const entityId of ids) {
+          const facts = await call("inspect", { path: file, entityId });
+          assert(Math.abs(facts.area - area) < 1e-3 && Math.abs(facts.center[0] - x) < 1e-6, `${path.basename(file)}: "${name}" is where Gmsh put it (got ${facts.area}, ${facts.center})`);
+        }
+      }
+      assert(parts.find((p) => p.name === "Long block").volumes.join() === "solid-1" && parts.find((p) => p.name === "Two edges").lines.length === 2 && parts.find((p) => p.name === "Corner").points.length === 1, `${path.basename(file)}: solids, edges and points too`);
+      return model;
+    };
+    const xao = path.join(dir, "blocks.xao"), copy = path.join(dir, "blocks-copy.xao");
+    fs.copyFileSync(path.join(ROOT, "examples", "XAO", "blocks.xao"), xao);
+    assert((await check(xao)).format === "xao", "an .xao opens");
+    await call("apply_edit_ops", { path: xao, ops: [{ op: "addBox", center: [100, 0, 0], size: [5, 5, 5] }] });
+    await call("export_brep", { path: xao, targetFormat: "xao", outputPath: copy });
+    assert((await check(copy)).solids.length === 3, "the exported .xao holds the edit and the same groups");
+  }
+
   // A FreeCAD simulation set-up becomes Parts on the faces FreeCAD put it on.
   {
     const doc = path.join(dir, "fem-setup.FCStd");
@@ -2717,6 +2747,38 @@ try {
     );
     const boxATsvLine = bomLines.find((l) => l.startsWith("BoxA\t"));
     assert(boxATsvLine && boxATsvLine.split("\t")[5] === "1000", `generate_bom's TSV carries the numbers through (${boxATsvLine})`);
+  }
+
+  // addFaceArea: a circle in the middle of a flat face, and the Parts on both faces.
+  {
+    const file = path.join(dir, "load-area.stp");
+    fs.copyFileSync(path.join(ROOT, "examples", "STP", "block.stp"), file);
+    await call("apply_edit_ops", { path: file, ops: [{ op: "addBox", center: [200, 0, 0], size: [20, 30, 10] }] });
+    const top = "face-11";
+    assert((await call("inspect", { path: file, entityId: top })).area === 600, "face-11 is the top of the added box");
+    await call("set_part", { path: file, name: "Top", surfaces: [top] });
+    const drawn = await call("apply_edit_ops", { path: file, ops: [{ op: "addFaceArea", face: top, shape: "circle", center: [200, 0, 5], radius: 5 }] });
+    const area = /face-\d+/.exec(JSON.stringify(drawn).match(/the load area is face-\d+/)?.[0] ?? "")?.[0];
+    const size = async (id) => (await call("inspect", { path: file, entityId: id })).area;
+    const partFace = async (name) => JSON.parse(fs.readFileSync(`${file}.parts.json`, "utf8")).parts.find((p) => p.name === name).surfaces[0];
+    assert(drawn.applied === 1 && area && Math.abs((await size(area)) - 78.5398) < 1e-3, `addFaceArea names the new face (got ${JSON.stringify(drawn.report)})`);
+    assert(Math.abs((await size(await partFace("Top"))) - 521.4602) < 1e-3, "a Part on the whole face keeps what is left of it");
+    const crossing = await callRaw("apply_edit_ops", { path: file, ops: [{ op: "addFaceArea", face: await partFace("Top"), shape: "circle", center: [208, 10, 5], radius: 5 }] });
+    assert(/crosses the edge/.test(JSON.stringify(crossing)), `an area across the edge is refused (got ${JSON.stringify(crossing).slice(0, 200)})`);
+  }
+
+  // A fillet that is too large: the report offers a size that works.
+  {
+    const file = path.join(dir, "blend-size.stp");
+    fs.copyFileSync(path.join(ROOT, "examples", "STP", "block.stp"), file);
+    await call("apply_edit_ops", { path: file, ops: [{ op: "addBox", center: [200, 0, 0], size: [10, 20, 30] }] });
+    const round = async (edges, radius) => (await call("apply_edit_ops", { path: file, ops: [{ op: "fillet", edges, radius }] })).report[0];
+    const failed = await round(["edge-12", "edge-20"], 12);
+    const found = failed.workingSize;
+    assert(failed.applied === false && found?.size > 9.9 && found.size < 10 && JSON.stringify(found.failingEdges) === '["edge-12"]', `a 12 mm fillet between 10 mm faces offers just under 10 mm and names the edge (got ${JSON.stringify(failed)})`);
+    await call("remove_edit_op", { path: file, index: 1 });
+    const again = await round(["edge-12", "edge-20"], found.size);
+    assert(again.applied === true && !again.workingSize, `the offered size builds (got ${JSON.stringify(again)})`);
   }
 
   // compare_part_revision / carry_parts: one of two holes moved between revisions.

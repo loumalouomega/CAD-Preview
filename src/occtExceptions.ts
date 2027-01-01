@@ -75,7 +75,7 @@ export function isOcctException(err: unknown): boolean {
 }
 
 /** Messages of a kernel that is beyond repair. `occtService.ts` tells the story of each. */
-export const KERNEL_FAULT = /out of bounds|abort|RuntimeError|unreachable|null function|table index|function table|funcref table|wasmtable|signature mismatch|___cxa_/i;
+export const KERNEL_FAULT = /out of bounds|abort|RuntimeError|unreachable|null function|table index|function table|funcref table|wasmtable|signature mismatch|maximum call stack|___cxa_/i;
 
 /**
  * For a `catch` that turns a failed OCCT call into "leave it out": passes a dead

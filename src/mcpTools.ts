@@ -233,6 +233,8 @@ import type {
 } from "./stepPartsService";
 import type { compareModels, CompareSource } from "./modelDiffHost";
 import type { comparePartsRevision } from "./partsRevisionHost";
+import type { findBlendSize } from "./blendSizeHost";
+import { isBlendOp, type BlendSize } from "./blendSize";
 import { carriedParts, mergeCarriedParts, openReviews, type PartsRevision, type RevisionChoices } from "./partsRevision";
 import type { ModelDiff } from "./modelDiff";
 import type { MeshConformityFacts, TetrahedraCheckFacts, SurfaceAnalysisResult, SurfaceAnalysisSpec, SurfaceGeometryResult, SurfaceGeometrySpec, MeshAdjacencyResult, MeshAdjacencyKind, RegisterMeshesOptions, RegisterMeshesResult } from "./meshioService";
@@ -479,6 +481,7 @@ export interface Pipeline {
   downloadStandardPart: typeof downloadStandardPart;
   compareModels: typeof compareModels;
   comparePartsRevision: typeof comparePartsRevision;
+  findBlendSize: typeof findBlendSize;
   convertToStlBoundary: typeof convertToStlBoundary;
   convertToStlBoundaryWithRegions: typeof convertToStlBoundaryWithRegions;
   convertFoamCaseToStlBoundary: typeof convertFoamCaseToStlBoundary;
@@ -669,6 +672,7 @@ export function describeCapabilities() {
       csg: exportTargetsFor({ strategy: "occt", format: "csg" }).filter(isBRepExportTarget),
       scad: exportTargetsFor({ strategy: "occt", format: "scad" }).filter(isBRepExportTarget),
       fcstd: exportTargetsFor({ strategy: "occt", format: "fcstd" }).filter(isBRepExportTarget),
+      xao: exportTargetsFor({ strategy: "occt", format: "xao" }).filter(isBRepExportTarget),
     },
     meshExportFormats: MESH_EXPORT_FORMATS.map((f) => ({ id: f.id, label: f.label, extension: f.extension })),
     meshOptions: {
@@ -719,6 +723,7 @@ export function describeCapabilities() {
       "export_drawing_sheet places several views (default front/top/right/iso) on ONE sheet at a shared scale with a title block, orthographically aligned per first-angle (default) or third-angle projection. It is the one drawing tool with dimension logic beyond baking a pin verbatim: each pinned annotation is drawn exactly once, in the orthographic view where its measured line reads at true length (never foreshortened, never repeated). paper:'fit' (default) sizes the sheet to the content at 1:1 or an explicit scale; a named ISO paper size picks the largest ISO 5455 standard scale that fits and reports if none does, rather than silently clipping. No unit conversion — a sheet's scale ratio is only meaningful against the model's native millimetres. Optional sections add full section views cut from the same tessellation: each names its parent view, is drawn looking along the plane normal with 45°-hatched cut loops on a SECTION layer/group, and marks the cutting plane with arrows and the label in the parent; viewSections cuts a view in place instead. A section whose plane misses the model is refused by name.",
       "B-rep sources (.step/.stp/.iges/.igs/.brep/.csg): full pipeline — load, edit, mesh, export. `.scad` converts to `.csg` first via a user-installed openscad binary (see below); without one every .scad tool returns supported:false.",
       ".FCStd sources (FreeCAD): the visible shapes as last saved, placed as in FreeCAD, then the full B-rep pipeline. The modelling history, sketches and spreadsheets are not imported. Links to other files, scaled links and objects without a stored shape are listed in warnings. Read-only: edits go to the sidecars and .FCStd is never an export or save_model target; use export_brep.",
+      ".xao sources (SALOME): the stored B-rep, then the full B-rep pipeline; its groups of points, edges, faces and solids become Parts on first open. A shape kept in a separate file is refused, and values stored on the geometry are listed in warnings. Read-only like .FCStd; export_brep with targetFormat xao writes the edited model with its Parts as groups (one group per kind for a Part that mixes them).",
       ".scad sources: identical to .csg once converted — which needs the openscad binary (cadPreview.openscadBinary setting, OPENSCAD_BINARY env override, else PATH). Absent binary → supported:false with an install hint on every .scad call, never a throw. Conversion runs `openscad -o <tmp>/model.csg <real path>` with cwd = the source directory (relative use/include/import keep working), capped at a 2-minute kill; openscad's own stderr chatter surfaces as warnings. OPENSCAD_BACKEND (cgal|manifold; manifold needs a 2025+ OpenSCAD) selects the engine and OPENSCADPATH (or cadPreview.openscadLibraryPaths interactively) supplies library folders such as BOSL2. list_scad_parameters reads a file's Customizer parameters from its text (no binary needed); convert_scad re-evaluates it with `-D` overrides and writes a new .csg, leaving the .scad untouched.",
       ".stl sources: meshable headless; pending edit ops ARE baked into the meshed geometry by the kernel worker's headless mesh-edit replay (the same three.js engine and ids the viewer uses; a skipped op is reported by index), and parts cannot become physical groups.",
       ".obj/.ply/.gltf/.glb and the host three.js-loader formats (.dae/.amf/.usd/.usda/.usdc/.usdz/.wrl/.fbx) sources: meshable headless (host-side parsed into a welded triangle mesh via the same dedicated parsers compare_models/check_mesh_health/promote_mesh_to_brep already use, then re-serialized as STL for the meshing pipeline — no webview needed); pending edit ops are baked in by the headless mesh-edit replay (loaded with the viewer's own three.js loaders so node-N ids match), and parts cannot become physical groups, same as .stl. save_model bakes an STL/OBJ/PLY source in place in its own format; glTF and the host three.js-loader formats have no same-format writer.",
@@ -1260,7 +1265,7 @@ export async function loadModel(ctx: ToolContext, params: { path: string }) {
       if (created > 0) colorWarnings.push(csgColorPartsNote(created, colorGroups));
     } else if ((await readParts(modelPath)).length === 0) {
       colorWarnings.push(
-        `${colorGroups.length} colour(s) found in the source but no Parts were created: ${ops.length} edit op(s) are replayed over the base, and solid ids shift after edits. Assign Parts by hand, or load the model with no edit ops.`
+        `${colorGroups.length} colour(s) or group(s) found in the source but no Parts were created: ${ops.length} edit op(s) are replayed over the base, and solid ids shift after edits. Assign Parts by hand, or load the model with no edit ops.`
       );
     }
   }
@@ -6091,7 +6096,7 @@ export async function applyEditOps(
   const route = requireRoute(modelPath);
   const warnings: string[] = [];
 
-  const report: Array<{ accepted: boolean; op?: EditOpKind; description?: string; reason?: string; code?: "invalid-op"; applied?: boolean; diagnostic?: string; hint?: string }> = [];
+  const report: Array<{ accepted: boolean; op?: EditOpKind; description?: string; reason?: string; code?: "invalid-op"; applied?: boolean; diagnostic?: string; hint?: string; workingSize?: BlendSize }> = [];
   const accepted: EditOp[] = [];
   const { layers } = await readLayers(modelPath).catch(() => ({ layers: [], nextId: 0 }));
   for (const raw of params.ops) {
@@ -6189,6 +6194,14 @@ export async function applyEditOps(
         if (outcome.diagnostic) entry.diagnostic = outcome.diagnostic;
         if (outcome.hint) entry.hint = outcome.hint;
         if (outcome.note) (entry as { note?: string }).note = outcome.note;
+        // Once per call: a second search would start from a model the first one's answer changes.
+        if (outcome.sizeFault && isBlendOp(tailOps[outcome.index]) && !report.some((r) => r.workingSize)) {
+          try {
+            entry.workingSize = await ctx.pipeline.findBlendSize(ctx.extensionPath, bytes, format as BRepFormat, tailOps, outcome.index);
+          } catch (err) {
+            warnings.push(`No working size was looked for: ${(err as Error).message}`);
+          }
+        }
       }
       // Count only THIS call's accepted ops that skipped — the replay's outcome
       // list also covers previously-persisted ops, and a PERSISTED op that skips

@@ -23,6 +23,8 @@ import type { Part, PartMaterial, PartRole, StatedCondition } from "./protocol";
 export interface CsgColorGroup {
   /** Object name, for a source that has them (FreeCAD). The Part takes it; without one it is named after the colour. */
   name?: string;
+  /** Where the groups come from, when it is neither `.csg` nor FreeCAD. */
+  source?: "xao";
   color: string;
   solidIds: string[];
   /** The rest is set for the conditions and materials of a FreeCAD simulation set-up (`fcstdSetupParts.ts`). */
@@ -140,6 +142,7 @@ export function buildPartsFromCsgColors(groups: readonly CsgColorGroup[]): Part[
 
 /** The warning `load_model`/the panel attach when Parts were created, stating the naming limit plainly. */
 export function csgColorPartsNote(count: number, groups: readonly CsgColorGroup[] = []): string {
+  if (groups.some((g) => g.source === "xao")) return `Created ${count} Part(s) from the groups in the XAO file.`;
   const conditions = groups.filter((g) => g.stated).length;
   if (conditions) return `Created ${count} Part(s) from the FreeCAD document: its objects, and ${conditions} from its simulation set-up. Load values are recorded on the Parts; nothing is applied to a solver.`;
   if (groups.some((g) => g.name)) return `Created ${count} Part(s) from the objects in the FreeCAD document, with their names and colours.`;

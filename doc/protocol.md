@@ -236,6 +236,7 @@ type EditOp =
                                                                   // round (radius) or bevel (chamfer, optional chamfer2) one corner of a sketch polyline; exactly one of radius/chamfer
   | { op: 'splitByPlane'; targets: string[]; planePoint?: Vec3; planeNormal?: Vec3; planeId?: string; midplaneFaces?: [string, string]; keep: 'both' | 'positive' | 'negative' }
   | { op: 'splitFace'; face: string; edgeIds?: string[]; points?: [Vec3, Vec3] }   // exactly one of edgeIds/points: splits one face into two regions along a splitting edge on it (boundary-condition regions); an edge that misses the face or stops short is skipped with a diagnostic
+  | { op: 'addFaceArea'; face: string; shape: 'circle' | 'rectangle' | 'polygon'; center?: Vec3; radius?: number; width?: number; height?: number; direction?: Vec3; points?: Vec3[] }   // the outline inside a flat face becomes a face of its own (an area for a load or support); the new face is the op's `area` bucket
   | { op: 'section'; targets: string[]; planePoint?: Vec3; planeNormal?: Vec3; planeId?: string; midplaneFaces?: [string, string] }
   | { op: 'drill'; targets: string[]; profile?: string; profileEdges?: string[]; pick?: 'outer' | 'all' | number[]; dir: Vec3; length: number }  // region prism(s) cut from the targets; explicit length only
   | { op: 'addBox'; center: Vec3; size: Vec3 }
@@ -1293,6 +1294,7 @@ type WebviewToHost =
        | { tool: 'prismLayers'; targetSize: number; firstHeight: number; numLayers: number; growth: number; reverse: boolean }))
   | { type: 'bomRequest'; requestId: string }
   | { type: 'holeTableRequest'; requestId: string }
+  | { type: 'blendSizeRequest'; requestId: string; index: number }   // find a size at which the failed fillet or chamfer builds; `index` is in the full history
   | { type: 'fitRegionRequest'; requestId: string; point: [number, number, number] }
   | { type: 'primitiveRecognizeRequest'; requestId: string }
   | { type: 'passagesRequest'; requestId: string; targetCells: number }
@@ -1642,6 +1644,15 @@ Sent in reply to `holeTableRequest` (below) — the Parts header's **Copy hole t
 
 ```json
 { "type": "holeTableResult", "requestId": "1234-0.56", "rows": [{ "radius": 2.5, "diameter": 5, "axis": [0, 0, 1], "count": 1, "faceIds": ["face-40"], "solidIds": ["solid-0"], "nearest": { "designation": "M6", "standard": "iso-metric-coarse", "column": "tapDrill", "delta": 0 } }], "warnings": [] }
+```
+
+### `blendSizeRequest` and `blendSizeResult`
+
+When an outcome carries `sizeFault` (a fillet or chamfer that failed, or left a faulty solid, because of its size), the webview asks once for a size that works. The host tries smaller sizes on a copy for up to four seconds and answers with `found`: `size` (the largest that built, absent when none did), `size2` when the operation has a second size, `failingEdges`, `trials`, and `stopped` when the time ran out first. `found` is absent when the search itself failed. Nothing is changed; the history row offers the size.
+
+```json
+{ "type": "blendSizeRequest", "requestId": "bs-1", "index": 3 }
+{ "type": "blendSizeResult", "requestId": "bs-1", "found": { "size": 9.96, "failingEdges": ["edge-12"], "trials": 10 } }
 ```
 
 ### `holeTableRequest`

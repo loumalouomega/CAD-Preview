@@ -29,6 +29,7 @@ export type OpRole =
   | "wall"
   | "cutFace"
   | "splitRegion"
+  | "area"
   | "sectionFace"
   | "sheet"
   | "copies"
@@ -65,6 +66,7 @@ export const PRODUCED_ROLE: Record<string, string> = {
   drill: "wall",
   splitByPlane: "cutFace",
   splitFace: "splitRegion",
+  addFaceArea: "area",
   section: "sectionFace",
   patternLinear: "copies",
   patternCircular: "copies",
@@ -116,6 +118,7 @@ export const ROLE_LABELS: Record<string, string> = {
   wall: "hole wall",
   cutFace: "cut face",
   splitRegion: "split regions",
+  area: "load area",
   sectionFace: "section face",
   sheet: "mid-surface sheet",
   copies: "pattern copies",

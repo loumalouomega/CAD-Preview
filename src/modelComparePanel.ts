@@ -19,7 +19,7 @@ import type { MeshioCompanion } from "./meshioService";
 const COMPARE_FILTER = {
   "STEP / IGES / BREP / CSG / SCAD / mesh / glTF / meshio++ / 3MF": Array.from(
     new Set([
-      "step", "stp", "iges", "igs", "brep", "csg", "scad", "FCStd", "fcstd", "stl", "obj", "ply", "gltf", "glb",
+      "step", "stp", "iges", "igs", "brep", "csg", "scad", "FCStd", "fcstd", "xao", "stl", "obj", "ply", "gltf", "glb",
       "dae", "amf", "usd", "usda", "usdc", "usdz", "wrl", "fbx", "3mf",
       ...ROUTED_EXTENSIONS,
     ])

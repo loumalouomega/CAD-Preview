@@ -2,6 +2,7 @@ import { simulationRequest, exportSimulation } from "../../problemtypes/cad/stor
 import * as vscode from "vscode";
 import { sizeHistogram } from "./featureSizes";
 import { probedModel, variableRangeOf } from "./variableRange";
+import { answerBlendSize } from "./blendSizeRequest";
 import { pipeTeeParts, pipeTeePartsNote, type TeePartSpec } from "./pipeTeeParts";
 import { effectiveOrigins, originRecordPath, serializeOriginRecord } from "./partOrigins";
 import { modelOrigins } from "./partOriginsFile";
@@ -666,7 +667,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
         // the final dot-segment only, so GiD's compound `post.msh` is covered by
         // the plain `msh` entry — a separate "post.msh" entry would never match.
         "CAD / Mesh": [
-          "stl", "obj", "ply", "gltf", "glb", "3mf", "dae", "amf", "usd", "usda", "usdc", "usdz", "wrl", "fbx", "step", "stp", "iges", "igs", "brep", "csg", "scad", "FCStd", "fcstd",
+          "stl", "obj", "ply", "gltf", "glb", "3mf", "dae", "amf", "usd", "usda", "usdc", "usdz", "wrl", "fbx", "step", "stp", "iges", "igs", "brep", "csg", "scad", "FCStd", "fcstd", "xao",
           "vtk", "vtu", "med", "cgns", "exo", "e", "xdmf", "mdpa", "foam",
           "msh", "msh2", "inp", "unv", "su2", "mesh", "bdf",
         ],
@@ -1893,7 +1894,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
           currentParts = parts;
         });
       } else {
-        const format = route.format as Extract<CadFormat, "step" | "iges" | "brep" | "csg" | "scad" | "fcstd">;
+        const format = route.format as Extract<CadFormat, "step" | "iges" | "brep" | "csg" | "scad" | "fcstd" | "xao">;
         const generation = ++brepLoadGeneration.current;
         const autoFit = !showProgress;
         // Tier 0: replay only the unbaked tail — the baked prefix already
@@ -3438,6 +3439,19 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
         } catch (err) {
           post({ type: "variableRangeError", requestId: msg.requestId, message: (err as Error).message });
         }
+        return;
+      }
+
+      if (msg.type === "blendSizeRequest") {
+        void answerBlendSize(msg, {
+          tailOps: () => replayTail(effectiveEdits(), currentBakedThrough),
+          bakedThrough: currentBakedThrough,
+          find: async (ops, index) => {
+            const src = await this.readOcctSource(document.uri, route!.format, []);
+            return docPipeline.findBlendSize(this.context.extensionPath, src.bytes, src.format as Extract<CadFormat, "step" | "iges" | "brep" | "csg">, ops, index);
+          },
+          post,
+        });
         return;
       }
 
@@ -5076,7 +5090,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
 
     private async handleBRep(
      uri: vscode.Uri,
-     format: Extract<CadFormat, "step" | "iges" | "brep" | "csg" | "scad" | "fcstd">,
+     format: Extract<CadFormat, "step" | "iges" | "brep" | "csg" | "scad" | "fcstd" | "xao">,
     post: (msg: HostToWebview) => void,
     ops: EditOp[] = [],
     documentKey: string,
@@ -5813,8 +5827,10 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
       }
     }
 
-    await this.promptSaveAndWrite(uri, EXPORT_EXTENSION[targetFormat], EXPORT_LABEL[targetFormat], async (_saveUri) => {
+    await this.promptSaveAndWrite(uri, EXPORT_EXTENSION[targetFormat], EXPORT_LABEL[targetFormat], async (saveUri) => {
       if (isBRepExportTarget(targetFormat)) {
+        // The edits stay in the sidecar, so they would be applied again on top of themselves.
+        if (saveUri.fsPath === uri.fsPath) throw new Error(vscode.l10n.t("Choose another file name: this is the file you have open."));
         const scadWarnings: string[] = [];
         const src = await this.readOcctSource(uri, route.format, scadWarnings);
         for (const w of scadWarnings) post({ type: "status", text: w });
@@ -7326,7 +7342,9 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
     post: (msg: HostToWebview) => void
   ): Promise<void> {
     const baseName = uri.path.slice(uri.path.lastIndexOf("/") + 1).replace(/\.[^.]+$/, "");
-    const defaultUri = vscode.Uri.joinPath(uri, "..", `${baseName}.${ext}`);
+    // Never propose the open file itself (an `.xao` exported as `.xao`).
+    const sameName = uri.path.endsWith(`/${baseName}.${ext}`);
+    const defaultUri = vscode.Uri.joinPath(uri, "..", `${baseName}${sameName ? "-export" : ""}.${ext}`);
 
     const saveUri = await vscode.window.showSaveDialog({
       defaultUri,

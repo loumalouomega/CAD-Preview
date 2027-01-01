@@ -1092,6 +1092,8 @@ export type HostToWebview =
       upper: { lastWorking: number; failsAt?: number; reason?: string };
     }
   | { type: "variableRangeError"; requestId: string; message: string }
+  /** Answer to `blendSizeRequest`; no `found` when the search itself failed. */
+  | { type: "blendSizeResult"; requestId: string; found?: import("./blendSize").BlendSize }
   /** Curvature (roadmap "Curvature, minimum radius and isocurve overlays"):
    * per-face minimum-radius facts plus the overlay payload (base64 Float32
    * soup positions and per-corner gaussian/mean/max/min fields; undefined
@@ -1574,6 +1576,8 @@ export type WebviewToHost =
       points: Array<{ index: number; overrides: Record<string, number> }>;
     }
   | { type: "variableSweepCancel"; requestId: string }
+  /** Look on a copy for a size at which the fillet or chamfer at `index` of the full history builds. */
+  | { type: "blendSizeRequest"; requestId: string; index: number }
   /** Find the range of one variable without writing any sidecar. */
   | { type: "variableRangeRequest"; requestId: string; variable: string }
   /** FE Mesh ▸ Quality gate: gate the last generated mesh (the host keeps its

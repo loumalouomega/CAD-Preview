@@ -38,6 +38,7 @@ import { renderSnapshot, isRenderAvailable } from "./renderService";
 import { searchStandardParts, downloadStandardPart } from "./stepPartsService";
 import { compareModels } from "./modelDiffHost";
 import { comparePartsRevision } from "./partsRevisionHost";
+import { findBlendSize } from "./blendSizeHost";
 import {
   convertToStlBoundary,
   convertToStlBoundaryWithRegions,
@@ -190,6 +191,7 @@ const handlers: Record<keyof DocumentPipeline, Handler> = {
   rebindPartsAcrossOps: rebindPartsAcrossOps as Handler,
   rebindPartsAcrossSave: rebindPartsAcrossSave as Handler,
   comparePartsRevision: comparePartsRevision as Handler,
+  findBlendSize: findBlendSize as Handler,
   resolveBucketSelector: resolveBucketSelector as Handler,
   selectEntitiesBRep: selectEntitiesBRep as Handler,
   synthesizeSelector: synthesizeSelector as Handler,

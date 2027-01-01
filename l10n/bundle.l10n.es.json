@@ -162,5 +162,6 @@
   "Choose a reference image for the sketch underlay": "Elija una imagen de referencia para el fondo del boceto",
   "Compare": "Comparar",
   "Choose the previous revision of this file": "Elija la revisión anterior de este archivo",
-  "CAD files": "Archivos CAD"
+  "CAD files": "Archivos CAD",
+  "Choose another file name: this is the file you have open.": "Elija otro nombre de archivo: este es el que tiene abierto."
 }

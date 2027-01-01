@@ -20,6 +20,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 
 ### Fixed
 
+- A `.brep` file written by a current CAD program opened as an empty model, without a message. OCCT 7.6 and later write topology version 3 by default; it is now converted when read. A file with no readable shape now says so.
+- After very long sessions the CAD kernel could stop with "Maximum call stack size exceeded", and nothing worked until a restart. It is now replaced and the operation tried once more, as for other kernel faults.
 - A single face the CAD kernel cannot process no longer stops a model from opening. The face is left out of the view and named, and the rest works. The CAD kernel also survives operations it refuses, such as a fillet too large for its edge.
 - Face numbers no longer shift after a face that cannot be drawn, so picks and Parts stay on the right face.
 
@@ -27,6 +29,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 
 ### Added
 
+- Open SALOME's `.xao` files, with their groups as Parts, and export any B-rep model as `.xao` with its Parts as groups. Checked both ways against Gmsh 5.0.0.
+- **A fillet or chamfer size that works.** When the size you asked for fails, the app tries smaller ones on a copy for up to four seconds. The row in the Edits history then offers the largest that worked, for example **Use 9.96**, and names the edges that fail. Nothing changes until you press it. For agents, `apply_edit_ops` reports `workingSize`.
+- **Load area** (Modify, or `addFaceArea`): draw a circle, rectangle or polygon on a flat face and get a face of its own there, so that a load or support covers only that area. The solid keeps its shape. A Part on the area follows it when you resize or move it.
 - **Carry Parts from the previous revision…** in the Parts panel (MCP: `compare_part_revision`, `carry_parts`). It finds the named Parts of an older file in the new one and lists what moved or has several candidates for you to decide. A file in other units or turned axes is recognised first.
 - Open FreeCAD documents (`.FCStd`) without FreeCAD: the visible parts, with their names, colours and positions, including assemblies and links.
 

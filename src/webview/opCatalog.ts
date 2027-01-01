@@ -23,7 +23,7 @@ export type PanelOpId =
   // EDIT — features
   | "extrude" | "revolve" | "sweep" | "loft" | "rib" | "wrap" | "frameMembers"
   // EDIT — modify
-  | "shell" | "draft" | "defeature" | "unifySameDomain" | "midSurface" | "splitByPlane" | "splitFace" | "section" | "drill"
+  | "shell" | "draft" | "defeature" | "unifySameDomain" | "midSurface" | "splitByPlane" | "splitFace" | "addFaceArea" | "section" | "drill"
   // EDIT — assembly
   | "explode" | "mate" | "align" | "patternLinear" | "patternCircular" | "patternPoints" | "patternPath"
   // GEOMETRY 2D — wireframe
@@ -202,6 +202,7 @@ export const OP_CATALOG: {
         entry("midSurface", "Mid-surface", ["midSurface"]),
         entry("splitByPlane", "Split", ["splitByPlane"]),
         entry("splitFace", "Split face", ["splitFace"]),
+        entry("addFaceArea", "Load area", ["addFaceArea"]),
         entry("section", "Section", ["section"]),
         entry("drill", "Drill", ["drill"]),
       ],
@@ -316,6 +317,7 @@ function describeOpBase(op: EditOp): string {
     case "midSurface": return "▤ Mid-surface sheet";
     case "splitByPlane": return `⧄ Split ${op.targets.length} (${op.keep})`;
     case "splitFace": return `⧄ Split ${op.face}${op.edgeIds ? ` ×${op.edgeIds.length}` : " (2 pts)"}`;
+    case "addFaceArea": return `◎ Load area on ${op.face} ${op.shape === "circle" ? `r=${op.radius}` : op.shape === "rectangle" ? `${op.width}×${op.height}` : `${op.points!.length} points`}`;
     case "section": return `⊟ Section ${op.targets.length}`;
     case "drill": return `⦿ Drill ${op.targets.length} ${profileLabel(op)} ×${op.length}`;
     case "addBox": return `+ Box ${op.size.join("×")}`;
@@ -403,6 +405,8 @@ export function referencedEntities(op: EditOp): string[] {
       if ((op as any).planeId) refs.push((op as any).planeId as string);
       return refs;
     }
+    case "addFaceArea":
+      return [op.face];
     case "splitFace": {
       const refs = [(op as Extract<EditOp, { op: "splitFace" }>).face];
       const ids = (op as Extract<EditOp, { op: "splitFace" }>).edgeIds;

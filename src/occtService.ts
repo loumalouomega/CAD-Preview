@@ -11,6 +11,8 @@ import { applyEditsBRep, scaleShapeForExport, collectSolids, bboxCenter, collect
 import type { BRepExportFormat } from "./exportTargets";
 import type { OpBucket } from "./opBuckets";
 import { isZip } from "./fcstd";
+import { isXao } from "./xao";
+import { buildXaoShape, readBrepShape, xaoText } from "./xaoModel";
 import { buildFcstdShape, fcstdSetups, fcstdTree } from "./fcstdModel";
 import { setupGroups, type FcstdSetup } from "./fcstdSetupParts";
 import { readXcafAssembly, correlateAssemblyTree, volumeOf, type XcafAssemblyInfo } from "./xcafTree";
@@ -135,7 +137,7 @@ export function resetOcct(): void {
  * (every deliberate `throw` here is a template-literal sentence), so it is
  * exactly as safe to key on as `wasmtable` was.
  */
-function isOcctWasmAbort(message: string): boolean {
+export function isOcctWasmAbort(message: string): boolean {
   return KERNEL_FAULT.test(message) || /^\d+$/.test(message);
 }
 
@@ -785,17 +787,13 @@ export function readShape(oc: any, filePath: string, format: string, cleanup: Ar
       csgWarnings?.push(...warnings);
       return built.shape;
     }
-    const builder = new oc.BRep_Builder();
-    cleanup.push(builder);
-    const shape = new oc.TopoDS_Shape();
-    cleanup.push(shape);
-    // Not `Message_ProgressRange_1` — that constructor doesn't exist in this OCCT
-    // build and throws immediately. `Read_2`'s 4th param is actually a
-    // `Handle_Message_ProgressIndicator`.
-    const progress = new oc.Handle_Message_ProgressIndicator_1();
-    cleanup.push(progress);
-    oc.BRepTools.Read_2(shape, filePath, builder, progress);
-    return shape;
+    if (isXao(source)) {
+      const built = buildXaoShape(oc, source, cleanup);
+      csgColors?.push(...built.groups);
+      csgWarnings?.push(...built.warnings);
+      return built.shape;
+    }
+    return readBrepShape(oc, source, cleanup);
   }
 
   throw new Error(`Unknown B-rep format: ${format}`);
@@ -941,6 +939,12 @@ export async function exportBRep(
   }
 }
 
+/** `ops` with their stored selections resolved on `baseShape`, as a load resolves them. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function resolvedOperands(oc: any, baseShape: any, ops: EditOp[], cleanup: Array<{ delete(): void }>): EditOp[] {
+  return hasTargetQueries(ops) ? resolveOpOperandQueries(oc, baseShape, ops, cleanup).ops : ops;
+}
+
 /** Fresh re-exports tried when a STEP file comes back containing a non-finite number. */
 const NON_FINITE_STEP_RETRIES = 3;
 
@@ -1001,6 +1005,13 @@ export function writeShape(oc: any, shape: any, filePath: string, format: BRepEx
     cleanup.push(progress);
     const ok = oc.BRepTools.Write_2(shape, filePath, progress);
     if (!ok) throw new Error("BREP Write failed");
+    return;
+  }
+
+  if (format === "xao") {
+    writeShape(oc, shape, "/x.brep", "brep", cleanup);
+    try { oc.FS.writeFile(filePath, new TextEncoder().encode(xaoText(oc, shape, oc.FS.readFile("/x.brep"), parts, cleanup))); }
+    finally { oc.FS.unlink("/x.brep"); }
     return;
   }
 

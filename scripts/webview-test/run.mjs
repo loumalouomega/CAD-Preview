@@ -4765,6 +4765,37 @@ test("Unify faces: the Modify button applies a parameter-free unifySameDomain op
   assert(JSON.stringify(await lastOp(page)) === JSON.stringify(panelOp), "the typed op equals the panel op");
 });
 
+test("a fillet that is too large offers a size that works, and one click takes it", async (page) => {
+  await page.evaluate(() => {
+    window.__lastGeometry = null;
+    window.addEventListener("message", (e) => {
+      if (e.data?.type === "geometry") window.__lastGeometry = e.data;
+    });
+  });
+  await populate(page);
+  await post(page, { type: "edits", ops: [{ op: "fillet", edges: ["edge-1", "edge-2"], radius: 12 }], variables: [] });
+  const fails = { index: 0, kind: "fillet", applied: false, sizeFault: true, diagnostic: "the fillet build threw" };
+  const outcome = (o) => page.evaluate((o) => window.postMessage({ ...window.__lastGeometry, opOutcomes: [o] }, "*"), o);
+  await outcome(fails);
+  await sleep(300);
+  const asked = () => page.evaluate(() => window.__sent.filter((m) => m.type === "blendSizeRequest"));
+  const [request] = await asked();
+  assert(request?.index === 0, `the failed fillet is looked at (got ${JSON.stringify(request)})`);
+  await outcome(fails);
+  await sleep(300);
+  assert((await asked()).length === 1, "the same failure is not searched twice");
+  await post(page, { type: "blendSizeResult", requestId: request.requestId, found: { size: 9.96, failingEdges: ["edge-1"], trials: 10 } });
+  await sleep(200);
+  const button = await page.evaluate(() => { const b = document.querySelector('.edit-row[data-op-index="0"] .edit-use-size'); return b && { text: b.textContent, title: b.title }; });
+  assert(button?.text === "Use 9.96" && /fails only at edge-1/.test(button.title), `the row offers the size and names the edge (got ${JSON.stringify(button)})`);
+  const before = await sentCount(page, "editsChanged");
+  await page.click(".edit-use-size");
+  await sleep(300);
+  const op = await lastOp(page);
+  assert((await sentCount(page, "editsChanged")) === before + 1 && op.radius === 9.96, `one click takes it (got ${JSON.stringify(op)})`);
+  assert(await page.evaluate(() => !document.querySelector(".edit-use-size")), "the offer is gone once taken");
+});
+
 test("Unify faces: a nothing-to-merge apply marks its history row skipped, and applied/suppressed rows stay unmarked", async (page) => {
   // Registry `unify-same-domain-faces`: the message flow (the op posts) is
   // covered by the case above; what had no case is the history row's skipped
@@ -4862,6 +4893,27 @@ test("Split face form renders P1/P2 fields; Apply with one face + points posts a
     typedOp?.op === "splitFace" && typedOp?.face === panelOp?.face && JSON.stringify(typedOp?.points) === JSON.stringify([[-1, 0, 0], [1, 0, 0]]),
     `the typed op carries the selected face and the typed points (got ${JSON.stringify(typedOp)})`
   );
+});
+
+test("Load area form: starts at the face's centre, shows the fields of the chosen shape and posts the op", async (page) => {
+  await populate(page);
+  await enablePicking(page, "surface");
+  const box = await viewportBox(page);
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await sleep(300);
+  await page.evaluate(() => [...document.querySelectorAll(".op-btn")].find((b) => b.querySelector(".op-name")?.textContent === "Load area")?.click());
+  await sleep(200);
+  const visible = () => page.evaluate(() => [...new Set([...document.querySelectorAll("#edits-params input[data-name]")].filter((e) => e.offsetParent).map((e) => e.dataset.name))].join());
+  const centre = await page.evaluate(() => [...document.querySelectorAll('#edits-params input[data-name="center"]')].map((e) => Number(e.value)));
+  assert(centre.length === 3 && centre.some((v) => v !== 0), `the centre is that of the selected face (got ${JSON.stringify(centre)})`);
+  assert((await visible()) === "center,radius", `a circle has a centre and a radius (got ${await visible()})`);
+  if (process.env.LOAD_AREA_SHOT) await page.screenshot({ path: process.env.LOAD_AREA_SHOT });
+  await page.selectOption('#edits-params select[data-name="areaShape"]', "rectangle");
+  assert((await visible()) === "center,width,height,direction", `a rectangle has its own fields (got ${await visible()})`);
+  await page.evaluate(() => [...document.querySelectorAll("#edits-params .compose-apply")].find((x) => x.textContent === "Apply").click());
+  await sleep(300);
+  const op = await lastOp(page);
+  assert(op?.op === "addFaceArea" && op.shape === "rectangle" && /^face-\d+$/.test(op.face) && op.width === 10 && op.height === 5 && !("direction" in op) && !("radius" in op), `the op carries only its shape's fields (got ${JSON.stringify(op)})`);
 });
 
 test("command bar: $sel expands to the selection by field type; wrong kinds explain themselves", async (page) => {

@@ -9,7 +9,7 @@ Many high-value features are cheap precisely because that infrastructure exists.
 
 This page is aspirational, not a release commitment — items may be re-ordered, re-scoped, or dropped. Effort is a rough order of magnitude including implementation, documentation and focused verification: **S** (a day or two), **M** (roughly a week), **L** (multi-week). Estimates assume the stated dependencies hold; a short wiring change can still require substantial verification.
 
-**Planning review: 2026-12-21.** Every open item was re-checked against the tree at 4.9.0 (after constrained 2D sketches, multilingual UI, MCP App inline preview, physics-calibrated size presets, B-rep repair by refit, checking-only kinematic poses/joints/sweeps, meshio++ 21.3 scan/repair/deformation ops, meshio++/3MF boundary parity, and expanded `cad-core` Rust/WASM kernels all shipped). Remaining items were clarified against current code, historical verification-debt narratives were condensed into a grouped status summary, section numbering gaps left by closed probes were renumbered gaplessly, and new candidate items were admitted across sections 1–5. Heading anchors are unchanged, so name-based links survive the renumbering. Previous full reviews: 2026-12-16 (4.1.0) and 2026-09-24. **Added 2026-12-23:** the [FreeCAD review](#freecad-review) admitted 2.3–2.13 and reopened section 3 (3.1–3.4), and its second pass admitted 2.14–2.23. The [SALOME review](#salome-review) of the same day admitted 2.24–2.31 and 3.5–3.6, and its second pass admitted 2.32–2.33 (2.33 has since shipped) and 3.7–3.8. [Ideas of our own](#own-ideas-review) admitted 2.34–2.36 (2.35 has since shipped). The [second ElmerStudio, PrePoMax and SimWB review](#solver-apps-review) admitted 2.37–2.43 and 4.3–4.4. No existing ID changed.
+**Planning review: 2026-12-21.** Every open item was re-checked against the tree at 4.9.0 (after constrained 2D sketches, multilingual UI, MCP App inline preview, physics-calibrated size presets, B-rep repair by refit, checking-only kinematic poses/joints/sweeps, meshio++ 21.3 scan/repair/deformation ops, meshio++/3MF boundary parity, and expanded `cad-core` Rust/WASM kernels all shipped). Remaining items were clarified against current code, historical verification-debt narratives were condensed into a grouped status summary, section numbering gaps left by closed probes were renumbered gaplessly, and new candidate items were admitted across sections 1–5. Heading anchors are unchanged, so name-based links survive the renumbering. Previous full reviews: 2026-12-16 (4.1.0) and 2026-09-24. **Added 2026-12-23:** the [FreeCAD review](#freecad-review) admitted 2.3–2.13 and reopened section 3 (3.1–3.4), and its second pass admitted 2.14–2.23. The [SALOME review](#salome-review) of the same day admitted 2.24–2.31 and 3.5–3.6, and its second pass admitted 2.32–2.33 (2.33 has since shipped) and 3.7–3.8. [Ideas of our own](#own-ideas-review) admitted 2.34–2.36 (2.35 and 2.36 have since shipped). The [second ElmerStudio, PrePoMax and SimWB review](#solver-apps-review) admitted 2.37–2.43 (2.37 has since shipped) and 4.3–4.4. No existing ID changed.
 
 ## How this file works
 
@@ -171,7 +171,7 @@ Read the public [SALOME](https://github.com/SalomePlatform) modules for geometry
 | SHAPER `sketchDrawer.rst` | [Editable sketch from a flat face](#sketch-from-face) (2.29) |
 | GEOM `archimede.doc` | Waterline and displaced volume (shipped) |
 | SHAPER `FiltersPlugin`: `RelativeToSolid`, `OppositeToEdge` | [Select by solid and by opposite edge](#select-by-solid) (2.31) |
-| GEOM `src/XAO`, SHAPER's XAO import and export | [Open and export XAO](#open-xao) (3.5) |
+| GEOM `src/XAO`, SHAPER's XAO import and export | Opening and exporting XAO: shipped |
 | `top_ii_vol`: volume meshes from `.xyz` terrain points | [Terrain surface from a point grid](#terrain-surface) (3.6) |
 
 **Already covered here, so not proposed:** a shared mesh across touching solids (`conformal`), structured and swept hexahedra, mid-surfaces, defeaturing, merging same-domain faces, flow-volume extraction, interface detection, rule-defined Parts and surface reconstruction from points. **Considered and not adopted:** outlines recognised from a photograph (SALOME's own documentation calls it not fully operational), macro-block 2D meshing (`MacMesh`; structured Parts cover the common cases), and values stored on faces and edges (loads and results belong to the sibling extension).
@@ -203,7 +203,7 @@ Second look at the three programs, limited to what is new or was missed before, 
 
 | Source evidence | Opportunity here |
 | --- | --- |
-| SimWB `simwb/qt/facepatch.py`: rectangle, circle or polygon drawn on a flat face | [Draw a load area on a face](#face-load-area) (2.37) |
+| SimWB `simwb/qt/facepatch.py`: rectangle, circle or polygon drawn on a flat face | Load area on a flat face: shipped |
 | PrePoMax `CaeMesh/Meshing/`: submapped and ring faces | [Structured quads on stepped and ring-shaped faces](#stepped-structured-faces) (2.38) |
 | PrePoMax `GmshMirrorDetector` | [Mirror-symmetric mesh for a symmetric part](#mirror-symmetric-mesh) (2.39) |
 | SimWB `docs/MESHING_GUIDE.md`: edge refinement with a cell limit | [Refine an edge or face within an element limit](#refine-within-limit) (2.40) |
@@ -228,8 +228,8 @@ CAD-Preview moved from `GPL-2.0-or-later` to `GPL-3.0-or-later` on 2026-09-24. B
 | Wave | Outcome | Start with | Exit signal |
 | --- | --- | --- | --- |
 | Upkeep (1.1) | The base stays honest, verified and doc-synced | Verification-debt burn-down (1.1, 10 open claims) | Verification debt stays ratcheted and drops only by closure |
-| Ready product work (2.1–2.43) | High-value user & agent workflows on shipped kernels | Additional UI locales (2.2); FreeCAD parts library (2.12); drawing-sheet items (2.5–2.7, 2.19–2.23) in any order; frame joints (2.18) with standard sections (2.9); hex-readiness check (2.24), then the shape it verifies (2.25); swept stacks (2.32) after 2.24; a working fillet size (2.36), which can reuse the variable range search; saved design rules (2.34); load areas on a face (2.37), because every load and support benefits; wall layers that fit (2.41) as a short win; structured stepped and ring faces (2.38) after 2.24 | Each ships with unit/smoke/webview coverage and MCP + interactive parity |
-| Geometry & meshing probes (3.2–3.8, 4.2–4.4) | Decide the hypotheses from the FreeCAD, SALOME and second PrePoMax reviews; track failed probes with revival gates | History-derived references (3.2), because every stored reference benefits; XAO (3.5), because KKSS needs it to bring in SALOME studies; matching an existing mesh (3.7) before fitted blocks (3.8), which is the larger bet; edge divisions that agree (4.4) before quads that follow the shape (4.3), which needs a new WASM build; quality-driven local repair loop (4.2, failed) | Each probe passes its discriminating gate and moves to Section 2 or Non-goals |
+| Ready product work (2.1–2.43) | High-value user & agent workflows on shipped kernels | Additional UI locales (2.2); FreeCAD parts library (2.12); drawing-sheet items (2.5–2.7, 2.19–2.23) in any order; frame joints (2.18) with standard sections (2.9); hex-readiness check (2.24), then the shape it verifies (2.25); swept stacks (2.32) after 2.24; saved design rules (2.34); wall layers that fit (2.41) as a short win; structured stepped and ring faces (2.38) after 2.24 | Each ships with unit/smoke/webview coverage and MCP + interactive parity |
+| Geometry & meshing probes (3.2–3.8, 4.2–4.4) | Decide the hypotheses from the FreeCAD, SALOME and second PrePoMax reviews; track failed probes with revival gates | History-derived references (3.2), because every stored reference benefits; matching an existing mesh (3.7) before fitted blocks (3.8), which is the larger bet; edge divisions that agree (4.4) before quads that follow the shape (4.3), which needs a new WASM build; quality-driven local repair loop (4.2, failed) | Each probe passes its discriminating gate and moves to Section 2 or Non-goals |
 | Platform probes & remainders (5.1–5.3) | Close cross-repo contracts and improve large-assembly latency | Part rename/delete carry-over check (5.1, KKSS); shared design-layer adoption (5.2, sibling/KKSS + icon polish); progressive large-assembly tessellation probe (5.3) | Cross-repo checks verified; progressive loading gate decided |
 | Strategic (6.1–6.2) | Remove the OCCT 7.4 ceiling; settle kinematic authoring scope | Self-built OCCT WASM (6.1, unscheduled: no OCCT checkout); kinematic-mates authoring scope decision (6.2 — checking-only shipped) | Suites pass unchanged against new OCCT build; kinematic authoring either admitted or closed to Rejected scope |
 
@@ -275,8 +275,6 @@ These are outcome groupings, not release numbers. Independent small items can sh
 | 2.31 | [Select by solid and by opposite edge](#select-by-solid) | Interface | S–M | Shipped selector rules |
 | 2.32 | [Swept hexahedra through a stack of solids](#stacked-sweeps) | Meshing | M | 2.24 to find the stacks |
 | 2.34 | [Design rules that stay with the model](#saved-design-rules) | Interface, MCP | M | Shipped measurement checks |
-| 2.36 | [Offer a fillet or chamfer size that works](#working-fillet-size) | Modeling | S–M | Variable range search (shipped) |
-| 2.37 | [Draw a load area on a face](#face-load-area) | Geometry | M | Shipped face split |
 | 2.38 | [Structured quads on stepped and ring-shaped faces](#stepped-structured-faces) | Meshing | M | 2.24 to find the faces |
 | 2.39 | [Mirror-symmetric mesh for a symmetric part](#mirror-symmetric-mesh) | Meshing | M | Shipped symmetry search |
 | 2.40 | [Refine an edge or face within an element limit](#refine-within-limit) | Meshing, MCP | S–M | Shipped mesh estimate |
@@ -510,30 +508,6 @@ These are outcome groupings, not release numbers. Independent small items can sh
 - **Parity:** one tool lists the rules with their current values and one edits them, so an agent can check its own work against the same list. The rules travel with the handoff to KKSS.
 - **Done when:** rules survive close and reopen, follow their entities through the edits that annotations already follow, and give the same values in the panel and through MCP.
 
-#### 2.36 Offer a fillet or chamfer size that works {#working-fillet-size}
-
-*Area: Modeling. Effort: S–M.*
-
-- **Outcome:** when a 5 mm fillet fails, see "3.8 mm works here" and accept it with one click.
-- **Evidence today:** the message says that the radius is likely too large and suggests a smaller value or fewer edges. The user has to guess which. Two-radius fillets already compare each radius with the size of the neighbouring faces.
-- **First increment:** after a failure, try smaller sizes on a copy, within a few seconds, and report the largest that worked. If several edges were picked, test them one at a time and name the ones that cause the failure.
-- **First test:** on the 10 × 20 × 30 box, a 12 mm fillet on one 30 mm edge fails and the offered size is just under 10 mm. With a second, easily rounded edge selected as well, only the first is named.
-- **Failure case:** some oversized radii crash the geometry engine instead of returning an error. Trials therefore run where a crash costs only the trial, never the open model. If nothing works within the time limit, say so and offer no number.
-- **Parity:** the per-operation report that agents already receive gains the suggested size and the failing edges.
-- **Done when:** the suggested size builds on every compat model where a smaller fillet is possible, and nothing is applied without the user's click.
-
-#### 2.37 Draw a load area on a face {#face-load-area}
-
-*Area: Geometry. Effort: M.*
-
-- **Outcome:** draw a rectangle, circle or polygon on a flat face and get a separate face there, so that a load or support covers only that area.
-- **Evidence today:** **Split face** needs a line that reaches the edge of the face, so an area in the middle cannot be cut out. The usual workaround adds a thin pad, which changes the part. SimWB has a tool for this and keeps the area editable.
-- **First increment:** the three shapes, on flat faces, with typed size and position. The area is one entry in the edit history. Confirm on the live kernel that a closed outline inside a face splits it; only open lines have been proven here.
-- **First test:** a circle of radius 5 mm in the middle of a 20 × 30 mm face gives two faces of 78.54 and 521.46 mm². The volume does not change, and a mesh has nodes along the circle.
-- **Failure case:** an outline that crosses the face's edge, overlaps another area or lies on a curved face is refused with the reason.
-- **Parity:** one new edit operation, available to agents like the others. It returns the ID of the new face.
-- **Done when:** changing the size keeps the Part on the area, and a Part on the whole face keeps what is left of it.
-
 #### 2.38 Structured quads on stepped and ring-shaped faces {#stepped-structured-faces}
 
 *Area: Meshing. Effort: M.*
@@ -631,7 +605,6 @@ Probes are grouped by area. Each group has its own order table. The order is the
 | 3.2 | [Entity references from modelling history](#history-derived-references) | L | Needs live proof that this OCCT build reports history |
 | 3.3 | [Open IFC and turn members into frame parts](#open-ifc) | L | New WASM dependency with unknown memory cost |
 | 3.4 | [Curvature-continuous blend curves](#blend-curves) | S | The result has to be measured, not assumed |
-| 3.5 | [Open and export XAO](#open-xao) | M | The BREP text version and group numbering are unproven |
 | 3.6 | [Terrain surface from a point grid](#terrain-surface) | M | The surface-fitting call is untested in this OCCT build |
 | 3.7 | [Mesh a part to match an existing mesh](#match-existing-mesh) | M | Gmsh's calls for supplying a face mesh are declared but never used here |
 | 3.8 | [Fit a block model to curved geometry](#fitted-blocks) | L | Element quality on curved parts is unknown |
@@ -670,18 +643,6 @@ Probes are grouped by area. Each group has its own order table. The order is the
 - **Gate:** at both ends the angle error is below 0.01° and relative curvature error below 0.1% on line–arc and spline–spline joins.
 - **If admitted (S):** an operation taking two edge ends, a continuity level and a tension for each side.
 - **Failure case:** edges that already touch, or an end with undefined curvature, are refused.
-
-##### 3.5 Open and export XAO {#open-xao}
-
-*Area: Formats.*
-
-- **Hypothesis:** an XAO file can open here as a model with its groups as Parts, and a model with Parts can be written back for SALOME.
-- **Evidence today:** XAO is one XML file holding a BREP shape plus named groups of points, edges, faces and solids (GEOM `src/XAO`). GEOM and SHAPER read and write it, and Gmsh already writes one here beside a `.geo_unrolled` export. Nothing here opens it. Newer OCCT versions can write a BREP text version that this repository's OCCT 7.4 may not read.
-- **Probe (S):** take XAO files from Gmsh and from a current SALOME. Load the shape with the shipped `.brep` route, and compare each group's faces with the numbering used here.
-- **Gate:** shapes from both writers load, and every group resolves to faces of the same area and centre as in the writer.
-- **If admitted (M):** open `.xao` with groups as Parts, and export the edited model with its Parts as groups. Point groups, and values stored on the geometry, are listed but not converted.
-- **Failure case:** an unsupported BREP version is refused by its header line. A group that refers to a missing entity is reported, and the rest still open.
-- **Out of scope:** SALOME study files (`.hdf`), which need SALOME itself.
 
 ##### 3.6 Terrain surface from a point grid {#terrain-surface}
 

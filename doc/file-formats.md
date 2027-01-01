@@ -10,6 +10,7 @@ CAD Preview supports two classes of 3D files: **B-rep** (boundary representation
 | IGES | `.iges`, `.igs` | OCCT → BRepMesh | ✅ |
 | BREP | `.brep` | OCCT → BRepMesh | ✅ |
 | FreeCAD | `.FCStd` | stored shapes → OCCT → BRepMesh ([details](#freecad)) | ✅ |
+| SALOME | `.xao` | stored shape and groups → OCCT → BRepMesh ([details](#xao)) | ✅ |
 | OpenSCAD CSG | `.csg` | CSG parse → OCCT build → BRepMesh | ✅ |
 | OpenSCAD Source | `.scad` | bundled OpenSCAD WASM → `.csg` → same as above (user-installed `openscad` binary as fallback) | ✅ |
 | STL | `.stl` | Three.js STLLoader | — |
@@ -95,7 +96,17 @@ IGES (Initial Graphics Exchange Specification) is an older format. The OCCT read
 
 ### BREP
 
-BREP is OpenCascade's native binary topology format. It reads fast and has no conversion artifacts. The `BRepTools::Read` function parses directly into a `TopoDS_Shape`.
+BREP is OpenCascade's own text format. It reads fast and has no conversion artifacts. Topology versions 1, 2 and 3 open; version 3 is what current programs such as SALOME and CadQuery write. A binary B-rep file is refused with a message: save it as text instead.
+
+### XAO {#xao}
+
+XAO is SALOME's exchange file: an exact shape plus named groups of its points, edges, faces or solids. Gmsh writes it too.
+
+- **Opening.** Each group becomes a Part with the same name, on first open. A face shared by two solids is listed once in the file and belongs to both solids here, so its Part holds both sides.
+- **Not read.** Values stored on the geometry (fields) are named in the warnings. Empty groups become no Part. If the file counts a different number of faces than its shape has, the face groups are left out, and you are told.
+- **Shape in another file.** SALOME can store the shape in a separate `.brep`. Such a file is refused, and the message names the file to open instead.
+- **Exporting.** **File ▸ Export… ▸ XAO (SALOME)** writes the edited model with one group per Part. A group holds one kind of entity, so a Part with faces and edges becomes two, such as "Support (faces)" and "Support (edges)". XAO records no unit: numbers are written in the export unit you pick.
+- **Your file is never written.** Edits go to the usual sidecars, and an export cannot overwrite the open file.
 
 ### FreeCAD
 
@@ -795,7 +806,7 @@ The **File ▸ Export…** menu item (or Ctrl+E) converts the currently displaye
 
 | Source pipeline | Export targets |
 | --- | --- |
-| B-rep (STEP/IGES/BREP/CSG/SCAD) | its **own** format first (confirmed save-in-place), then the other B-rep formats, **plus** STL/OBJ/PLY/glTF/3MF and VRML (`.wrl`, VRML 2.0, B-rep-only; never Collada, AMF, USD or FBX) |
+| B-rep (STEP/IGES/BREP/CSG/SCAD) | its **own** format first (confirmed save-in-place), then the other B-rep formats, **plus** STL/OBJ/PLY/glTF/3MF, XAO (`.xao`, B-rep-only, Parts as groups) and VRML (`.wrl`, VRML 2.0, B-rep-only; never Collada, AMF, USD or FBX) |
 | Mesh (STL/OBJ/PLY) | its **own** format first (confirmed save-in-place), then the other mesh formats |
 | Mesh (3MF, Collada, AMF, USD, VRML, FBX) | the other mesh formats only (never saved in place; Collada, AMF, USD, VRML and FBX are never export targets for mesh sources) |
 | Mesh (glTF) | the other mesh formats only (glTF is never offered its own format — the exporter only emits binary `.glb`, so saving in place would change container) |
