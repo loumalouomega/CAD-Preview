@@ -84,6 +84,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 - `export_drawing_sheet` takes `partsList`: a parts list above the title block and one numbered balloon per Part, with leaders that do not cross. A Part hidden in the balloon view is reported.
 
 - `export_drawing_sheet` takes `partHatching`: in section cuts each solid gets its own hatch, and the solids of one Part share a pattern chosen by its material. Default sheets are unchanged.
+- The drawing sheet form left out the iso view, although the default and the built-in template ask for it.
 
 - A **Feature sizes** panel (B-rep files, Advanced) charts edge lengths, face areas or solid volumes on a logarithmic scale with the current mesh size marked. Clicking a bar highlights its entities and can save them as a Part.
 
