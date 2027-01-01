@@ -121,6 +121,7 @@ function looksProse(s: string): boolean {
   if (!(s.length >= 2 && s.length <= 500)) return false;
   if (!/[A-Za-z]{2}/.test(s)) return false;
   if ((s.match(/\n/g) ?? []).length > 8) return false;
+  if (/^kkss-common\/\w+$/.test(s)) return false; // an import
   if (/^(https?:|data:|blob:|\/|\.|#|var\(|rgba?\(|hsla?\(|matrix\(|translate|scale\(|rotate\(|Mozilla|webkit|--|@media|@keyframes)/i.test(s)) return false;
   if (/(=>|===|!==|&&|\|\||\bconst\b|\bfunction\b|\breturn\b|\bcase\b|document\.|window\.|querySelector|addEventListener|classList|setAttribute|\.style\.|\.push\(|\.map\(|\.filter\(|new THREE|import |export )/.test(s)) return false;
   if (/^[\w.-]+$/.test(s) && !/^[A-Z][a-z]{2,}$/.test(s)) return false;
@@ -169,6 +170,10 @@ function webviewSourceFiles(): string[] {
   const files = [path.join(ROOT, "src/viewerDom.ts")];
   for (const name of readdirSync(path.join(ROOT, "src/webview")).sort()) {
     if (name.endsWith(".ts") && !name.endsWith(".test.ts")) files.push(path.join(ROOT, "src/webview", name));
+  }
+  // The webview's share of KKSS-Common has interface text too.
+  for (const name of ["menuFolds", "navigationCube", "panelNavigation", "ribbonTools"]) {
+    files.push(path.join(ROOT, "node_modules/kkss-common/lib", name + ".js"));
   }
   return files;
 }

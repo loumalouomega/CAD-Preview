@@ -81,8 +81,8 @@ The webview runs in a Chromium browser context. These modules are bundled into `
 | `src/webview/ribbonTabs.ts` | Ribbon tab ids, labels, default and `sanitizeRibbonTab` (tiny and pure so the host-side `viewStateSidecar.ts` can import it) |
 | `src/webview/ribbon.ts` | Ribbon command strip, pure half: the tab/group/item tables (the Model tab is generated from `opCatalog.ts`), `planOverflow`, `RibbonState` (unit-tested) |
 | `src/webview/ribbonStrip.ts` | Ribbon command strip, DOM half: builds `#ribbon`, mirrors target state, fits the overflow ▸ menu |
-| `src/webview/ribbonTools.ts` | Section lists, pins, Essential/Full, search and the Customize window; shared byte for byte with VSCode-MDPA-Preview |
-| `src/webview/menuFolds.ts` | Folding groups inside a toolbar menu: remembers which are open, and tells `dropdownMenu.ts` which entries the arrow keys may reach |
+| `kkss-common/ribbonTools` | Section lists, pins, Essential/Full, search and the Customize window; shared with VSCode-MDPA-Preview |
+| `kkss-common/menuFolds` | Folding groups inside a toolbar menu: remembers which are open, and tells `dropdownMenu.ts` which entries the arrow keys may reach |
 | `src/webview/panelReveal.ts` | `revealPanel`: expand a sidebar section (and the Advanced group above it) and scroll it into view; shared by the command search and the ribbon |
 | `src/webview/commandBar.ts` | Lower command bar (`#cmdbar`) — typed `<command> [<json>]` lines, history, Tab completion, panel echo |
 | `src/webview/meshEdits.ts` | Webview edit engine for mesh formats (Three.js transforms; unit-tested) |
@@ -1315,7 +1315,7 @@ interface RibbonHost { openOp(id); isOpAvailable(id); activeOp(): PanelOpId | nu
 interface RibbonHandle { getState(); setState(partial | null); refresh(); fit() }
 ```
 
-**Bar and lists.** `ribbonTools.ts` (kept byte-identical with VSCode-MDPA-Preview; a KKSS test compares them, and it takes its translations through `host.text`) splits each section into the bar and the list its name opens, and owns pins, the Essential/Full choice, the order and the hidden sections. They live in `localStorage` under `viewer.ribbon.cad.*`; `version` marks the migration that turned stars into pins and old category names into the merged sections. Menu contents that are more than buttons (saved views, the selection filter, pinned measurements, STEP PMI, markup colour) are the toolbar's own elements: `RIBBON_ADOPTED` moves them into a list while the ribbon is shown and back when it is hidden, so ids stay unique. `body.ribbon-replaces-toolbar` hides `#toolbar` with CSS only, since the ribbon clicks its buttons and reads their state.
+**Bar and lists.** `kkss-common/ribbonTools` (shared with VSCode-MDPA-Preview; it takes its translations through `host.text`) splits each section into the bar and the list its name opens, and owns pins, the Essential/Full choice, the order and the hidden sections. They live in `localStorage` under `viewer.ribbon.cad.*`; `version` marks the migration that turned stars into pins and old category names into the merged sections. Menu contents that are more than buttons (saved views, the selection filter, pinned measurements, STEP PMI, markup colour) are the toolbar's own elements: `RIBBON_ADOPTED` moves them into a list while the ribbon is shown and back when it is hidden, so ids stay unique. `body.ribbon-replaces-toolbar` hides `#toolbar` with CSS only, since the ribbon clicks its buttons and reads their state.
 
 **State is mirrored, never stored.** A button's pressed and disabled states are read from its target: `aria-checked` or `.active` on a click target, `hidden` on a panel, `isOpAvailable`/`activeOp()` for an op. A `MutationObserver` over `#toolbar`, `#menubar`, `#view-controls` and `#side` (never over `#ribbon` itself, so it cannot feed back) schedules a coalesced refresh, so a change made through the View menu reaches the strip.
 

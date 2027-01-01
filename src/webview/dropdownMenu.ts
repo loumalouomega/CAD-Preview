@@ -15,7 +15,7 @@
  *   </div>
  */
 
-import { isUnfolded } from "./menuFolds";
+import { isUnfolded } from "kkss-common/menuFolds";
 
 export interface DropdownHandle {
   readonly trigger: HTMLElement;

@@ -237,7 +237,7 @@ Dependencies are kept current and vetted by two mechanisms in `.github/`: [Depen
 
 ## Licensing
 
-[kkss-common](https://www.npmjs.com/package/kkss-common) 1.0.3 supplies batched loop areas under MIT. The bundles include the Wasm bytes for offline use and ship the notice in `dist/kkss-common-LICENSE.txt`. Small inputs and calls before initialization use the scalar implementation.
+[kkss-common](https://www.npmjs.com/package/kkss-common) 1.1.0 supplies batched loop areas and the interface modules shared with Mesh, under MIT. The bundles include the Wasm bytes for offline use and ship the notice in `dist/kkss-common-LICENSE.txt`. Small inputs and calls before initialization use the scalar implementation.
 
 CAD-Preview's own source code is distributed under the **MIT License** — see [LICENSE](LICENSE). The packaged VS Code extension (`.vsix`) also ships separately loaded WebAssembly modules and other third-party components (including GPL- and LGPL-licensed kernels) that retain their respective licenses, notices, and source/relinking obligations; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) (included in the `.vsix`).
 

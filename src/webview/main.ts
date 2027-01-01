@@ -1,5 +1,5 @@
 import { simulationEditor } from "../../../problemtypes/cad/editor.js";
-import { setupPanelNavigation } from "./panelNavigation";
+import { setupPanelNavigation } from "kkss-common/panelNavigation";
 import { planPipeTee } from "../pipeTee";
 import * as THREE from "three";
 import { isKernelFailureMessage } from "../issueDraft";
@@ -185,7 +185,7 @@ import { redrawAll } from "./markupCanvas";
 import { lookAtFaceDirection } from "./lookAtFace";
 import { findOpDependents, describeDependents } from "../opDependents";
 import { setupDropdown } from "./dropdownMenu";
-import { rememberFolds } from "./menuFolds";
+import { rememberFolds } from "kkss-common/menuFolds";
 import type { HostToWebview, WebviewToHost, TreeNode, EntityType, EditOp, ViewState, ViewBookmark, Annotation, SurfaceToolParams } from "../protocol";
 import type { OpOutcome, RegionPick, PointRefs } from "../editOps";
 

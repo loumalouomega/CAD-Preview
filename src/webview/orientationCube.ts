@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { NavigationCube } from "./navigationCube";
+import { NavigationCube } from "kkss-common/navigationCube";
 
 /** One transparent, screen-aligned texture, rendered through the viewer's
  * existing scissor pass. No additional WebGL context or DOM overlay. */
