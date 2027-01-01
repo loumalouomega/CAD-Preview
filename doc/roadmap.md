@@ -99,7 +99,7 @@ Two agent-oriented projects were read for this extension: [ReOpenSCAD](https://g
 | --- | --- |
 | Sheet metal: unfold and flat pattern | Shipped (`unfold_sheet_metal` + Advanced ▸ Analysis panel) — framing kept: unfolding an *imported* part, not authoring flanges |
 | Curvature map, isocurves, minimum radius | Shipped (Advanced ▸ Analysis Curvature panel + `check_curvature`); continuity is out of that scope |
-| Weldments: frame members along a skeleton | Shipped as the `frameMembers` op with host-loaded caller profile libraries (`cadPreview.frameProfileLibraryPaths` + `list_frame_profiles`), per-member cut lists with a 3-D centreline DXF (`frame_cut_list`, also appended to `generate_bom`), analytic profile section tables, and `sections` in the handoff manifest |
+| Weldments: frame members along a skeleton | Shipped as the `frameMembers` op with host-loaded caller profile libraries (`cadPreview.frameProfileLibraryPaths` + `list_frame_profiles`), per-member cut lists with a 3-D centreline DXF (`frame_cut_list`, also appended to `generate_bom`), analytic profile section tables, and `sections` in the handoff manifest. IPE, HEA, UPN and round tube starters, FreeCAD CSV libraries, joints of any number of members with fitted ends, named overlaps, hinges and a beam mesh are in. Gussets, welds and copes on round tube are not |
 | On-canvas drag handles with value boxes | Shipped for extrude length, hole depth and linear-pattern spacing; fillet radius, shell thickness and circular-pattern angle stay form-only (see `AGENTS.md`) |
 | Joints, motion studies, contact sets | [Kinematic mates and pose-swept clearance](#kinematic-mates-and-pose-sweeps) (6.2) — checking-only revolute/slider joints, named poses, sweeps and display-only pose/joint viewer pickers shipped; motion studies and contact sets remain out of scope |
 | Sketch with geometric constraints; render workspace; URDF export | [Rejected](#rejected-scope), unchanged after re-reading |
@@ -132,7 +132,7 @@ Read [FreeCAD](https://github.com/FreeCAD/FreeCAD) at `85822bc` (LGPL-2.1-or-lat
 | `TechDraw/TechDrawTools/TaskHoleShaftFit.py` | ISO 286 fits (shipped) |
 | `TechDraw/App/DrawViewBalloon.h`, `DrawBrokenView.h`, `DrawWeldSymbol.h`; `TechDraw/Gui/TaskSurfaceFinishSymbols.cpp` | [broken views](#broken-views) (2.6), [weld and surface-finish symbols](#sheet-symbols) (2.7) |
 | `Sketcher/App/SketchAnalysis.h` | Sketch check for missing constraints: shipped (`src/sketchMissingConstraints.ts`) |
-| `BIM/Presets/profiles.csv`: 1,268 named sections | [Standard steel sections](#standard-steel-sections) (2.9) |
+| `BIM/Presets/profiles.csv`: 1,268 named sections | Standard steel sections: shipped, from a copy of the file you supply |
 | `Spreadsheet` and `App::VarSet` objects drive dimensions; 568 library documents carry a spreadsheet | [Variables from a FreeCAD document](./file-formats.md#freecad-variables) (shipped) |
 | FreeCAD-library: 3,237 documents plus about 2,900 STEP files | [FreeCAD parts library](#freecad-parts-library) (2.12) and author and licence per Part (delivered) |
 | `Fem::FemAnalysis` stores each support as a face reference | [FreeCAD simulation set-ups](./file-formats.md#freecad-simulation) (shipped) |
@@ -152,7 +152,7 @@ Read [FreeCAD](https://github.com/FreeCAD/FreeCAD) at `85822bc` (LGPL-2.1-or-lat
 | `PartDesign/App/FeaturePad.cpp`, `FeaturePipe.cpp` | extrude both ways with taper (shipped), [sweep along several edges](#multi-edge-sweep) (2.15) |
 | `Sketcher/App/SketchObject.cpp`: external geometry | [Model edges in a sketch](#sketch-model-edges) (2.16) |
 | `Draft/draftobjects/pointarray.py` | Pattern at Points (shipped) |
-| `BIM/ArchTruss.py` | [Joints with three or more members](#multi-member-joints) (2.18) |
+| `BIM/ArchTruss.py` | Joints with three or more members: shipped |
 | `Assembly/CommandCreateView.py` | [Exploded view on a sheet](#exploded-sheet-view) (2.22) |
 
 **Already shipped, so not proposed:** stepping through overlapping picks, named views, the exploded-view preview, switching edits off, extrude to a face, hole callouts with centre marks, and unit suffixes in expressions. **Considered and not adopted:** cutting plans for sheet and bar stock (manufacturing execution) and a material-cost column in the parts list (outside this tool's engineering scope).
@@ -228,7 +228,7 @@ The packaged `.vsix` distribution moved its combined-work floor from `GPL-2.0-or
 | Wave | Outcome | Start with | Exit signal |
 | --- | --- | --- | --- |
 | Upkeep (1.1) | The base stays honest, verified and doc-synced | Verification-debt burn-down (1.1, 10 open claims) | Verification debt stays ratcheted and drops only by closure |
-| Ready product work (2.1–2.43) | High-value user & agent workflows on shipped kernels | Additional UI locales (2.2); FreeCAD parts library (2.12); drawing-sheet items (2.5–2.7, 2.19–2.23) in any order; frame joints (2.18) with standard sections (2.9); saved design rules (2.34); wall layers that fit (2.41) as a short win; structured stepped and ring faces (2.38) | Each ships with unit/smoke/webview coverage and MCP + interactive parity |
+| Ready product work (2.1–2.43) | High-value user & agent workflows on shipped kernels | Additional UI locales (2.2); FreeCAD parts library (2.12); drawing-sheet items (2.5–2.7, 2.19–2.23) in any order; saved design rules (2.34); wall layers that fit (2.41) as a short win; structured stepped and ring faces (2.38) | Each ships with unit/smoke/webview coverage and MCP + interactive parity |
 | Geometry & meshing probes (3.2–3.8, 4.2–4.4) | Decide the hypotheses from the FreeCAD, SALOME and second PrePoMax reviews; track failed probes with revival gates | History-derived references (3.2), because every stored reference benefits; matching an existing mesh (3.7) before fitted blocks (3.8), which is the larger bet; edge divisions that agree (4.4) before quads that follow the shape (4.3), which needs a new WASM build; quality-driven local repair loop (4.2, failed) | Each probe passes its discriminating gate and moves to Section 2 or Non-goals |
 | Platform probes & remainders (5.1–5.3) | Close cross-repo contracts and improve large-assembly latency | Part rename/delete carry-over check (5.1, KKSS); shared design-layer adoption (5.2, sibling/KKSS + icon polish); progressive large-assembly tessellation probe (5.3) | Cross-repo checks verified; progressive loading gate decided |
 | Strategic (6.1–6.2) | Remove the OCCT 7.4 ceiling; settle kinematic authoring scope | Self-built OCCT WASM (6.1, unscheduled: no OCCT checkout); kinematic-mates authoring scope decision (6.2 — checking-only shipped) | Suites pass unchanged against new OCCT build; kinematic authoring either admitted or closed to Rejected scope |
@@ -259,11 +259,9 @@ These are outcome groupings, not release numbers. Independent small items can sh
 | 2.2 | [Additional UI locales beyond Spanish](#additional-ui-locales) | Interface, Platform | S / locale | Shipped l10n gates |
 | 2.6 | [Broken views for long parts](#broken-views) | Drawings | M | — |
 | 2.7 | [Weld and surface-finish symbols](#sheet-symbols) | Drawings | M | — |
-| 2.9 | [Standard steel sections for frames](#standard-steel-sections) | Geometry | M | Shipped `frameMembers` |
 | 2.12 | [FreeCAD parts library as a second source](#freecad-parts-library) | Ecosystem | M | Shipped FreeCAD reader, for documents without STEP |
 | 2.15 | [Sweep along several connected edges](#multi-edge-sweep) | Geometry | M | — |
 | 2.16 | [Use model edges in a sketch](#sketch-model-edges) | Geometry | M | Shipped sketch constraints; 3.2 improves it |
-| 2.18 | [Frames and trusses with three or more members at a joint](#multi-member-joints) | Geometry | M | Shipped `frameMembers`; pairs with 2.9 |
 | 2.19 | [Chain, baseline and coordinate dimensions](#sheet-dimension-chains) | Drawings | S–M | — |
 | 2.20 | [Stepped section views](#stepped-sections) | Drawings | M | Shipped section views |
 | 2.21 | [Section hatching by material and Part](#section-hatching) | Drawings | S | — |
@@ -322,16 +320,6 @@ These are outcome groupings, not release numbers. Independent small items can sh
 - **Failure case:** suggestions are never applied without a click.
 - **Done when:** the gap, axis, equality and degenerate cases each show their row.
 
-#### 2.9 Standard steel sections for frames {#standard-steel-sections}
-
-*Area: Geometry. Effort: M.*
-
-- **Outcome:** build a frame from IPE, HEA, UPN or round tube by name.
-- **Implemented.** The Frame form and `list_frame_profiles` share IPE100, HEA100, UPN100 and CHS48.3x3.2 starters and accept user-supplied FreeCAD CSV files. Unsupported classes and duplicates are reported by row. The library itself is not bundled.
-- **Verified.** Solid volumes agree with the cut list. Section tables and handoff records include web and flange dimensions. The IPE 100 test quantifies the difference from a rolled section without hiding the missing root fillets.
-- **Beam export.** `export_frame_mesh` creates a named SubModelPart for each skeleton edge. The handoff carries its dimensions or SI section constants and the source operation and edge. The smoke case compares section areas with the cut lists for all four starter steel sections.
-- **Done when:** one frame using each new kind builds, meshes as beams and carries correct properties in the handoff manifest.
-
 #### 2.12 FreeCAD parts library as a second source {#freecad-parts-library}
 
 *Area: Ecosystem. Effort: M.*
@@ -367,21 +355,6 @@ These are outcome groupings, not release numbers. Independent small items can sh
 - **Failure case:** a reference edge that no longer exists is flagged and keeps its last position; it is never swapped for a nearby edge. A sketch cannot reference geometry made after it.
 - **Parity:** `solve_sketch` accepts model-edge references and reports lost ones.
 - **Done when:** line and circle references pass replay, reopen and lost-edge tests.
-
-#### 2.18 Frames and trusses with three or more members at a joint {#multi-member-joints}
-
-*Area: Geometry. Effort: M.*
-
-- **Outcome:** build a truss, a braced frame or a table with a cross-rail.
-- **Implemented.** Butt joints choose a straight pair or the longest member. **Butt (first edge through)** gives priority to the first selected edge and its straight continuation. Replay and cut lists share that decision. The planner refuses a member consumed by cuts, including a reversed span.
-- **Connected mesh.** Beam export shares skeleton vertices across members. Tests cover three to six incident edges and a solved three-member joint in KKSS.
-- **Starter truss.** The [king-post macro](./getting-started.md#macros) builds two triangular panels with adjustable span and rise. Joint review lists potential support locations.
-- **Spatial joints.** [Beam export](./getting-started.md#export-design-lines-as-beams) accepts explicit local bending releases at shared member ends. KKSS checks a loaded five-member joint with two released arms against the hand stiffness calculation.
-- **Remaining.** Check residual branch collisions. Add graphical hinge editing and stability checks beyond fully released nodes.
-- **First test:** a triangulated truss builds with no overlapping solids, and its cut list matches lengths worked out by hand.
-- **Failure case:** a member left with no length, or two cut members that still collide, is named at its joint. Gussets, welds and copes on round tube are out of scope and stated.
-- **Parity:** the `frameMembers` op, `frame_cut_list` and the Frame form share the joint plan, as today.
-- **Done when:** planar and spatial joints with three to six members pass, and the beam mesh still connects at each joint.
 
 #### 2.19 Chain, baseline and coordinate dimensions {#sheet-dimension-chains}
 
@@ -592,8 +565,8 @@ Probes are grouped by area. Each group has its own order table. The order is the
 - **Evidence today:** there is no IFC route here. FreeCAD supports IFC through `BIM/importers/` and `BIM/nativeifc/`. `web-ifc` 0.0.81 is MPL-2.0, compatible with the combined `.vsix`'s GPL-3.0-compatible terms, and unpacks to about 26 MB.
 - **Probe (S):** load a small and a large public IFC4 file. Record package size, worker memory and time, and how many beams and columns expose a standard profile and a straight axis.
 - **Gate:** worker memory grows by less than 500 MB on the large file, and at least 90% of straight members in the small file give a usable section and axis.
-- **If admitted (L):** first a read-only view with the building tree, names and layers; then a separate, reviewed step that creates frame members using 2.9's sections.
-- **Failure case:** curved or tapered members, and profiles outside 2.9, are listed and shown as geometry only.
+- **If admitted (L):** first a read-only view with the building tree, names and layers; then a separate, reviewed step that creates frame members using the shipped sections.
+- **Failure case:** curved or tapered members, and profiles outside the supported sections, are listed and shown as geometry only.
 - **Out of scope:** IFC export, building-data editing, and walls or slabs as analysis parts.
 
 ##### 3.4 Curvature-continuous blend curves {#blend-curves}

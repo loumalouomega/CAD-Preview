@@ -11,6 +11,10 @@
  * incoming/outgoing keep opposite sides) or butted (the straighter
  * continuation — on a tie, the longer member — runs through, the other
  * terminates at its face). Free ends are cut square at the endpoint.
+ *
+ * A butted member is cut square by default, so one that arrives at an angle
+ * still enters the member it meets. `fitEnds` cuts it along that member's face
+ * instead, and members that would meet beside it along the plane between them.
  */
 
 export type V3 = [number, number, number];
@@ -360,6 +364,8 @@ export interface FrameMemberPlan {
   /** Manufactured centreline length (mm) — the cut-list figure. */
   cutLengthMm: number;
   endCuts: FrameEndCut[];
+  /** Ends that turn freely on the joint (see `hinges`). */
+  hinges?: ("start" | "end")[];
 }
 
 export type FramePlan =
@@ -373,6 +379,9 @@ export interface FramePlanRecord {
   profile: FrameProfile;
   angleDeg: number;
   corner: "mitre" | "butt";
+  fitEnds?: boolean;
+  /** Bending axis the hinges release; both when absent. */
+  hingeAxis?: 2 | 3;
   skeleton?: FrameEdgeInput[];
   plan: FramePlan;
 }
@@ -536,6 +545,33 @@ export function frameSectionTableFromOps(ops: readonly unknown[]): FrameSectionT
 
 export const frameVertexKey = (p: V3): string => `${p[0].toFixed(4)},${p[1].toFixed(4)},${p[2].toFixed(4)}`;
 
+/** How many unconnected frames the edges draw. */
+export function frameGroupCount(edges: readonly FrameEdgeInput[]): number {
+  const group = new Map<string, string>();
+  const find = (key: string): string => { let k = key; while (group.has(k) && group.get(k) !== k) k = group.get(k)!; return k; };
+  for (const { start, end } of edges) {
+    const [a, b] = [find(frameVertexKey(start)), find(frameVertexKey(end))];
+    group.set(a, a);
+    group.set(b, a);
+  }
+  return [...group].filter(([key, parent]) => key === parent).length;
+}
+
+/** Members that meet at less than this angle have no useful joint. */
+const MIN_JOINT_ANGLE_DEG = 10;
+
+export interface FramePlanOptions {
+  angleDeg?: number;
+  corner?: "mitre" | "butt";
+  throughFirst?: boolean;
+  /** Cut butted members along the faces they meet instead of square. */
+  fitEnds?: boolean;
+  /** Joints where the members that end there turn freely on the one that runs through. */
+  hinges?: { id: string; point: V3 }[];
+}
+
+const at = (p: V3): string => `(${p.map((v) => +v.toFixed(3)).join(", ")})`;
+
 /**
  * Plan frame members over skeleton edges: classify joints by endpoint
  * degree, choose through/abutting at butt joints, and compute final spine
@@ -544,11 +580,12 @@ export const frameVertexKey = (p: V3): string => `${p[0].toFixed(4)},${p[1].toFi
 export function planFrameMembers(
   edges: FrameEdgeInput[],
   profile: FrameProfile,
-  opts: { angleDeg?: number; corner?: "mitre" | "butt"; throughFirst?: boolean } = {}
+  opts: FramePlanOptions = {}
 ): FramePlan {
   const angleDeg = opts.angleDeg ?? 0;
   const corner = opts.corner ?? "mitre";
   if (opts.throughFirst && corner !== "butt") return { ok: false, reason: "throughFirst requires butt joints." };
+  if (opts.fitEnds && corner !== "butt") return { ok: false, reason: "fitEnds requires butt joints." };
   if (edges.length === 0) return { ok: false, reason: "frameMembers needs at least one skeleton edge." };
   const seen = new Set<string>();
   for (const e of edges) {
@@ -581,15 +618,83 @@ export function planFrameMembers(
     from: V3;
     to: V3;
     endCuts: FrameEndCut[];
-    /** Explicit manufactured length when it differs from the final spine span (mitred ends). */
+    /** Explicit manufactured length when it differs from the final spine span (mitred and fitted ends). */
     cutLengthMm?: number;
+    hinges: ("start" | "end")[];
   }
-  const members: MemberState[] = edges.map((e) => ({ edge: e, from: [...e.start] as V3, to: [...e.end] as V3, endCuts: [] }));
+  const members: MemberState[] = edges.map((e) => ({ edge: e, from: [...e.start] as V3, to: [...e.end] as V3, endCuts: [], hinges: [] }));
 
   const extentAlong = (e: FrameEdgeInput, dir: V3): number =>
     frameProfileExtent(profile, frameProfileBasis(dirOf(e), angleDeg), dir);
 
-  for (const [, list] of byVertex) {
+  const outDir = (r: EndRef): V3 => (r.atStart ? dirOf(edges[r.edgeIdx]) : mul(dirOf(edges[r.edgeIdx]), -1));
+  const moveEnd = (r: EndRef, point: V3): void => { if (r.atStart) members[r.edgeIdx].from = point; else members[r.edgeIdx].to = point; };
+  /** Shortens (or, when negative, extends) the centreline length at one end. */
+  const trim = (r: EndRef, mm: number): void => {
+    const m = members[r.edgeIdx];
+    m.cutLengthMm = (m.cutLengthMm ?? vlen(sub(m.edge.end, m.edge.start))) - mm;
+  };
+
+  /** Ends `branches` on the face of the member that runs through `V`, and against each other. Returns why it cannot. */
+  const fitJoint = (V: V3, through: EndRef[], branches: EndRef[]): string | null => {
+    const axis = outDir(through[0]);
+    const minSin = Math.sin((MIN_JOINT_ANGLE_DEG * Math.PI) / 180) - 1e-12;
+    const ends = [];
+    for (const ref of branches) {
+      const d = outDir(ref);
+      const normal = norm(sub(d, mul(axis, dot(d, axis))));
+      const sin = dot(d, normal);
+      if (!(sin >= minSin)) return `Members ${edges[through[0].edgeIdx].id} and ${edges[ref.edgeIdx].id} meet at ${at(V)} at less than ${MIN_JOINT_ANGLE_DEG} degrees, so their ends cannot be fitted.`;
+      const reach = Math.max(...through.map((r) => extentAlong(edges[r.edgeIdx], normal)));
+      ends.push({ ref, d, normal, sin, reach });
+    }
+    for (const { ref, d, normal, sin, reach } of ends) {
+      // The centreline meets the face at reach/sin. The corners of the section get there earlier or later.
+      const m = members[ref.edgeIdx];
+      m.endCuts.push({ point: add(V, mul(normal, reach)), normal, keepSign: 1 });
+      trim(ref, reach / sin);
+      const spread = extentAlong(edges[ref.edgeIdx], normal);
+      const first = (reach - spread) / sin;
+      moveEnd(ref, add(V, mul(d, spread > 1e-9 * reach ? first - 1 : first)));
+    }
+    if (through.length === 1) {
+      // One member runs on past the joint until it covers every end that sits on it.
+      const travel = mul(axis, -1);
+      let past = 0;
+      for (const { ref, d, normal, sin, reach } of ends) {
+        const slope = dot(d, travel) / sin;
+        past = Math.max(past, reach * slope + extentAlong(edges[ref.edgeIdx], sub(travel, mul(normal, slope))));
+      }
+      moveEnd(through[0], add(V, mul(travel, past)));
+      trim(through[0], -past);
+    }
+    for (let i = 0; i < ends.length; i++) {
+      for (let j = i + 1; j < ends.length; j++) {
+        const between = sub(ends[i].d, ends[j].d);
+        if (vlen(between) < 2 * Math.sin((MIN_JOINT_ANGLE_DEG * Math.PI) / 360) - 1e-12) {
+          return `Members ${edges[ends[i].ref.edgeIdx].id} and ${edges[ends[j].ref.edgeIdx].id} meet at ${at(V)} at less than ${MIN_JOINT_ANGLE_DEG} degrees, so their ends cannot be fitted.`;
+        }
+        const plane = norm(between);
+        for (const [end, side] of [[ends[i], plane], [ends[j], mul(plane, -1)]] as const) {
+          const slope = dot(side, end.d) / end.sin;
+          const nearest = end.reach * slope - extentAlong(edges[end.ref.edgeIdx], sub(mul(end.normal, slope), side));
+          if (nearest < -1e-6 * end.reach) members[end.ref.edgeIdx].endCuts.push({ point: [...V] as V3, normal: side, keepSign: 1 });
+        }
+      }
+    }
+    return null;
+  };
+
+  const hinged = new Map((opts.hinges ?? []).map((h) => [frameVertexKey(h.point), h]));
+  for (const [key, h] of hinged) {
+    const ends = byVertex.get(key)?.length ?? 0;
+    if (ends < 2) return { ok: false, reason: `${h.id} at ${at(h.point)} ${ends ? "is the free end of one member" : "is not a joint of this frame"}, so it cannot be a hinge.` };
+  }
+  const hinge = (key: string, ends: EndRef[]): void => {
+    if (hinged.has(key)) for (const r of ends) members[r.edgeIdx].hinges.push(r.atStart ? "start" : "end");
+  };
+
+  for (const [key, list] of byVertex) {
     // At either end of the preferred edge, keep its collinear continuation
     // when present. At unrelated vertices the normal ranking still applies.
     const preferred = opts.throughFirst ? list.find(r => r.edgeIdx === 0) : undefined;
@@ -631,6 +736,12 @@ export function planFrameMembers(
       const throughRef = throughRefs[0];
       const throughEdge = edges[throughRef.edgeIdx];
       const branches = list.filter((r) => !throughSet.has(r.edgeIdx));
+      hinge(key, branches);
+      if (opts.fitEnds) {
+        const refused = fitJoint(V, throughRefs, branches);
+        if (refused) return { ok: false, reason: refused };
+        continue;
+      }
 
       // Single through-member (e.g. 3D orthogonal corner): extend past V to
       // cover the widest branch profile along its travel direction.
@@ -669,6 +780,7 @@ export function planFrameMembers(
 
     if (straightness > 1 - 1e-9) {
       // Colinear continuation: both members end flush at V; nothing to cut.
+      hinge(key, [outRef]);
       continue;
     }
     if (straightness < -1 + 1e-9) {
@@ -676,6 +788,7 @@ export function planFrameMembers(
     }
 
     if (corner === "mitre") {
+      hinge(key, [outRef]);
       const n = norm(add(din, dout));
       // Incoming keeps dot<0, outgoing keeps dot>0 (probe-verified).
       members[inRef.edgeIdx].endCuts.push({ point: [...V] as V3, normal: n, keepSign: -1 });
@@ -700,6 +813,12 @@ export function planFrameMembers(
     const throughRef = preferred ?? (lenIn >= lenOut ? inRef : outRef);
     const throughEdge = edges[throughRef.edgeIdx];
     const abutRef = throughRef === inRef ? outRef : inRef;
+    hinge(key, [abutRef]);
+    if (opts.fitEnds) {
+      const refused = fitJoint(V, [throughRef], [abutRef]);
+      if (refused) return { ok: false, reason: refused };
+      continue;
+    }
     const abutEdge = edges[abutRef.edgeIdx];
     // Direction from V into the abutting member:
     const abutOutDir = abutRef.atStart ? dirOf(abutEdge) : mul(dirOf(abutEdge), -1);
@@ -720,7 +839,7 @@ export function planFrameMembers(
 
   // Absolute distance would turn a reversed spine into a positive cut length.
   for (const m of members) {
-    if (dot(sub(m.to, m.from), dirOf(m.edge)) <= 1e-9) {
+    if (dot(sub(m.to, m.from), dirOf(m.edge)) <= 1e-9 || (m.cutLengthMm ?? 1) <= 1e-9) {
       const joints = m.endCuts.map(c => c.point.join(", ")).join(" / ");
       return { ok: false, reason: `Member ${m.edge.id} has no length left after cuts at (${joints}).` };
     }
@@ -734,6 +853,7 @@ export function planFrameMembers(
       to: m.to,
       cutLengthMm: m.cutLengthMm ?? vlen(sub(m.to, m.from)),
       endCuts: m.endCuts,
+      ...(m.hinges.length ? { hinges: m.hinges } : {}),
     })),
   };
 }

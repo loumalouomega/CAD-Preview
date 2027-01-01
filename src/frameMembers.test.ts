@@ -6,6 +6,7 @@ import {
   frameCutList,
   frameCentrelineDxf,
   frameSectionTableFromOps,
+  frameGroupCount,
   type FramePlanRecord,
   frameSectionPolygons,
   frameProfileBasis,
@@ -244,4 +245,12 @@ describe("planFrameMembers", () => {
     expect(plan.members.every((m) => m.endCuts.length === 0)).toBe(true);
     expect(plan.members.map((m) => m.cutLengthMm)).toEqual([50, 50]);
   });
+});
+
+it("counts the frames that share no joint", () => {
+  const apart = { id: "edge-4", start: [500, 0, 0] as V3, end: [600, 0, 0] as V3 };
+  expect(frameGroupCount(rectEdges)).toBe(1);
+  expect(frameGroupCount([rectEdges[0], rectEdges[2]])).toBe(2);
+  expect(frameGroupCount([rectEdges[0], rectEdges[2], apart, rectEdges[1]])).toBe(2);
+  expect(frameGroupCount([])).toBe(0);
 });

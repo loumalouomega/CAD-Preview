@@ -17,6 +17,7 @@ import { exportSimulation } from "../../problemtypes/cad/storage.js";
  * `assertNotSourcePath`).
  */
 import { frameBeamMesh, type FrameRelease } from "./frameBeamMesh";
+import { describeCollisions, frameCollisions, type FrameCollision } from "./frameCollisions";
 import { reviewFrameEnds } from "./frameJoinReview";
 import { sheetPartOptions } from "./sheetParts";
 import { checkSketch } from "./sketchCheck";
@@ -1759,14 +1760,18 @@ export async function frameJoinReviewTool(ctx: ToolContext, params: { path: stri
   const src = await readOcctSource(ctx, modelPath, route, warnings);
   if (!src.ok) throw new Error(src.reason);
   const result = await ctx.pipeline.computeBom(ctx.extensionPath, src.bytes, src.format as BRepFormat, ops, []);
-  const records = (result.framePlans ?? []).flatMap((record) =>
-    record.skeleton && record.plan.ok ? [{ opIndex: record.opIndex + bakedThrough, skeleton: record.skeleton }] : []);
+  const plans = (result.framePlans ?? []).map((record) => ({ ...record, opIndex: record.opIndex + bakedThrough }));
+  const records = plans.flatMap(({ opIndex, skeleton, plan }) => (skeleton && plan.ok ? [{ opIndex, skeleton }] : []));
+  // Each op reports overlaps among its own members; only here are all of them seen together.
+  const collisions = frameCollisions(plans);
+  const overlap = describeCollisions(collisions, plans.every((p) => p.fitEnds));
+  if (overlap) warnings.push(overlap);
   const reviewed = new Set(records.map((record) => record.opIndex));
   fullOps.forEach((op, index) => {
     if (op.op === "frameMembers" && !reviewed.has(index)) warnings.push(`No replayable skeleton for frameMembers op ${index}. Check baked edits and op outcomes.`);
   });
   if (!records.length) warnings.push("No frame skeletons available for review.");
-  return { ...reviewFrameEnds(records, params.maxGapMm ?? 1, params.groundZMm), reviewedOps: [...reviewed], warnings: [...warnings, ...result.warnings] };
+  return { ...reviewFrameEnds(records, params.maxGapMm ?? 1, params.groundZMm), collisions, reviewedOps: [...reviewed], warnings: [...warnings, ...result.warnings] };
 }
 
 /**
@@ -1788,6 +1793,7 @@ export async function frameCutListTool(
   rows?: FrameCutList["rows"];
   totalLengthMm?: number;
   totalVolumeMm3?: number;
+  collisions?: FrameCollision[];
   table?: string;
   sectionTable?: FrameSectionTableRow[];
   written?: string;
@@ -1828,6 +1834,9 @@ export async function frameCutListTool(
     warnings.push(`frameMembers op ${selectedFullIndex} did not apply and has no cut list (see load_model's opOutcomes for its diagnostic).`);
   }
   const cut = frameCutList(records);
+  const collisions = frameCollisions(records);
+  const overlap = describeCollisions(collisions, records.every((r) => r.fitEnds));
+  if (overlap) warnings.push(overlap);
   const sections = frameSectionTableFromOps(fullOps).filter((s) => s.opIndices.includes(selectedFullIndex!));
   let written: string | undefined;
   if (params.outputPath !== undefined) {
@@ -1848,6 +1857,7 @@ export async function frameCutListTool(
     rows: cut.rows,
     totalLengthMm: cut.totalLengthMm,
     totalVolumeMm3: cut.totalVolumeMm3,
+    collisions,
     table: cut.tsv,
     sectionTable: sections,
     ...(written ? { written } : {}),

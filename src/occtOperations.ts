@@ -14,7 +14,8 @@ import { volumePropertiesAdaptive, surfacePropertiesAdaptive } from "./brepGProp
 import { planeBasis as planeFrameBasis } from "./planeFrame";
 import { coreProblem, divideDisk, type Division } from "./dividedDisk";
 import { distanceToLine, planPipeTee } from "./pipeTee";
-import { planFrameMembers, frameSectionPolygons, frameProfileBasis, type FrameEdgeInput, type FrameProfile, type FramePlan, type FramePlanRecord } from "./frameMembers";
+import { describeCollisions, frameCollisions } from "./frameCollisions";
+import { frameGroupCount, planFrameMembers, frameSectionPolygons, frameProfileBasis, type FrameEdgeInput, type FrameProfile, type FramePlan, type FramePlanRecord } from "./frameMembers";
 import { faceAreaOutline, type FacePlane } from "./faceArea";
 import { pairMidFaces, type MidFaceFact } from "./midSurface";
 import { tessellationParamsFor } from "./tessellationQuality";
@@ -487,15 +488,7 @@ export function applyEditsBRep(oc: any, baseShape: any, ops: EditOp[], cleanup: 
     if (framePlanCollector !== undefined && outcome.applied && op.op === "frameMembers") {
       const resolved = resolveFrameMembersPlan(oc, before, op, cleanup);
       if (resolved) {
-        framePlanCollector.push({
-          opIndex: index,
-          edgeIds: [...op.edgeIds],
-          profile: resolved.profile,
-          angleDeg: op.angleDeg ?? 0,
-          corner: op.corner ?? "mitre",
-          skeleton: resolved.inputs,
-          plan: resolved.plan,
-        });
+        framePlanCollector.push(framePlanRecord(index, op, resolved));
       }
     }
     if (midSurfaceFacts !== undefined && outcome.applied && op.op === "midSurface") {
@@ -6556,10 +6549,27 @@ export function resolveFrameMembersPlan(
     inputs.push({ id, start: [a.X(), a.Y(), a.Z()], end: [b.X(), b.Y(), b.Z()] });
   }
   const profile: FrameProfile = { name: "op", ...op.profile };
-  const plan = planFrameMembers(inputs, profile, { throughFirst: op.throughFirst, angleDeg: op.angleDeg ?? 0, corner: op.corner ?? "mitre" });
+  const hinges: { id: string; point: Vec3 }[] = [];
+  const vertices = op.hinges ? collectVertices(oc, shape, cleanup) : [];
+  for (const id of op.hinges ?? []) {
+    const v = vertices[Number(id.slice("point-".length))];
+    if (!v) { fail?.(`${id} does not exist, so it cannot be a hinge`); return null; }
+    const p = keep(oc.BRep_Tool.Pnt(v));
+    hinges.push({ id, point: [p.X(), p.Y(), p.Z()] });
+  }
+  const plan = planFrameMembers(inputs, profile, { throughFirst: op.throughFirst, angleDeg: op.angleDeg ?? 0, corner: op.corner ?? "mitre", fitEnds: op.fitEnds, hinges });
   return { profile, plan, inputs };
 }
 
+function framePlanRecord(opIndex: number, op: Extract<EditOp, { op: "frameMembers" }>, resolved: NonNullable<ReturnType<typeof resolveFrameMembersPlan>>): FramePlanRecord {
+  return {
+    opIndex, edgeIds: [...op.edgeIds], profile: resolved.profile, angleDeg: op.angleDeg ?? 0, corner: op.corner ?? "mitre",
+    ...(op.fitEnds ? { fitEnds: true } : {}), ...(op.hingeAxis ? { hingeAxis: op.hingeAxis } : {}),
+    skeleton: resolved.inputs, plan: resolved.plan,
+  };
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 function frameMembersShape(oc: any, shape: any, op: Extract<EditOp, { op: "frameMembers" }>, cleanup: Array<{ delete(): void }>, fail?: OutcomeFail, guideCollector?: GuideCollector): any {
   const keep = <T extends { delete(): void }>(h: T): T => { cleanup.push(h); return h; };
   try {
@@ -6658,6 +6668,13 @@ function frameMembersShape(oc: any, shape: any, op: Extract<EditOp, { op: "frame
       if (!f.IsDone()) { fail?.("frameMembers fuse failed"); return shape; }
       frame = keep(f.Shape());
     }
+    const notes = [describeCollisions(frameCollisions([framePlanRecord(0, op, resolved)]), op.fitEnds === true)];
+    const pieces = collectSolids(oc, frame, cleanup).length, groups = frameGroupCount(resolved.inputs);
+    if (pieces > groups) {
+      notes.push(`The members form ${pieces} separate solids, because some ends touch their neighbour only along a line: a round tube, or the corner of another section. The cut list and the beam export are not affected. For one solid, turn the section (angleDeg) so that a flat face meets the member${op.fitEnds ? ", or turn off Fit ends and accept the overlap" : ""}.`);
+    }
+    const note = notes.filter(Boolean).join(" ");
+    if (note) fail?.note?.(note);
     return combineSolids(oc, [shape, frame], cleanup);
   } catch {
     fail?.("the frameMembers builder threw");

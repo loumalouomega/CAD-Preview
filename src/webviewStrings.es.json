@@ -2752,5 +2752,14 @@
   "Distance of the core's corners from the axis, as a share of the radius ({0} to {1})": "Distancia de las esquinas del núcleo al eje, como fracción del radio ({0} a {1})",
   "Divide into blocks that take structured hexahedra: 5 with a square core, 9 with a hexagonal one": "Divide en bloques que admiten hexaedros estructurados: 5 con núcleo cuadrado, 9 con núcleo hexagonal",
   "Put the blocks in one Part, then set Struct in the FE Mesh panel. A later boolean can break the blocks: press Check there again.": "Pon los bloques en una pieza y activa Estr. en el panel Malla FE. Una operación booleana posterior puede romper los bloques: vuelve a pulsar Comprobar ahí.",
-  "divided requires a B-rep source: a mesh has no blocks": "divided requiere una fuente B-rep: una malla no tiene bloques"
+  "divided requires a B-rep source: a mesh has no blocks": "divided requiere una fuente B-rep: una malla no tiene bloques",
+  "Fit ends cuts butt joints along the faces that meet, so members at an angle do not overlap. For hinges, also select the joints (Point mode): the members that end there turn freely on the one that runs through. Hinges act in the beam export.": "Ajustar extremos corta las uniones a tope por las caras que se tocan, así las barras inclinadas no se solapan. Para las articulaciones, selecciona también los nudos (modo Punto): las barras que terminan ahí giran libremente sobre la que continúa. Las articulaciones actúan en la exportación de vigas.",
+  "Fit ends": "Ajustar extremos",
+  "Hinges": "Articulaciones",
+  "Selected points": "Puntos seleccionados",
+  "Selected points, along the height only": "Puntos seleccionados, solo según la altura",
+  "Selected points, along the width only": "Puntos seleccionados, solo según el ancho",
+  "Select the joints to hinge as well (Point mode), or set Hinges to None.": "Selecciona también los nudos que se articulan (modo Punto) o pon Articulaciones en Ninguna.",
+  "Export beams…": "Exportar vigas…",
+  "Write every frame in the history as a Kratos beam mesh, with its sections and hinges": "Escribe todos los bastidores del historial como malla de vigas de Kratos, con sus secciones y articulaciones"
 }

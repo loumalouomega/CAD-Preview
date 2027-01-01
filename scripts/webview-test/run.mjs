@@ -7228,7 +7228,32 @@ test("frame form: picked edges post a frameMembers op with the chosen profile sn
   op = await lastOp();
   assert(op?.corner === "butt" && op.throughFirst === true && op.edgeIds.length === 4,
     "the first-edge option persists the through-member preference");
+  assert(op?.fitEnds === true && !op.hinges, `butt joints are cut to fit unless told otherwise (got ${JSON.stringify(op)})`);
   await page.selectOption('#edits-params select[data-name="corner"]', "butt");
+
+  // Hinges: the joints are picked as points beside the members.
+  await page.selectOption('#edits-params select[data-name="hinges"]', "3");
+  await page.evaluate(() => (window.__sent.length = 0));
+  await apply();
+  await sleep(300);
+  assert((await lastOp()) === undefined && /joints to hinge/.test(await page.evaluate(() => document.body.textContent)),
+    "hinges without a selected point are refused with what to do");
+  await page.click("#select-menu");
+  await page.click('.sel-mode[data-mode="point"]');
+  await page.selectOption("#filter-pred", "nearXY");
+  await page.fill("#filter-arg", "5");
+  await page.click("#filter-add");
+  await sleep(250);
+  await page.click("#select-menu");
+  await sleep(150);
+  await apply();
+  await sleep(300);
+  op = await lastOp();
+  assert(op?.edgeIds?.length === 4 && op.hinges?.length > 0 && op.hinges.every((id) => /^point-\d+$/.test(id)) && op.hingeAxis === 3,
+    `the members and the joints picked in Point mode post together (got ${JSON.stringify(op)})`);
+  await page.selectOption('#edits-params select[data-name="hinges"]', "none");
+  await page.evaluate(() => [...document.querySelectorAll("#edits-params button")].find((b) => b.textContent === "Export beams…")?.click());
+  assert(await page.evaluate(() => window.__sent.at(-1)?.type === "exportFrameBeams"), "Export beams… asks the host for the beam mesh");
 
   // The host's frameProfiles message replaces the starter table with the
   // merged caller-library view (and an empty table falls back to starters).

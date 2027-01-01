@@ -1368,6 +1368,7 @@ export type WebviewToHost =
   | { type: "saveSidecars" }
   | { type: "exportRequest" }
   | { type: "savePreprocessRequest" }
+  | { type: "exportFrameBeams" }
   | { type: "loadPreprocessRequest" }
   | { type: "exportResult"; requestId: string; data: string; binary: boolean }
   | { type: "exportError"; requestId: string; message: string }

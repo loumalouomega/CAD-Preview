@@ -52,7 +52,9 @@ export type FeatureDraft = (
     }
   | {
       kind: "frameMembers"; profile: FrameProfileSpec;
-      angleDeg: number; corner: "mitre" | "butt"; throughFirst: boolean;
+      angleDeg: number; corner: "mitre" | "butt"; throughFirst: boolean; fitEnds: boolean;
+      /** What the joints among the selected points free; none when absent. */
+      hinges?: "both" | 2 | 3;
     }
 ) & { exprs?: ExprMap; thin?: number; thinOuter?: number; pickRaw?: string };
 
@@ -174,6 +176,8 @@ export interface EditsPanelCallbacks {
   onApplyFillet: (kind: "fillet" | "chamfer", amount: number, exprs?: ExprMap, amount2?: number) => void;
   /** Apply a feature-modeling op; operands come from the selected faces/edges (B-rep only). */
   onApplyFeature: (draft: FeatureDraft) => void;
+  /** Write the frames of the edit history as a beam mesh. */
+  onExportFrameBeams: () => void;
   /** Capture the selected edge as the sweep path; returns its id, or null when
    * nothing suitable is selected. Needed because a sweep's profile and its path
    * are BOTH edge picks once open-wire profiles exist. */
@@ -1542,8 +1546,13 @@ export class EditsPanel {
         f.appendChild(this.numField("angleDeg", "Orientation°", 0));
         f.appendChild(this.enumField("corner", "Corners", [["mitre", "Mitre"], ["butt", "Butt"], ["first", "Butt (first edge through)"]], "mitre"));
         f.appendChild(this.hint("Use Butt for three or more members. Automatic selection prefers a straight pair, then the longest member. Select a member first to give it priority with the first-edge option."));
+        f.appendChild(this.boolField("fitEnds", "Fit ends", true));
+        f.appendChild(this.enumField("hinges", "Hinges", [["none", "None"], ["both", "Selected points"], ["3", "Selected points, along the height only"], ["2", "Selected points, along the width only"]], "none"));
+        f.appendChild(this.hint("Fit ends cuts butt joints along the faces that meet, so members at an angle do not overlap. For hinges, also select the joints (Point mode): the members that end there turn freely on the one that runs through. Hinges act in the beam export."));
+        f.appendChild(this.applyButton("Export beams…", "Write every frame in the history as a Kratos beam mesh, with its sections and hinges", () => this.cb.onExportFrameBeams()));
         this.applyButtonDraft("Apply", "Build the frame from the selected skeleton edges", (): FeatureDraft => {
           const joint = this.readEnum("corner", "mitre");
+          const hinges = this.readEnum("hinges", "none");
           const chosen: FrameProfile =
             profiles.find((p) => p.name === this.readEnum("frameProfile", profiles[0].name)) ?? profiles[0];
           return {
@@ -1552,6 +1561,8 @@ export class EditsPanel {
             angleDeg: this.readNum("angleDeg"),
             corner: joint === "mitre" ? "mitre" : "butt",
             throughFirst: joint === "first",
+            fitEnds: joint !== "mitre" && this.readBool("fitEnds"),
+            ...(hinges === "none" ? {} : { hinges: hinges === "both" ? "both" as const : Number(hinges) as 2 | 3 }),
           };
         }, (d) => this.cb.onApplyFeature(d));
         break;

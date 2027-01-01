@@ -2473,6 +2473,7 @@ const editsPanel = new EditsPanel(document.getElementById("edits-panel")!, {
     editsModel.push(resolved.op);
     setStatus("");
   },
+  onExportFrameBeams: () => post({ type: "exportFrameBeams" }),
   onApplyFeature: (draft) => {
     const resolved = buildOpForPanel(draft.kind, draft);
     if (resolved.error || !resolved.op) { setStatus(resolved.error ?? "Cannot apply this feature.", true); return; }
@@ -5611,12 +5612,17 @@ function buildOpForPanelCore(id: PanelOpId, rawDraft: Record<string, unknown>): 
       if (selEdges.length === 0) return { error: "Select one or more skeleton edges (Line mode) to build the frame from." };
       const guideEdge = selEdges.find((e) => guideEntityIds.has(e));
       if (guideEdge) return { error: `${guideEdge} is guide (construction) geometry — guides are excluded from frame skeletons.` };
+      const joints = d.hinges ? selection.list().filter((e) => e.entityType === "point").map((e) => e.entityId) : [];
+      if (d.hinges && joints.length === 0) return { error: "Select the joints to hinge as well (Point mode), or set Hinges to None." };
       return {
         op: withExprs({
           op: "frameMembers", edgeIds: selEdges, profile: d.profile,
           ...(d.angleDeg ? { angleDeg: d.angleDeg } : {}),
           ...(d.corner ? { corner: d.corner } : {}),
           ...(d.throughFirst ? { throughFirst: true } : {}),
+          ...(d.fitEnds ? { fitEnds: true } : {}),
+          ...(joints.length ? { hinges: joints } : {}),
+          ...(joints.length && d.hinges !== "both" ? { hingeAxis: d.hinges } : {}),
         }),
       };
     }

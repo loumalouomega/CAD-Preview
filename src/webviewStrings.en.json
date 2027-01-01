@@ -2752,5 +2752,14 @@
   "Distance of the core's corners from the axis, as a share of the radius ({0} to {1})": "Distance of the core's corners from the axis, as a share of the radius ({0} to {1})",
   "Divide into blocks that take structured hexahedra: 5 with a square core, 9 with a hexagonal one": "Divide into blocks that take structured hexahedra: 5 with a square core, 9 with a hexagonal one",
   "Put the blocks in one Part, then set Struct in the FE Mesh panel. A later boolean can break the blocks: press Check there again.": "Put the blocks in one Part, then set Struct in the FE Mesh panel. A later boolean can break the blocks: press Check there again.",
-  "divided requires a B-rep source: a mesh has no blocks": "divided requires a B-rep source: a mesh has no blocks"
+  "divided requires a B-rep source: a mesh has no blocks": "divided requires a B-rep source: a mesh has no blocks",
+  "Fit ends cuts butt joints along the faces that meet, so members at an angle do not overlap. For hinges, also select the joints (Point mode): the members that end there turn freely on the one that runs through. Hinges act in the beam export.": "Fit ends cuts butt joints along the faces that meet, so members at an angle do not overlap. For hinges, also select the joints (Point mode): the members that end there turn freely on the one that runs through. Hinges act in the beam export.",
+  "Fit ends": "Fit ends",
+  "Hinges": "Hinges",
+  "Selected points": "Selected points",
+  "Selected points, along the height only": "Selected points, along the height only",
+  "Selected points, along the width only": "Selected points, along the width only",
+  "Select the joints to hinge as well (Point mode), or set Hinges to None.": "Select the joints to hinge as well (Point mode), or set Hinges to None.",
+  "Export beams…": "Export beams…",
+  "Write every frame in the history as a Kratos beam mesh, with its sections and hinges": "Write every frame in the history as a Kratos beam mesh, with its sections and hinges"
 }

@@ -743,7 +743,7 @@ server.registerTool(
 server.registerTool(
   "export_frame_mesh",
   {
-    description: "Export all replayable frameMembers design lines to a new Kratos .mdpa in metres and .mdpa.handoff.json. Shared skeleton endpoints connect, gaps and interior crossings stay separate. One named SubModelPart per edge, section data and LOCAL_AXIS_2. Review frame_join_review first. Optional bending releases use local axes 2 or 3 at shared joints. Keep at least one unreleased member end per node. No supports, loads or material constants. Refuses angles, missing frames, later solid edits and existing files.",
+    description: "Export all replayable frameMembers design lines to a new Kratos .mdpa in metres and .mdpa.handoff.json. Shared skeleton endpoints connect, gaps and interior crossings stay separate. One named SubModelPart per edge, section data and LOCAL_AXIS_2. Review frame_join_review first. Joints marked as `hinges` in the frameMembers ops are released automatically; `releases` adds single member ends, by local axis 2 or 3 at shared joints. Keep at least one unreleased member end per node. Warns when hinges leave a motion only supports can hold. No supports, loads or material constants. Refuses angles, missing frames, later solid edits and existing files.",
     inputSchema: {
       path: modelPath,
       outputPath: z.string().describe("New .mdpa path"),
@@ -760,7 +760,7 @@ server.registerTool(
 server.registerTool(
   "frame_join_review",
   {
-    description: "List open skeleton ends across replayable frameMembers operations before manufacturing cuts. For each end, suggest the nearest other member endpoint within maxGapMm and its distance, or null. Free ends may be intentional. Also list supportCandidates where members rise from groundZMm. Review locations with the user. Never assigns restraints or snaps geometry. B-rep only.",
+    description: "List open skeleton ends across replayable frameMembers operations before manufacturing cuts. For each end, suggest the nearest other member endpoint within maxGapMm and its distance, or null. Free ends may be intentional. Also list supportCandidates where members rise from groundZMm, and collisions: pairs of built members that share a volume, with the joint and the volume in mm3. Review locations with the user. Never assigns restraints or snaps geometry. B-rep only.",
     inputSchema: {
       path: modelPath,
       groundZMm: z.number().finite().optional().describe("Support review elevation in mm, default lowest skeleton Z. Z is up."),
@@ -774,7 +774,7 @@ server.registerTool(
   "frame_cut_list",
   {
     description:
-      "Resolve one `frameMembers` op's skeleton edges against the exact pre-op shape and return the per-member manufacture cut list (edgeId, final centreline from/to, cutLengthMm, sectionAreaMm2, volumeMm3, endCutCount, endCuts with end/type/angleDeg) with totals, a ready-to-paste TSV `table` (including an EndCuts column), and the exact analytic profile `sectionTable` (area, centroid, principal Imin/Imax, principal angle). `opIndex` selects a frameMembers op by 0-based sidecar index (default: last one). Optional `outputPath` writes a 3-D DXF of the member centrelines on a CENTERLINE layer (refuses an existing file and never writes the CAD source). Read-only; B-rep sources only.",
+      "Resolve one `frameMembers` op's skeleton edges against the exact pre-op shape and return the per-member manufacture cut list (edgeId, final centreline from/to, cutLengthMm, sectionAreaMm2, volumeMm3, endCutCount, endCuts with end/type/angleDeg) with totals, `collisions` (pairs of members that overlap, with the joint and volume: the list counts that material twice; `fitEnds` on the op removes it), a ready-to-paste TSV `table` (including an EndCuts column), and the exact analytic profile `sectionTable` (area, centroid, principal Imin/Imax, principal angle). `opIndex` selects a frameMembers op by 0-based sidecar index (default: last one). Optional `outputPath` writes a 3-D DXF of the member centrelines on a CENTERLINE layer (refuses an existing file and never writes the CAD source). Read-only; B-rep sources only.",
     inputSchema: {
       path: modelPath,
       opIndex: z.number().int().optional().describe("0-based index into the FULL edit history; must name a frameMembers op (default: the last one)"),
