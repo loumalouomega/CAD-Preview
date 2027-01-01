@@ -32,6 +32,8 @@ export interface FrameProfile {
   wallMm: number;
   /** Flange thickness for I and U sections. wallMm is the web thickness. */
   flangeMm?: number;
+  /** Root radius of I and U sections. Beam export counts it; the solids keep sharp corners. */
+  radiusMm?: number;
   description?: string;
 }
 
@@ -42,14 +44,14 @@ export const STARTER_FRAME_PROFILES: FrameProfile[] = [
   { name: "tube-30x20x2", section: "tube", widthMm: 30, heightMm: 20, wallMm: 2, description: "Rectangular tube 30×20, 2 mm wall" },
   { name: "bar-20x20", section: "bar", widthMm: 20, heightMm: 20, wallMm: 0, description: "Solid square bar 20×20" },
   { name: "angle-20x20x2", section: "angle", widthMm: 20, heightMm: 20, wallMm: 2, description: "Angle iron 20×20 legs, 2 mm thick" },
-  { name: "IPE100", section: "i", widthMm: 55, heightMm: 100, wallMm: 4.1, flangeMm: 5.7, description: "IPE 100 without root fillets" },
-  { name: "HEA100", section: "i", widthMm: 100, heightMm: 96, wallMm: 5, flangeMm: 8, description: "HEA 100 without root fillets" },
+  { name: "IPE100", section: "i", widthMm: 55, heightMm: 100, wallMm: 4.1, flangeMm: 5.7, radiusMm: 7, description: "IPE 100, drawn without root fillets" },
+  { name: "HEA100", section: "i", widthMm: 100, heightMm: 96, wallMm: 5, flangeMm: 8, radiusMm: 12, description: "HEA 100, drawn without root fillets" },
   { name: "UPN100", section: "u", widthMm: 50, heightMm: 100, wallMm: 6, flangeMm: 8.5, description: "UPN 100 with parallel flanges and sharp corners" },
   { name: "CHS48.3x3.2", section: "round-tube", widthMm: 48.3, heightMm: 48.3, wallMm: 3.2 },
 ];
 
-export function frameDimensions({ section, widthMm, heightMm, wallMm, flangeMm }: FrameProfile) {
-  return { section, widthMm, heightMm, wallMm, ...(flangeMm === undefined ? {} : { flangeMm }) };
+export function frameDimensions({ section, widthMm, heightMm, wallMm, flangeMm, radiusMm }: FrameProfile) {
+  return { section, widthMm, heightMm, wallMm, ...(flangeMm === undefined ? {} : { flangeMm }), ...(radiusMm === undefined ? {} : { radiusMm }) };
 }
 
 export function validateFrameProfile(raw: unknown): FrameProfile | null {
@@ -67,6 +69,11 @@ export function validateFrameProfile(raw: unknown): FrameProfile | null {
   if (section === "i" || section === "u") {
     if (typeof f !== "number" || !(f > 0 && 2 * f < h && t > 0 && t < w)) return null;
   } else if (f !== undefined) return null;
+  const radius = r.radiusMm;
+  if (radius !== undefined) {
+    if (typeof radius !== "number" || !(radius >= 0) || typeof f !== "number") return null;
+    if (2 * (f + radius) >= h || t + (section === "i" ? 2 : 1) * radius >= w) return null;
+  }
   if (section === "round-tube" && w !== h) return null;
   if ((section === "tube" || section === "round-tube") && !(t > 0 && 2 * t < Math.min(w, h))) return null;
   if (section === "angle" && !(t > 0 && t < Math.min(w, h))) return null;
@@ -74,6 +81,7 @@ export function validateFrameProfile(raw: unknown): FrameProfile | null {
   return {
     name, section, widthMm: w, heightMm: h, wallMm: t,
     ...(typeof f === "number" ? { flangeMm: f } : {}),
+    ...(typeof radius === "number" && radius > 0 ? { radiusMm: radius } : {}),
     ...(typeof r.description === "string" && r.description ? { description: r.description } : {}),
   };
 }

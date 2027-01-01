@@ -3538,7 +3538,7 @@ server.registerTool(
   "list_frame_profiles",
   {
     description:
-      "List available frame profiles for the `frameMembers` op: the bundled starter table (tube-20x20x2, tube-40x40x3, tube-30x20x2, bar-20x20, angle-20x20x2, IPE100, HEA100, UPN100, CHS48.3x3.2) unioned with caller profile-library JSON or FreeCAD CSV files. Each profile has {name, section: tube|bar|angle|i|u|round-tube, widthMm, heightMm, wallMm, flangeMm? (required for i/u), description?}; later libraryPaths win same-name collisions over earlier files and starters. A missing or empty file is warned and skipped, never an error. Pass the chosen profile's dimensions into the `frameMembers` op (`profile` is snapshotted at apply time). Kernel-free, touches no model.",
+      "List available frame profiles for the `frameMembers` op: the bundled starter table (tube-20x20x2, tube-40x40x3, tube-30x20x2, bar-20x20, angle-20x20x2, IPE100, HEA100, UPN100, CHS48.3x3.2) unioned with caller profile-library JSON or FreeCAD CSV files. Each profile has {name, section: tube|bar|angle|i|u|round-tube, widthMm, heightMm, wallMm, flangeMm? (required for i/u), radiusMm? (root radius of i/u), description?}; later libraryPaths win same-name collisions over earlier files and starters. A missing or empty file is warned and skipped, never an error. Pass the chosen profile's dimensions into the `frameMembers` op (`profile` is snapshotted at apply time). Kernel-free, touches no model.",
     inputSchema: {
       libraryPaths: z.array(z.string()).optional().describe("Absolute or cwd-relative frame-profile library JSON or FreeCAD CSV files, applied in order on top of the bundled starters"),
     },

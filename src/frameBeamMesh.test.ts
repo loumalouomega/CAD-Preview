@@ -22,7 +22,7 @@ it("meshes three to six incident members on the skeleton without manufacturing o
     for (const p of data.parts) expect(p.member.nodeIds).toContain(1);
     expect(data.mdpa).toContain("2 1 0 0\n");
     expect(data.mdpa).toContain("1 [3](0, 0, -1)");
-    expect(data.parts[0].section).toMatchObject({ shape: "custom", area: expect.closeTo(0.00099026, 12),
+    expect(data.parts[0].section).toMatchObject({ shape: "i", width: 0.055, height: 0.1, wall: expect.closeTo(0.0041, 12), flange: expect.closeTo(0.0057, 12), radius: 0.007, area: expect.closeTo(0.00099026, 12),
       i22: expect.closeTo(1.585651167e-7, 14), i33: expect.closeTo(1.633226782e-6, 14) });
   }
 });
@@ -36,6 +36,10 @@ it("retains identities across operations and leaves gaps and incidental intersec
   expect(r.parts.map(p => p.name)).toEqual(["Member_2_edge_1", "Member_5_edge_1", "Member_6_edge_0"]);
   expect(r.parts[1].section).toEqual({ shape: "pipe", diameter: expect.closeTo(0.0483, 14), wall: 0.0032 });
   expect(r.notes.join(" ")).toContain("shear-centre");
+  expect(r.parts[0].section).toMatchObject({ shape: "u", width: 0.05, height: 0.1, wall: 0.006, flange: 0.0085 });
+  expect(r.parts[0].section).not.toHaveProperty("radius");
+  expect(r.notes.join(" ")).toContain("Give the profile its radiusMm");
+  expect(frameBeamMesh([c]).notes.join(" ")).not.toContain("radiusMm");
 });
 
 it("refuses duplicate spans, unsupported angles and incomplete records", () => {
