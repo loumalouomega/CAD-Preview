@@ -1687,7 +1687,9 @@ test("parts: carry Parts from the previous revision asks about what moved, then 
   const dismissed = await request();
   assert(typeof dismissed.requestId === "string", "the button posts a carryPartsRequest");
   await post(page, { type: "carryPartsError", requestId: dismissed.requestId });
-  assert((await panel()).hidden, "dismissing the file dialog closes the panel");
+  // The message arrives asynchronously, so wait for its effect.
+  const closed = await page.waitForFunction(() => document.getElementById("parts-revision").hidden, null, { timeout: 10000 }).then(() => true, () => false);
+  assert(closed, "dismissing the file dialog closes the panel");
 
   const req = await request();
   const part = (name, surfaces) => ({ name, color: "#3cb44b", volumes: [], surfaces, lines: [], points: [], density: 7.85 });
