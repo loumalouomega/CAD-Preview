@@ -44,6 +44,7 @@ import { CommandPalette } from "./commandPalette";
 import { setupRibbon, type RibbonHandle } from "./ribbonStrip";
 import { DEFAULT_RIBBON_TAB, sanitizeRibbonTab } from "./ribbonTabs";
 import type { CommandRow, SelectionIds } from "../opCommands";
+import { readSymbol, symbolLabel, symbolText, WELD_TYPES, type DrawingSymbol, type SymbolTool } from "../drawingSymbols";
 import { AnnotationsModel } from "./annotationsModel";
 import { PlanesModel } from "./planesModel";
 import { coordSystemAxes, transformPointToSystem } from "../planeFrame";
@@ -458,7 +459,7 @@ function renderAnnotationsList(): void {
     const evaluation = a.tolerance ? evaluateToleranceBand(a.tolerance.measured, a.tolerance) : null;
     const outOfBand = evaluation !== null && !evaluation.withinTolerance;
     const displayText = annotatedLabelText(a.text, a.tolerance);
-    const label = a.tool === "note" ? `Note: ${displayText}` : a.label ? `${a.label}: ${displayText}` : displayText;
+    const label = a.symbol ? symbolLabel(a.symbol, a.text) : a.tool === "note" ? `Note: ${displayText}` : a.label ? `${a.label}: ${displayText}` : displayText;
 
     const row = document.createElement("div");
     row.className = detached ? "annotation-row detached" : "annotation-row";
@@ -473,13 +474,13 @@ function renderAnnotationsList(): void {
 
     const showBtn = document.createElement("button");
     showBtn.textContent = "Show";
-    showBtn.title = a.tool === "note" ? "Show this note in the view" : "Re-display this measurement's overlay";
+    showBtn.title = a.symbol ? "Show this symbol in the view" : a.tool === "note" ? "Show this note in the view" : "Re-display this measurement's overlay";
     showBtn.disabled = detached;
     showBtn.addEventListener("click", () => {
       viewer.showMeasurementOverlay(
         a.linePoints.map((p) => new THREE.Vector3(...p)),
         new THREE.Vector3(...a.anchorPoint),
-        displayText,
+        a.symbol ? label : displayText,
         { tone: outOfBand ? "fail" : "normal" }
       );
       setMeasureReadout(label);
@@ -6761,6 +6762,26 @@ function setupSelectionControls(): void {
     });
     ctxMenu.append(noteBtn);
 
+    // Weld or surface-finish symbol on the clicked edge or face, for drawings.
+    if (sourceKind === "brep" && (result.entityType === "surface" || result.entityType === "line")) {
+      const symbolBtn = document.createElement("button");
+      symbolBtn.id = "ctx-pin-symbol";
+      symbolBtn.setAttribute("role", "menuitem");
+      symbolBtn.textContent = "Pin weld or finish symbol…";
+      symbolBtn.title = `Mark ${result.entityId} with a symbol that drawings show`;
+      symbolBtn.addEventListener("click", () => {
+        ctxMenu.textContent = "";
+        const form = symbolForm(result.entityType === "line" ? "fillet" : "machined", (tool, symbol, text) => {
+          annotationsModel.push({ ...noteAnnotation(text, result, point), tool, symbol });
+          setStatus(`Pinned ${symbolLabel(symbol, text)} to ${result.entityId}`);
+          closeMenu();
+        }, closeMenu);
+        ctxMenu.append(form);
+        form.querySelector<HTMLElement>("select")?.focus();
+      });
+      ctxMenu.append(symbolBtn);
+    }
+
     // Look at face (roadmap "Navigation upgrades"): view a planar B-rep face head-on.
     if (sourceKind === "brep" && result.entityType === "surface") {
       const lookBtn = document.createElement("button");
@@ -7186,6 +7207,61 @@ function noteAnnotation(text: string, pick: SelectedEntity, point: [number, numb
     lines: bucket("line"),
     points: bucket("point"),
   };
+}
+
+/** The fields of a weld or surface-finish symbol, inside the context menu. */
+function symbolForm(first: DrawingSymbol["type"], pin: (tool: SymbolTool, symbol: DrawingSymbol, text: string) => void, cancel: () => void): HTMLElement {
+  const form = document.createElement("form");
+  form.id = "ctx-symbol-form";
+  const row = <T extends HTMLElement>(name: string, field: T): T => {
+    const label = document.createElement("label");
+    label.append(Object.assign(document.createElement("span"), { textContent: name }), field);
+    form.append(label);
+    return field;
+  };
+  const choice = (id: string, options: ReadonlyArray<readonly [string, string]>): HTMLSelectElement => {
+    const select = document.createElement("select");
+    select.id = id;
+    for (const [value, name] of options) select.append(new Option(name, value));
+    return select;
+  };
+  const line = (id: string, placeholder: string): HTMLInputElement => Object.assign(document.createElement("input"), { id, type: "text", placeholder, maxLength: 40 });
+  const type = row("Symbol", choice("ctx-symbol-type", [
+    ["fillet", "Fillet weld"],
+    ["square", "Square butt weld"],
+    ["v", "V-groove weld"],
+    ["basic", "Finish, any process"],
+    ["machined", "Machined finish"],
+    ["as-is", "Finish without material removal"],
+  ]));
+  type.value = first;
+  const text = row("Size", line("ctx-symbol-text", "a5"));
+  const side = row("Side", choice("ctx-symbol-side", [["arrow", "Arrow side"], ["other", "Other side"], ["both", "Both sides"]]));
+  const length = row("Length", line("ctx-symbol-length", "3x50(100)"));
+  const tail = row("Process", line("ctx-symbol-tail", "135"));
+  const around = row("All around", Object.assign(document.createElement("input"), { id: "ctx-symbol-around", type: "checkbox" }));
+  const isWeld = (): boolean => (WELD_TYPES as readonly string[]).includes(type.value);
+  const showFields = (): void => {
+    for (const field of [side, length, tail, around]) field.parentElement!.hidden = !isWeld();
+    text.placeholder = isWeld() ? "a5" : "Ra 3.2";
+    text.previousElementSibling!.textContent = isWeld() ? "Size" : "Requirement";
+  };
+  type.addEventListener("change", showFields);
+  showFields();
+  const button = Object.assign(document.createElement("button"), { id: "ctx-symbol-pin", type: "submit", textContent: "Pin symbol" });
+  form.append(button);
+  form.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    e.preventDefault();
+    cancel();
+  });
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const tool: SymbolTool = isWeld() ? "weld" : "finish";
+    const symbol = readSymbol(tool, { type: type.value, side: side.value, length: length.value, tail: tail.value, allAround: around.checked });
+    if (!("problem" in symbol)) pin(tool, symbol, symbolText(text.value));
+  });
+  return form;
 }
 
 /** Builds a new {@link Annotation} from the most recently completed

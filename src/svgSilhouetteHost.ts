@@ -28,7 +28,7 @@ import { sheetPdf } from "./sheetPdf";
 import { getOcct, readShape, wrapOcctFault } from "./occtService";
 import { applyEditsBRep, collectFaces, faceSurfaceInfo } from "./occtOperations";
 import { holeDimensionPlanner, type HoleDimensionSpec, type HoleDimensionsInput } from "./sheetHoleDimensions";
-import { visiblePoint } from "./sheetBalloons";
+import { lineOfSight, visiblePoint } from "./sheetBalloons";
 import { selectSectionHatchPattern, type HatchPattern } from "./sectionHatch";
 import { extractHoles, groupHoleCallouts, type ConeFace, type CylinderFace } from "./holeCallouts";
 import { enumerateEdges } from "./edgeEnumeration";
@@ -58,6 +58,7 @@ import {
   type HoleMarksInput,
   type PaperSize,
   type ProjectionMethod,
+  type SheetSymbolInput,
   type SheetViewInput,
   type SectionCutInput,
   type TitleBlockFields,
@@ -79,6 +80,7 @@ import {
   type Segment2,
   type SteppedSection,
 } from "./drawingSection";
+import { nearestOnPolyline, symbolLabel, type DrawingSymbol } from "./drawingSymbols";
 import { breakName, breakView, featuresInBreak, type BreakSpec, type BrokenView } from "./drawingBreak";
 
 /**
@@ -483,6 +485,10 @@ export async function exportSvgSilhouette(
   };
 
   const { mesh, triangleFace, triangleFaceId, triangleGroupId, edgeLines } = await loadDrawingMesh(extensionPath, source, options.quality ?? "fine");
+  const scaled = (p: Vec3): Vec3 => [p[0] * factor, p[1] * factor, p[2] * factor];
+  const annotations = annotationsOnModel(options.annotations, { ...mesh, triangleFaceId, edgeLines }, options.direction, warnings);
+  // Pins are kept in millimetres; the drawing is in the unit asked for.
+  if (annotations) options = { ...options, annotations: annotations.map((a) => ({ ...a, anchorPoint: scaled(a.anchorPoint), ...(a.linePoints ? { linePoints: a.linePoints.map(scaled) } : {}) })) };
   return render(mesh, triangleFace, triangleFaceId, triangleGroupId, edgeLines);
 }
 
@@ -667,6 +673,8 @@ export interface DrawingSheetResult {
     segmentCount: number;
     hiddenSegmentCount: number;
     dimensionCount: number;
+    /** Weld and surface-finish symbols drawn beside the view. */
+    symbolCount?: number;
     sectionLoopCount?: number;
     /** Holes marked in this view (only when `holeCallouts` was on). */
     holeMarkCount?: number;
@@ -688,6 +696,54 @@ const SLICES_PER_DRAWING = 4;
 /** ...unless the mesh is so large that every slice's own set-up would outweigh that. */
 const SLICE_MAX_TRIANGLES = 200_000;
 
+/** A symbol on the edge or face it stands for. */
+interface SymbolOnModel {
+  source: DimensionSource & { symbol: DrawingSymbol };
+  name: string;
+  /** The edge's points in a row, or the triangles of the face. */
+  edge?: Float32Array;
+  face?: Uint32Array;
+}
+
+/**
+ * Looks up the edge or face of every weld and finish symbol. A symbol whose
+ * edge or face is gone is named and left out; it never goes to another one.
+ */
+function symbolsOnModel(
+  annotations: readonly DimensionSource[],
+  model: { indices: Uint32Array; triangleFaceId?: string[]; edgeLines?: Array<{ id: string; positions: Float32Array }> },
+  warnings: string[]
+): SymbolOnModel[] {
+  return annotations.flatMap((source): SymbolOnModel[] => {
+    if (!source.symbol) return [];
+    const name = symbolLabel(source.symbol, source.text);
+    if (!model.edgeLines || !model.triangleFaceId) {
+      warnings.push(`"${name}" is left off: weld and finish symbols need a B-rep source.`);
+      return [];
+    }
+    const { triangleFaceId } = model;
+    const on = { source: { ...source, symbol: source.symbol }, name };
+    const edge = model.edgeLines.find((e) => e.id === source.lines?.[0])?.positions;
+    if (edge && edge.length >= 3) return [{ ...on, edge }];
+    const faceId = source.surfaces?.[0];
+    const face = faceId ? model.indices.filter((_, i) => triangleFaceId[Math.floor(i / 3)] === faceId) : undefined;
+    if (face && face.length > 0) return [{ ...on, face }];
+    warnings.push(`"${name}" is detached and left off: an edit removed or changed its edge or face. Pin it again.`);
+    return [];
+  });
+}
+
+/** Annotations for a single view: symbols that still have their edge or face, moved onto it. */
+function annotationsOnModel(annotations: DimensionSource[] | undefined, model: Parameters<typeof symbolsOnModel>[1] & { positions: Float32Array }, towards: Vec3, warnings: string[]): DimensionSource[] | undefined {
+  if (!annotations?.some((a) => a.symbol)) return annotations;
+  const placed = symbolsOnModel(annotations, model, warnings).flatMap(({ source, name, edge, face }) => {
+    const at = edge ? nearestOnPolyline(edge, [...source.anchorPoint]) : visiblePoint(model.positions, model.indices, face!, towards, source.anchorPoint);
+    if (!at) warnings.push(`The face of "${name}" cannot be seen in this view — left off.`);
+    return at ? [{ ...source, anchorPoint: at }] : [];
+  });
+  return [...annotations.filter((a) => !a.symbol), ...placed];
+}
+
 /** The model's diagonal without the stretches that breaks leave out. */
 function diagonalWithout(positions: Float32Array, breaks: readonly BreakSpec[]): number {
   const size = [0, 1, 2].map((k) => {
@@ -697,6 +753,38 @@ function diagonalWithout(positions: Float32Array, breaks: readonly BreakSpec[]):
     return Math.max(0, max - min - cut);
   });
   return Math.hypot(...size);
+}
+
+/** How much of an edge's length a view shows, from 0 to 1. */
+function shownShare(edge: Float32Array, direction: Vec3): number {
+  const size = Math.hypot(...direction);
+  let whole = 0;
+  let shown = 0;
+  for (let i = 0; i + 5 < edge.length; i += 3) {
+    const d = [edge[i + 3] - edge[i], edge[i + 4] - edge[i + 1], edge[i + 5] - edge[i + 2]];
+    const length = Math.hypot(d[0], d[1], d[2]);
+    const along = (d[0] * direction[0] + d[1] * direction[1] + d[2] * direction[2]) / size;
+    whole += length;
+    shown += Math.sqrt(Math.max(0, length * length - along * along));
+  }
+  return whole > 0 ? shown / whole : 0;
+}
+
+/** How much of a face's area a view shows, from 0 to 1, whatever stands before it. */
+function facingShare(positions: Float32Array, face: Uint32Array, direction: Vec3): number {
+  const size = Math.hypot(...direction);
+  const at = (i: number): Vec3 => [positions[face[i] * 3], positions[face[i] * 3 + 1], positions[face[i] * 3 + 2]];
+  let whole = 0;
+  let shown = 0;
+  for (let t = 0; t + 2 < face.length; t += 3) {
+    const [a, b, c] = [at(t), at(t + 1), at(t + 2)];
+    const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+    const v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+    const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+    whole += Math.hypot(n[0], n[1], n[2]);
+    shown += Math.max(0, (n[0] * direction[0] + n[1] * direction[1] + n[2] * direction[2]) / size);
+  }
+  return whole > 0 ? shown / whole : 0;
 }
 
 /** A cutting line in a broken view, or null when the break leaves none of it. */
@@ -828,7 +916,7 @@ export async function exportDrawingSheet(
     throw new Error("Layer filtering in drawing exports is B-rep only in this version — mesh sources draw unfiltered.");
   }
 
-  const annotations = options.annotations ?? [];
+  const annotations = (options.annotations ?? []).filter((a) => !a.symbol);
   const assignment = assignDimensionsToViews(annotations, options.views);
   const modelDiag = diagonalOf(positions);
   const glyphScale = annotations.length > 0 ? modelDiag : 0;
@@ -1182,6 +1270,29 @@ export async function exportDrawingSheet(
   // break, is sized by what the breaks leave.
   const drawnDiag = breaks.length > 0 ? diagonalWithout(positions, breaks) : modelDiag;
   const glyphSize = glyphScale > 0 ? drawnDiag : 0;
+  /** Each symbol goes to one uncut view: for an edge where it reads longest and in front, for a face where it shows the most. */
+  const symbolsIn = new Map<number, Array<{ on: SymbolOnModel; at: Vec3 }>>();
+  const wantedSymbols = symbolsOnModel(options.annotations ?? [], { indices: mesh.indices, triangleFaceId, edgeLines }, warnings);
+  const uncut = options.views.map((_, i) => i).filter((i) => !options.views[i].sectionPlane);
+  const ortho = uncut.filter((i) => isOrthographic(options.views[i].direction));
+  for (const on of wantedSymbols) {
+    let best: { view: number; score: number; at: Vec3 } | undefined;
+    for (const i of ortho.length > 0 ? ortho : uncut) {
+      const { direction } = options.views[i];
+      let at: Vec3 | undefined;
+      let score = 0;
+      if (on.edge) {
+        at = nearestOnPolyline(on.edge, [...on.source.anchorPoint]);
+        score = shownShare(on.edge, direction) + (lineOfSight(positions, mesh.indices, direction).blocked(at) ? 0 : 1);
+      } else {
+        at = visiblePoint(positions, mesh.indices, on.face!, direction, on.source.anchorPoint);
+        score = at ? facingShare(positions, on.face!, direction) : 0;
+      }
+      if (at && (!best || score > best.score + 1e-6)) best = { view: i, score, at };
+    }
+    if (best) symbolsIn.set(best.view, [...(symbolsIn.get(best.view) ?? []), { on, at: best.at }]);
+    else warnings.push(uncut.length === 0 ? `"${on.name}" is left off: every view is cut.` : `The face of "${on.name}" cannot be seen in any uncut view — left off.`);
+  }
   const shownIn = new Map<BreakSpec, string[]>();
   const broken: Array<BrokenView | undefined> = [];
   /** The lines of each view before it is broken. */
@@ -1213,7 +1324,18 @@ export async function exportDrawingSheet(
       }
       return [{ ...pin, anchorPoint: by.placeModel(pin.anchorPoint), ...(pin.linePoints ? { linePoints: pin.linePoints.map(by.placeModel) } : {}) }];
     });
-    return pins.length > 0 ? { dimensions: dimensionDrawings(pins, view, glyphSize) } : {};
+    const symbols = (symbolsIn.get(i) ?? []).flatMap(({ on, at }): SheetSymbolInput[] => {
+      const anchor = project3(at, basis);
+      if (by && !by.shows(anchor)) {
+        warnings.push(`"${on.name}" points into a break of view "${view.name}" — left out.`);
+        return [];
+      }
+      return [{ symbol: on.source.symbol, text: on.source.text, anchor: by ? by.place(anchor) : anchor, end: on.edge ? "arrow" : "dot" }];
+    });
+    return {
+      ...(pins.length > 0 ? { dimensions: dimensionDrawings(pins, view, glyphSize) } : {}),
+      ...(symbols.length > 0 ? { symbols } : {}),
+    };
   };
 
   options.views.forEach((view, i) => {
@@ -1437,6 +1559,7 @@ export async function exportDrawingSheet(
       segmentCount: v.visible.length + (v.layerGroups ?? []).reduce((n, g) => n + g.visible.length, 0),
       hiddenSegmentCount: v.hidden.length + (v.layerGroups ?? []).reduce((n, g) => n + g.hidden.length, 0),
       dimensionCount: v.dimensions?.drawings.length ?? 0,
+      ...(v.symbols ? { symbolCount: v.symbols.count } : {}),
       ...(wantCallouts && cylinders ? { holeMarkCount: v.holeMarks?.holeCount ?? 0 } : {}),
       ...(v.section ? { sectionLoopCount: v.section.loopCount } : {}),
     })),

@@ -7451,6 +7451,58 @@ try {
       assert(why.test(refused.error ?? ""), `the break is refused with its reason (got ${JSON.stringify(refused)})`);
     }
 
+    // Weld and surface-finish symbols (roadmap "Weld and surface-finish symbols"):
+    // a plate with a rib on it, a weld on the rib's foot and a finish on the plate's front.
+    const symbolModel = path.join(dir, "sheet-symbols.brep");
+    fs.copyFileSync(path.join(ROOT, "examples", "BREP", "blank.brep"), symbolModel);
+    await call("apply_edit_ops", { path: symbolModel, ops: [{ op: "addBox", center: [60, 40, 5], size: [120, 80, 10] }, { op: "addBox", center: [60, 40, 35], size: [8, 80, 50] }] });
+    const pinSymbol = async (pin) => {
+      const r = await callTolerant("pin_annotation", { path: symbolModel, ...pin });
+      return r.value ?? r;
+    };
+    const foot = await pinSymbol({ tool: "weld", text: "a5", symbol: { type: "fillet", side: "both", length: "3x20(30)", tail: "135" }, anchorPoint: [70, 20, 10], lines: ["edge-19"] });
+    assert(foot.error === undefined, `a weld symbol pins to an edge (got ${JSON.stringify(foot)})`);
+    await pinSymbol({ tool: "finish", text: "Ra 3.2", symbol: { type: "machined" }, anchorPoint: [20, 0, 5], surfaces: ["face-2"] });
+    for (const [pin, why] of [
+      [{ tool: "weld", anchorPoint: [0, 0, 0], lines: ["edge-1"] }, /needs a type: fillet, square, v/],
+      [{ tool: "finish", symbol: { type: "fillet" }, anchorPoint: [0, 0, 0], lines: ["edge-1"] }, /needs a type: basic, machined, as-is/],
+      [{ tool: "weld", symbol: { type: "v" }, anchorPoint: [0, 0, 0], lines: ["edge-1", "edge-2"] }, /exactly one edge/],
+      [{ tool: "note", text: "x", symbol: { type: "v" }, anchorPoint: [0, 0, 0], lines: ["edge-1"] }, /symbol belongs to tool/],
+    ]) {
+      const refused = await pinSymbol(pin);
+      assert(why.test(refused.error ?? ""), `the symbol is refused with its reason (got ${JSON.stringify(refused)})`);
+    }
+    const symbolSheet = async (name, extra = {}) => {
+      const r = await call("export_drawing_sheet", { path: symbolModel, outputPath: path.join(dir, name), views: ["front", "bottom", "right"], paper: "A3", ...extra });
+      return { ...r, warnings: r.warnings ?? [], text: fs.readFileSync(path.join(dir, name), "utf8") };
+    };
+    const symbolTexts = (svg) => Object.fromEntries([...svg.matchAll(/id="symbols-([\w-]+)".*?<\/g>/gs)].map((m) => [m[1], [...m[0].matchAll(/>([^<]+)<\/text>/g)].map((t) => t[1])]));
+    const marked = await symbolSheet("sheet-symbols.svg");
+    assert(
+      JSON.stringify(symbolTexts(marked.text)) === JSON.stringify({ front: ["a5", "3x20(30)", "a5", "3x20(30)", "135"], bottom: ["Ra 3.2"] }),
+      `each symbol is drawn once, in the view that shows its edge or face (got ${JSON.stringify(symbolTexts(marked.text))}, ${JSON.stringify(marked.warnings)})`
+    );
+    assert(marked.symbolCount === 2 && marked.warnings.length === 0, `both are counted and nothing is reported as skipped (got ${marked.symbolCount}, ${JSON.stringify(marked.warnings)})`);
+    const markedDxf = await symbolSheet("sheet-symbols.dxf", { format: "dxf" });
+    assert(["a5", "3x20(30)", "135", "Ra 3.2"].every((t) => markedDxf.text.includes(`\n${t}\n`)) && /\n\s*8\r?\nSYMBOL\r?\n/.test(markedDxf.text), "DXF keeps the symbols on their own layer");
+    await call("export_technical_drawing", { path: symbolModel, view: "front", outputPath: path.join(dir, "symbols-one.svg") });
+    assert(fs.readFileSync(path.join(dir, "symbols-one.svg"), "utf8").includes(">135</text>"), "a single view draws the weld too");
+    await call("pin_annotation", { path: symbolModel, tool: "distance", text: "120 mm", anchorPoint: [60, 0, 10], linePoints: [[0, 0, 10], [120, 0, 10]], surfaces: ["face-2"] });
+    const widthIn = async (unit) => {
+      const out = path.join(dir, `symbols-${unit}.svg`);
+      await call("export_svg_silhouette", { path: symbolModel, view: "front", outputPath: out, unit });
+      return Number(fs.readFileSync(out, "utf8").match(/viewBox="\S+ \S+ (\S+)/)[1]);
+    };
+    const unitRatio = (await widthIn("mm")) / (await widthIn("in"));
+    assert(Math.abs(unitRatio - 25.4) < 0.05, `pins follow the drawing into inches (got a ratio of ${unitRatio})`);
+    const hidden = await symbolSheet("sheet-symbols-front.svg", { views: ["front"] });
+    assert(hidden.warnings.some((w) => /"Machined finish Ra 3.2" cannot be seen/.test(w)), `a face that no view shows is named (got ${JSON.stringify(hidden.warnings)})`);
+    // A small fillet takes the weld's edge: the new edges beside it must not take the symbol.
+    await call("apply_edit_ops", { path: symbolModel, ops: [{ op: "fillet", edges: ["edge-19"], radius: 0.1 }] });
+    const gone = await symbolSheet("sheet-symbols-gone.svg");
+    assert(JSON.stringify(symbolTexts(gone.text)) === JSON.stringify({ bottom: ["Ra 3.2"] }), `only the finish is left (got ${JSON.stringify(symbolTexts(gone.text))})`);
+    assert(gone.warnings.some((w) => /"Fillet weld a5 3x20\(30\), both sides, 135" is detached and left off/.test(w)), `the detached weld is named (got ${JSON.stringify(gone.warnings)})`);
+
     // A sheet with no sections still writes byte-identical output.
     await call("export_drawing_sheet", { path: sheetModel, outputPath: path.join(dir, "sheet-plain-a.svg"), deterministic: true });
     await call("export_drawing_sheet", { path: sheetModel, outputPath: path.join(dir, "sheet-plain-b.svg"), deterministic: true });

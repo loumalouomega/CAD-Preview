@@ -99,6 +99,7 @@ interface AnnotationTolerance {
 interface Annotation {
   id: string
   tool: MeasureTool | "note"               // "note" = free-text note: no linePoints, no tolerance
+      | "weld" | "finish"                   // drawing symbol on one edge or face, see `symbol`
   label?: string
   text: string                              // frozen readout, e.g. "12.5 mm"
   anchorPoint: [number, number, number]     // frozen world-space label position
@@ -108,12 +109,24 @@ interface Annotation {
   lines: string[]
   points: string[]
   tolerance?: AnnotationTolerance           // optional tolerance band, recorded at pin time
+  symbol?: DrawingSymbol                    // only with "weld" or "finish"
+}
+
+interface DrawingSymbol {
+  type: "fillet" | "square" | "v"           // weld
+      | "basic" | "machined" | "as-is"      // finish
+  side?: "arrow" | "other" | "both"         // the rest belongs to welds only
+  length?: string                           // e.g. "3x50(100)"
+  allAround?: boolean
+  tail?: string                             // e.g. the process number "135"
 }
 ```
 
 A persisted, topology-anchored measurement (roadmap "Persisted, topology-anchored annotations", closed) — a "pinned" result from the interactive Measure tool (or headlessly via the MCP `pin_annotation` tool) that survives closing the file, unlike the tool's own session-only overlay. Structurally shaped like `Part` (same four `EntityType`-keyed id buckets) so it can be rebound across topology-changing edits with the identical machinery `Part` already uses — see `src/entityRebind.ts`'s `remapPartEntityIds`. `text`/`anchorPoint`/`linePoints` are a frozen snapshot of the result at pin time, never recomputed on redisplay; only "detached" (none of its anchor ids currently resolve in the loaded model) is computed live, in the webview. Persisted in `<model>.annotations.json` — see [File Formats](./file-formats.md).
 
 `tool: "note"` (roadmap Tier 1 "Parity gaps") is a free-text note rather than a measurement: `text` IS the note (cleaned to one line, capped at 500 characters when pinned via `pin_annotation`), `linePoints` is always empty and there is no tolerance band — the sidecar parser forces both, and drops an empty note. It is pinned interactively from the viewer's right-click menu (**Pin note…**, anchored to the clicked entity at the clicked world point) or headlessly via `pin_annotation`, lists in the Measure ▾ Saved list as `Note: <text>`, and bakes into SVG/DXF drawings as a bare label at its anchor. An older build drops note entries when it reads the sidecar.
+
+`tool: "weld"` and `tool: "finish"` are symbols for drawings (`src/drawingSymbols.ts`). `text` is the weld's size or the finish's requirement and may be empty; `linePoints` is always empty and there is no band. An entry without a known `symbol.type` is dropped. A symbol stands for exactly one edge or face, and `anchorPoint` is any point near the place to mark: drawings move it onto the edge or face. Across edits it follows only an edge or face that stayed exactly in place (`remapAnnotationEntityIds` in `src/entityRebind.ts`), because the looser match of other annotations could put it on a neighbour. Once detached, it is left off drawings with a warning.
 
 The optional `tolerance` field (roadmap "Tolerance-band fact checks on exact measurements") records a nominal-plus-band intent captured from the Measure panel's inline fields at pin time. `measured` is the raw numeric value frozen alongside the band, so the webview can re-derive the in/out-of-band label colour on every redisplay without parsing the formatted `text` back into a number. Facts only: nothing stores a pass/fail verdict — `src/toleranceBand.ts`'s shared `evaluateToleranceBand` computes it at render time (the same pure module the MCP `check_tolerance` tool uses, so headless and interactive math cannot drift). A malformed band is dropped tolerantly by the sidecar parser (band only — the annotation survives). A toleranced pin renders as `"<text> [nominal ±tol]"`, with an out-of-band pin's label frame and Saved-list row coloured by the derived tone; its dimension glyph in SVG/DXF silhouette exports carries the same decorated label.
 

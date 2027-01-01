@@ -1,4 +1,5 @@
 import type { Annotation, AnnotationTool } from "./protocol";
+import { isSymbolTool, readSymbol, symbolText } from "./drawingSymbols";
 import type { AnnotatedTolerance } from "./toleranceBand";
 
 /** Pure (vscode-free) parse/serialize for the annotations sidecar — unit-testable. */
@@ -12,8 +13,9 @@ interface SidecarFile {
 }
 
 /** Every `Annotation.tool` the sidecar accepts — the four measurement kinds
- * plus the free-text `"note"`. Shared with `pin_annotation`. */
-export const ANNOTATION_TOOLS: readonly AnnotationTool[] = ["distance", "edgeLength", "angle", "radius", "note"];
+ * plus the free-text `"note"` and the two drawing symbols. Shared with
+ * `pin_annotation`. */
+export const ANNOTATION_TOOLS: readonly AnnotationTool[] = ["distance", "edgeLength", "angle", "radius", "note", "weld", "finish"];
 
 /** Longest note text kept (a note is a label on a model, not a document). */
 export const MAX_NOTE_LENGTH = 500;
@@ -89,18 +91,23 @@ export function parseAnnotationsJson(text: string): Annotation[] {
     // describes nothing and is dropped.
     const isNote = a.tool === "note";
     if (isNote && !a.text.trim()) continue;
+    // A symbol without a known type would draw nothing that its author meant.
+    const symbol = isSymbolTool(a.tool) ? readSymbol(a.tool, a.symbol) : undefined;
+    if (symbol && "problem" in symbol) continue;
+    const isMeasured = !isNote && !symbol;
     annotations.push({
       id: a.id,
       tool: a.tool as AnnotationTool,
       label: typeof a.label === "string" && a.label ? a.label : undefined,
-      text: a.text,
+      text: symbol ? symbolText(a.text) : a.text,
       anchorPoint,
-      linePoints: isNote ? [] : asLinePoints(a.linePoints),
+      linePoints: isMeasured ? asLinePoints(a.linePoints) : [],
       volumes: asStringArray(a.volumes),
       surfaces: asStringArray(a.surfaces),
       lines: asStringArray(a.lines),
       points: asStringArray(a.points),
-      tolerance: isNote ? undefined : asTolerance(a.tolerance),
+      tolerance: isMeasured ? asTolerance(a.tolerance) : undefined,
+      ...(symbol ? { symbol } : {}),
     });
   }
   return annotations;

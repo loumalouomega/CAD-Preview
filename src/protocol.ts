@@ -36,6 +36,7 @@ import type { MeshioOpSpec } from "./meshioOps";
 import type { BomRow } from "./bomExport";
 import type { MeshSweepRun } from "./meshSweep";
 import type { HoleTableRow } from "./holeTable";
+import type { DrawingSymbol, SymbolTool } from "./drawingSymbols";
 import type { AnnotatedTolerance } from "./toleranceBand";
 import type { SelectorQuery } from "./selectorQuery";
 import type { ScadParameter, ScadValue } from "./scadParams";
@@ -266,10 +267,11 @@ export interface Layer {
  * can never drift apart. */
 export type MeasureTool = "distance" | "edgeLength" | "angle" | "radius";
 
-/** What a persisted `Annotation` records: a frozen measurement, or a
+/** What a persisted `Annotation` records: a frozen measurement, a
  * free-text `"note"` (roadmap Tier 1 "Parity gaps") — a note has no
- * `linePoints` and no tolerance band; its `text` IS the note. */
-export type AnnotationTool = MeasureTool | "note";
+ * `linePoints` and no tolerance band; its `text` IS the note — or a `"weld"`
+ * or `"finish"` symbol for drawings, with its `symbol`. */
+export type AnnotationTool = MeasureTool | "note" | SymbolTool;
 
 /**
  * A persisted, topology-anchored measurement (roadmap "Persisted,
@@ -331,6 +333,12 @@ export interface Annotation {
    * rendered by the viewer, never stored.
    */
   tolerance?: AnnotatedTolerance;
+  /**
+   * Only with tool `weld` or `finish`, which have one edge or face as their
+   * anchor: the symbol, whose main text is `text`. Drawings point it at that
+   * edge or face, at the place nearest to `anchorPoint`.
+   */
+  symbol?: DrawingSymbol;
 }
 
 /**

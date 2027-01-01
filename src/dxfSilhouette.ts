@@ -78,7 +78,7 @@ function dot(a: Vec3, b: Vec3): number {
  * name collides with one of these is written with a prefix (roadmap
  * "Layers, distinct from Parts") — silently merging it into `0` or `HIDDEN`
  * would misattribute the geometry. */
-const RESERVED_DXF_LAYERS = new Set(["0", "HIDDEN", "DIMENSIONS", "BORDER", "TITLE", "SECTION", "CENTER", "BALLOON", "BREAK"]);
+const RESERVED_DXF_LAYERS = new Set(["0", "HIDDEN", "DIMENSIONS", "BORDER", "TITLE", "SECTION", "CENTER", "BALLOON", "BREAK", "SYMBOL"]);
 
 /**
  * Sanitizes a user layer name for DXF: characters DXF forbids in symbol names
@@ -326,7 +326,7 @@ class DxfEntityWriter {
     this.push(1, text);
     if (anchor === "middle") {
       this.push(72, "1"); // horizontal: center
-      this.push(73, "2"); // vertical: middle
+      this.push(73, "0"); // vertical: on the baseline, as in SVG
       this.xy(x, y, 11, 21); // alignment point (used because 72/73 are set)
       this.push(31, "0");
     }
@@ -491,6 +491,13 @@ export function sheetDxf(layout: SheetLayout, options: { title?: string; fitted?
       w.lines("DIMENSIONS", view.holeDimensions.lines);
       lineCount += view.holeDimensions.lines.length;
       for (const t of view.holeDimensions.texts) w.text("DIMENSIONS", t.x, t.y, t.height, t.text, t.anchor);
+    }
+    if (view.symbols) {
+      const lines = w.segments("SYMBOL", view.symbols.lines);
+      chainCount += lines.chainCount;
+      lineCount += lines.lineCount;
+      w.chains("SYMBOL", view.symbols.triangles.map((points) => ({ points, closed: true })));
+      for (const t of view.symbols.texts) w.text("SYMBOL", t.x, t.y, t.height, t.text, t.anchor);
     }
     if (view.balloons) {
       const balloons = w.segments("BALLOON", view.balloons.lines);

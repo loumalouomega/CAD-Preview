@@ -5554,7 +5554,7 @@ test("context menu: right-clicking geometry offers groups with member counts", a
   assert((await menuShown()) === true, "right-clicking a face opens the context menu");
 
   const rows = await page.evaluate(() =>
-    [...document.querySelectorAll("#context-menu button:not(#ctx-pin-note):not(#ctx-copy-reference):not(#ctx-look-at-face):not(#ctx-grow-face):not(#ctx-similar-face)")].map((b) => b.textContent)
+    [...document.querySelectorAll("#context-menu button:not(#ctx-pin-note):not(#ctx-pin-symbol):not(#ctx-copy-reference):not(#ctx-look-at-face):not(#ctx-grow-face):not(#ctx-similar-face)")].map((b) => b.textContent)
   );
   assert(rows.length > 0, `the menu offers at least one group (got ${JSON.stringify(rows)})`);
   assert(
@@ -5583,12 +5583,12 @@ test("context menu: choosing a group selects exactly the members it advertised",
   await sleep(250);
 
   const advertised = await page.evaluate(() => {
-    const b = document.querySelector("#context-menu button:not(#ctx-pin-note):not(#ctx-copy-reference):not(#ctx-look-at-face):not(#ctx-grow-face):not(#ctx-similar-face)");
+    const b = document.querySelector("#context-menu button:not(#ctx-pin-note):not(#ctx-pin-symbol):not(#ctx-copy-reference):not(#ctx-look-at-face):not(#ctx-grow-face):not(#ctx-similar-face)");
     return b ? Number(b.textContent.match(/(\d+)$/)?.[1] ?? "0") : null;
   });
   assert(advertised !== null && advertised > 1, `the first group advertises a count (got ${advertised})`);
 
-  await page.evaluate(() => document.querySelector("#context-menu button:not(#ctx-pin-note):not(#ctx-copy-reference):not(#ctx-look-at-face):not(#ctx-grow-face):not(#ctx-similar-face)")?.click());
+  await page.evaluate(() => document.querySelector("#context-menu button:not(#ctx-pin-note):not(#ctx-pin-symbol):not(#ctx-copy-reference):not(#ctx-look-at-face):not(#ctx-grow-face):not(#ctx-similar-face)")?.click());
   await sleep(300);
 
   // The status line reports what was actually selected — it must agree with
@@ -5682,6 +5682,69 @@ test("context menu: Pin note writes a note annotation and the Saved list shows i
   await sleep(200);
   const listed2 = await page.evaluate(() => [...document.querySelectorAll("#annotations-list .annotation-row-text")].map((e) => e.textContent));
   assert(listed2.includes("Note: From the agent"), `an MCP-pinned note renders in the Saved list (got ${JSON.stringify(listed2)})`);
+});
+
+/**
+ * N2b. Pin symbol (roadmap "Weld and surface-finish symbols") — the interactive
+ * half of pin_annotation's `weld` and `finish` tools: same record, and the Saved
+ * list names a symbol that the tool wrote.
+ */
+test("context menu: Pin weld or finish symbol writes the symbol and the Saved list names it", async (page) => {
+  await populate(page);
+  await enablePicking(page, "surface");
+  const box = await viewportBox(page);
+  const openForm = async () => {
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { button: "right" });
+    await sleep(250);
+    await page.evaluate(() => document.getElementById("ctx-pin-symbol")?.click());
+    await sleep(100);
+  };
+  const posted = () => page.evaluate(() => (window.__sent ?? []).findLast((m) => m.type === "annotationsChanged")?.annotations ?? []);
+  const shown = () => page.evaluate(() => ["side", "length", "tail", "around"].map((f) => document.getElementById(`ctx-symbol-${f}`).offsetParent !== null));
+
+  await openForm();
+  assert(await page.evaluate(() => document.activeElement?.id === "ctx-symbol-type"), "the symbol field takes focus");
+  assert((await page.inputValue("#ctx-symbol-type")) === "machined", "a face starts with a machined finish");
+  assert((await shown()).every((v) => !v), "a finish has no weld fields");
+  await page.keyboard.press("Escape");
+  await sleep(150);
+  assert((await posted()).length === 0, "Escape cancels without writing an annotation");
+
+  await openForm();
+  await page.fill("#ctx-symbol-text", "Ra 3.2");
+  await page.keyboard.press("Enter");
+  await sleep(200);
+  const finish = (await posted()).find((a) => a.tool === "finish");
+  assert(
+    finish && finish.text === "Ra 3.2" && JSON.stringify(finish.symbol) === '{"type":"machined"}' && finish.surfaces.length === 1 && finish.linePoints.length === 0,
+    `Enter pins the finish to the clicked face (got ${JSON.stringify(finish)})`
+  );
+
+  await openForm();
+  await page.selectOption("#ctx-symbol-type", "fillet");
+  assert((await shown()).every((v) => v), "a weld shows its own fields");
+  await page.fill("#ctx-symbol-text", "a5");
+  await page.selectOption("#ctx-symbol-side", "both");
+  await page.fill("#ctx-symbol-tail", "135");
+  await page.check("#ctx-symbol-around");
+  await page.click("#ctx-symbol-pin");
+  await sleep(200);
+  const weld = (await posted()).find((a) => a.tool === "weld");
+  assert(
+    weld && weld.text === "a5" && JSON.stringify(weld.symbol) === '{"type":"fillet","side":"both","allAround":true,"tail":"135"}',
+    `the button pins the weld with its side, tail and circle (got ${JSON.stringify(weld)})`
+  );
+  assert(await page.evaluate(() => document.getElementById("context-menu")?.offsetParent === null), "pinning closes the menu");
+  const listed = () => page.evaluate(() => [...document.querySelectorAll("#annotations-list .annotation-row-text")].map((e) => e.textContent));
+  assert(
+    JSON.stringify(await listed()) === JSON.stringify(["Machined finish Ra 3.2", "Fillet weld a5, both sides, all around, 135"]),
+    `the Saved list names both symbols (got ${JSON.stringify(await listed())})`
+  );
+
+  const fromTool = { id: "ann-mcp-2", tool: "weld", text: "", symbol: { type: "v" }, anchorPoint: [0, 0, 0], linePoints: [], volumes: [], surfaces: finish.surfaces, lines: [], points: [] };
+  await post(page, { type: "annotations", annotations: [fromTool] });
+  await sleep(200);
+  assert(JSON.stringify(await listed()) === '["V-groove weld"]', `an MCP-pinned symbol renders in the Saved list (got ${JSON.stringify(await listed())})`);
 });
 
 /**

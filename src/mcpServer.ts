@@ -27,6 +27,7 @@ if (IS_CLI_ENTRY) {
 
 import * as path from "path";
 import { randomUUID } from "node:crypto";
+import { FINISH_TYPES, WELD_SIDES, WELD_TYPES } from "./drawingSymbols";
 import { summarizeZodParam, type RegisteredToolMeta } from "./docRefGenerator";
 import { McpServer, ResourceTemplate } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { buildPreviewAppShell, listPreviewPages, readPreviewPage, storePreviewPage } from "./mcpAppPreview";
@@ -3169,12 +3170,12 @@ server.registerTool(
   "pin_annotation",
   {
     description:
-      "Pin a measurement — or a free-text note (tool: \"note\", text = the note, no linePoints/tolerance) — as a persisted annotation in <model>.annotations.json, or remove one by id — the headless counterpart of the Measure panel's Pin button and the viewer's right-click Pin note. A pin is a FROZEN snapshot (readout text, world-space anchor/line points, tolerance band), never live-recomputed; only whether it is detached is derived reactively. Anchors are positional entity ids accepted as given (a later renumbering is settled by the existing rebind pass, and an unresolvable pin renders detached rather than pointing at wrong geometry). Pinned annotations are what export_technical_drawing bakes as dimension glyphs, so this tool closes headless dimensioned drawings end to end.",
+      "Pin a measurement — or a free-text note (tool: \"note\", text = the note, no linePoints/tolerance) — as a persisted annotation in <model>.annotations.json, or remove one by id — the headless counterpart of the Measure panel's Pin button and the viewer's right-click Pin note. A pin is a FROZEN snapshot (readout text, world-space anchor/line points, tolerance band), never live-recomputed; only whether it is detached is derived reactively. Anchors are positional entity ids accepted as given (a later renumbering is settled by the existing rebind pass, and an unresolvable pin renders detached rather than pointing at wrong geometry). Pinned annotations are what export_technical_drawing bakes as dimension glyphs, so this tool closes headless dimensioned drawings end to end. Tools \"weld\" and \"finish\" pin a drawing symbol after ISO 2553 or ISO 21920-1 to one edge or face (B-rep only): `symbol.type` is required, `text` is the weld's size (\"a5\", \"z7\") or the finish's requirement (\"Ra 3.2\") and may be omitted, and `anchorPoint` is any point near the place to mark. Drawings point the symbol at that edge or face in the view that shows it best; if an edit removes the edge or face, the symbol is detached, named in the export's warnings and left off. Symbols are notes: they do not affect mass, meshing or a solver case.",
     inputSchema: {
       path: modelPath,
       id: z.string().optional().describe("Annotation id; required with remove:true"),
       remove: z.boolean().optional().describe("Remove the annotation with this id instead of pinning"),
-      tool: z.string().optional().describe("Which measurement is frozen: distance|edgeLength|angle|radius, or note for a free-text note"),
+      tool: z.string().optional().describe("Which measurement is frozen: distance|edgeLength|angle|radius, note for a free-text note, or weld|finish for a drawing symbol"),
       text: z.string().optional().describe("Frozen readout, e.g. \"12.5 mm\" — or the note's text for tool note (cleaned to one line, max 500 chars)"),
       anchorPoint: z.array(z.number()).length(3).optional().describe("Frozen world-space label position"),
       linePoints: z.array(z.array(z.number()).length(3)).optional().describe("Frozen overlay line points: exactly 2 for distance/angle, empty for edgeLength/radius/note"),
@@ -3193,6 +3194,16 @@ server.registerTool(
         .optional()
         .describe("Tolerance band: plus/minus magnitudes >= 0 (minus defaults to plus), or an ISO 286 `fit` class (e.g. H7) whose limits are filled in from the nominal size in mm"),
       label: z.string().optional().describe("Optional user note"),
+      symbol: z
+        .object({
+          type: z.enum([...WELD_TYPES, ...FINISH_TYPES]).describe("weld: fillet|square|v. finish: basic (any process)|machined (material removal required)|as-is (no material removal)"),
+          side: z.enum(WELD_SIDES).optional().describe("weld: the side of the joint the arrow points to (default), the other side, or both"),
+          length: z.string().optional().describe("weld: number, length and spacing, e.g. \"3x50(100)\""),
+          allAround: z.boolean().optional().describe("weld: all around the joint"),
+          tail: z.string().optional().describe("weld: text in the tail, e.g. a process number such as \"135\""),
+        })
+        .optional()
+        .describe("Required with tool weld or finish"),
     },
   },
   wrap(
@@ -3210,6 +3221,7 @@ server.registerTool(
       points?: string[];
       tolerance?: { nominal: number; plus?: number; minus?: number; measured: number; fit?: string };
       label?: string;
+      symbol?: { type: string; side?: string; length?: string; allAround?: boolean; tail?: string };
     }) => pinAnnotation(args)
   )
 );

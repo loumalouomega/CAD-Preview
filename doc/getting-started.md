@@ -413,6 +413,13 @@ type a note and press **Enter** to pin it to the entity you right-clicked, at th
 is baked into SVG/DXF drawing exports as a label, and is the same record the `pin_annotation` MCP
 tool writes with `tool: "note"`.
 
+**Pin weld or finish symbol…**, on an edge or face of a B-rep model, pins a symbol for drawings. A
+weld is a fillet, square butt or V-groove weld, with its size (`a5`), side, length (`3x50(100)`),
+process number and whether it runs all around. A finish is the basic, machined or "without material
+removal" mark with its requirement (`Ra 3.2`). See
+[drawing sheets](#pinned-symbols) for how they are drawn. The symbols are notes for the reader: they
+do not change the mass, the mesh or a solver case.
+
 ### Macros
 
 The **Macros** sidebar panel saves a set of edits you have already applied as a named, reusable
@@ -1153,6 +1160,14 @@ A **broken view** draws a long part, such as a 6 m beam, at a readable scale by 
 Positions are model millimetres along the axis. The break applies to every view and section that shows the axis, so they stay aligned; `view` limits it to one of them, by view name or section id. Two thin zigzag lines mark the gap (a `BREAK` group in SVG, a `BREAK` layer in DXF). Dimensions across the break print the true length. Isometric views are never broken, so leave them off the sheet of a long part: they would set its scale.
 
 Holes and edges that a break cuts or leaves out are named in the warnings, and a dimension that ends inside a break is left out with a warning. Breaks that overlap, or that reach past an end of the part, are refused.
+
+<a id="pinned-symbols"></a>**Weld and surface-finish symbols** pinned to the model (right-click ▸ **Pin weld or finish symbol…**) stand in a column beside the view that shows their edge or face best, each with a leader that ends in an arrow on an edge or a dot in a face. They follow ISO 2553 (a weld on the other side of the joint hangs from the dashed line) and ISO 21920-1, and sit in a `SYMBOL` group in SVG and a `SYMBOL` layer in DXF. Three cases leave a symbol off, each with a warning that names it:
+
+- an edit removed or changed its edge or face. The symbol never moves to another one; pin it again.
+- no uncut view of the sheet shows its face.
+- its place falls inside a break.
+
+The single-view exports draw the symbols too, with a short leader beside the place.
 
 The MCP server exposes the identical capability as `export_drawing_sheet` (plus `save_sheet_template` / `list_sheet_templates`) — both paths resolve settings through the same code, so identical settings produce identical sheets. See [`doc/mcp-server.md`](mcp-server.md).
 

@@ -191,6 +191,7 @@ import { scaleStlBytes } from "./stlParser";
 import { convertScadToCsg, csgWarningDiagnostic, resolveEffectiveSource, ScadUnavailableError, type ScadDiagnostic, type ScadDiagnosticCollector } from "./scadService";
 import { parseScadParameters, validateScadOverrides, type ScadParameter } from "./scadParams";
 import { validateSelectorQuery } from "./selectorQuery";
+import { isSymbolTool, readSymbol, symbolText, type DrawingSymbol } from "./drawingSymbols";
 import { clean, envelope } from "./untrustedText";
 import { parseMdpaConstraintLinks } from "./mdpaConstraints";
 import { MESH_EXPORT_FORMATS, meshExportFormat, companionSaveName, constraintExportWarning, type MeshExportFormat } from "./meshExportFormats";
@@ -8285,9 +8286,10 @@ export async function pinAnnotation(params: {
   points?: string[];
   tolerance?: { nominal: number; plus?: number; minus?: number; measured: number; fit?: string };
   label?: string;
+  symbol?: { type: string; side?: string; length?: string; allAround?: boolean; tail?: string };
 }) {
   const modelPath = params.path;
-  requireRoute(modelPath);
+  const route = requireRoute(modelPath);
   const annotations = await readAnnotations(modelPath);
   const warnings: string[] = [];
 
@@ -8304,11 +8306,18 @@ export async function pinAnnotation(params: {
     throw new Error(`tool must be one of ${ANNOTATION_TOOLS.join("/")}.`);
   }
   const tool = params.tool as AnnotationTool;
-  if (typeof params.text !== "string") throw new Error("text must be the frozen readout string (e.g. \"12.5 mm\"), or the note's text for tool \"note\".");
+  let symbol: DrawingSymbol | undefined;
+  if (isSymbolTool(tool)) {
+    if (route.strategy !== "occt") throw new Error(`A ${tool} symbol needs an edge or face of a B-rep model; ${path.basename(modelPath)} is a mesh.`);
+    const read = readSymbol(tool, params.symbol);
+    if ("problem" in read) throw new Error(`${read.problem} Pass it as symbol: { type }.`);
+    symbol = read;
+  } else if (params.symbol !== undefined) throw new Error("symbol belongs to tool \"weld\" or \"finish\".");
+  if (typeof params.text !== "string" && !(symbol && params.text === undefined)) throw new Error("text must be the frozen readout string (e.g. \"12.5 mm\"), or the note's text for tool \"note\".");
   // A note's text is caller-authored and read back verbatim by get_state and
   // the viewer, so it is cleaned (control/bidi characters stripped, one line,
   // capped) before it persists.
-  const text = tool === "note" ? clean(params.text, MAX_NOTE_LENGTH) : params.text;
+  const text = symbol ? symbolText(params.text) : tool === "note" ? clean(params.text!, MAX_NOTE_LENGTH) : params.text!;
   if (tool === "note" && !text) throw new Error("A note needs non-empty text.");
   const asVec = (v: unknown, label: string): [number, number, number] => {
     if (!Array.isArray(v) || v.length !== 3 || !v.every((n) => typeof n === "number" && Number.isFinite(n))) {
@@ -8324,10 +8333,10 @@ export async function pinAnnotation(params: {
   if ((tool === "distance" || tool === "angle") && linePoints.length !== 2) {
     throw new Error(`tool "${tool}" measures between two picks — linePoints must hold exactly 2 points.`);
   }
-  if ((tool === "edgeLength" || tool === "radius" || tool === "note") && linePoints.length !== 0) {
+  if ((tool === "edgeLength" || tool === "radius" || tool === "note" || symbol) && linePoints.length !== 0) {
     throw new Error(
-      tool === "note"
-        ? "A note is text at a point — linePoints must be empty."
+      tool === "note" || symbol
+        ? `A ${tool === "note" ? "note" : `${tool} symbol`} is text at a point — linePoints must be empty.`
         : `tool "${tool}" measures a single entity — linePoints must be empty.`
     );
   }
@@ -8351,9 +8360,15 @@ export async function pinAnnotation(params: {
   if (Object.values(anchors).every((ids) => ids.length === 0)) {
     throw new Error("A pin needs at least one anchor id — with none it would be detached on arrival.");
   }
+  if (symbol) {
+    const on = [...anchors.lines, ...anchors.surfaces];
+    if (on.length !== 1 || anchors.volumes.length + anchors.points.length > 0) {
+      throw new Error(`A ${tool} symbol stands for exactly one edge (lines: ["edge-3"]) or face (surfaces: ["face-7"]).`);
+    }
+  }
   let tolerance: Annotation["tolerance"];
-  if (params.tolerance !== undefined && tool === "note") {
-    throw new Error("A note carries no tolerance band — bands belong on measurements.");
+  if (params.tolerance !== undefined && (tool === "note" || symbol)) {
+    throw new Error(`A ${tool === "note" ? "note" : `${tool} symbol`} carries no tolerance band — bands belong on measurements.`);
   }
   if (params.tolerance !== undefined) {
     const t = params.tolerance;
@@ -8387,6 +8402,7 @@ export async function pinAnnotation(params: {
     linePoints,
     ...anchors,
     tolerance,
+    ...(symbol ? { symbol } : {}),
   };
   annotations.push(pinned);
   await writeAnnotations(modelPath, annotations);
@@ -11192,6 +11208,7 @@ async function resolveDrawingSource(
     linePoints: a.linePoints,
     text: a.text,
     ...(a.tolerance ? { tolerance: a.tolerance } : {}),
+    ...(a.symbol ? { symbol: a.symbol, lines: a.lines, surfaces: a.surfaces } : {}),
   }));
   const bytes = await readModelBytes(modelPath);
   const { ops } = await readEditsResolved(modelPath);
@@ -11331,6 +11348,9 @@ export async function exportDrawingSheetTool(
   await fs.writeFile(outputPath, result.content, "utf8");
 
   const drawnDimensions = result.views.reduce((n, v) => n + v.dimensionCount, 0);
+  const symbolCount = result.views.reduce((n, v) => n + (v.symbolCount ?? 0), 0);
+  // A symbol that is left off has a warning of its own.
+  const pins = annotations.filter((a) => !a.symbol).length;
   return {
     written: outputPath,
     bytes: Buffer.byteLength(result.content, "utf8"),
@@ -11344,13 +11364,14 @@ export async function exportDrawingSheetTool(
     ...(result.breaks ? { breaks: result.breaks } : {}),
     ...(result.detailViews && result.detailViews.length > 0 ? { detailViews: result.detailViews } : {}),
     triangleCount: result.triangleCount,
-    ...(annotations.length > 0 ? { dimensionCount: drawnDimensions } : {}),
+    ...(pins > 0 ? { dimensionCount: drawnDimensions } : {}),
+    ...(pins < annotations.length ? { symbolCount } : {}),
     ...(settings.holeCallouts ? { holeMarkCount: result.views.reduce((n, v) => n + (v.holeMarkCount ?? 0), 0) } : {}),
     ...(layerFilter ? { layers: layerFilter.map((s) => ({ id: s.id, name: s.name })) } : {}),
     warnings: [
       ...warnings,
-      ...(annotations.length > 0 && drawnDimensions < annotations.length
-        ? [`${annotations.length - drawnDimensions} pinned annotation(s) could not be projected into any view and were skipped.`]
+      ...(drawnDimensions < pins
+        ? [`${pins - drawnDimensions} pinned annotation(s) could not be projected into any view and were skipped.`]
         : []),
       ...result.warnings,
     ],
@@ -11515,8 +11536,8 @@ export async function exportSvgSilhouetteTool(
     unit,
     warnings: [
       ...warnings,
-      ...(annotations.length > 0 && !result.dimensionCount
-        ? [`${annotations.length} pinned annotation(s) could not be projected into this view (all anchors off-plane or degenerate) and were skipped.`]
+      ...(annotations.some((a) => !a.symbol) && !result.dimensionCount
+        ? [`${annotations.filter((a) => !a.symbol).length} pinned annotation(s) could not be projected into this view (all anchors off-plane or degenerate) and were skipped.`]
         : []),
       ...result.warnings,
     ],
