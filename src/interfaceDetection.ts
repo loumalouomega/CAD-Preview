@@ -16,6 +16,7 @@
 import { getOcct, readShape, wrapOcctFault } from "./occtService";
 import { applyEditsBRep, collectFaces, collectSolids, faceSurfaceInfo } from "./occtOperations";
 import { surfacePropertiesAdaptive } from "./brepGProp";
+import { boundsOf } from "./entityFacts";
 import {
   classifyInterfaceContact,
   summarizeInterfaceReport,
@@ -44,17 +45,6 @@ export interface FindInterfacesOptions {
 export interface Bounds {
   min: Vec3;
   max: Vec3;
-}
-
-export function boundsOf(oc: Oc, handle: unknown, cleanup: Cleanup): Bounds {
-  const box = new oc.Bnd_Box_1();
-  cleanup.push(box);
-  oc.BRepBndLib.Add(handle, box, false);
-  const mn = box.CornerMin();
-  cleanup.push(mn);
-  const mx = box.CornerMax();
-  cleanup.push(mx);
-  return { min: [mn.X(), mn.Y(), mn.Z()], max: [mx.X(), mx.Y(), mx.Z()] };
 }
 
 export function bboxGap(a: Bounds, b: Bounds): number {
