@@ -17,7 +17,7 @@ The packaged VS Code extension (`.vsix`) also ships separately loaded WebAssembl
 | `float-tetwild-wasm` (fTetWild, geogram, libigl, Eigen, spdlog, fmt) | `dist/ftetwild/` | MPL-2.0 (without Incompatible With Secondary Licenses) | <https://github.com/loumalouomega/fTetWild> |
 | `manifold-3d` | `dist/manifold/` | Apache-2.0 | <https://github.com/elalish/manifold>; license text at `dist/manifold/LICENSE` |
 | `draco3d` (Google Draco decoder) | `dist/draco/` | Apache-2.0 | <https://github.com/google/draco>; license text at `dist/draco/LICENSE` |
-| `crates/cad-core` (`wasm-bindgen`, `ryu`) | `dist/cad-core/` | MIT (CAD-Preview); statically links MIT / Apache-2.0 crates | Source in repository under `crates/cad-core/` |
+| `crates/cad-core` (`kkss-common`, `wasm-bindgen`, `ryu`) | `dist/cad-core/` | MIT (CAD-Preview, kkss-common); statically links MIT / Apache-2.0 crates | Source in repository under `crates/cad-core/` and at <https://github.com/loumalouomega/KKSS-Common> |
 
 ### Replaceability and copyleft obligations for WASM modules
 

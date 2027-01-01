@@ -71,7 +71,7 @@ function parseAsciiStl(text: string): Float32Array {
 export function parseStl(bytes: Uint8Array): Float32Array {
   if (isBinaryStl(bytes)) return parseBinaryStl(bytes);
   // ASCII through `cad-core` (roadmap 6.5): the regex + `Number()` + latin1
-  // semantics are reproduced byte for byte (`crates/cad-core/src/stl_ascii.rs`).
+  // semantics are reproduced byte for byte (`src/formats/stl_ascii.rs` in KKSS-Common).
   // The binary branch stays here: a DataView loop already reads 1M facets in
   // ~40 ms, below anything a boundary copy would save.
   const mod = cadCoreFor(bytes.length / 32);

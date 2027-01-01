@@ -12,7 +12,7 @@ checksum = "87a0cf66fd1eb2fb7b822cb78370d82303750809bc6ba855f3f58e517d3238db"
 name = "cad-core"
 version = "0.1.0"
 dependencies = [
- "ryu",
+ "kkss-common",
  "wasm-bindgen",
 ]
 
@@ -21,6 +21,14 @@ name = "cfg-if"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
+
+[[package]]
+name = "kkss-common"
+version = "1.0.3"
+source = "git+https://github.com/loumalouomega/KKSS-Common?rev=2d96882f000db3912f711882245c61ceacb79671#2d96882f000db3912f711882245c61ceacb79671"
+dependencies = [
+ "ryu",
+]
 
 [[package]]
 name = "proc-macro2"
