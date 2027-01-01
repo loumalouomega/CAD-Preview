@@ -3063,6 +3063,12 @@ input[type="range"].meshing-slider:focus {
   align-items: center;
   gap: 6px;
 }
+.parts-revision-entity.question {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  padding-top: 2px;
+}
 .parts-revision-name {
   flex: 1;
   min-width: 0;

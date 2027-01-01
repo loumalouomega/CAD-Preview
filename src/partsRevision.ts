@@ -322,8 +322,10 @@ export function matchPartsRevision(parts: readonly Part[], before: readonly Revi
     if (!here.length) return choose(e);
     const neighbours = openOld.filter((o) => o.id !== e.id && o.kind === e.kind && o.type === e.type && here.some((n) => sameCarrier(o, n, tolerance) && overlap(o, n, tolerance)));
     if (here.length === 1 && !neighbours.length) return { id, status: "changed", newIds: [here[0]!.id], text: difference(e, here[0]!, tolerance) };
+    here.sort((x, y) => norm(sub(x.centre, e.centre)) - norm(sub(y.centre, e.centre)));
     const options: RevisionOption[] = here.slice(0, MAX_OPTIONS).map((n) => ({ ids: [n.id], text: difference(e, n, tolerance) }));
-    if (here.length > 1) options.unshift({ ids: here.map((n) => n.id), text: `all ${here.length} pieces` });
+    // After a split all pieces are the likely answer; separate faces were never one.
+    if (here.length > 1) options[neighbours.length ? "push" : "unshift"]({ ids: here.map((n) => n.id), text: `all ${here.length} pieces` });
     return { id, status: "review", newIds: [], text: here.length === 1 ? "merged with a neighbour that was separate" : neighbours.length ? "several pieces on the same surface" : `split into ${here.length} pieces`, options };
   };
 

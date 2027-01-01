@@ -34,7 +34,7 @@ export class PartsRevisionPanel {
       this.close();
       this.cb.onApply(carried, left);
     });
-    apply.classList.add("primary");
+    apply.classList.add("panel-primary-btn");
     const open = this.line("", "parts-revision-note");
     const refresh = (): void => {
       const n = openReviews(revision, this.choices).length;
@@ -79,7 +79,7 @@ export class PartsRevisionPanel {
     }
     const select = document.createElement("select");
     select.setAttribute("aria-label", `New entity for ${m.id}`);
-    select.add(new Option(`${m.id}: ${m.text}. Choose…`, ""));
+    select.add(new Option("Choose…", ""));
     m.options!.forEach((o, i) => select.add(new Option(`${o.ids.join(" + ")} (${o.text})`, String(i))));
     select.add(new Option("Leave it out", "none"));
     select.addEventListener("change", () => {
@@ -90,7 +90,8 @@ export class PartsRevisionPanel {
       if (option) this.cb.onShow(option.ids);
       refresh();
     });
-    row.append(select);
+    row.classList.add("question");
+    row.append(this.line(`${m.id}: ${m.text}`, "parts-revision-note"), select);
     return row;
   }
 

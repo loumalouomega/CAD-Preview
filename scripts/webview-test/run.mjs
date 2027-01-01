@@ -1679,7 +1679,7 @@ test("bom: Copy BOM posts a guarded request and copies the TSV", async (page) =>
 test("parts: carry Parts from the previous revision asks about what moved, then applies", async (page) => {
   await populate(page);
   const click = (text) => page.evaluate((t) => [...document.querySelectorAll("#parts-revision button")].find((b) => b.textContent === t)?.click(), text);
-  const panel = () => page.evaluate(() => { const e = document.getElementById("parts-revision"); return { hidden: e.hidden, text: e.innerText, apply: e.querySelector("button.primary")?.disabled }; });
+  const panel = () => page.evaluate(() => { const e = document.getElementById("parts-revision"); return { hidden: e.hidden, text: e.innerText, apply: e.querySelector("button.panel-primary-btn")?.disabled }; });
   const request = async () => {
     await page.click("#parts-carry");
     return page.evaluate(() => window.__sent.findLast((m) => m.type === "carryPartsRequest"));
