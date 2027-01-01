@@ -131,6 +131,7 @@ function applyOneOpMesh(
   ctx: MeshFoldCtx,
   report?: (msg: string) => void
 ): void {
+  if ((op as any).divided) { fail(`divided requires a B-rep source: a mesh has no blocks`); return; }
   if ((op as any).midplaneFaces) { fail(`midplaneFaces requires a B-rep source with analytic faces`); return; }
   if ((op as any).midaxisOf) { fail(`midaxisOf requires a B-rep source with analytic faces`); return; }
   if (BREP_ONLY_OPS.has(op.op)) {

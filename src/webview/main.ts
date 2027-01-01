@@ -97,6 +97,7 @@ import { SheetMetalPanel } from "./sheetMetalPanel";
 import { SymmetryPanel } from "./symmetryPanel";
 import { emitPrimitiveOps } from "../primitiveEmit";
 import { fitConstructionPlane, fitOpForKind, fitStoreWarning } from "../fitMapping";
+import { coreProblem, CORE_MAX, CORE_MIN, divisionOf, type Division } from "../dividedDisk";
 import { validateEditOp, GUIDE_KINDS, COINCIDENT_CURVE_KINDS, curveEndpointSlots, getVec3Slot } from "../editOps";
 import type { SelectorQuery } from "../selectorQuery";
 import { ruleFromFaceFacts, type RuleKind } from "../ruleFromSelection";
@@ -5790,7 +5791,8 @@ function buildOpForPanelCore(id: PanelOpId, rawDraft: Record<string, unknown>): 
     // re-resolves against the live plane on replay, so preview ≡ Apply.
     case "addCircleProfile":
       if (d.radius <= 0) return { error: "Circle radius must be positive." };
-      return { op: withExprs({ op: id, center: d.center, normal: d.normal, radius: d.radius, ...planeRefOf(d) }) };
+      if (coreProblem(d as Division)) return { error: `Core must be between ${CORE_MIN} and ${CORE_MAX}.` };
+      return { op: withExprs({ op: id, center: d.center, normal: d.normal, radius: d.radius, ...divisionOf(d as Division), ...planeRefOf(d) }) };
     case "addRectangleProfile":
       if (d.width <= 0 || d.height <= 0) return { error: "Width and height must be positive." };
       if (!nonParallel(d.normal, d.up)) return { error: "Up must not be parallel to Normal." };
@@ -5877,7 +5879,8 @@ function buildOpForPanelCore(id: PanelOpId, rawDraft: Record<string, unknown>): 
       return { op: withExprs({ op: id, center: d.center, radius: d.radius }) };
     case "addCylinder":
       if (d.radius <= 0 || d.height <= 0) return { error: "Cylinder radius and height must be positive." };
-      return { op: withExprs({ op: id, center: d.center, axis: d.axis, radius: d.radius, height: d.height }) };
+      if (coreProblem(d as Division)) return { error: `Core must be between ${CORE_MIN} and ${CORE_MAX}.` };
+      return { op: withExprs({ op: id, center: d.center, axis: d.axis, radius: d.radius, height: d.height, ...divisionOf(d as Division) }) };
     case "addCone":
       if (!(d.radius1 > 0 || d.radius2 > 0)) return { error: "At least one cone radius must be positive." };
       if (d.height <= 0) return { error: "Height must be positive." };

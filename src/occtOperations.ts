@@ -12,6 +12,7 @@ import type { SurfaceType, SurfaceParams } from "./entityFacts";
 import { enumerateEdges, buildEdgeFaceAdjacency, EDGE_DEFLECTION } from "./edgeEnumeration";
 import { volumePropertiesAdaptive, surfacePropertiesAdaptive } from "./brepGProp";
 import { planeBasis as planeFrameBasis } from "./planeFrame";
+import { coreProblem, divideDisk, type Division } from "./dividedDisk";
 import { distanceToLine, planPipeTee } from "./pipeTee";
 import { planFrameMembers, frameSectionPolygons, frameProfileBasis, type FrameEdgeInput, type FrameProfile, type FramePlan, type FramePlanRecord } from "./frameMembers";
 import { faceAreaOutline, type FacePlane } from "./faceArea";
@@ -4094,6 +4095,11 @@ function buildFeatureSolid(oc: any, shape: any, op: EditOp, cleanup: Array<{ del
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function addPrimitive(oc: any, shape: any, op: EditOp, cleanup: Array<{ delete(): void }>, fail?: OutcomeFail): any {
+  const core = coreProblem(op as Division);
+  if (core) {
+    fail?.(core, "change the size of the divided cylinder's core");
+    return shape;
+  }
   const solid = buildPrimitiveSolid(oc, op, cleanup);
   if (!solid) {
     fail?.(`could not build the ${op.op} body`, "check the primitive's parameters (radii/sizes must be positive, axis a non-zero direction)");
@@ -4229,6 +4235,13 @@ function buildPrimitiveSolid(oc: any, op: EditOp, cleanup: Array<{ delete(): voi
         return keep(keep(new oc.BRepPrimAPI_MakeSphere_5(center, op.radius)).Shape());
       }
       case "addCylinder": {
+        if (op.divided) {
+          const disk = buildDividedDisk(oc, op.center, op.axis, op.radius, op, cleanup);
+          if (!disk) return null;
+          const s = op.height / Math.hypot(...op.axis);
+          const extrudeVec = keep(new oc.gp_Vec_4(op.axis[0] * s, op.axis[1] * s, op.axis[2] * s));
+          return keep(keep(new oc.BRepPrimAPI_MakePrism_1(disk, extrudeVec, false, true)).Shape());
+        }
         const ax2 = keep(new oc.gp_Ax2_3(keep(pnt(oc, op.center)), keep(dir(oc, op.axis))));
         return keep(keep(new oc.BRepPrimAPI_MakeCylinder_3(ax2, op.radius, op.height)).Shape());
       }
@@ -4338,6 +4351,11 @@ function addProfile(oc: any, shape: any, op: EditOp, cleanup: Array<{ delete(): 
     );
     return shape;
   }
+  const core = coreProblem(op as Division);
+  if (core) {
+    fail?.(core, "change the size of the divided circle's core");
+    return shape;
+  }
   const face = buildProfileFace(oc, op, cleanup);
   if (!face) {
     fail?.(`could not build the ${op.op} sketch face`, "check the profile's parameters (radius/width/height must be positive, normal a non-zero direction)");
@@ -4366,6 +4384,7 @@ function buildProfileFace(oc: any, op: EditOp, cleanup: Array<{ delete(): void }
       case "addCircleProfile": {
         const center = op.center as Vec3;
         const normal = op.normal as Vec3;
+        if (op.divided) return buildDividedDisk(oc, center, normal, op.radius, op, cleanup);
         const ax2 = keep(new oc.gp_Ax2_3(keep(pnt(oc, center)), keep(dir(oc, normal))));
         const circ = keep(new oc.gp_Circ_2(ax2, op.radius));
         const edge = keep(keep(new oc.BRepBuilderAPI_MakeEdge_8(circ)).Edge());
@@ -4501,6 +4520,41 @@ function faceFromEdges(oc: any, edges: any[], cleanup: Array<{ delete(): void }>
   const wire = keep(mkWire.Wire());
   const face = keep(new oc.BRepBuilderAPI_MakeFace_15(wire, true)).Face();
   return face.IsNull() ? null : keep(face);
+}
+
+/**
+ * A disk as a compound of four-sided faces that share their edges, so a prism
+ * of it is a set of blocks that share their faces. Null on builder failure.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function buildDividedDisk(oc: any, center: Vec3, normal: Vec3, radius: number, division: Division, cleanup: Array<{ delete(): void }>): any {
+  const keep = <T extends { delete(): void }>(h: T): T => { cleanup.push(h); return h; };
+  const { points, blocks, rim } = divideDisk(division.divided!, division.core);
+  const [u, v] = planeBasis(normal);
+  const ax2 = keep(new oc.gp_Ax2_2(keep(pnt(oc, center)), keep(dir(oc, normal)), keep(dir(oc, u))));
+  const circle = keep(new oc.gp_Circ_2(ax2, radius));
+  const vertices = points.map(([x, y]) =>
+    keep(keep(new oc.BRepBuilderAPI_MakeVertex(keep(pnt(oc, addScaled(center, u, x * radius, v, y * radius))))).Vertex()));
+  const edges = new Map<string, unknown>();
+  const edge = (a: number, b: number): unknown => {
+    const key = a < b ? `${a},${b}` : `${b},${a}`;
+    if (!edges.has(key)) {
+      // Counter-clockwise, which is the way the circle runs.
+      const arc = a >= rim && b >= rim;
+      const make = arc ? new oc.BRepBuilderAPI_MakeEdge_11(circle, vertices[a], vertices[b]) : new oc.BRepBuilderAPI_MakeEdge_2(vertices[a], vertices[b]);
+      edges.set(key, keep(keep(make).Edge()));
+    }
+    return edges.get(key)!;
+  };
+  const comp = keep(new oc.TopoDS_Compound());
+  const builder = keep(new oc.BRep_Builder());
+  builder.MakeCompound(comp);
+  for (const block of blocks) {
+    const face = faceFromEdges(oc, block.map((p, i) => edge(p, block[(i + 1) % 4])), cleanup);
+    if (!face) return null;
+    builder.Add(comp, face);
+  }
+  return comp;
 }
 
 function addEdgeSlot(oc: any, shape: any, op: Extract<EditOp, { op: "addEdgeSlot" }>, cleanup: Array<{ delete(): void }>, fail?: OutcomeFail): any {

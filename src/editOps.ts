@@ -18,6 +18,7 @@
  * numbers; only `resolveEditOps` (src/editVariables.ts) reads `exprs`.
  */
 
+import { asDivision, type Division } from "./dividedDisk";
 import { parseFieldPath, getNumericField, parseExprSyntax } from "./paramExpr";
 import { frameDimensions, validateFrameProfile } from "./frameMembers";
 import { validateSelectorQuery, type SelectorQuery } from "./selectorQuery";
@@ -234,7 +235,7 @@ export interface AddBoxOp { op: "addBox"; center: Vec3; size: Vec3; }
 /** Add a sphere of `radius` centred at `center`. */
 export interface AddSphereOp { op: "addSphere"; center: Vec3; radius: number; }
 /** Add a cylinder of `radius`/`height` with its base centred at `center`, extruded along `axis`. */
-export interface AddCylinderOp { op: "addCylinder"; center: Vec3; axis: Vec3; radius: number; height: number; }
+export interface AddCylinderOp extends Division { op: "addCylinder"; center: Vec3; axis: Vec3; radius: number; height: number; }
 /** Add a cone/frustum (`radius1` base, `radius2` top — 0 for a sharp apex) with base at `center` along `axis`. */
 export interface AddConeOp { op: "addCone"; center: Vec3; axis: Vec3; radius1: number; radius2: number; height: number; }
 /** Add a torus of `majorRadius`/`minorRadius` centred at `center`, ring normal `axis`. */
@@ -260,7 +261,7 @@ export interface AddCounterboreHoleOp { op: "addCounterboreHole"; targets: strin
 /** Cut a countersunk hole: the plain hole plus a conical mouth from `csRadius` (> radius) tapering at included angle `csAngleDeg` (0 < angle < 180) down to `radius`. */
 export interface AddCountersinkHoleOp { op: "addCountersinkHole"; targets: string[]; position: Vec3; axis: Vec3; radius: number; depth: number; csRadius: number; csAngleDeg: number; }
 /** Add a standalone flat circular profile face (no thickness), for later use as an extrude/revolve/sweep/loft profile. With `planeId`, `center`/`normal` ride as resolved cache (overwritten at every read, omittable when authoring — a cache-less op replays only once its plane resolves) and `offsetU`/`offsetV` shift the center along the plane's deterministic frame. */
-export interface AddCircleProfileOp { op: "addCircleProfile"; center?: Vec3; normal?: Vec3; radius: number; planeId?: string; offsetU?: number; offsetV?: number; guide?: boolean; }
+export interface AddCircleProfileOp extends Division { op: "addCircleProfile"; center?: Vec3; normal?: Vec3; radius: number; planeId?: string; offsetU?: number; offsetV?: number; guide?: boolean; }
 /** Add a standalone flat rectangular profile face. `up` (with `normal`) fixes its in-plane orientation. With `planeId`, `center`/`normal`/`up` ride as resolved cache: `up` is the plane frame rotated by `rotationDeg` (0 = the frame itself). */
 export interface AddRectangleProfileOp { op: "addRectangleProfile"; center?: Vec3; normal?: Vec3; up?: Vec3; width: number; height: number; planeId?: string; offsetU?: number; offsetV?: number; rotationDeg?: number; guide?: boolean; }
 /** Add a standalone flat regular `sides`-gon profile face of circumradius `radius`. When `circumscribed` is true, `radius` is the apothem. Plane placement like `addRectangleProfile`. */
@@ -1572,8 +1573,9 @@ function validateEditOpCore(raw: unknown): EditOp | null {
     case "addCylinder": {
       const center = asVec3(o.center);
       const axis = asNonZeroVec3(o.axis);
-      return center && axis && isPositive(o.radius) && isPositive(o.height)
-        ? { op: "addCylinder", center, axis, radius: o.radius, height: o.height }
+      const division = asDivision(o);
+      return center && axis && isPositive(o.radius) && isPositive(o.height) && division
+        ? { op: "addCylinder", center, axis, radius: o.radius, height: o.height, ...division }
         : null;
     }
     case "addCone": {
@@ -1624,9 +1626,10 @@ function validateEditOpCore(raw: unknown): EditOp | null {
     case "addCircleProfile": {
       const planeRef = asProfilePlaneRef(o, false);
       const cache = asProfilePlacementCache(o, false);
-      if (!planeRef || !cache || !isPositive(o.radius)) return null;
+      const division = asDivision(o);
+      if (!planeRef || !cache || !division || !isPositive(o.radius)) return null;
       if (planeRef.planeId === undefined && (cache.center === undefined || cache.normal === undefined)) return null;
-      return { op: "addCircleProfile", radius: o.radius, ...planeRef, ...cache };
+      return { op: "addCircleProfile", radius: o.radius, ...division, ...planeRef, ...cache };
     }
     case "addRectangleProfile": {
       const planeRef = asProfilePlaneRef(o, true);

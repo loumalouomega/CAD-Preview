@@ -1,5 +1,6 @@
 import type { EditOp, EditOpKind, ExprMap, Vec3, OpOutcome, PointRef, PointRefs, FrameProfileSpec } from "../editOps";
 import { GUIDE_KINDS, pointRefSpec } from "../editOps";
+import { CORE_DEFAULT, CORE_MAX, CORE_MIN, type DividedPattern, type Division } from "../dividedDisk";
 import type { ConstructionPlane } from "../protocol";
 import type { OpBucket } from "../opBuckets";
 import { bucketSummary } from "../opBuckets";
@@ -60,7 +61,7 @@ export type FeatureDraft = (
 export type PrimitiveDraft = (
   | { kind: "addBox"; center: Vec3; size: Vec3 }
   | { kind: "addSphere"; center: Vec3; radius: number }
-  | { kind: "addCylinder"; center: Vec3; axis: Vec3; radius: number; height: number }
+  | ({ kind: "addCylinder"; center: Vec3; axis: Vec3; radius: number; height: number } & Division)
   | { kind: "addCone"; center: Vec3; axis: Vec3; radius1: number; radius2: number; height: number }
   | { kind: "addTorus"; center: Vec3; axis: Vec3; majorRadius: number; minorRadius: number }
   | { kind: "addPrism"; center: Vec3; axis: Vec3; radius: number; sides: number; height: number }
@@ -80,7 +81,7 @@ export type HoleDraft = (
  * flat face you can later pick (Surf mode) as a profile for Extrude/Revolve/
  * Sweep/Loft. B-rep only (meshes have no sketch/exact topology). */
 export type ProfileDraft = (
-  | { kind: "addCircleProfile"; center: Vec3; normal: Vec3; radius: number; planeId?: string; offsetU?: number; offsetV?: number }
+  | ({ kind: "addCircleProfile"; center: Vec3; normal: Vec3; radius: number; planeId?: string; offsetU?: number; offsetV?: number } & Division)
   | { kind: "addRectangleProfile"; center: Vec3; normal: Vec3; up: Vec3; width: number; height: number; planeId?: string; offsetU?: number; offsetV?: number; rotationDeg?: number }
   | { kind: "addPolygonProfile"; center: Vec3; normal: Vec3; up: Vec3; radius: number; sides: number; planeId?: string; offsetU?: number; offsetV?: number; rotationDeg?: number }
   | { kind: "addEllipseProfile"; center: Vec3; normal: Vec3; up: Vec3; radiusX: number; radiusY: number }
@@ -347,6 +348,7 @@ export class EditsPanel {
   /** B-rep-only controls (per-op buttons + the whole 2D subtab); disabled for mesh sources. */
   private brepOnlyEls: HTMLElement[] = [];
   private brepOnlyIds = new Set<PanelOpId>();
+  private brepSource = true;
 
   /** Evaluated variable name → value map for expression fields (see setVariables). */
   private variableValues: Record<string, number> = {};
@@ -1226,6 +1228,7 @@ export class EditsPanel {
    * op buttons) for mesh sources. Re-parenting into tabs is safe: elements are
    * held by reference. */
   setBRepOnly(enabled: boolean): void {
+    this.brepSource = enabled;
     for (const el of this.brepOnlyEls) {
       el.classList.toggle("disabled", !enabled);
       if (el instanceof HTMLButtonElement || el instanceof HTMLInputElement || el instanceof HTMLSelectElement) {
@@ -1883,11 +1886,12 @@ export class EditsPanel {
         f.appendChild(this.vecField("center", "Center", [0, 0, 0]));
         f.appendChild(this.vecField("normal", "Normal", [0, 0, 1]));
         f.appendChild(this.numField("radius", "Radius", 5));
+        f.append(...this.divisionFields());
         f.appendChild(this.planeProfileField(false));
         this.applyButtonDraft("Sketch", SKETCH_TITLE, (): ProfileDraft => ({
             kind: "addCircleProfile", center: this.readVec("center"),
             normal: this.readVec("normal"), radius: this.readNum("radius"),
-            ...this.readProfilePlane(),
+            ...this.readDivision(), ...this.readProfilePlane(),
           }), (d) => this.cb.onApplyProfile(d));
         break;
       case "addRectangleProfile":
@@ -2020,9 +2024,10 @@ export class EditsPanel {
         f.appendChild(this.vecField("axis", "Axis", [0, 0, 1]));
         f.appendChild(this.numField("radius", "Radius", 5));
         f.appendChild(this.numField("height", "Height", 10));
+        f.append(...this.divisionFields());
         this.applyButtonDraft("Add", ADD_TITLE, (): PrimitiveDraft => ({
             kind: "addCylinder", center: this.readVec("center"), axis: this.readVec("axis"),
-            radius: this.readNum("radius"), height: this.readNum("height"),
+            radius: this.readNum("radius"), height: this.readNum("height"), ...this.readDivision(),
           }), (d) => this.cb.onApplyPrimitive(d));
         break;
       case "addCone":
@@ -2671,6 +2676,26 @@ export class EditsPanel {
     el.className = "compose-hint";
     el.textContent = text;
     return el;
+  }
+
+  /** Division of a circle or cylinder into blocks for hexahedra. Mesh files have no blocks to divide. */
+  private divisionFields(): HTMLElement[] {
+    if (!this.brepSource) return [];
+    const choice = this.choiceField("divided", "Divided", [["", "No"], ["square", "Square core"], ["hexagonal", "Hexagonal core"]]);
+    choice.title = "Divide into blocks that take structured hexahedra: 5 with a square core, 9 with a hexagonal one";
+    const core = this.numField("core", "Core", CORE_DEFAULT);
+    core.title = `Distance of the core's corners from the axis, as a share of the radius (${CORE_MIN} to ${CORE_MAX})`;
+    const hint = this.hint("Put the blocks in one Part, then set Struct in the FE Mesh panel. A later boolean can break the blocks: press Check there again.");
+    const select = choice.querySelector("select")!;
+    const sync = (): void => { core.hidden = hint.hidden = select.value === ""; };
+    select.addEventListener("change", sync);
+    sync();
+    return [choice, core, hint];
+  }
+
+  private readDivision(): Division {
+    const divided = this.readEnum("divided", "");
+    return divided ? { divided: divided as DividedPattern, core: this.readNum("core") } : {};
   }
 
   private choiceField(name: string, label: string, options: [value: string, text: string][]): HTMLElement {

@@ -210,6 +210,20 @@ The result is facts, never a verdict: per clause the number of cells it `evaluat
 
 A part can carry `meshStructured: { divisions, grading? }` (a node count per meshed edge, validated integer ≥ 2, never unit-converted; optional `grading` is Gmsh's `Progression` coefficient > 0 and ≠ 1 for non-uniform edge spacing, omitted = uniform) via `set_part` or the FE Mesh panel's **Struct** row. `applyPartsToGmshModel` applies mesh-level transfinite constraints — `setTransfiniteCurve` on every curve of the part's entities (volumes pull in their boundary surfaces and those surfaces' bounding curves, since a transfinite volume needs all three levels), `setTransfiniteSurface` + `setRecombine` per surface, `setTransfiniteVolume` + `setRecombine` per volume — and a kernel rejection throws naming the part, never a silent unstructured fallback (Gmsh offers no rollback, and a half-constrained model is worse than none). Probed live: a whole-solid box part at 6 divisions is exactly (6−1)³ = 125 hexahedra (type 5) with zero tets, coexisting with unstructured neighbours through pyramid transitions, and MDPA carries `Element3D8N`/`Hexahedra3D8` with a populated SubModelPart in both modes; `setTransfiniteAutomatic` on `angle1.stp` accepts nothing (99k pure tets). `bull.stp` structured fails loudly (`Surface 1 is transfinite but has 16 corners`) — a clean refuse, never a hang. With `grading: 1.5` the same 3×4×5 box keeps the exact 125 hexes / 216 nodes while the edge spacing is visibly non-uniform (minSICN 0.918 → 0.272, pinned in `mcp:smoke` and the `physics-size-412b` probe); `setTransfiniteCurve(c, n, "Progression", grading)` is the call.
 
+### Cylinders in blocks {#divided-cylinders}
+
+A cylinder has no four-sided end faces, so a structured Part cannot hold one. `addCylinder` and `addCircleProfile` take `divided: "square"` (a square core and four blocks around it) or `"hexagonal"` (a core of three rhombi and six blocks around it), and `core`, the distance of the core's corners from the axis as a share of the radius (0.2 to 0.8, default 0.45). The result is 5 or 9 solids, or faces, that share faces and edges. `check_hex_readiness` reports each as a block.
+
+Worst and mean element quality (`minSICN`) for a cylinder of radius 10 and height 10, at three numbers of nodes per edge. The swept mesh starts from an unstructured end face of similar element size:
+
+| Nodes per edge | Square core | Hexagonal core | Swept |
+| --- | --- | --- | --- |
+| 4 | 0.65 / 0.78 (135 hexahedra) | 0.67 / 0.77 (243) | 0.29 / 0.81 (144) |
+| 7 | 0.65 / 0.84 (1,080) | 0.67 / 0.79 (1,944) | 0.15 / 0.87 (1,146) |
+| 13 | 0.65 / 0.86 (8,640) | 0.67 / 0.80 (15,552) | 0.08 / 0.90 (8,892) |
+
+The worst element stays the same as the divided mesh gets finer. In the swept mesh it gets worse, because some quadrilaterals of the free end face stay badly shaped. A structured Part uses one number of nodes on every edge, so a long cylinder gets long elements: at height 30 the worst values are 0.28 and 0.27. Cut it into shorter lengths if that matters.
+
 ## Swept hexahedral meshing per Part {#swept-meshing-per-part}
 
 A part carrying `meshSwept: { layers }` (integer ≥ 1, via `set_part` or the FE Mesh panel's **Swept** row) meshes its solids as hexahedral layers. Each solid must be prismatic: two congruent parallel planar end faces joined by planar walls containing the sweep direction or cylinders parallel to it (a drilled hole). B-rep sources, dimension 3, gmsh engine, linear elements only; `elementShape: "hexDominant"` cannot combine.

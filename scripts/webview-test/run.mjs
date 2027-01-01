@@ -4920,6 +4920,54 @@ test("Load area form: starts at the face's centre, shows the fields of the chose
   assert(op?.op === "addFaceArea" && op.shape === "rectangle" && /^face-\d+$/.test(op.face) && op.width === 10 && op.height === 5 && !("direction" in op) && !("radius" in op), `the op carries only its shape's fields (got ${JSON.stringify(op)})`);
 });
 
+test("Divided: a cylinder and a circle carry the pattern and the core; a core out of range says the limits; mesh files have no such option", async (page) => {
+  await populate(page);
+  const open = async (name) => {
+    await page.evaluate((n) => [...document.querySelectorAll(".op-btn")].find((b) => b.querySelector(".op-name")?.textContent === n)?.click(), name);
+    await sleep(200);
+  };
+  const apply = async () => {
+    await page.evaluate(() => [...document.querySelectorAll("#edits-params .compose-apply")].find((x) => ["Add", "Sketch"].includes(x.textContent)).click());
+    await sleep(300);
+  };
+  const shown = () => page.evaluate(() => document.querySelector('#edits-params input[data-name="core"]')?.offsetParent != null);
+  await open("Cylinder");
+  assert((await shown()) === false, "the core shows only once a pattern is chosen");
+  await apply();
+  const plain = await lastOp(page);
+  assert(plain?.op === "addCylinder" && !("divided" in plain) && !("core" in plain), `a plain cylinder carries neither field (got ${JSON.stringify(plain)})`);
+
+  await page.selectOption('#edits-params select[data-name="divided"]', "hexagonal");
+  assert(await shown(), "choosing a pattern shows its core");
+  if (process.env.DIVIDED_SHOT) await page.locator("#edits-params").screenshot({ path: process.env.DIVIDED_SHOT });
+  const setCore = (v) => page.evaluate((value) => {
+    const input = document.querySelector('#edits-params input[data-name="core"]');
+    input.value = value;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  }, v);
+  await setCore("0.95");
+  const before = await sentCount(page, "editsChanged");
+  await apply();
+  const error = await page.evaluate(() => document.body.textContent.includes("Core must be between 0.2 and 0.8."));
+  assert(error && (await sentCount(page, "editsChanged")) === before, "a core out of range is refused with its limits");
+  await setCore("0.4");
+  await apply();
+  const divided = await lastOp(page);
+  assert(divided?.op === "addCylinder" && divided.divided === "hexagonal" && divided.core === 0.4, `the cylinder carries the pattern and the core (got ${JSON.stringify(divided)})`);
+
+  await openProfileForm(page, "Circle");
+  await page.selectOption('#edits-params select[data-name="divided"]', "square");
+  await apply();
+  const circle = await lastOp(page);
+  assert(circle?.op === "addCircleProfile" && circle.divided === "square" && circle.core === 0.45, `a circle sketch too (got ${JSON.stringify(circle)})`);
+
+  await openStl(page);
+  await page.evaluate(() => { if (!document.querySelector('#edits-params input[data-name="height"]')) [...document.querySelectorAll(".op-btn")].find((b) => b.querySelector(".op-name")?.textContent === "Cylinder")?.click(); });
+  await sleep(200);
+  const meshForm = await page.evaluate(() => ({ radius: !!document.querySelector('#edits-params input[data-name="radius"]'), divided: !!document.querySelector('#edits-params select[data-name="divided"]') }));
+  assert(meshForm.radius && !meshForm.divided, `a mesh file's cylinder form has no Divided (got ${JSON.stringify(meshForm)})`);
+});
+
 test("command bar: $sel expands to the selection by field type; wrong kinds explain themselves", async (page) => {
   await populate(page);
   const none = await sentCount(page, "editsChanged");

@@ -4738,6 +4738,28 @@ try {
     assert(hexCount > 0 && tetCount === 0, `swept mesh is hexahedra only (got ${hexCount} hexes, ${tetCount} tets)`);
   }
 
+  // Divided cylinders (roadmap 2.25): radius 10, height 30, in both patterns.
+  // Every piece is a block, their volumes add up to the cylinder's, and a
+  // structured Part over all of them, which share faces, holds only hexahedra.
+  for (const [divided, count] of [["square", 5], ["hexagonal", 9]]) {
+    const model = path.join(dir, `divided-${divided}.stp`);
+    fs.copyFileSync(path.join(ROOT, "examples", "STP", "block.stp"), model);
+    const cylinder = { op: "addCylinder", center: [30, 0, 0], axis: [0, 0, 1], radius: 10, height: 30, divided };
+    await callWithCleanRetry("apply_edit_ops", { path: model, ops: [cylinder] }, () => {});
+    const ready = await call("check_hex_readiness", { path: model });
+    assert(ready.blocks === count + 1, `a cylinder with a ${divided} core is ${count} blocks (got ${JSON.stringify(ready.solids.filter((s) => !s.block))})`);
+    const volumes = ready.solids.map((s) => s.id);
+    const volume = (await call("get_mass_properties", { path: model })).volume - 60;
+    assert(Math.abs(volume / (3000 * Math.PI) - 1) < 1e-6, `its blocks add up to the cylinder (got ${volume})`);
+    await call("set_part", { path: model, name: "All", volumes, meshStructured: { divisions: 4 } });
+    const outputPath = path.join(dir, `divided-${divided}.msh`);
+    await call("export_mesh", { path: model, format: "msh", outputPath, options: { dimension: 3 } });
+    const cells = mshCellVolumes(fs.readFileSync(outputPath, "utf8"));
+    assert(cells.hex === 27 * (count + 1) && cells.tet + cells.pyramid === 0 && cells.nonPositive === 0, `a structured Part over its touching blocks holds only hexahedra (got ${JSON.stringify(cells)})`);
+    const thin = await call("apply_edit_ops", { path: model, ops: [{ ...cylinder, core: 0.95 }] });
+    assert(thin.notApplied === 1 && /Use 0\.2 to 0\.8/.test(thin.report[0].diagnostic), `a core too large is refused with the range (got ${JSON.stringify(thin.report)})`);
+  }
+
   // Swept stack (roadmap 2.32): a 3 x 4 x 5 block with two more on top, in 2, 3
   // and 4 layers. One mesh runs through all nine layers and the interfaces
   // share every node. A neighbour over half a face is refused, naming both faces.

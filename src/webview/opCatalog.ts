@@ -11,6 +11,7 @@
  * selection. Each entry's `kinds` lists the EditOp kind(s) the button can
  * emit, which is what ties the catalog back to the op model in tests.
  */
+import { divideDisk, type Division } from "../dividedDisk";
 import { BREP_ONLY_OPS, type EditOp, type EditOpKind } from "../editOps";
 
 export type PanelOpId =
@@ -277,6 +278,10 @@ function thinLabel(op: { thin?: number; thinOuter?: number }): string {
  */
 export const AGENT_ONLY_OPS: ReadonlySet<EditOpKind> = new Set<EditOpKind>();
 
+function divisionLabel(op: Division): string {
+  return op.divided ? ` · ${divideDisk(op.divided).blocks.length} blocks` : "";
+}
+
 function describeOpBase(op: EditOp): string {
   switch (op.op) {
     case "translate": return `Move ${op.targets.length} (${op.vec.join(", ")})`;
@@ -322,7 +327,7 @@ function describeOpBase(op: EditOp): string {
     case "drill": return `⦿ Drill ${op.targets.length} ${profileLabel(op)} ×${op.length}`;
     case "addBox": return `+ Box ${op.size.join("×")}`;
     case "addSphere": return `+ Sphere r=${op.radius}`;
-    case "addCylinder": return `+ Cylinder r=${op.radius} h=${op.height}`;
+    case "addCylinder": return `+ Cylinder r=${op.radius} h=${op.height}${divisionLabel(op)}`;
     case "addCone": return `+ Cone r1=${op.radius1} r2=${op.radius2} h=${op.height}`;
     case "addPipeTee": return `+ Pipe tee r=${op.radius}/${op.branchRadius} ${op.junction}`;
     case "addTorus": return `+ Torus R=${op.majorRadius} r=${op.minorRadius}`;
@@ -331,7 +336,7 @@ function describeOpBase(op: EditOp): string {
     case "addHole": return `◎ Hole r=${op.radius} d=${op.depth}`;
     case "addCounterboreHole": return `◎ C'bore r=${op.radius}/${op.cbRadius} d=${op.depth}`;
     case "addCountersinkHole": return `◎ C'sink r=${op.radius}/${op.csRadius} ${op.csAngleDeg}°`;
-    case "addCircleProfile": return `⌗ Circle sketch r=${op.radius}`;
+    case "addCircleProfile": return `⌗ Circle sketch r=${op.radius}${divisionLabel(op)}`;
     case "addRectangleProfile": return `⌗ Rectangle sketch ${op.width}×${op.height}`;
     case "addPolygonProfile": return `⌗ ${op.sides}-gon sketch r=${op.radius}`;
     case "addEllipseProfile": return `⌗ Ellipse sketch ${op.radiusX}×${op.radiusY}`;

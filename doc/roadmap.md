@@ -9,7 +9,7 @@ Many high-value features are cheap precisely because that infrastructure exists.
 
 This page is aspirational, not a release commitment — items may be re-ordered, re-scoped, or dropped. Effort is a rough order of magnitude including implementation, documentation and focused verification: **S** (a day or two), **M** (roughly a week), **L** (multi-week). Estimates assume the stated dependencies hold; a short wiring change can still require substantial verification.
 
-**Planning review: 2026-12-21.** Every open item was re-checked against the tree at 4.9.0 (after constrained 2D sketches, multilingual UI, MCP App inline preview, physics-calibrated size presets, B-rep repair by refit, checking-only kinematic poses/joints/sweeps, meshio++ 21.3 scan/repair/deformation ops, meshio++/3MF boundary parity, and expanded `cad-core` Rust/WASM kernels all shipped). Remaining items were clarified against current code, historical verification-debt narratives were condensed into a grouped status summary, section numbering gaps left by closed probes were renumbered gaplessly, and new candidate items were admitted across sections 1–5. Heading anchors are unchanged, so name-based links survive the renumbering. Previous full reviews: 2026-12-16 (4.1.0) and 2026-09-24. **Added 2026-12-23:** the [FreeCAD review](#freecad-review) admitted 2.3–2.13 and reopened section 3 (3.1–3.4), and its second pass admitted 2.14–2.23. The [SALOME review](#salome-review) of the same day admitted 2.24–2.31 (2.24 has since shipped) and 3.5–3.6, and its second pass admitted 2.32–2.33 (both have since shipped) and 3.7–3.8. [Ideas of our own](#own-ideas-review) admitted 2.34–2.36 (2.35 and 2.36 have since shipped). The [second ElmerStudio, PrePoMax and SimWB review](#solver-apps-review) admitted 2.37–2.43 (2.37 has since shipped) and 4.3–4.4. No existing ID changed.
+**Planning review: 2026-12-21.** Every open item was re-checked against the tree at 4.9.0 (after constrained 2D sketches, multilingual UI, MCP App inline preview, physics-calibrated size presets, B-rep repair by refit, checking-only kinematic poses/joints/sweeps, meshio++ 21.3 scan/repair/deformation ops, meshio++/3MF boundary parity, and expanded `cad-core` Rust/WASM kernels all shipped). Remaining items were clarified against current code, historical verification-debt narratives were condensed into a grouped status summary, section numbering gaps left by closed probes were renumbered gaplessly, and new candidate items were admitted across sections 1–5. Heading anchors are unchanged, so name-based links survive the renumbering. Previous full reviews: 2026-12-16 (4.1.0) and 2026-09-24. **Added 2026-12-23:** the [FreeCAD review](#freecad-review) admitted 2.3–2.13 and reopened section 3 (3.1–3.4), and its second pass admitted 2.14–2.23. The [SALOME review](#salome-review) of the same day admitted 2.24–2.31 (2.24 and 2.25 have since shipped) and 3.5–3.6, and its second pass admitted 2.32–2.33 (both have since shipped) and 3.7–3.8. [Ideas of our own](#own-ideas-review) admitted 2.34–2.36 (2.35 and 2.36 have since shipped). The [second ElmerStudio, PrePoMax and SimWB review](#solver-apps-review) admitted 2.37–2.43 (2.37 has since shipped) and 4.3–4.4. No existing ID changed.
 
 ## How this file works
 
@@ -164,7 +164,7 @@ Read the public [SALOME](https://github.com/SalomePlatform) modules for geometry
 | Source evidence | Opportunity here |
 | --- | --- |
 | GEOM `check_compound_of_blocks.doc`, `propagate_operation.doc` | Hex-readiness check: shipped |
-| GEOM `creating_divideddisk.doc`, `creating_dividedcylinder.doc`: square and hexagonal patterns | [Disks and cylinders divided for hexahedra](#divided-cylinders) (2.25) |
+| GEOM `creating_divideddisk.doc`, `creating_dividedcylinder.doc`: square and hexagonal patterns | Disks and cylinders divided for hexahedra: shipped |
 | GEOM `creating_pipetshape.doc` | Parts and thinner ends for the pipe tee: shipped |
 | SHAPER macro `pipeNetwork`: a text file of nodes, connections and bends | [Pipe network from a table](#pipe-network) (2.27) |
 | GEOM `transfer_data.doc`: names and materials copied to matching sub-shapes | Parts carried to a revised file: shipped |
@@ -228,7 +228,7 @@ The packaged `.vsix` distribution moved its combined-work floor from `GPL-2.0-or
 | Wave | Outcome | Start with | Exit signal |
 | --- | --- | --- | --- |
 | Upkeep (1.1) | The base stays honest, verified and doc-synced | Verification-debt burn-down (1.1, 10 open claims) | Verification debt stays ratcheted and drops only by closure |
-| Ready product work (2.1–2.43) | High-value user & agent workflows on shipped kernels | Additional UI locales (2.2); FreeCAD parts library (2.12); drawing-sheet items (2.5–2.7, 2.19–2.23) in any order; frame joints (2.18) with standard sections (2.9); divided disks and cylinders (2.25), checked by the shipped hex-readiness check; saved design rules (2.34); wall layers that fit (2.41) as a short win; structured stepped and ring faces (2.38) | Each ships with unit/smoke/webview coverage and MCP + interactive parity |
+| Ready product work (2.1–2.43) | High-value user & agent workflows on shipped kernels | Additional UI locales (2.2); FreeCAD parts library (2.12); drawing-sheet items (2.5–2.7, 2.19–2.23) in any order; frame joints (2.18) with standard sections (2.9); saved design rules (2.34); wall layers that fit (2.41) as a short win; structured stepped and ring faces (2.38) | Each ships with unit/smoke/webview coverage and MCP + interactive parity |
 | Geometry & meshing probes (3.2–3.8, 4.2–4.4) | Decide the hypotheses from the FreeCAD, SALOME and second PrePoMax reviews; track failed probes with revival gates | History-derived references (3.2), because every stored reference benefits; matching an existing mesh (3.7) before fitted blocks (3.8), which is the larger bet; edge divisions that agree (4.4) before quads that follow the shape (4.3), which needs a new WASM build; quality-driven local repair loop (4.2, failed) | Each probe passes its discriminating gate and moves to Section 2 or Non-goals |
 | Platform probes & remainders (5.1–5.3) | Close cross-repo contracts and improve large-assembly latency | Part rename/delete carry-over check (5.1, KKSS); shared design-layer adoption (5.2, sibling/KKSS + icon polish); progressive large-assembly tessellation probe (5.3) | Cross-repo checks verified; progressive loading gate decided |
 | Strategic (6.1–6.2) | Remove the OCCT 7.4 ceiling; settle kinematic authoring scope | Self-built OCCT WASM (6.1, unscheduled: no OCCT checkout); kinematic-mates authoring scope decision (6.2 — checking-only shipped) | Suites pass unchanged against new OCCT build; kinematic authoring either admitted or closed to Rejected scope |
@@ -268,7 +268,6 @@ These are outcome groupings, not release numbers. Independent small items can sh
 | 2.20 | [Stepped section views](#stepped-sections) | Drawings | M | Shipped section views |
 | 2.21 | [Section hatching by material and Part](#section-hatching) | Drawings | S | — |
 | 2.22 | [Exploded assembly view on a sheet](#exploded-sheet-view) | Drawings | M | 2.5 for balloons |
-| 2.25 | [Disks and cylinders divided for hexahedra](#divided-cylinders) | Geometry, Meshing | M | Shipped hex-readiness check |
 | 2.27 | [Pipe network from a table](#pipe-network) | Geometry | M | 2.15 for runs with several legs |
 | 2.29 | [Editable sketch from a flat face](#sketch-from-face) | Geometry | M | Shipped sketch constraints |
 | 2.31 | [Select by solid and by opposite edge](#select-by-solid) | Interface | S–M | Shipped selector rules |
@@ -421,18 +420,6 @@ These are outcome groupings, not release numbers. Independent small items can sh
 - **Failure case:** a step naming a deleted Part is skipped and reported.
 - **Parity:** named steps are saved and listed like named poses; `export_drawing_sheet` accepts one.
 - **Done when:** balloons from 2.5 follow the exploded Parts.
-
-#### 2.25 Disks and cylinders divided for hexahedra {#divided-cylinders}
-
-*Area: Geometry, Meshing. Effort: M.*
-
-- **Outcome:** shafts, pins and pipes that mesh as hexahedra without cutting them up by hand.
-- **Evidence today:** the swept route meshes a cylinder in layers from an unstructured face mesh, and a plain cylinder has no four-sided end faces for the structured route. GEOM builds a disk and a cylinder already split into blocks, with a square or a hexagonal core; its documentation says the hexagonal one gives fewer sharp or wide angles.
-- **First increment:** a **Divided** option on the circle profile and the cylinder, with the square core first. The result is several solids that share faces.
-- **First test:** a cylinder of radius 10 and height 30 passes the hex-readiness check, its total volume equals πr²h to modelling tolerance, and a structured mesh of it holds only hexahedra.
-- **Failure case:** a core so large or small that it folds a block is refused with the allowed range. Booleans applied afterwards can destroy the blocks, so the check has to be run again; the panel says so.
-- **Parity:** the option is part of the edit operation, so `apply_edit_ops` carries it.
-- **Done when:** both patterns mesh as hexahedra at three densities, and their worst-element quality is recorded side by side.
 
 #### 2.27 Pipe network from a table {#pipe-network}
 
