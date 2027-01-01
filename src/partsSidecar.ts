@@ -1,5 +1,6 @@
 import { validatePartOrigins } from "./partOrigins";
 import { PART_ROLES, type Part, type PartMaterial, type PartRole } from "./protocol";
+import { validateStated } from "./statedCondition";
 import { validateSelectorQuery } from "./selectorQuery";
 import { validateDensity } from "./materialDensity";
 import { validateMeshBoundaryLayer, validateMeshGrading, validateMeshStructured, validateMeshSwept } from "./meshOptions";
@@ -33,10 +34,11 @@ function validatePartRole(value: unknown): PartRole | undefined {
 
 function validatePartMaterial(value: unknown): PartMaterial | undefined {
   if (!value || typeof value !== "object") return undefined;
-  const raw = value as { projectId?: unknown; name?: unknown; density?: unknown };
+  const raw = value as { projectId?: unknown; name?: unknown; density?: unknown; card?: unknown };
   if (typeof raw.name !== "string" || !raw.name.trim()) return undefined;
   const density = validateDensity(raw.density);
-  return { name: raw.name.trim(), ...(typeof raw.projectId === "string" && raw.projectId ? { projectId: raw.projectId } : {}), ...(density !== undefined ? { density } : {}) };
+  const card = Object.entries(raw.card && typeof raw.card === "object" ? raw.card : {}).filter((e): e is [string, string] => typeof e[1] === "string" && e[1].length <= 1000).slice(0, 100);
+  return { name: raw.name.trim(), ...(typeof raw.projectId === "string" && raw.projectId ? { projectId: raw.projectId } : {}), ...(density !== undefined ? { density } : {}), ...(card.length ? { card: Object.fromEntries(card) } : {}) };
 }
 
 /**
@@ -76,6 +78,7 @@ export function parsePartsFile(text: string): { parts: Part[]; poses: NamedPose[
     const thicknessMm = typeof thicknessRaw === "number" && Number.isFinite(thicknessRaw) && thicknessRaw > 0 ? thicknessRaw : undefined;
     const fracRaw = (p as { symmetryFraction?: unknown }).symmetryFraction;
     const symmetryFraction = typeof fracRaw === "number" && Number.isFinite(fracRaw) && fracRaw > 0 && fracRaw <= 1 ? fracRaw : undefined;
+    const stated = validateStated((p as { stated?: unknown }).stated);
     const id = typeof (p as { id?: unknown }).id === "string" && (p as { id?: string }).id ? (p as { id: string }).id : undefined;
     parts.push({
       ...(id ? { id } : {}),
@@ -101,6 +104,7 @@ export function parsePartsFile(text: string): { parts: Part[]; poses: NamedPose[
       ...(axes ? { axes } : {}),
       ...(thicknessMm !== undefined ? { thicknessMm } : {}),
       ...(symmetryFraction !== undefined ? { symmetryFraction } : {}),
+      ...(stated ? { stated } : {}),
     });
   }
   return { parts, poses, joints };

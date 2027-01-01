@@ -11,7 +11,8 @@ import { applyEditsBRep, scaleShapeForExport, collectSolids, bboxCenter, collect
 import type { BRepExportFormat } from "./exportTargets";
 import type { OpBucket } from "./opBuckets";
 import { isZip } from "./fcstd";
-import { buildFcstdShape, fcstdTree } from "./fcstdModel";
+import { buildFcstdShape, fcstdSetups, fcstdTree } from "./fcstdModel";
+import { setupGroups, type FcstdSetup } from "./fcstdSetupParts";
 import { readXcafAssembly, correlateAssemblyTree, volumeOf, type XcafAssemblyInfo } from "./xcafTree";
 import { buildXcafDocumentForExport, writeXcafStep, readXcafFallbackShape } from "./xcafWrite";
 import type { TreeNode, Part, SketchOpEntities } from "./protocol";
@@ -778,7 +779,10 @@ export function readShape(oc: any, filePath: string, format: string, cleanup: Ar
     const source: Uint8Array = oc.FS.readFile(filePath);
     if (isZip(source)) {
       const built = buildFcstdShape(oc, source, cleanup, csgWarnings ?? []);
-      csgColors?.push(...built.named);
+      const setups = fcstdSetups(oc, source, built, cleanup);
+      const { groups, warnings } = setupGroups(setups, built.named);
+      csgColors?.push(...groups);
+      csgWarnings?.push(...warnings);
       return built.shape;
     }
     const builder = new oc.BRep_Builder();
@@ -1015,4 +1019,17 @@ export function writeShape(oc: any, shape: any, filePath: string, format: BRepEx
   }
 
   throw new Error(`Unknown B-rep export format: ${format}`);
+}
+
+/** Kernel entry point (`Pipeline.readFcstdSetups`): a FreeCAD document's simulation set-ups, on the ids of the shape as stored. */
+export async function readFcstdSetupsForBytes(extensionPath: string, bytes: Uint8Array): Promise<FcstdSetup[]> {
+  const oc = await getOcct(extensionPath);
+  const cleanup: Array<{ delete(): void }> = [];
+  try {
+    return fcstdSetups(oc, bytes, buildFcstdShape(oc, bytes, cleanup, []), cleanup);
+  } catch (err) {
+    throw wrapOcctFault(err);
+  } finally {
+    for (let i = cleanup.length - 1; i >= 0; i--) try { cleanup[i].delete(); } catch { /* a dead kernel cannot free them */ }
+  }
 }

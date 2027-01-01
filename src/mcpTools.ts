@@ -239,6 +239,7 @@ import { PALETTE } from "./webview/partsModel";
 import { nacaSectionOps } from "./nacaSection";
 import { averageFaceNormal, classifyWingFaces, validateWingStations, wingFromSectionsBatch, type WingStation } from "./wingFromSections";
 import { buildPartsFromCsgColors, csgColorPartsNote, type CsgColorGroup } from "./csgColorParts";
+import { conditionText } from "./statedCondition";
 import { buildPartsFromXcafFacts, xcafLayerPartsNote } from "./xcafLayerParts";
 import { formatPmiDimension } from "./xcafPmi";
 import { validateMmgOptions, type MmgOptions } from "./mmgOptions";
@@ -531,6 +532,7 @@ export interface Pipeline {
   renderScadTextSvg: typeof renderScadTextSvg;
   readStepLayerFacts: typeof import("./xcafLayerRead").readStepLayerFactsForBytes;
   readStepPmiFacts: typeof import("./xcafPmiRead").readStepPmiFactsForBytes;
+  readFcstdSetups: typeof import("./occtService").readFcstdSetupsForBytes;
   extractFlowVolumeModel: typeof import("./flowVolume").extractFlowVolumeModel;
   computeCurvature: typeof import("./curvature").computeCurvature;
   computeSymmetry: typeof import("./massProperties").computeSymmetry;
@@ -8544,6 +8546,27 @@ export async function inspectStepPmiTool(ctx: ToolContext, params: { path: strin
     geometricToleranceCount: facts.geometricToleranceCount,
     labelsWalked: facts.labelsWalked,
     warnings,
+  };
+}
+
+/** The simulation set-ups stored in a FreeCAD document, as facts on this model's ids. Read-only. */
+export async function inspectFemSetupTool(ctx: ToolContext, params: { path: string }) {
+  const modelPath = path.resolve(params.path);
+  const route = requireRoute(modelPath);
+  if (route.format !== "fcstd") return { supported: false as const, format: route.format, warnings: [`${route.format} files hold no simulation set-up this tool reads. It reads FreeCAD documents (.FCStd).`] };
+  const { ops } = await readEditsResolved(modelPath);
+  const setups = await ctx.pipeline.readFcstdSetups(ctx.extensionPath, await readModelBytes(modelPath));
+  return {
+    supported: true as const,
+    format: route.format,
+    analyses: setups.map((s) => ({
+      ...s,
+      conditions: s.conditions.map((c) => ({ ...c, text: conditionText(c) })),
+    })),
+    warnings: [
+      ...(setups.length === 0 ? ["This FreeCAD document holds no simulation set-up (FEM analysis)."] : []),
+      ...(ops.length > 0 ? [`${ops.length} edit op(s) are replayed over this file. The ids here are those of the file as stored, not of the edited shape.`] : []),
+    ],
   };
 }
 

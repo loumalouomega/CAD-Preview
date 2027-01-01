@@ -1,4 +1,5 @@
 import { PART_ROLES, type Part, type PartRole } from "../protocol";
+import { conditionText } from "../statedCondition";
 import { UI_GLYPHS } from "../uiGlyphs";
 import type { VisibilityState } from "./visibilityState";
 import { MATERIALS, materialLabel } from "../materialDensity";
@@ -154,6 +155,7 @@ export class PartsPanel {
     name.className = "part-name";
     name.setAttribute("aria-label", `Part name (${part.name})`);
     name.value = part.name;
+    if (part.stated) name.title = conditionText(part.stated);
     name.addEventListener("change", () => this.cb.onRename(index, name.value));
     // Keyboard audit (roadmap "Sidebar layout and keyboard usability"):
     // Enter commits (blur fires `change`), Escape CANCELS — restoring the value

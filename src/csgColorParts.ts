@@ -17,7 +17,7 @@
  */
 
 import type { CsgValue } from "./csgImport";
-import type { Part } from "./protocol";
+import type { Part, PartMaterial, PartRole, StatedCondition } from "./protocol";
 
 /** One colour and the base-shape solids carrying it. `color` is lowercase `#rrggbb`. */
 export interface CsgColorGroup {
@@ -25,6 +25,16 @@ export interface CsgColorGroup {
   name?: string;
   color: string;
   solidIds: string[];
+  /** The rest is set for the conditions and materials of a FreeCAD simulation set-up (`fcstdSetupParts.ts`). */
+  surfaces?: string[];
+  lines?: string[];
+  points?: string[];
+  role?: PartRole;
+  material?: PartMaterial;
+  density?: number;
+  thicknessMm?: number;
+  /** What the file states about it (`Part.stated`). */
+  stated?: StatedCondition;
 }
 
 /**
@@ -110,14 +120,19 @@ export function csgColorName(hex: string): string {
 export function buildPartsFromCsgColors(groups: readonly CsgColorGroup[]): Part[] {
   const parts: Part[] = [];
   for (const g of groups) {
-    if (g.solidIds.length === 0) continue;
+    if (g.solidIds.length + (g.surfaces?.length ?? 0) + (g.lines?.length ?? 0) + (g.points?.length ?? 0) === 0) continue;
     parts.push({
       name: g.name ?? `Part ${csgColorName(g.color)}`,
       color: g.color.toLowerCase(),
       volumes: [...g.solidIds],
-      surfaces: [],
-      lines: [],
-      points: [],
+      surfaces: [...(g.surfaces ?? [])],
+      lines: [...(g.lines ?? [])],
+      points: [...(g.points ?? [])],
+      ...(g.role ? { role: g.role } : {}),
+      ...(g.material ? { material: { ...g.material } } : {}),
+      ...(g.density ? { density: g.density } : {}),
+      ...(g.thicknessMm ? { thicknessMm: g.thicknessMm } : {}),
+      ...(g.stated ? { stated: g.stated } : {}),
     });
   }
   return parts;
@@ -125,6 +140,8 @@ export function buildPartsFromCsgColors(groups: readonly CsgColorGroup[]): Part[
 
 /** The warning `load_model`/the panel attach when Parts were created, stating the naming limit plainly. */
 export function csgColorPartsNote(count: number, groups: readonly CsgColorGroup[] = []): string {
+  const conditions = groups.filter((g) => g.stated).length;
+  if (conditions) return `Created ${count} Part(s) from the FreeCAD document: its objects, and ${conditions} from its simulation set-up. Load values are recorded on the Parts; nothing is applied to a solver.`;
   if (groups.some((g) => g.name)) return `Created ${count} Part(s) from the objects in the FreeCAD document, with their names and colours.`;
   return `Created ${count} Part(s) from color() — one per distinct colour. A .csg carries no module names, so Parts are named after the colour; solids outside any color() have no Part.`;
 }

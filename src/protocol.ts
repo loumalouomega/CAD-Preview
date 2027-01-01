@@ -165,6 +165,9 @@ export interface Part {
    * auto-created mid-surface Parts carry their wall thickness here and the handoff
    * manifest writes it beside the Part for shell-property hand-off. Absent for solid Parts. */
   thicknessMm?: number;
+  /** What the source file states about this Part, such as a FreeCAD load and its values. A record for
+   * people and for whoever builds the case; nothing here applies it. */
+  stated?: StatedCondition;
   /** Fraction of the full mirror-symmetric model retained after Cut-to-half (0.5 for one
    * cut, 0.25 for two). Set on the symmetry-role cut-face Part and copied into the handoff
    * manifest so integrated results can be scaled back. */
@@ -205,10 +208,17 @@ export interface ProjectMaterial {
   disabledReason?: string;
 }
 
+/** One value, in the unit it names. A string is a formula or a word, kept as written. */
+export interface StatedQuantity { name: string; value: number | string | [number, number, number]; unit?: string }
+/** `kind` is plain words: "fixed support", "force", "contact"… (`fcstdFem.ts` lists them). */
+export interface StatedCondition { kind: string; values: StatedQuantity[] }
+
 export interface PartMaterial {
   projectId?: string;
   name: string;
   density?: number;
+  /** Every value of the source file's own material card, as written ("YoungsModulus": "210000 MPa"). */
+  card?: Record<string, string>;
 }
 
 /**

@@ -298,5 +298,6 @@ function clone(p: Part): Part {
     ...(p.axes ? { axes: p.axes } : {}),
     ...(typeof p.thicknessMm === "number" && Number.isFinite(p.thicknessMm) && p.thicknessMm > 0 ? { thicknessMm: p.thicknessMm } : {}),
     ...(typeof p.symmetryFraction === "number" && Number.isFinite(p.symmetryFraction) && p.symmetryFraction > 0 && p.symmetryFraction <= 1 ? { symmetryFraction: p.symmetryFraction } : {}),
+    ...(p.stated ? { stated: p.stated } : {}),
   };
 }

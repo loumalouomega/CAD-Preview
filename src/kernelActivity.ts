@@ -108,6 +108,7 @@ export const KERNELS_BY_FUNCTION: Record<keyof DocumentPipeline, readonly Kernel
   readStepFaceColours: O,
   readStepLayerFacts: O,
   readStepPmiFacts: O,
+  readFcstdSetups: O,
   extractFlowVolumeModel: O,
   computeCurvature: O,
   computeSymmetry: O,

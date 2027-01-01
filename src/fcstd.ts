@@ -27,6 +27,8 @@ export interface FcstdInstance {
   label: string;
   /** Labels of the assemblies, Parts and groups around it, outermost first. */
   path: string[];
+  /** Internal names of the links and assemblies around the object, then its own. References use these, not labels. */
+  objects: string[];
   /** Name of the `.brp` entry in the zip. */
   entry: string;
   /** Applied after `keepOwn` decides about the placement stored in the shape. */
@@ -84,11 +86,11 @@ function fcstdSizes(bytes: Uint8Array): Map<string, number> {
   return sizes;
 }
 
-interface XmlNode { nodeType: number; nodeName: string; childNodes: ArrayLike<XmlNode>; getAttribute(name: string): string | null }
+export interface XmlNode { nodeType: number; nodeName: string; childNodes: ArrayLike<XmlNode>; getAttribute(name: string): string | null }
 
-const children = (node: XmlNode | undefined, name?: string): XmlNode[] =>
+export const children = (node: XmlNode | undefined, name?: string): XmlNode[] =>
   node ? Array.from(node.childNodes).filter((c) => c.nodeType === 1 && (!name || c.nodeName === name)) : [];
-const child = (node: XmlNode | undefined, name?: string): XmlNode | undefined => children(node, name)[0];
+export const child = (node: XmlNode | undefined, name?: string): XmlNode | undefined => children(node, name)[0];
 
 function parseXml(bytes: Uint8Array | undefined, name: string): XmlNode | undefined {
   if (!bytes) return undefined;
@@ -126,17 +128,17 @@ export function placementOf([px, py, pz]: number[], [x, y, z, w]: number[]): Pla
 
 const isIdentity = (p: Placement): boolean => p.every((v, i) => Math.abs(v - IDENTITY[i]!) < 1e-15);
 
-interface FcObject {
+export interface FcObject {
   name: string;
   type: string;
   props: Map<string, XmlNode>;
   extensions: string[];
 }
 
-const valueOf = (o: FcObject, prop: string): string | undefined => child(o.props.get(prop))?.getAttribute("value") ?? undefined;
-const links = (o: FcObject, prop: string): string[] =>
+export const valueOf = (o: FcObject, prop: string): string | undefined => child(o.props.get(prop))?.getAttribute("value") ?? undefined;
+export const links = (o: FcObject, prop: string): string[] =>
   children(child(o.props.get(prop))).map((l) => l.getAttribute("value") ?? l.getAttribute("name") ?? "").filter(Boolean);
-const labelOf = (o: FcObject): string => valueOf(o, "Label") || o.name;
+export const labelOf = (o: FcObject): string => valueOf(o, "Label") || o.name;
 
 function readPlacement(o: FcObject, prop: string): Placement {
   const p = child(o.props.get(prop));
@@ -196,13 +198,8 @@ const PLACED_GROUP = /^(App::Part|PartDesign::Body|Assembly::AssemblyObject)$/;
 /** Construction geometry: it has a shape but is not part of the model. */
 const CONSTRUCTION = /^(App::(Origin|Plane|Line|Point|Datum|FeaturePython)|Part::Datum|PartDesign::(Plane|Line|Point|CoordinateSystem|ShapeBinder|SubShapeBinder)|Sketcher::|TechDraw::|Fem::)/;
 
-export function readFcstd(bytes: Uint8Array): FcstdModel {
-  if (!isZip(bytes)) throw new Error("This is not a FreeCAD document: the file is not a zip archive.");
-  const files = fcstdEntries(bytes, (n) => n === "Document.xml" || n === "GuiDocument.xml" || /^(ShapeAppearance|DiffuseColor|PlacementList|ScaleList)\d*$/.test(n));
-  const root = parseXml(files["Document.xml"], "Document.xml");
-  if (!root) throw new Error("This is not a FreeCAD document: it has no Document.xml.");
-  const sizes = fcstdSizes(bytes);
-
+/** The document's objects by internal name, in file order. */
+function readObjects(root: XmlNode): Map<string, FcObject> {
   const types = new Map(children(child(root, "Objects"), "Object").map((o) => [o.getAttribute("name") ?? "", o.getAttribute("type") ?? ""]));
   const objects = new Map<string, FcObject>();
   for (const data of children(child(root, "ObjectData"), "Object")) {
@@ -213,6 +210,30 @@ export function readFcstd(bytes: Uint8Array): FcstdModel {
       extensions: children(child(data, "Extensions"), "Extension").map((e) => e.getAttribute("type") ?? ""),
     });
   }
+  return objects;
+}
+
+/** The zip entry holding each object's shape, visible or not. */
+export function storedEntries(bytes: Uint8Array): Map<string, string> {
+  return new Map([...documentObjects(bytes).values()].flatMap((o) => {
+    const file = child(o.props.get("Shape"), "Part")?.getAttribute("file");
+    return file ? [[o.name, file] as const] : [];
+  }));
+}
+
+export function documentObjects(bytes: Uint8Array): Map<string, FcObject> {
+  const root = parseXml(fcstdEntries(bytes, (n) => n === "Document.xml")["Document.xml"], "Document.xml");
+  return root ? readObjects(root) : new Map();
+}
+
+export function readFcstd(bytes: Uint8Array): FcstdModel {
+  if (!isZip(bytes)) throw new Error("This is not a FreeCAD document: the file is not a zip archive.");
+  const files = fcstdEntries(bytes, (n) => n === "Document.xml" || n === "GuiDocument.xml" || /^(ShapeAppearance|DiffuseColor|PlacementList|ScaleList)\d*$/.test(n));
+  const root = parseXml(files["Document.xml"], "Document.xml");
+  if (!root) throw new Error("This is not a FreeCAD document: it has no Document.xml.");
+  const sizes = fcstdSizes(bytes);
+
+  const objects = readObjects(root);
 
   const views = new Map<string, Map<string, XmlNode>>();
   for (const v of children(child(parseXml(files["GuiDocument.xml"], "GuiDocument.xml"), "ViewProviderData"), "ViewProvider")) {
@@ -274,12 +295,13 @@ export function readFcstd(bytes: Uint8Array): FcstdModel {
    * `at` is the placement of what holds the object. `own` is false when a link
    * above replaces the object's placement; `name` is that link's label.
    */
-  const visit = (o: FcObject, at: Placement, path: string[], own: boolean, name: string | undefined, depth: number): void => {
+  const visit = (o: FcObject, at: Placement, path: string[], own: boolean, name: string | undefined, depth: number, outer: string[] = []): void => {
+    const chain = [...outer, o.name];
     if (depth > MAX_DEPTH) throw new Error(`The links in this FreeCAD document lead back to themselves at "${labelOf(o)}".`);
     const label = name ?? labelOf(o);
     if (isLink(o)) {
       followed++;
-      visitLink(o, at, path, own, label, depth);
+      visitLink(o, at, path, own, label, depth, chain);
       followed--;
       return;
     }
@@ -292,7 +314,7 @@ export function readFcstd(bytes: Uint8Array): FcstdModel {
         if (isFolder(o) && placed.has(member) && !followed) continue;
         const m = objects.get(member);
         // Hiding a plain group does not hide what is in it.
-        if (m && (visible(m) || isFolder(m))) visit(m, inside, [...path, label], true, undefined, depth + 1);
+        if (m && (visible(m) || isFolder(m))) visit(m, inside, [...path, label], true, undefined, depth + 1, chain);
       }
       // A building floor stores a copy of everything in it as its own shape.
       if (instances.length > before) return;
@@ -300,11 +322,11 @@ export function readFcstd(bytes: Uint8Array): FcstdModel {
     const entry = entryOf(o);
     if (entry && sizes.get(entry)) {
       const color = colorOf(o.name);
-      add({ label, path, entry, placement: at, keepOwn: own, ...(color ? { color } : {}) });
+      add({ label, path, objects: chain, entry, placement: at, keepOwn: own, ...(color ? { color } : {}) });
     } else if (o.props.has("Shape") && (!hasGroup(o) || o.type === "PartDesign::Body")) empty.push(labelOf(o));
   };
 
-  const visitLink = (o: FcObject, at: Placement, path: string[], own: boolean, label: string, depth: number): void => {
+  const visitLink = (o: FcObject, at: Placement, path: string[], own: boolean, label: string, depth: number, chain: string[]): void => {
     const where = own ? composePlacement(at, readPlacement(o, o.props.has("LinkPlacement") ? "LinkPlacement" : "Placement")) : at;
     const x = child(o.props.get("LinkedObject") ?? o.props.get("Base"));
     const file = x?.getAttribute("file"), target = objects.get(x?.getAttribute("name") ?? x?.getAttribute("value") ?? "");
@@ -316,14 +338,14 @@ export function readFcstd(bytes: Uint8Array): FcstdModel {
     const keep = valueOf(o, "LinkTransform") === "true";
     const listed = readPlacementList(listFile("PlacementList"));
     const count = Number(valueOf(o, "ElementCount") ?? listed.length);
-    if (!count) return visit(target, where, path, keep, label, depth + 1);
+    if (!count) return visit(target, where, path, keep, label, depth + 1, chain);
     const elements = links(o, "ElementList").map((n) => objects.get(n)).filter((e): e is FcObject => !!e);
     // The array says which copies are hidden, last copy first. The copies' own flags mean nothing.
     const flags = child(o.props.get("VisibilityList"))?.getAttribute("value") ?? "";
     const spots = (elements.length
       ? elements.map((e) => readPlacement(e, e.props.has("LinkPlacement") ? "LinkPlacement" : "Placement"))
       : Array.from({ length: count }, (_, i) => listed[i] ?? IDENTITY)).filter((_, i) => flags[flags.length - 1 - i] !== "0");
-    spots.forEach((spot, i) => visit(target, composePlacement(where, spot), path, keep, `${label} ${i + 1}`, depth + 1));
+    spots.forEach((spot, i) => visit(target, composePlacement(where, spot), path, keep, `${label} ${i + 1}`, depth + 1, chain));
   };
 
   const held = new Set<string>();

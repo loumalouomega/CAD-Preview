@@ -18,6 +18,7 @@
     { "id": "load-fcstd-26", "check": "load", "fixture": "FreeCAD/placements.FCStd", "expect": { "format": "fcstd", "solids": 8 } },
     { "id": "load-fcstd-018", "check": "load", "fixture": "FreeCAD/placements-0.18.FCStd", "expect": { "format": "fcstd", "solids": 3 } },
     { "id": "load-fcstd-015", "check": "load", "fixture": "FreeCAD/bearing-0.15.FCStd", "expect": { "format": "fcstd", "solids": 1 } },
+    { "id": "load-fcstd-fem", "check": "load", "fixture": "FreeCAD/fem-setup.FCStd", "expect": { "format": "fcstd", "solids": 2 } },
     { "id": "load-stl-cube", "check": "load", "fixture": "STL/cube.stl", "expect": { "format": "stl", "triangles": 12 } },
     { "id": "load-obj-cube", "check": "load", "fixture": "OBJ/cube.obj", "expect": { "format": "obj", "trianglesMin": 12 } },
     { "id": "load-ply-cube", "check": "load", "fixture": "PLY/cube.ply", "expect": { "format": "ply", "trianglesMin": 12 } },

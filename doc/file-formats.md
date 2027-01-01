@@ -106,6 +106,26 @@ A `.FCStd` file opens without FreeCAD installed. You see the parts its author le
 - **Placement.** Parts inside parts, assemblies, links and link arrays are placed as in FreeCAD.
 - **Left out, and listed when you open the file:** links to another FreeCAD file, scaled links, objects saved without a shape, shapes that cannot be read, and objects made only of lines.
 
+#### Simulation set-ups {#freecad-simulation}
+
+If the document holds an FEM analysis and the model has no Parts yet, each condition becomes a Part on the faces, edges or points FreeCAD put it on, with the name its author gave it.
+
+| In FreeCAD | Here |
+| --- | --- |
+| Fixed support | Part with role `fixed` |
+| Force, pressure | Part with role `loaded` |
+| Contact | two Parts, `contact-primary` for the last face chosen and `contact-secondary` for the others |
+| Tie | two Parts with role `interface` |
+| Shell thickness on chosen faces | Part with that `thicknessMm` |
+| Material | name, density and the values on its card, on the Parts that hold its solids |
+| Displacement, temperature, spring and other conditions | Part without a role |
+
+- **Values are recorded, not applied.** "Total force 250 N, direction (0, 0, 1)" is shown when you point at the Part's name, and goes into the handoff file as `parts[].stated`. No load is set on any solver.
+- **Checked.** FreeCAD also saves points on the chosen faces. If they are not on the face found here, the condition gets no Part and is listed with the reason.
+- **Listed when you open the file:** conditions for the whole model, such as gravity, those switched off, and those on something that is not in the visible model.
+
+FreeCAD's mesh, solver settings and results are not read. [`inspect_fem_setup`](./mcp-server.md) returns the whole set-up, with every value and material card.
+
 Lengths are always millimetres. Files that a newer FreeCAD wrote in a newer shape format may not read: re-save them, or export STEP from FreeCAD.
 
 ### OpenSCAD CSG
@@ -332,7 +352,7 @@ A part may be **rule-defined**: a stored `selector` of `{"version": 1, "source":
 
 A part may carry an optional `density` (g/cm³, a positive finite number — anything else is dropped on read; built-in materials store the number and project presets also retain a material reference); `generate_bom` and `get_mass_properties` turn it into a mass in grams (`volume mm³ / 1000 × density`), and a part without one reports its mass as missing, never zero. A part may additionally carry a re-executable `selector` (a SelectorQuery, same shape `resolve_selector` takes) beside its raw `surfaces` cache, plus a `selectorOpKind` tag naming the producing op's kind at synthesis time. The host re-resolves the query against the current op list on open and after every op-list change, overwriting `surfaces` only on an oracle-clean result — otherwise the cache freezes with a warning (a stored op index that now addresses a different op kind freezes rather than repointing). A malformed selector is dropped while the part survives on its raw ids. `set_part` accepts the query and derives the kind tag server-side from the current op list, so write-time mismatch is impossible by construction.
 
-Two additive optional Part fields support shell and symmetry hand-off: `thicknessMm` (positive finite model millimetres) is stored on mid-surface Parts auto-created from a `midSurface` op (one Part per distinct wall thickness, named `Mid-surface <t> mm`, with the sheet faces as `surfaces`) and can be set through `set_part`; `symmetryFraction` (0 < f ≤ 1) rides the symmetry-role cut-face Part created by `cut_to_symmetry_half` and the Symmetry panel's Cut-to-half (`0.5` after one half cut, `0.25` after two). Both parse tolerantly (invalid values dropped), serialize only when present, survive store writes, and are copied into the handoff manifest.
+Two additive optional Part fields support shell and symmetry hand-off: `thicknessMm` (positive finite model millimetres) is stored on mid-surface Parts auto-created from a `midSurface` op (one Part per distinct wall thickness, named `Mid-surface <t> mm`, with the sheet faces as `surfaces`) and can be set through `set_part`; `symmetryFraction` (0 < f ≤ 1) rides the symmetry-role cut-face Part created by `cut_to_symmetry_half` and the Symmetry panel's Cut-to-half (`0.5` after one half cut, `0.25` after two). Both parse tolerantly (invalid values dropped), serialize only when present, survive store writes, and are copied into the handoff manifest. `stated` is what the source file states about the Part: a FreeCAD load gives `{"kind": "force", "values": [{"name": "total force", "value": 250, "unit": "N"}, {"name": "direction", "value": [0, 0, 1]}]}`. `material.card` holds the values of the source file’s own material card, as written. Both are records; nothing applies them.
 
 ## Layers Sidecar (`<model>.layers.json`)
 
@@ -732,7 +752,7 @@ Written beside an exported FE mesh when you ask for one (the FE Mesh panel's **H
 - **Coverage is reported, not judged.** `status` is `resolved` (at least one physical group), `unresolved` (ids given, none landed in a group), or `empty` (no ids). `unassignedSurfaceTags` are Gmsh surface entities in no surface group; `overlaps` are entities in more than one group of the same dimension. Whether any of that matters is the solver setup's call.
 - **Mesh-format sources** carry no Parts into physical groups (there is no entity correlation) and never bake their edits; both are stated in `notes`.
 - **`subModelPart`** sizes are exactly what the Kratos MDPA writer emits (absent for hex-dominant meshes, which MDPA cannot represent).
-- **`parts[].thicknessMm`** / **`parts[].symmetryFraction`** are the Part fields above, copied through when present.
+- **`parts[].thicknessMm`** / **`parts[].symmetryFraction`** are the Part fields above, copied through when present, as is **`parts[].stated`**.
 - **`sections`** is present when the edit history carries `frameMembers` ops: one row per distinct profile snapshot with exact analytic section properties (area, centroid, principal second moments and angle; torsion estimate `null`) plus `opIndices` and `memberCount`, for beam-section hand-off.
 - **`symmetryFraction`** is the minimum valid `symmetryFraction` among the model's symmetry-role Parts (`0.5` after one half cut, `0.25` after two), so integrated results can be scaled back; absent when no symmetry Part exists.
 - **`boundaryLayers`** is present only for a 2-D generate that requested a `Part.meshBoundaryLayer` and was measured: each row names the wall Part, the planned rows, the achieved minimum/median over sampled wall stations and the fraction of stations covered. A shortfall is also a `notes` entry, so a manifest that travels alone still says the layer did not fully form.

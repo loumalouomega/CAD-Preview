@@ -29,6 +29,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 
 - Open FreeCAD documents (`.FCStd`) without FreeCAD: the visible parts, with their names, colours and positions, including assemblies and links.
 
+- A FreeCAD simulation set-up comes in as named Parts: supports, loads and contacts with their roles, on the faces FreeCAD put them on, and materials with their density. Load values and material cards are kept on the Part and in the handoff file, for the mesh side to suggest. `inspect_fem_setup` lists everything, including what could not be placed.
+
 - Accept project material snapshots from an embedder in Parts and `set_part`. Keep the chosen ID, label and density with the Part and in handoff exports. Wrap controls in narrow panels.
 - Separate the tutorial beam from the starter block before meshing.
 

@@ -928,6 +928,7 @@ function fakePipeline(overrides: Partial<Pipeline> = {}): Pipeline {
     })),
     readStepLayerFacts: vi.fn(async () => null),
     readStepPmiFacts: vi.fn(async () => null),
+    readFcstdSetups: vi.fn(async () => []),
     extractFlowVolumeModel: vi.fn(async () => FAKE_FLOW_VOLUME_RESULT),
     computeCurvature: vi.fn(async () => FAKE_CURVATURE_RESULT),
     unfoldSheetMetal: vi.fn(async () => FAKE_SHEET_RESULT),

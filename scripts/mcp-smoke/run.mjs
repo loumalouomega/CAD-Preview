@@ -384,8 +384,8 @@ try {
   assert(capsText.length > 100, "resources/read cad-preview://capabilities returns JSON text");
 
   const tools = (await request("tools/list", {})).tools.map((t) => t.name);
-  assert(tools.length === 152, `tools/list exposes 152 tools (got ${tools.length}: ${tools.join(", ")})`);
-  for (const t of ["select_entities", "check_draft", "check_printability", "list_workspace_models", "check_interference_all", "check_pose_sweep", "recommended_mesh_size", "find_interfaces", "generate_bom", "export_frame_mesh", "frame_join_review", "frame_cut_list", "generate_hole_table", "find_small_features", "add_text", "render_ops_prefix", "check_tolerance", "inspect_meshio_fields", "pin_annotation", "import_svg", "import_dxf", "save_mesh_preset", "list_frame_profiles", "list_mesh_presets", "apply_mesh_preset", "compare_mesh_refinement", "export_tessellated_stl", "estimate_mesh_budget", "analyze_passages", "measure_mesh_deviation", "save_sheet_template", "list_sheet_templates", "batch_export", "check_handoff_manifest", "generate_prep_report", "job_status", "job_cancel", "check_brep_health", "list_scad_parameters", "convert_scad", "list_layers", "set_layer", "assign_layer", "segment_mesh_surface", "fit_mesh_to_cad", "mesh_cad_surface", "check_mesh_conformity", "find_mesh_intersections", "measure_mesh_thickness", "select_mesh_region", "analyze_surface_geometry", "mesh_adjacency", "register_meshes", "measure_mesh", "analyze_deviation", "register_landmarks", "find_symmetry_plane", "auto_align_scan", "mesh_sections", "mesh_silhouette", "fit_mesh_curves", "clip_mesh", "offset_mesh_surface", "flip_mesh_normals", "remove_mesh_islands", "shrinkwrap_mesh", "constrain_primitives", "write_step_elements", "profile_to_solid", "fit_cad_iterate", "project_to_cad", "grow_prism_layers", "iga_sample", "iga_refine", "iga_evaluate", "check_mesh_quality", "set_configuration", "naca_section", "wing_from_sections", "create_wake_region", "inspect_step_pmi", "extract_flow_volume", "check_curvature", "unfold_sheet_metal", "find_symmetry", "cut_to_symmetry_half", "solve_sketch", "sketch_dimension", "set_named_pose", "delete_named_pose", "set_joint", "delete_joint", "trim_extend_sketch", "rebuild_brep_from_surface", "show_preview"]) {
+  assert(tools.length === 153, `tools/list exposes 153 tools (got ${tools.length}: ${tools.join(", ")})`);
+  for (const t of ["select_entities", "check_draft", "check_printability", "list_workspace_models", "check_interference_all", "check_pose_sweep", "recommended_mesh_size", "find_interfaces", "generate_bom", "export_frame_mesh", "frame_join_review", "frame_cut_list", "generate_hole_table", "find_small_features", "add_text", "render_ops_prefix", "check_tolerance", "inspect_meshio_fields", "pin_annotation", "import_svg", "import_dxf", "save_mesh_preset", "list_frame_profiles", "list_mesh_presets", "apply_mesh_preset", "compare_mesh_refinement", "export_tessellated_stl", "estimate_mesh_budget", "analyze_passages", "measure_mesh_deviation", "save_sheet_template", "list_sheet_templates", "batch_export", "check_handoff_manifest", "generate_prep_report", "job_status", "job_cancel", "check_brep_health", "list_scad_parameters", "convert_scad", "list_layers", "set_layer", "assign_layer", "segment_mesh_surface", "fit_mesh_to_cad", "mesh_cad_surface", "check_mesh_conformity", "find_mesh_intersections", "measure_mesh_thickness", "select_mesh_region", "analyze_surface_geometry", "mesh_adjacency", "register_meshes", "measure_mesh", "analyze_deviation", "register_landmarks", "find_symmetry_plane", "auto_align_scan", "mesh_sections", "mesh_silhouette", "fit_mesh_curves", "clip_mesh", "offset_mesh_surface", "flip_mesh_normals", "remove_mesh_islands", "shrinkwrap_mesh", "constrain_primitives", "write_step_elements", "profile_to_solid", "fit_cad_iterate", "project_to_cad", "grow_prism_layers", "iga_sample", "iga_refine", "iga_evaluate", "check_mesh_quality", "set_configuration", "naca_section", "wing_from_sections", "create_wake_region", "inspect_step_pmi", "inspect_fem_setup", "extract_flow_volume", "check_curvature", "unfold_sheet_metal", "find_symmetry", "cut_to_symmetry_half", "solve_sketch", "sketch_dimension", "set_named_pose", "delete_named_pose", "set_joint", "delete_joint", "trim_extend_sketch", "rebuild_brep_from_surface", "show_preview"]) {
     assert(tools.includes(t), `tools/list exposes ${t}`);
   }
 
@@ -491,6 +491,39 @@ try {
       assert((await call("load_model", { path: step })).solids.length === solids.length + 1, `${file} keeps an edit in its sidecar and exports it`);
       assert(fs.readFileSync(doc).equals(fs.readFileSync(path.join(ROOT, "examples", "FreeCAD", file))), `${file} is never written`);
     }
+  }
+
+  // A FreeCAD simulation set-up becomes Parts on the faces FreeCAD put it on.
+  {
+    const doc = path.join(dir, "fem-setup.FCStd");
+    fs.copyFileSync(path.join(ROOT, "examples", "FreeCAD", "fem-setup.FCStd"), doc);
+    const setupLoad = await call("load_model", { path: doc });
+    const parts = JSON.parse(fs.readFileSync(`${doc}.parts.json`, "utf8")).parts;
+    const part = (name) => parts.find((p) => p.name === name);
+    // Where scripts/freecad-fixtures/fem_setup.py chose each face: plate 40 x 30 x 10 with a hole at (20, 15), pin of radius 5 and height 30 in it.
+    const where = { "Clamped_edge_face": [0, 15, 5], "Pull": [20, 15, 30], "Pin_in_hole (primary)": [20, 15, 5], "Pin_in_hole (secondary)": [20, 15, 15], "No_lift": [40, 15, 5] };
+    for (const [name, centre] of Object.entries(where)) {
+      const [face, ...rest] = part(name).surfaces;
+      const facts = await call("get_mass_properties", { path: doc, entityId: face });
+      assert(rest.length === 0 && centre.every((c, k) => Math.abs(c - facts.centerOfMass[k]) < 1e-3), `FreeCAD set-up: "${name}" is on the face FreeCAD put it on (got ${face} at ${facts.centerOfMass})`);
+    }
+    assert(part("Clamped_edge_face").role === "fixed" && part("Pull").role === "loaded" && part("Pull").stated.kind === "force" && part("Pull").stated.values[0].value === 250 && part("Pin").material.card.PoissonRatio === "0.33", "FreeCAD set-up: roles and load values are on the Parts");
+    assert(part("Plate").material.name === "Steel S235" && part("Pin").material.name === "Aluminium 6061" && part("Pin").density === 2.7, "FreeCAD set-up: each solid has its material");
+    assert(setupLoad.warnings.some((w) => /On_the_removed_top.*was not found/.test(w)) && setupLoad.warnings.some((w) => /switched off in FreeCAD: "Not_used"/.test(w)), "FreeCAD set-up: what has no Part is named");
+    const facts = await call("inspect_fem_setup", { path: doc });
+    assert(facts.supported && facts.analyses.length === 1 && facts.analyses[0].conditions.length === 8 && facts.analyses[0].materials[0].properties.YoungsModulus === "210000 MPa", "inspect_fem_setup lists every condition and the material cards");
+    // The same file with one support moved to another face by hand: FreeCAD's saved points say it is wrong.
+    const { unzipSync, zipSync, strFromU8, strToU8 } = await import("fflate");
+    const zip = unzipSync(fs.readFileSync(doc));
+    const xml = strFromU8(zip["Document.xml"]);
+    const start = xml.indexOf('name="Clamped_edge_face"', xml.indexOf("<ObjectData"));
+    zip["Document.xml"] = strToU8(xml.slice(0, start) + xml.slice(start).replace('sub="Face1"', 'sub="Face4"'));
+    const wrong = path.join(dir, "fem-wrong.FCStd");
+    fs.writeFileSync(wrong, zipSync(zip));
+    const moved = (await call("inspect_fem_setup", { path: wrong })).analyses[0].conditions[0];
+    assert(moved.on.length === 0 && /not where FreeCAD put/.test(moved.unplaced), `FreeCAD set-up: a reference that disagrees with the saved points is refused (got ${JSON.stringify(moved)})`);
+    const stl = await call("inspect_fem_setup", { path: path.join(ROOT, "examples", "STL", "cube.stl") });
+    assert(stl.supported === false, "inspect_fem_setup refuses a file that is not a FreeCAD document");
   }
 
   // OpenSCAD .csg import (path (a) of the OpenSCAD support feature) — parsed by the

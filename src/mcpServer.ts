@@ -173,6 +173,7 @@ import {
   setMeshOptions,
   createWakeRegion,
   inspectStepPmiTool,
+  inspectFemSetupTool,
   extractFlowVolumeTool,
   checkCurvatureTool,
   unfoldSheetMetalTool,
@@ -3194,6 +3195,16 @@ server.registerTool(
     inputSchema: { path: modelPath },
   },
   wrap((args: { path: string }) => inspectStepPmiTool(ctx, args))
+);
+
+server.registerTool(
+  "inspect_fem_setup",
+  {
+    description:
+      "Read the simulation set-ups (FEM analyses) stored in a FreeCAD document (.FCStd): supports, loads, contacts and other conditions with their values in plain units, the materials, and the entity ids each was put on. Each reference is checked against the points FreeCAD saved on it; a condition that cannot be placed says why in `unplaced`. The last reference of a contact or tie is its primary side. Read-only facts: no load is applied to any solver. load_model already makes a Part of each condition when the model has none.",
+    inputSchema: { path: modelPath },
+  },
+  wrap((args: { path: string }) => inspectFemSetupTool(ctx, args))
 );
 
 server.registerTool(
