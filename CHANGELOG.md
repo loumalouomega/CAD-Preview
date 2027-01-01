@@ -27,11 +27,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 
 ### Added
 
+- **Carry Parts from the previous revision…** in the Parts panel (MCP: `compare_part_revision`, `carry_parts`). It finds the named Parts of an older file in the new one and lists what moved or has several candidates for you to decide. A file in other units or turned axes is recognised first.
 - Open FreeCAD documents (`.FCStd`) without FreeCAD: the visible parts, with their names, colours and positions, including assemblies and links.
 
 - A FreeCAD simulation set-up comes in as named Parts: supports, loads and contacts with their roles, on the faces FreeCAD put them on, and materials with their density. Load values and material cards are kept on the Part and in the handoff file, for the mesh side to suggest. `inspect_fem_setup` lists everything, including what could not be placed.
 
 - MDPA exports of a solid keep the edges a Part names as line conditions, so a load along an edge can be applied. Before, only their nodes were written. A document with several FreeCAD analyses records which one each condition belongs to.
+
+- Import the variables of a FreeCAD document: spreadsheet aliases and `VarSet` properties, with their formulas and units. `import_variables` takes a file with `fromPath`.
 
 - Accept project material snapshots from an embedder in Parts and `set_part`. Keep the chosen ID, label and density with the Part and in handoff exports. Wrap controls in narrow panels.
 - Separate the tutorial beam from the starter block before meshing.

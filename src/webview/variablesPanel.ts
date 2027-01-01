@@ -15,7 +15,7 @@ export interface VariablesPanelCallbacks {
   /** Returns null on success, or the refusal message. */
   onMove: (index: number, delta: number) => string | null;
   /** Import file text; the wiring parses and reports. */
-  onImport: (fileName: string, text: string) => void;
+  onImport: (fileName: string, bytes: Uint8Array) => void;
   onExport: (format: "csv" | "json") => void;
   onLiveChange: (live: boolean) => void;
   onApply: () => void;
@@ -106,7 +106,7 @@ export class VariablesPanel {
       const f = file.files?.[0];
       file.value = "";
       if (!f) return;
-      void f.text().then((t) => this.cb.onImport(f.name, t));
+      void f.arrayBuffer().then((b) => this.cb.onImport(f.name, new Uint8Array(b)));
     });
     const preview = section.querySelector<HTMLElement>("#variables-import-preview")!;
     section.querySelector("#variables-import-confirm")!.addEventListener("click", () => {

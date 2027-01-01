@@ -129,6 +129,7 @@ import { showLatestWhatsNew } from "./whatsNew";
 import { bundledSamplesDir, parseSampleIndex } from "./samples";
 import { buildIssueDraft, issueUrl } from "./issueDraft";
 import { runCompareModelsCommand } from "./modelComparePanel";
+import { REVISION_EXTENSIONS, runCarryParts } from "./partsRevisionRequest";
 import { runBatchExportCommand } from "./batchExportCommand";
 import { runPrepReportCommand } from "./prepReportCommand";
 import { buildExportHandoffManifest } from "./mcpTools";
@@ -3549,6 +3550,24 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
        * gaps"): the interactive half of `generate_hole_table`, over the same
        * `computeHoleTable` pipeline key and the same tail replay. B-rep only.
        */
+      if (msg.type === "carryPartsRequest") {
+        void runCarryParts({
+          modelPath: document.uri.fsPath,
+          pick: async () => (await vscode.window.showOpenDialog({
+            canSelectMany: false,
+            defaultUri: vscode.Uri.joinPath(document.uri, ".."),
+            openLabel: vscode.l10n.t("Compare"),
+            title: vscode.l10n.t("Choose the previous revision of this file"),
+            filters: { [vscode.l10n.t("CAD files")]: REVISION_EXTENSIONS },
+          }))?.[0]?.fsPath,
+          readSource: (file, format, warnings) => this.readOcctSource(vscode.Uri.file(file), format, warnings),
+          currentOps: () => replayTail(effectiveEdits(), currentBakedThrough),
+          compare: (before, after, parts) => docPipeline.comparePartsRevision(this.context.extensionPath, before, after, parts),
+          post,
+        }, msg.requestId);
+        return;
+      }
+
       if (msg.type === "holeTableRequest") {
         try {
           if (!route || route.strategy !== "occt") {

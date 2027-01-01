@@ -383,7 +383,7 @@ export function describeVariableImport(plan: VariableImportResult): string[] {
     ...plan.added.map((v) => `add ${v.name} = ${v.expr}`),
     ...plan.updated.map((u) => (u.from === u.to ? `change the note of ${u.name}` : `change ${u.name}: ${u.from} → ${u.to}`)),
     ...(plan.unchanged.length ? [`leave ${plan.unchanged.join(", ")} as is`] : []),
-    ...plan.rejected.map((r) => `row ${r.row} rejected: ${r.reason}`),
+    ...plan.rejected.map((r) => (r.row > 0 ? `row ${r.row} rejected: ${r.reason}` : `not imported: ${r.reason}`)),
   ];
 }
 

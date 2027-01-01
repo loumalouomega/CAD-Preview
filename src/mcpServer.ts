@@ -109,6 +109,8 @@ import {
   searchStandardPartsTool,
   downloadStandardPartTool,
   compareModelsTool,
+  comparePartRevision,
+  carryParts,
   checkMeshHealthTool,
   checkBrepHealthTool,
   rebuildBrepFromSurfaceTool,
@@ -2801,15 +2803,16 @@ server.registerTool(
   "import_variables",
   {
     description:
-      "Import named variables from table text: CSV (header name, value|expression, unit, comment; or headerless name,expression[,unit|comment]) or a JSON array of {name, expr, unit?, comment?}. A unit (mm cm m in ft deg rad) converts a plain number. Without apply:true nothing is written: the reply lists what would be added, changed (old and new expression), left alone and rejected. Existing variables not in the text are kept.",
+      "Import named variables from table text, or from a file with fromPath: a CSV or JSON file, or a FreeCAD .FCStd document, whose spreadsheet aliases and VarSet properties arrive with their formulas (they do not drive the FreeCAD shape; what cannot be read is under rejected with row 0). Text is CSV (header name, value|expression, unit, comment; or headerless name,expression[,unit|comment]) or a JSON array of {name, expr, unit?, comment?}. A unit (mm cm m in ft deg rad) converts a plain number. Without apply:true nothing is written: the reply lists what would be added, changed (old and new expression), left alone and rejected. Existing variables not in the text are kept.",
     inputSchema: {
       path: modelPath,
-      text: z.string().max(200000).describe("The CSV or JSON text"),
+      text: z.string().max(200000).optional().describe("The CSV or JSON text"),
+      fromPath: z.string().optional().describe("A .csv, .json or .FCStd file to read instead of text"),
       format: z.enum(["csv", "json"]).optional().describe("Guessed from the text when omitted"),
       apply: z.boolean().optional().describe("Write the changes; default is a preview"),
     },
   },
-  wrap((args: { path: string; text: string; format?: "csv" | "json"; apply?: boolean }) => importVariables(args))
+  wrap((args: { path: string; text?: string; fromPath?: string; format?: "csv" | "json"; apply?: boolean }) => importVariables(args))
 );
 
 server.registerTool(
@@ -2844,6 +2847,35 @@ server.registerTool(
       unsuppress?: number[];
     }) => setConfiguration(args)
   )
+);
+
+const revisionInput = {
+  path: modelPath.describe("The new revision, which receives the Parts"),
+  previousPath: modelPath.describe("The previous revision, with its .parts.json beside it"),
+  parts: z.array(z.string()).optional().describe("Names of the Parts to carry; default all"),
+};
+
+server.registerTool(
+  "compare_part_revision",
+  {
+    description:
+      "Read-only: find the Parts of a model's previous revision in its new file (a supplier's new STEP, say). Each Part is kept, partly (some entities lost), review or lost. An entity that lies on the same surface but has another outline is listed as changed; one that moved or has several candidates is under review with its options, and is never decided for you. frame tells when the new file uses other units, axes or position. B-rep files only.",
+    inputSchema: revisionInput,
+  },
+  wrap((args: { path: string; previousPath: string; parts?: string[] }) => comparePartRevision(ctx, args))
+);
+
+server.registerTool(
+  "carry_parts",
+  {
+    description:
+      "Write the Parts of a model's previous revision onto its new file, with their colours, roles, materials and mesh sizes. Run compare_part_revision first and show the result to the user. Nothing is written while an entity under review has no entry in choices. Parts already in the new file stay, except those of the same name, which are replaced.",
+    inputSchema: {
+      ...revisionInput,
+      choices: z.record(z.string(), z.array(z.string())).optional().describe('For each old id under review, the ids of one listed option, or [] to leave it out, e.g. {"face-12": ["face-14"], "face-13": []}'),
+    },
+  },
+  wrap((args: { path: string; previousPath: string; parts?: string[]; choices?: Record<string, string[]> }) => carryParts(ctx, args))
 );
 
 server.registerTool(

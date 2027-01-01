@@ -63,7 +63,11 @@ import { ConfigTablePanel } from "./configTablePanel";
 import { evaluateEffective, applySuppression, findConfiguration } from "../configurations";
 import { VariablesPanel } from "./variablesPanel";
 import { collectVariableUsage, type VariableUsage } from "../variableUsage";
-import { evaluateVariables, resolveEditOps, dimensionIssues, parseVariablesCsv, parseVariablesJson, describeVariableImport, serializeVariablesCsv, serializeVariablesJson, promoteField } from "../editVariables";
+import { evaluateVariables, resolveEditOps, dimensionIssues, parseVariablesCsv, parseVariablesJson, describeVariableImport, serializeVariablesCsv, serializeVariablesJson, promoteField, type ParamVariable, type VariableImportResult } from "../editVariables";
+import { mergeCarriedParts } from "../partsRevision";
+import { PartsRevisionPanel } from "./partsRevisionPanel";
+import { isZip } from "../fcstd";
+import { FCSTD_VARIABLES_NOTE, parseVariablesFcstd } from "../fcstdVariables";
 import { replayTail } from "../editsSidecar";
 import { resolvePlaneRefs } from "../planeRefs";
 import { parseFieldPath, setNumericField, getNumericField } from "../paramExpr";
@@ -259,6 +263,24 @@ const treePanel = new TreePanel(
   visibilityState
 );
 
+let carryPartsRequestId: string | null = null;
+const ENTITY_TYPES: Record<string, SelectedEntity["entityType"]> = { solid: "volume", face: "surface", edge: "line", point: "point" };
+const partsRevisionPanel = new PartsRevisionPanel(document.getElementById("parts-revision")!, {
+  names: () => partsModel.list().map((p) => p.name),
+  onShow: (ids) => {
+    selection.clear();
+    for (const entityId of ids) selection.add({ entityType: ENTITY_TYPES[entityId.split("-")[0]!]!, entityId });
+    previewPartIndex = null;
+    previewLayerId = null;
+    renderHighlight();
+  },
+  onApply: (carried, left) => {
+    const { parts } = mergeCarriedParts(partsModel.list(), carried);
+    partsModel.replaceAll(parts);
+    setStatus(left.length ? `Parts carried: ${carried.length}. Left out: ${left.join(", ")}` : `Parts carried: ${carried.length}`, left.length > 0);
+  },
+});
+
 document.getElementById("tree-filter")?.addEventListener("input", (e) => {
   treePanel.filter((e.target as HTMLInputElement).value);
 });
@@ -357,6 +379,11 @@ const partsPanel = new PartsPanel(
       holeTableRequestId = requestId;
       setStatus("Copying hole table…");
       post({ type: "holeTableRequest", requestId });
+    },
+    onCarry: () => {
+      carryPartsRequestId = `${Date.now()}-${Math.random()}`;
+      post({ type: "carryPartsRequest", requestId: carryPartsRequestId });
+      partsRevisionPanel.message("Looking for the Parts of the previous revision…");
     },
   },
   visibilityState
@@ -1174,10 +1201,17 @@ const variablesPanel = new VariablesPanel(document.getElementById("variables-sec
   onSelectOp: (opIndex) => editsPanel.revealRow(opIndex),
   onRefresh: () => renderEditsUi(),
   onMove: (index, delta) => variablesModel.move(index, delta),
-  onImport: (fileName, text) => {
-    const parse = /\.json$/i.test(fileName) ? parseVariablesJson : parseVariablesCsv;
-    const plan = parse(text, variablesModel.list());
-    variablesPanel.showImportPreview(describeVariableImport(plan), plan.added.length + plan.updated.length > 0, () => {
+  onImport: (fileName, bytes) => {
+    const freecad = isZip(bytes);
+    const text = freecad ? "" : new TextDecoder().decode(bytes);
+    const parse = freecad ? (_: string, list: ParamVariable[]) => parseVariablesFcstd(bytes, list) : /\.json$/i.test(fileName) ? parseVariablesJson : parseVariablesCsv;
+    let plan: VariableImportResult;
+    try {
+      plan = parse(text, variablesModel.list());
+    } catch (err) {
+      return setStatus((err as Error).message, true);
+    }
+    variablesPanel.showImportPreview([...describeVariableImport(plan), ...(freecad ? [FCSTD_VARIABLES_NOTE] : [])], plan.added.length + plan.updated.length > 0, () => {
       // Parsed again: the list may have changed while the preview was open.
       const current = parse(text, variablesModel.list());
       variablesModel.applyImport(current);
@@ -3373,8 +3407,10 @@ function refreshBomButton(): void {
     partsPanel.setBomEnabled(false, "Define a part first — an empty document would copy a header-only TSV");
   }
   if (sourceKind === "brep") {
+    partsPanel.setCarryEnabled(true, "Carry Parts from the previous revision of this file…");
     partsPanel.setHoleTableEnabled(true, "Copy the hole table (one row per hole size and axis) as tab-separated text");
   } else {
+    partsPanel.setCarryEnabled(false, "Carrying Parts needs a B-rep source (mesh sources have no faces or edges to compare)");
     partsPanel.setHoleTableEnabled(false, "Hole tables need a B-rep source (mesh sources have no analytic cylinder faces)");
   }
 }
@@ -9226,7 +9262,7 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
         meshingPanel.setMeshioOpsAvailable(false); // B-rep has exact geometry — no meshio mesh model
         clashPanel.setEligible(true); // exact booleans exist only for B-rep
         clearClashResults(); // re-tessellation may renumber the ids results name
-        bomRequestId = null; holeTableRequestId = null; // a new model supersedes any in-flight BOM request
+        bomRequestId = null; holeTableRequestId = null; carryPartsRequestId = null; partsRevisionPanel.close(); // a new model supersedes any in-flight BOM request
         setPrimitivesEligible(true); // exact analytic surfaces exist only for B-rep
         primitiveRecognizeRequestId = null; // a new model supersedes any in-flight recognition
         lastPrimitiveReport = null;
@@ -9392,7 +9428,7 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
       meshingPanel.setMeshioOpsAvailable(false); // native mesh has no meshio++ mesh model
       clashPanel.setEligible(false); // no exact boolean geometry for a mesh
       clearClashResults();
-      bomRequestId = null; holeTableRequestId = null; // a new model supersedes any in-flight BOM request (eligibility refreshes in loadMeshObjectFromUrl once sourceKind settles)
+      bomRequestId = null; holeTableRequestId = null; carryPartsRequestId = null; partsRevisionPanel.close(); // a new model supersedes any in-flight BOM request (eligibility refreshes in loadMeshObjectFromUrl once sourceKind settles)
       setPrimitivesEligible(false); // a mesh has no analytic surfaces to classify
       viewer.setFitSeedPickHandler(null);
       lastRegionFit = null;
@@ -9425,7 +9461,7 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
       meshingPanel.setMeshioOpsAvailable(msg.sourceFormat !== "openfoam");
       meshioOpsRequestId = null; // a new document supersedes any in-flight op
       remeshRequestId = null;
-      bomRequestId = null; holeTableRequestId = null; // same for an in-flight BOM request (eligibility refreshes in loadMeshObjectFromUrl once sourceKind settles)
+      bomRequestId = null; holeTableRequestId = null; carryPartsRequestId = null; partsRevisionPanel.close(); // same for an in-flight BOM request (eligibility refreshes in loadMeshObjectFromUrl once sourceKind settles)
       clashPanel.setEligible(false); // meshio boundary has no B-rep booleans
       setPrimitivesEligible(false); // meshio boundary has no analytic surfaces
       viewer.setFitSeedPickHandler(null);
@@ -9825,6 +9861,19 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
       if (msg.requestId !== bomRequestId) break;
       bomRequestId = null;
       setStatus(msg.message, true);
+      break;
+
+    case "carryPartsResult":
+      if (msg.requestId !== carryPartsRequestId) break; // the model was reloaded meanwhile
+      carryPartsRequestId = null;
+      partsRevisionPanel.show(msg.previousName, msg.parts, msg.revision, msg.warnings);
+      break;
+
+    case "carryPartsError":
+      if (msg.requestId !== carryPartsRequestId) break;
+      carryPartsRequestId = null;
+      if (msg.message) partsRevisionPanel.message(msg.message, true);
+      else partsRevisionPanel.close();
       break;
 
     case "holeTableResult": {

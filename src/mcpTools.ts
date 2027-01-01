@@ -38,6 +38,8 @@ import {
 } from "./editOps";
 import { planOpMove } from "./reorderOps";
 import { evaluateVariables, resolveEditOps, validateVariables, dimensionIssues, variableDimensions, parseVariablesCsv, parseVariablesJson, applyVariableImport, type ParamVariable } from "./editVariables";
+import { isZip } from "./fcstd";
+import { FCSTD_VARIABLES_NOTE, parseVariablesFcstd } from "./fcstdVariables";
 import { resolvePlaneRefs } from "./planeRefs";
 import { applyPointRefWriteback, pointRefRebindWarnings, type PointRefHit } from "./pointRefCache";
 import { parseSvgDocument, svgSubpathsToPolylineOps } from "./svgImport";
@@ -230,6 +232,8 @@ import type {
   PartSearchResult,
 } from "./stepPartsService";
 import type { compareModels, CompareSource } from "./modelDiffHost";
+import type { comparePartsRevision } from "./partsRevisionHost";
+import { carriedParts, mergeCarriedParts, openReviews, type PartsRevision, type RevisionChoices } from "./partsRevision";
 import type { ModelDiff } from "./modelDiff";
 import type { MeshConformityFacts, TetrahedraCheckFacts, SurfaceAnalysisResult, SurfaceAnalysisSpec, SurfaceGeometryResult, SurfaceGeometrySpec, MeshAdjacencyResult, MeshAdjacencyKind, RegisterMeshesOptions, RegisterMeshesResult } from "./meshioService";
 import { SURFACE_ANALYSIS_MAX_ENTRIES, SURFACE_GEOMETRY_MAX_MODES } from "./meshioService";
@@ -474,6 +478,7 @@ export interface Pipeline {
   searchStandardParts: typeof searchStandardParts;
   downloadStandardPart: typeof downloadStandardPart;
   compareModels: typeof compareModels;
+  comparePartsRevision: typeof comparePartsRevision;
   convertToStlBoundary: typeof convertToStlBoundary;
   convertToStlBoundaryWithRegions: typeof convertToStlBoundaryWithRegions;
   convertFoamCaseToStlBoundary: typeof convertFoamCaseToStlBoundary;
@@ -7441,16 +7446,21 @@ export async function listStandardHoleSizes(params: { standard?: string; designa
 // set_variables
 
 /** Headless twin of the panel's Import: a preview unless `apply` is true. */
-export async function importVariables(params: { path: string; text: string; format?: "csv" | "json"; apply?: boolean }) {
+export async function importVariables(params: { path: string; text?: string; fromPath?: string; format?: "csv" | "json"; apply?: boolean }) {
   requireRoute(params.path);
+  if ((params.text === undefined) === (params.fromPath === undefined)) throw new Error("Give either text or fromPath.");
+  const bytes = params.fromPath === undefined ? undefined : new Uint8Array(await fs.readFile(params.fromPath));
+  const freecad = !!bytes && isZip(bytes);
+  const text = params.text ?? (freecad ? "" : new TextDecoder().decode(bytes));
   const current = (await readEditsResolved(params.path)).variables;
-  const parse = (params.format ?? (params.text.trimStart().startsWith("[") ? "json" : "csv")) === "json" ? parseVariablesJson : parseVariablesCsv;
-  const plan = parse(params.text, current);
+  const parse = (params.format ?? (text.trimStart().startsWith("[") ? "json" : "csv")) === "json" ? parseVariablesJson : parseVariablesCsv;
+  const plan = freecad ? parseVariablesFcstd(bytes!, current) : parse(text, current);
   const report = {
     added: plan.added.map((v) => ({ name: v.name, expr: v.expr })),
     updated: plan.updated,
     unchanged: plan.unchanged,
     rejected: plan.rejected,
+    ...(freecad ? { note: FCSTD_VARIABLES_NOTE } : {}),
   };
   if (!params.apply || (!plan.added.length && !plan.updated.length)) return { applied: false, ...report };
   const written = await setVariables({ path: params.path, variables: applyVariableImport(current, plan) });
@@ -7614,6 +7624,58 @@ export async function setConfiguration(params: {
     resolvedOpCount: ops.length,
     warnings,
   };
+}
+
+// ---------------------------------------------------------------------------
+// compare_part_revision / carry_parts
+
+async function partRevision(ctx: ToolContext, params: { path: string; previousPath: string; parts?: string[] }): Promise<{ parts: Part[]; revision: PartsRevision; warnings: string[] }> {
+  const warnings: string[] = [];
+  if (path.resolve(params.path) === path.resolve(params.previousPath)) throw new Error("path and previousPath are the same file.");
+  const named = await readParts(params.previousPath);
+  if (!named.length) throw new Error(`No Parts beside the previous revision (${path.basename(params.previousPath)}.parts.json). Parts are read from there.`);
+  const unknown = (params.parts ?? []).filter((n) => !named.some((p) => p.name === n));
+  if (unknown.length) throw new Error(`The previous revision has no Part named ${unknown.map((n) => `"${n}"`).join(", ")}.`);
+  const parts = params.parts ? named.filter((p) => params.parts!.includes(p.name)) : named;
+  const source = async (modelPath: string) => {
+    const route = requireRoute(modelPath);
+    if (route.strategy !== "occt") throw new Error(`${path.basename(modelPath)}: Parts can be carried between STEP, IGES, BREP, FreeCAD and OpenSCAD files. Mesh files have no faces or edges to compare.`);
+    const src = await readOcctSource(ctx, modelPath, route, warnings);
+    if (!src.ok) throw new Error(src.reason);
+    return { bytes: src.bytes, format: src.format as BRepFormat, ops: (await readEditsResolved(modelPath)).ops };
+  };
+  const revision = await ctx.pipeline.comparePartsRevision(ctx.extensionPath, await source(params.previousPath), await source(params.path), parts);
+  return { parts, revision, warnings };
+}
+
+/** Read-only: where the previous revision's Parts are in this file. */
+export async function comparePartRevision(ctx: ToolContext, params: { path: string; previousPath: string; parts?: string[] }) {
+  const { revision, warnings } = await partRevision(ctx, params);
+  return {
+    frame: { kind: revision.frame.kind, ...(revision.frame.text ? { text: revision.frame.text } : {}) },
+    parts: revision.parts.map((p) => ({
+      name: p.name,
+      status: p.status,
+      unchanged: p.entities.filter((m) => m.status === "same").length,
+      // Only what differs: an unchanged entity needs no reading.
+      entities: p.entities.filter((m) => m.status !== "same"),
+    })),
+    toReview: openReviews(revision, {}),
+    warnings,
+  };
+}
+
+/** Writes the previous revision's Parts onto this file, once every entity under review has an answer. */
+export async function carryParts(ctx: ToolContext, params: { path: string; previousPath: string; parts?: string[]; choices?: RevisionChoices }) {
+  const { parts, revision, warnings } = await partRevision(ctx, params);
+  const open = openReviews(revision, params.choices ?? {});
+  if (open.length) return { applied: false, reason: `${open.length} ${open.length === 1 ? "entity needs" : "entities need"} a choice: give one of the listed candidates in choices, or [] to leave it out.`, toReview: revision.parts.flatMap((p) => p.entities.filter((m) => open.includes(m.id)).map((m) => ({ part: p.name, ...m }))), warnings };
+  const { parts: carried, left } = carriedParts(parts, revision, params.choices);
+  const { parts: merged, replaced } = mergeCarriedParts(await readParts(params.path), carried);
+  const planes = new Set((await readPlanes(params.path)).flatMap((p) => [p.id, p.name]));
+  for (const p of carried) if (p.axes && !planes.has(p.axes)) warnings.push(`Part "${p.name}" uses the local axes "${p.axes}", which this file does not have.`);
+  if (carried.length) await writeParts(params.path, merged);
+  return { applied: carried.length > 0, carried: carried.map((p) => p.name), replaced, notCarried: left, lostEntities: revision.parts.flatMap((p) => p.entities.filter((m) => m.status === "lost").map((m) => ({ part: p.name, id: m.id }))), warnings };
 }
 
 // ---------------------------------------------------------------------------

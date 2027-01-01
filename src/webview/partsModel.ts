@@ -28,6 +28,13 @@ export class PartsModel {
     this.parts = parts.map(clone);
   }
 
+  /** Replaces all parts as one change. */
+  replaceAll(parts: Part[]): void {
+    this.load(parts);
+    for (const part of this.parts) part.id ??= crypto.randomUUID();
+    this.onChange();
+  }
+
   list(): Part[] {
     return this.parts.map(clone);
   }

@@ -1676,6 +1676,44 @@ test("bom: Copy BOM posts a guarded request and copies the TSV", async (page) =>
   );
 });
 
+test("parts: carry Parts from the previous revision asks about what moved, then applies", async (page) => {
+  await populate(page);
+  const click = (text) => page.evaluate((t) => [...document.querySelectorAll("#parts-revision button")].find((b) => b.textContent === t)?.click(), text);
+  const panel = () => page.evaluate(() => { const e = document.getElementById("parts-revision"); return { hidden: e.hidden, text: e.innerText, apply: e.querySelector("button.primary")?.disabled }; });
+  const request = async () => {
+    await page.click("#parts-carry");
+    return page.evaluate(() => window.__sent.findLast((m) => m.type === "carryPartsRequest"));
+  };
+  const dismissed = await request();
+  assert(typeof dismissed.requestId === "string", "the button posts a carryPartsRequest");
+  await post(page, { type: "carryPartsError", requestId: dismissed.requestId });
+  assert((await panel()).hidden, "dismissing the file dialog closes the panel");
+
+  const req = await request();
+  const part = (name, surfaces) => ({ name, color: "#3cb44b", volumes: [], surfaces, lines: [], points: [], density: 7.85 });
+  const parts = [part("Mounting face", ["face-0"]), part("Bolt 4", ["face-1"]), part("Rib", ["face-2"])];
+  const revision = {
+    frame: { kind: "converted", scale: 1, rotation: [1, 0, 0, 0, 1, 0, 0, 0, 1], translation: [0, 0, 0], text: "the new file reads inches as millimetres" },
+    parts: [
+      { name: "Mounting face", status: "kept", entities: [{ id: "face-0", status: "changed", newIds: ["face-3"], text: "area 5799 → 5771" }] },
+      { name: "Bolt 4", status: "review", entities: [{ id: "face-1", status: "review", newIds: [], text: "2 candidates", options: [{ ids: ["face-4"], text: "moved by 4, 0, 0" }, { ids: ["face-5"], text: "moved by 4, -30, 0" }] }] },
+      { name: "Rib", status: "lost", entities: [{ id: "face-2", status: "lost", newIds: [], text: "nothing like it in the new file" }] },
+    ],
+  };
+  await post(page, { type: "carryPartsResult", requestId: req.requestId, previousName: "bracket-A.step", parts, revision, warnings: [] });
+  await page.waitForSelector("#parts-revision select", { timeout: 10000 });
+  const shown = await panel();
+  assert(!shown.hidden && /bracket-A\.step/.test(shown.text) && /inches/.test(shown.text) && /1 to decide/.test(shown.text) && shown.apply === true, `the review lists the Parts and waits for an answer (got ${JSON.stringify(shown)})`);
+  if (process.env.PARTS_REVISION_SHOT) await page.screenshot({ path: process.env.PARTS_REVISION_SHOT });
+  await page.selectOption("#parts-revision select", { index: 2 });
+  assert((await panel()).apply === false, "answering every question enables Carry Parts");
+  await click("Carry Parts");
+  const written = await page.waitForFunction(() => window.__sent.findLast((m) => m.type === "partsChanged") ?? null, null, { timeout: 10000 }).then((h) => h.jsonValue());
+  const byName = Object.fromEntries(written.parts.map((p) => [p.name, p]));
+  assert(byName["Mounting face"]?.surfaces.join() === "face-3" && byName["Mounting face"].density === 7.85 && byName["Bolt 4"]?.surfaces.join() === "face-5" && !byName.Rib, `the Parts move onto the chosen faces (got ${JSON.stringify(written.parts)})`);
+  assert((await panel()).hidden && /Left out: Rib/.test(await page.evaluate(() => document.getElementById("status")?.textContent ?? "")), "the panel closes and the lost Part is named");
+});
+
 /**
  * H3b. Copy hole table (roadmap Tier 1 "Parity gaps") — the interactive half
  * of `generate_hole_table`. The rows below are exactly what `mcp:smoke`'s

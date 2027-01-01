@@ -384,7 +384,7 @@ try {
   assert(capsText.length > 100, "resources/read cad-preview://capabilities returns JSON text");
 
   const tools = (await request("tools/list", {})).tools.map((t) => t.name);
-  assert(tools.length === 153, `tools/list exposes 153 tools (got ${tools.length}: ${tools.join(", ")})`);
+  assert(tools.length === 155, `tools/list exposes 155 tools (got ${tools.length}: ${tools.join(", ")})`);
   for (const t of ["select_entities", "check_draft", "check_printability", "list_workspace_models", "check_interference_all", "check_pose_sweep", "recommended_mesh_size", "find_interfaces", "generate_bom", "export_frame_mesh", "frame_join_review", "frame_cut_list", "generate_hole_table", "find_small_features", "add_text", "render_ops_prefix", "check_tolerance", "inspect_meshio_fields", "pin_annotation", "import_svg", "import_dxf", "save_mesh_preset", "list_frame_profiles", "list_mesh_presets", "apply_mesh_preset", "compare_mesh_refinement", "export_tessellated_stl", "estimate_mesh_budget", "analyze_passages", "measure_mesh_deviation", "save_sheet_template", "list_sheet_templates", "batch_export", "check_handoff_manifest", "generate_prep_report", "job_status", "job_cancel", "check_brep_health", "list_scad_parameters", "convert_scad", "list_layers", "set_layer", "assign_layer", "segment_mesh_surface", "fit_mesh_to_cad", "mesh_cad_surface", "check_mesh_conformity", "find_mesh_intersections", "measure_mesh_thickness", "select_mesh_region", "analyze_surface_geometry", "mesh_adjacency", "register_meshes", "measure_mesh", "analyze_deviation", "register_landmarks", "find_symmetry_plane", "auto_align_scan", "mesh_sections", "mesh_silhouette", "fit_mesh_curves", "clip_mesh", "offset_mesh_surface", "flip_mesh_normals", "remove_mesh_islands", "shrinkwrap_mesh", "constrain_primitives", "write_step_elements", "profile_to_solid", "fit_cad_iterate", "project_to_cad", "grow_prism_layers", "iga_sample", "iga_refine", "iga_evaluate", "check_mesh_quality", "set_configuration", "naca_section", "wing_from_sections", "create_wake_region", "inspect_step_pmi", "inspect_fem_setup", "extract_flow_volume", "check_curvature", "unfold_sheet_metal", "find_symmetry", "cut_to_symmetry_half", "solve_sketch", "sketch_dimension", "set_named_pose", "delete_named_pose", "set_joint", "delete_joint", "trim_extend_sketch", "rebuild_brep_from_surface", "show_preview"]) {
     assert(tools.includes(t), `tools/list exposes ${t}`);
   }
@@ -2717,6 +2717,36 @@ try {
     );
     const boxATsvLine = bomLines.find((l) => l.startsWith("BoxA\t"));
     assert(boxATsvLine && boxATsvLine.split("\t")[5] === "1000", `generate_bom's TSV carries the numbers through (${boxATsvLine})`);
+  }
+
+  // compare_part_revision / carry_parts: one of two holes moved between revisions.
+  {
+    const revision = async (name, x) => {
+      const file = path.join(dir, name);
+      fs.copyFileSync(FIXTURE, file);
+      await call("apply_edit_ops", {
+        path: file,
+        ops: [
+          { op: "addBox", center: [200, 0, 0], size: [100, 60, 10] },
+          { op: "addCylinder", center: [170, 0, -20], axis: [0, 0, 1], radius: 4, height: 40 },
+          { op: "addCylinder", center: [x, 0, -20], axis: [0, 0, 1], radius: 4, height: 40 },
+          { op: "boolean", kind: "subtract", a: ["solid-1"], b: ["solid-2", "solid-3"] },
+        ],
+      });
+      const holes = (await call("generate_hole_table", { path: file })).rows.find((r) => r.radius === 4).faceIds;
+      const centres = await Promise.all(holes.map(async (id) => ({ id, x: (await call("inspect", { path: file, entityId: id })).center[0] })));
+      return { file, left: centres.find((c) => c.x < 200).id, right: centres.find((c) => c.x > 200).id };
+    };
+    const a = await revision("bracket-a.stp", 230), b = await revision("bracket-b.stp", 234);
+    await call("set_part", { path: a.file, name: "Left bolt", surfaces: [a.left], density: 7.85 });
+    await call("set_part", { path: a.file, name: "Right bolt", surfaces: [a.right] });
+    const compared = await call("compare_part_revision", { path: b.file, previousPath: a.file });
+    assert(compared.parts.map((p) => p.status).join() === "kept,review" && compared.toReview.join() === a.right, `compare_part_revision keeps the unmoved hole and asks about the other (got ${JSON.stringify(compared)})`);
+    const refused = await call("carry_parts", { path: b.file, previousPath: a.file });
+    assert(refused.applied === false && !fs.existsSync(`${b.file}.parts.json`), `carry_parts writes nothing while a question is open (got ${JSON.stringify(refused)})`);
+    const carried = await call("carry_parts", { path: b.file, previousPath: a.file, choices: { [a.right]: refused.toReview[0].options[0].ids } });
+    const written = JSON.parse(fs.readFileSync(`${b.file}.parts.json`, "utf8")).parts;
+    assert(carried.applied === true && written[0].surfaces.join() === b.left && written[0].density === 7.85 && written[1].surfaces.join() === b.right, `carry_parts moves both Parts to the right holes (got ${JSON.stringify(written)})`);
   }
 
   // generate_hole_table (roadmap Tier 1 "Hole table") — one schedule row per
@@ -9934,6 +9964,8 @@ try {
     const table = "name,value,unit\nA,0.3,\nB,2,in\n";
     const preview = await call("import_variables", { path: curveModel, text: table });
     assert(preview.applied === false && preview.updated[0]?.to === "0.3" && preview.added[0]?.expr === "2[in]", `import_variables previews (got ${JSON.stringify(preview)})`);
+    const fromFreecad = await call("import_variables", { path: curveModel, fromPath: path.join(ROOT, "examples/FreeCAD/placements-0.18.FCStd") });
+    assert(fromFreecad.applied === false && /history is not run/.test(fromFreecad.note ?? ""), `import_variables reads a FreeCAD document (got ${JSON.stringify(fromFreecad)})`);
     const imported = await call("import_variables", { path: curveModel, text: table, apply: true });
     assert(imported.applied === true && imported.variables.map((v) => v.value).join() === "0.3,50.8", `import_variables writes (got ${JSON.stringify(imported)})`);
 

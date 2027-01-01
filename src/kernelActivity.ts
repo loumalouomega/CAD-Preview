@@ -68,6 +68,7 @@ export const KERNELS_BY_FUNCTION: Record<keyof DocumentPipeline, readonly Kernel
   findInterfaces: O,
   rebindPartsAcrossOps: O,
   rebindPartsAcrossSave: O,
+  comparePartsRevision: O,
   resolveBucketSelector: O,
   selectEntitiesBRep: O,
   synthesizeSelector: O,

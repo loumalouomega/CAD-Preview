@@ -283,7 +283,7 @@ function resolveEntity(
 /** `Bnd_Box` corners + diagonal for `handle` (whole shape, a solid, a face,
  * an edge, or a vertex — `BRepBndLib.Add` accepts any `TopoDS_Shape`). */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function boundsOf(oc: any, handle: any, cleanup: Array<{ delete(): void }>): { min: Vec3; max: Vec3; diagonal: number } {
+export function boundsOf(oc: any, handle: any, cleanup: Array<{ delete(): void }>): { min: Vec3; max: Vec3; diagonal: number } {
   const box = new oc.Bnd_Box_1();
   cleanup.push(box);
   oc.BRepBndLib.Add(handle, box, false);
@@ -1200,7 +1200,7 @@ export async function checkInterferenceAllOverPoses(
 
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function areaOf(oc: any, handle: any, cleanup: Array<{ delete(): void }>): number {
+export function areaOf(oc: any, handle: any, cleanup: Array<{ delete(): void }>): number {
   const props = new oc.GProp_GProps_1();
   cleanup.push(props);
   surfacePropertiesAdaptive(oc, handle, props);
@@ -1208,7 +1208,7 @@ function areaOf(oc: any, handle: any, cleanup: Array<{ delete(): void }>): numbe
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function lengthOf(oc: any, handle: any, cleanup: Array<{ delete(): void }>): number {
+export function lengthOf(oc: any, handle: any, cleanup: Array<{ delete(): void }>): number {
   const props = new oc.GProp_GProps_1();
   cleanup.push(props);
   oc.BRepGProp.LinearProperties(handle, props, false, false);
@@ -1216,7 +1216,7 @@ function lengthOf(oc: any, handle: any, cleanup: Array<{ delete(): void }>): num
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function volumeOf(oc: any, handle: any, cleanup: Array<{ delete(): void }>): number {
+export function volumeOf(oc: any, handle: any, cleanup: Array<{ delete(): void }>): number {
   const props = new oc.GProp_GProps_1();
   cleanup.push(props);
   volumePropertiesAdaptive(oc, handle, props);

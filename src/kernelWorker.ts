@@ -37,6 +37,7 @@ import { getEntityFacts, measureEntities, measureExact, checkInterference, check
 import { renderSnapshot, isRenderAvailable } from "./renderService";
 import { searchStandardParts, downloadStandardPart } from "./stepPartsService";
 import { compareModels } from "./modelDiffHost";
+import { comparePartsRevision } from "./partsRevisionHost";
 import {
   convertToStlBoundary,
   convertToStlBoundaryWithRegions,
@@ -188,6 +189,7 @@ const handlers: Record<keyof DocumentPipeline, Handler> = {
   findInterfaces: findInterfaces as Handler,
   rebindPartsAcrossOps: rebindPartsAcrossOps as Handler,
   rebindPartsAcrossSave: rebindPartsAcrossSave as Handler,
+  comparePartsRevision: comparePartsRevision as Handler,
   resolveBucketSelector: resolveBucketSelector as Handler,
   selectEntitiesBRep: selectEntitiesBRep as Handler,
   synthesizeSelector: synthesizeSelector as Handler,

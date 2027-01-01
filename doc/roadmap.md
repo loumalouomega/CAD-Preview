@@ -133,7 +133,7 @@ Read [FreeCAD](https://github.com/FreeCAD/FreeCAD) at `85822bc` (LGPL-2.1-or-lat
 | `TechDraw/App/DrawViewBalloon.h`, `DrawBrokenView.h`, `DrawWeldSymbol.h`; `TechDraw/Gui/TaskSurfaceFinishSymbols.cpp` | [broken views](#broken-views) (2.6), [weld and surface-finish symbols](#sheet-symbols) (2.7) |
 | `Sketcher/App/SketchAnalysis.h` | Sketch check for missing constraints: shipped (`src/sketchMissingConstraints.ts`) |
 | `BIM/Presets/profiles.csv`: 1,268 named sections | [Standard steel sections](#standard-steel-sections) (2.9) |
-| `Spreadsheet` and `App::VarSet` objects drive dimensions; 568 library documents carry a spreadsheet | [Import variables](#import-variables) (2.10) |
+| `Spreadsheet` and `App::VarSet` objects drive dimensions; 568 library documents carry a spreadsheet | [Variables from a FreeCAD document](./file-formats.md#freecad-variables) (shipped) |
 | FreeCAD-library: 3,237 documents plus about 2,900 STEP files | [FreeCAD parts library](#freecad-parts-library) (2.12) and author and licence per Part (delivered) |
 | `Fem::FemAnalysis` stores each support as a face reference | [FreeCAD simulation set-ups](./file-formats.md#freecad-simulation) (shipped) |
 | `App/ElementMap.cpp`, `App/MappedName.cpp`: element names derived from modelling history | [History-derived references](#history-derived-references) (3.2) |
@@ -167,7 +167,7 @@ Read the public [SALOME](https://github.com/SalomePlatform) modules for geometry
 | GEOM `creating_divideddisk.doc`, `creating_dividedcylinder.doc`: square and hexagonal patterns | [Disks and cylinders divided for hexahedra](#divided-cylinders) (2.25) |
 | GEOM `creating_pipetshape.doc` | Parts and thinner ends for the pipe tee: shipped |
 | SHAPER macro `pipeNetwork`: a text file of nodes, connections and bends | [Pipe network from a table](#pipe-network) (2.27) |
-| GEOM `transfer_data.doc`: names and materials copied to matching sub-shapes | [Keep Parts when the model file is revised](#parts-on-revision) (2.28) |
+| GEOM `transfer_data.doc`: names and materials copied to matching sub-shapes | Parts carried to a revised file: shipped |
 | SHAPER `sketchDrawer.rst` | [Editable sketch from a flat face](#sketch-from-face) (2.29) |
 | GEOM `archimede.doc` | Waterline and displaced volume (shipped) |
 | SHAPER `FiltersPlugin`: `RelativeToSolid`, `OppositeToEdge` | [Select by solid and by opposite edge](#select-by-solid) (2.31) |
@@ -228,7 +228,7 @@ CAD-Preview moved from `GPL-2.0-or-later` to `GPL-3.0-or-later` on 2026-09-24. B
 | Wave | Outcome | Start with | Exit signal |
 | --- | --- | --- | --- |
 | Upkeep (1.1) | The base stays honest, verified and doc-synced | Verification-debt burn-down (1.1, 10 open claims) | Verification debt stays ratcheted and drops only by closure |
-| Ready product work (2.1–2.43) | High-value user & agent workflows on shipped kernels | Additional UI locales (2.2); FreeCAD variables and parts library (2.10, 2.12); drawing-sheet items (2.5–2.7, 2.19–2.23) in any order; frame joints (2.18) with standard sections (2.9); hex-readiness check (2.24), then the shape it verifies (2.25); Parts on a revised file (2.28); swept stacks (2.32) after 2.24; a working fillet size (2.36), which can reuse the variable range search; saved design rules (2.34); load areas on a face (2.37), because every load and support benefits; wall layers that fit (2.41) as a short win; structured stepped and ring faces (2.38) after 2.24 | Each ships with unit/smoke/webview coverage and MCP + interactive parity |
+| Ready product work (2.1–2.43) | High-value user & agent workflows on shipped kernels | Additional UI locales (2.2); FreeCAD parts library (2.12); drawing-sheet items (2.5–2.7, 2.19–2.23) in any order; frame joints (2.18) with standard sections (2.9); hex-readiness check (2.24), then the shape it verifies (2.25); swept stacks (2.32) after 2.24; a working fillet size (2.36), which can reuse the variable range search; saved design rules (2.34); load areas on a face (2.37), because every load and support benefits; wall layers that fit (2.41) as a short win; structured stepped and ring faces (2.38) after 2.24 | Each ships with unit/smoke/webview coverage and MCP + interactive parity |
 | Geometry & meshing probes (3.2–3.8, 4.2–4.4) | Decide the hypotheses from the FreeCAD, SALOME and second PrePoMax reviews; track failed probes with revival gates | History-derived references (3.2), because every stored reference benefits; XAO (3.5), because KKSS needs it to bring in SALOME studies; matching an existing mesh (3.7) before fitted blocks (3.8), which is the larger bet; edge divisions that agree (4.4) before quads that follow the shape (4.3), which needs a new WASM build; quality-driven local repair loop (4.2, failed) | Each probe passes its discriminating gate and moves to Section 2 or Non-goals |
 | Platform probes & remainders (5.1–5.3) | Close cross-repo contracts and improve large-assembly latency | Part rename/delete carry-over check (5.1, KKSS); shared design-layer adoption (5.2, sibling/KKSS + icon polish); progressive large-assembly tessellation probe (5.3) | Cross-repo checks verified; progressive loading gate decided |
 | Strategic (6.1–6.2) | Remove the OCCT 7.4 ceiling; settle kinematic authoring scope | Self-built OCCT WASM (6.1, unscheduled: no OCCT checkout); kinematic-mates authoring scope decision (6.2 — checking-only shipped) | Suites pass unchanged against new OCCT build; kinematic authoring either admitted or closed to Rejected scope |
@@ -260,7 +260,6 @@ These are outcome groupings, not release numbers. Independent small items can sh
 | 2.6 | [Broken views for long parts](#broken-views) | Drawings | M | — |
 | 2.7 | [Weld and surface-finish symbols](#sheet-symbols) | Drawings | M | — |
 | 2.9 | [Standard steel sections for frames](#standard-steel-sections) | Geometry | M | Shipped `frameMembers` |
-| 2.10 | [Import variables from a FreeCAD document](#import-variables) | Interface | S | Shipped FreeCAD reader |
 | 2.12 | [FreeCAD parts library as a second source](#freecad-parts-library) | Ecosystem | M | Shipped FreeCAD reader, for documents without STEP |
 | 2.15 | [Sweep along several connected edges](#multi-edge-sweep) | Geometry | M | — |
 | 2.16 | [Use model edges in a sketch](#sketch-model-edges) | Geometry | M | Shipped sketch constraints; 3.2 improves it |
@@ -272,7 +271,6 @@ These are outcome groupings, not release numbers. Independent small items can sh
 | 2.24 | [Hex-readiness check](#hex-readiness) | Meshing | M | Shipped structured and swept Parts |
 | 2.25 | [Disks and cylinders divided for hexahedra](#divided-cylinders) | Geometry, Meshing | M | 2.24 to verify the result |
 | 2.27 | [Pipe network from a table](#pipe-network) | Geometry | M | 2.15 for runs with several legs |
-| 2.28 | [Keep Parts when the model file is revised](#parts-on-revision) | Geometry, Ecosystem | M | Shipped rebinding |
 | 2.29 | [Editable sketch from a flat face](#sketch-from-face) | Geometry | M | Shipped sketch constraints |
 | 2.31 | [Select by solid and by opposite edge](#select-by-solid) | Interface | S–M | Shipped selector rules |
 | 2.32 | [Swept hexahedra through a stack of solids](#stacked-sweeps) | Meshing | M | 2.24 to find the stacks |
@@ -338,16 +336,6 @@ These are outcome groupings, not release numbers. Independent small items can sh
 - **Verified.** Solid volumes agree with the cut list. Section tables and handoff records include web and flange dimensions. The IPE 100 test quantifies the difference from a rolled section without hiding the missing root fillets.
 - **Beam export.** `export_frame_mesh` creates a named SubModelPart for each skeleton edge. The handoff carries its dimensions or SI section constants and the source operation and edge. The smoke case compares section areas with the cut lists for all four starter steel sections.
 - **Done when:** one frame using each new kind builds, meshes as beams and carries correct properties in the handoff manifest.
-
-#### 2.10 Import variables from a FreeCAD document {#import-variables}
-
-*Area: Interface. Effort: S.*
-
-- **Outcome:** bring a FreeCAD document's dimensions into the Variables panel.
-- **Evidence today:** the panel and `import_variables` import CSV and JSON after a preview. In the FreeCAD library, 568 of 3,237 documents carry a spreadsheet and 32 a `VarSet`.
-- **First increment:** offer the document's spreadsheet aliases and `VarSet` properties in the same preview.
-- **Failure case:** formulas this evaluator cannot read are listed row by row. Imported values do not drive a FreeCAD shape, because its history is not re-run, and the preview says so.
-- **Done when:** a document's aliases arrive with their names and values.
 
 #### 2.12 FreeCAD parts library as a second source {#freecad-parts-library}
 
@@ -471,18 +459,6 @@ These are outcome groupings, not release numbers. Independent small items can sh
 - **Failure case:** an unknown node name, a relative node that refers to itself in a loop, or a bend radius too large for its two legs is reported with the line number, and nothing is created.
 - **Parity:** the table expands into ordinary edit operations, so an agent can produce the same result.
 - **Done when:** a branched network with bends opens as one valid solid, and editing one node in the table updates it.
-
-#### 2.28 Keep Parts when the model file is revised {#parts-on-revision}
-
-*Area: Geometry, Ecosystem. Effort: M.*
-
-- **Outcome:** receive a new revision of a supplier's STEP file without naming every Part again.
-- **Evidence today:** Parts follow edits made here, and rule-defined Parts re-evaluate, but `provider.ts` states that a changed source file is outside what entity rebinding repairs. The matcher that compares two versions of a file already exists (`rebindPartsAcrossSave`). GEOM's Transfer Data copies names and materials to the matching parts of another shape and reports how many it could copy.
-- **First increment:** an explicit **Carry Parts from the previous revision…** step that compares the two files, lists each Part as kept, partly kept or lost, and applies only after review. Colours, roles and materials travel with the Part.
-- **First test:** a bracket with four named Parts whose revision moves one hole: three Parts are kept, and the Part on the moved hole is listed for review.
-- **Failure case:** two equally good candidates are shown as a choice, never decided silently. A revision in other units or another orientation is recognised as such before any matching.
-- **Parity:** a read-only comparison tool, plus a write that takes the reviewed mapping.
-- **Done when:** no Part ends up on a different face without being reported, on a set of real revision pairs that includes one with near-identical holes.
 
 #### 2.29 Editable sketch from a flat face {#sketch-from-face}
 

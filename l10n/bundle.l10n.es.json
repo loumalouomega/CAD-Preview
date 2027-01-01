@@ -159,5 +159,8 @@
   "Preparation report written ({0} section, {1} unavailable).": "Informe de preparación escrito ({0} sección, {1} no disponibles).",
   "Preparation report written ({0} sections, {1} unavailable).": "Informe de preparación escrito ({0} secciones, {1} no disponibles).",
   "Choose image": "Elegir imagen",
-  "Choose a reference image for the sketch underlay": "Elija una imagen de referencia para el fondo del boceto"
+  "Choose a reference image for the sketch underlay": "Elija una imagen de referencia para el fondo del boceto",
+  "Compare": "Comparar",
+  "Choose the previous revision of this file": "Elija la revisión anterior de este archivo",
+  "CAD files": "Archivos CAD"
 }

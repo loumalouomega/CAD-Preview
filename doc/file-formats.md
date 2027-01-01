@@ -101,10 +101,21 @@ BREP is OpenCascade's native binary topology format. It reads fast and has no co
 
 A `.FCStd` file opens without FreeCAD installed. You see the parts its author left visible, each with its name in Components and its colour, where FreeCAD puts it. A document of up to 150 objects also gets one Part per object, named and coloured, on first open; a larger one gets one Part per colour.
 
-- **Shapes, not history.** FreeCAD stores the finished shape of every step. CAD Preview reads those shapes as last saved. Sketches, features and spreadsheets are not imported, and nothing is recomputed. Your edits go to the usual sidecars and the `.FCStd` file is never written; export to STEP or BREP instead.
+- **Shapes, not history.** FreeCAD stores the finished shape of every step. CAD Preview reads those shapes as last saved. Sketches and features are not imported, and nothing is recomputed. Your edits go to the usual sidecars and the `.FCStd` file is never written; export to STEP or BREP instead.
 - **What is shown.** Visible objects only, and of a Body only its final shape. A building floor stores a copy of everything on it, so its contents are shown and the copy is not. If everything is hidden, or the file does not say, you get each shape that no other shape was built from.
 - **Placement.** Parts inside parts, assemblies, links and link arrays are placed as in FreeCAD.
 - **Left out, and listed when you open the file:** links to another FreeCAD file, scaled links, objects saved without a shape, shapes that cannot be read, and objects made only of lines.
+
+#### Variables {#freecad-variables}
+
+**Variables ▸ Import…** also takes a `.FCStd` file. It lists the spreadsheet cells that have an alias, and the lengths, angles and numbers of each `VarSet`, before anything is written.
+
+- **Formulas stay formulas.** `=Length / 2` arrives as `Length/2`, so changing `Length` still changes the other. References to other cells and sheets are followed, and units are converted to millimetres and degrees.
+- **The FreeCAD shape does not follow them.** Its modelling history is not run again. Use the variables in your own edits.
+- **Names.** An alias used on two sheets gets the sheet's name in front. Accents are dropped, and `max` becomes `max_` because it is a function here.
+- **Not imported, and listed:** text, conditions (`a > 2 ? 1 : 0`), true and false values, units other than length and angle, and the functions `asin`, `acos`, `atan` and `trunc`. A `VarSet` property with such a formula keeps its stored value instead.
+
+All 1,609 variables of FreeCAD's parts library that can be read give the value FreeCAD computes.
 
 #### Simulation set-ups {#freecad-simulation}
 
@@ -353,6 +364,23 @@ A part may be **rule-defined**: a stored `selector` of `{"version": 1, "source":
 A part may carry an optional `density` (g/cm³, a positive finite number — anything else is dropped on read; built-in materials store the number and project presets also retain a material reference); `generate_bom` and `get_mass_properties` turn it into a mass in grams (`volume mm³ / 1000 × density`), and a part without one reports its mass as missing, never zero. A part may additionally carry a re-executable `selector` (a SelectorQuery, same shape `resolve_selector` takes) beside its raw `surfaces` cache, plus a `selectorOpKind` tag naming the producing op's kind at synthesis time. The host re-resolves the query against the current op list on open and after every op-list change, overwriting `surfaces` only on an oracle-clean result — otherwise the cache freezes with a warning (a stored op index that now addresses a different op kind freezes rather than repointing). A malformed selector is dropped while the part survives on its raw ids. `set_part` accepts the query and derives the kind tag server-side from the current op list, so write-time mismatch is impossible by construction.
 
 Two additive optional Part fields support shell and symmetry hand-off: `thicknessMm` (positive finite model millimetres) is stored on mid-surface Parts auto-created from a `midSurface` op (one Part per distinct wall thickness, named `Mid-surface <t> mm`, with the sheet faces as `surfaces`) and can be set through `set_part`; `symmetryFraction` (0 < f ≤ 1) rides the symmetry-role cut-face Part created by `cut_to_symmetry_half` and the Symmetry panel's Cut-to-half (`0.5` after one half cut, `0.25` after two). Both parse tolerantly (invalid values dropped), serialize only when present, survive store writes, and are copied into the handoff manifest. `stated` is what the source file states about the Part: a FreeCAD load gives `{"kind": "force", "values": [{"name": "total force", "value": 250, "unit": "N"}, {"name": "direction", "value": [0, 0, 1]}]}`. `material.card` holds the values of the source file’s own material card, as written. Both are records; nothing applies them.
+
+### Carrying Parts to a revised file {#parts-revision}
+
+A new revision of a supplier's file numbers its faces afresh, so the Parts of the old file do not fit it. Open the new file and click **Carry Parts from the previous revision…** (clock icon in the Parts header), then choose the old file. Its Parts are read from the sidecar beside it. STEP, IGES, BREP, FreeCAD and OpenSCAD files can be compared, also one with another.
+
+Each Part is listed as:
+
+| Status | Meaning |
+| --- | --- |
+| Kept | Every entity was found. A face on the same surface with another outline, such as a plate with a hole added, is named. |
+| Partly kept | Some entities are gone from the new file. |
+| Needs review | An entity moved, changed size, was split or has several candidates. |
+| Not found | No entity is left. |
+
+Nothing is chosen for you under review, even with a single candidate. Picking a candidate highlights it in the view; **Leave it out** drops the entity. **Carry Parts** becomes available once every entity has an answer. Names, colours, roles, materials and mesh sizes travel with the Part. Parts already in the new file stay, except those of the same name, which are replaced. A rule that selects faces by an edit of the old file is not carried; the faces it had are.
+
+If the new file is in other units, has turned axes or was moved as a whole, this is recognised before the comparison and stated above the list. When a symmetric model was turned, two orientations can fit equally well. Check the highlighted faces then. If the two files have no face in common, nothing is carried without your confirmation.
 
 ## Layers Sidecar (`<model>.layers.json`)
 

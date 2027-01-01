@@ -1,3 +1,4 @@
+import type { PartsRevision } from "./partsRevision";
 import type { CadFormat } from "./fileRouter";
 import type { QualityGateResult } from "./meshQualityGate";
 import type { EditOp } from "./editOps";
@@ -954,6 +955,10 @@ export type HostToWebview =
    * copies it. B-rep sources only; the host answers `holeTableError` otherwise. */
   | { type: "holeTableResult"; requestId: string; rows: HoleTableRow[]; warnings: string[] }
   | { type: "holeTableError"; requestId: string; message: string }
+  /** Parts of the previous revision and where they are in this file (`partsRevision.ts`). Nothing is written yet. */
+  | { type: "carryPartsResult"; requestId: string; previousName: string; parts: Part[]; revision: PartsRevision; warnings: string[] }
+  /** Without a message the file dialog was dismissed. */
+  | { type: "carryPartsError"; requestId: string; message?: string }
   /** Clash panel (roadmap Tier 1 "Clash panel"): Part-vs-Part interference
    * over the existing `checkInterference` kernel function — a new protocol
    * pair over existing kernel surface, not new geometry work (the same shape
@@ -1426,6 +1431,8 @@ export type WebviewToHost =
   /** Parts-section "Copy hole table" button: like `bomRequest`, no params —
    * the host replays the current (tail) ops itself. Needs no Parts. */
   | { type: "holeTableRequest"; requestId: string }
+  /** Parts panel: pick the previous revision of this file and look for its Parts here. */
+  | { type: "carryPartsRequest"; requestId: string }
   /** Clash panel: check one Part against another (volumes only — same
    * Part-name resolution the `check_interference` MCP tool applies). */
   | { type: "clashCheckRequest"; requestId: string; partA: string; partB: string; minClearance?: number }
