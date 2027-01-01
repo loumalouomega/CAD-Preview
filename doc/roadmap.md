@@ -9,7 +9,7 @@ Many high-value features are cheap precisely because that infrastructure exists.
 
 This page is aspirational, not a release commitment — items may be re-ordered, re-scoped, or dropped. Effort is a rough order of magnitude including implementation, documentation and focused verification: **S** (a day or two), **M** (roughly a week), **L** (multi-week). Estimates assume the stated dependencies hold; a short wiring change can still require substantial verification.
 
-**Planning review: 2026-12-21.** Every open item was re-checked against the tree at 4.9.0 (after constrained 2D sketches, multilingual UI, MCP App inline preview, physics-calibrated size presets, B-rep repair by refit, checking-only kinematic poses/joints/sweeps, meshio++ 21.3 scan/repair/deformation ops, meshio++/3MF boundary parity, and expanded `cad-core` Rust/WASM kernels all shipped). Remaining items were clarified against current code, historical verification-debt narratives were condensed into a grouped status summary, section numbering gaps left by closed probes were renumbered gaplessly, and new candidate items were admitted across sections 1–5. Heading anchors are unchanged, so name-based links survive the renumbering. Previous full reviews: 2026-12-16 (4.1.0) and 2026-09-24. **Added 2026-12-23:** the [FreeCAD review](#freecad-review) admitted 2.3–2.13 and reopened section 3 (3.1–3.4), and its second pass admitted 2.14–2.23. The [SALOME review](#salome-review) of the same day admitted 2.24–2.31 (2.24 has since shipped) and 3.5–3.6, and its second pass admitted 2.32–2.33 (2.33 has since shipped) and 3.7–3.8. [Ideas of our own](#own-ideas-review) admitted 2.34–2.36 (2.35 and 2.36 have since shipped). The [second ElmerStudio, PrePoMax and SimWB review](#solver-apps-review) admitted 2.37–2.43 (2.37 has since shipped) and 4.3–4.4. No existing ID changed.
+**Planning review: 2026-12-21.** Every open item was re-checked against the tree at 4.9.0 (after constrained 2D sketches, multilingual UI, MCP App inline preview, physics-calibrated size presets, B-rep repair by refit, checking-only kinematic poses/joints/sweeps, meshio++ 21.3 scan/repair/deformation ops, meshio++/3MF boundary parity, and expanded `cad-core` Rust/WASM kernels all shipped). Remaining items were clarified against current code, historical verification-debt narratives were condensed into a grouped status summary, section numbering gaps left by closed probes were renumbered gaplessly, and new candidate items were admitted across sections 1–5. Heading anchors are unchanged, so name-based links survive the renumbering. Previous full reviews: 2026-12-16 (4.1.0) and 2026-09-24. **Added 2026-12-23:** the [FreeCAD review](#freecad-review) admitted 2.3–2.13 and reopened section 3 (3.1–3.4), and its second pass admitted 2.14–2.23. The [SALOME review](#salome-review) of the same day admitted 2.24–2.31 (2.24 has since shipped) and 3.5–3.6, and its second pass admitted 2.32–2.33 (both have since shipped) and 3.7–3.8. [Ideas of our own](#own-ideas-review) admitted 2.34–2.36 (2.35 and 2.36 have since shipped). The [second ElmerStudio, PrePoMax and SimWB review](#solver-apps-review) admitted 2.37–2.43 (2.37 has since shipped) and 4.3–4.4. No existing ID changed.
 
 ## How this file works
 
@@ -180,7 +180,7 @@ Read the public [SALOME](https://github.com/SalomePlatform) modules for geometry
 
 | Source evidence | Opportunity here |
 | --- | --- |
-| SMESH `prism_3d_algo.rst`: stacks of prisms, sides split lengthways | [Swept hexahedra through a stack of solids](#stacked-sweeps) (2.32) |
+| SMESH `prism_3d_algo.rst`: stacks of prisms, sides split lengthways | Swept hexahedra through a stack of solids: shipped |
 | GEOM `shape_statistics_operation.doc` | Shipped as the Feature sizes panel |
 | SMESH `use_existing_algos.rst` | [Mesh a part to match an existing mesh](#match-existing-mesh) (3.7) |
 | HexaBlock `block_method.rst`, `intro_association.rst` | [Fit a block model to curved geometry](#fitted-blocks) (3.8) |
@@ -228,7 +228,7 @@ The packaged `.vsix` distribution moved its combined-work floor from `GPL-2.0-or
 | Wave | Outcome | Start with | Exit signal |
 | --- | --- | --- | --- |
 | Upkeep (1.1) | The base stays honest, verified and doc-synced | Verification-debt burn-down (1.1, 10 open claims) | Verification debt stays ratcheted and drops only by closure |
-| Ready product work (2.1–2.43) | High-value user & agent workflows on shipped kernels | Additional UI locales (2.2); FreeCAD parts library (2.12); drawing-sheet items (2.5–2.7, 2.19–2.23) in any order; frame joints (2.18) with standard sections (2.9); divided disks and cylinders (2.25), checked by the shipped hex-readiness check; swept stacks (2.32); saved design rules (2.34); wall layers that fit (2.41) as a short win; structured stepped and ring faces (2.38) | Each ships with unit/smoke/webview coverage and MCP + interactive parity |
+| Ready product work (2.1–2.43) | High-value user & agent workflows on shipped kernels | Additional UI locales (2.2); FreeCAD parts library (2.12); drawing-sheet items (2.5–2.7, 2.19–2.23) in any order; frame joints (2.18) with standard sections (2.9); divided disks and cylinders (2.25), checked by the shipped hex-readiness check; saved design rules (2.34); wall layers that fit (2.41) as a short win; structured stepped and ring faces (2.38) | Each ships with unit/smoke/webview coverage and MCP + interactive parity |
 | Geometry & meshing probes (3.2–3.8, 4.2–4.4) | Decide the hypotheses from the FreeCAD, SALOME and second PrePoMax reviews; track failed probes with revival gates | History-derived references (3.2), because every stored reference benefits; matching an existing mesh (3.7) before fitted blocks (3.8), which is the larger bet; edge divisions that agree (4.4) before quads that follow the shape (4.3), which needs a new WASM build; quality-driven local repair loop (4.2, failed) | Each probe passes its discriminating gate and moves to Section 2 or Non-goals |
 | Platform probes & remainders (5.1–5.3) | Close cross-repo contracts and improve large-assembly latency | Part rename/delete carry-over check (5.1, KKSS); shared design-layer adoption (5.2, sibling/KKSS + icon polish); progressive large-assembly tessellation probe (5.3) | Cross-repo checks verified; progressive loading gate decided |
 | Strategic (6.1–6.2) | Remove the OCCT 7.4 ceiling; settle kinematic authoring scope | Self-built OCCT WASM (6.1, unscheduled: no OCCT checkout); kinematic-mates authoring scope decision (6.2 — checking-only shipped) | Suites pass unchanged against new OCCT build; kinematic authoring either admitted or closed to Rejected scope |
@@ -272,7 +272,6 @@ These are outcome groupings, not release numbers. Independent small items can sh
 | 2.27 | [Pipe network from a table](#pipe-network) | Geometry | M | 2.15 for runs with several legs |
 | 2.29 | [Editable sketch from a flat face](#sketch-from-face) | Geometry | M | Shipped sketch constraints |
 | 2.31 | [Select by solid and by opposite edge](#select-by-solid) | Interface | S–M | Shipped selector rules |
-| 2.32 | [Swept hexahedra through a stack of solids](#stacked-sweeps) | Meshing | M | Shipped hex-readiness check |
 | 2.34 | [Design rules that stay with the model](#saved-design-rules) | Interface, MCP | M | Shipped measurement checks |
 | 2.38 | [Structured quads on stepped and ring-shaped faces](#stepped-structured-faces) | Meshing | M | Shipped hex-readiness check |
 | 2.39 | [Mirror-symmetric mesh for a symmetric part](#mirror-symmetric-mesh) | Meshing | M | Shipped symmetry search |
@@ -472,18 +471,6 @@ These are outcome groupings, not release numbers. Independent small items can sh
 - **Parity:** both rules join `resolve_selector`, and the solid rule can define a Part.
 - **Known limit:** `BRepClass3d_SolidClassifier`, the exact test, did not bind in any form tried (`scripts/probe/examples/occt-mid-surface.ts`). Points closer to the surface than the tessellation error are therefore reported as on it.
 - **Done when:** both rules re-evaluate after an edit, and curved envelopes agree with exact volumes from the interference check on the test models.
-
-#### 2.32 Swept hexahedra through a stack of solids {#stacked-sweeps}
-
-*Area: Meshing. Effort: M.*
-
-- **Outcome:** a layered plate, a flange on a pipe or a pile through soil meshes as hexahedra from one face to the other, with shared nodes where the solids meet.
-- **Evidence today:** a swept Part holds one solid with two flat matching ends (`src/sweptPlan.ts`), and `src/sweptMesh.ts` handles each solid separately. Nothing plans a stack, and whether two touching swept Parts share nodes has not been tested. SMESH's *Extrusion 3D* carries one face mesh through a stack of prisms and into neighbouring stacks. It also accepts side walls split lengthways, and refuses walls split across the sweep.
-- **First increment:** solids stacked along one direction, where each shared face matches as a whole. Mesh the first end once, carry it through the stack, and let each solid keep its own number of layers.
-- **First test:** three stacked blocks with 2, 3 and 4 layers give nine layers of hexahedra. Both interfaces share every node, and the total volume is exact.
-- **Failure case:** a solid that covers only part of the next one's face breaks the stack. The report names the two faces and suggests splitting the larger one; it does not leave unmatched nodes.
-- **Parity:** the same `meshSwept` setting through `set_part`, accepting several solids in one Part.
-- **Done when:** the stack meshes with no tetrahedra, no unmatched face between solids, and Parts that still name the right faces.
 
 #### 2.34 Design rules that stay with the model {#saved-design-rules}
 

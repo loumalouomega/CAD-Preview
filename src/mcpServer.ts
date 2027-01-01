@@ -2930,7 +2930,7 @@ server.registerTool(
         })
         .nullable()
         .optional()
-        .describe("Swept hexahedral meshing of this part's single prismatic solid (source face meshed with quads, swept in layers along its prism direction); generate_mesh dimension 3, gmsh engine, B-rep only; a non-prismatic solid is refused by name; null clears"),
+        .describe("Swept hexahedral meshing of this part's solids: one end face is meshed with quads and carried in layers through every swept solid stacked on it, each with its own part's layer count, sharing the nodes where they meet. generate_mesh dimension 3, gmsh engine, B-rep only. Refused by name: a solid that is not prismatic, one that covers only part of another's face, and different layer counts on a shared side wall. null clears"),
       meshBoundaryLayer: z
         .object({
           wallSize: z.number().describe("Height of the first row at the wall (> 0, model units)"),

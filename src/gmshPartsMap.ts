@@ -167,30 +167,7 @@ export async function applyPartsToGmshModel(
       const tag = matchNearest(bboxCenter(oc, s, cleanup), gmshCandidates.get(3) ?? [], tol);
       if (tag !== null) solidIdToTag.set(`solid-${i}`, tag);
     }
-    // A bounding box is not always the entity's own: after a non-uniform scale
-    // the faces are splines, and a solid cut from one reports the box of the
-    // whole uncut shape, so both halves look alike. What the box left open is
-    // matched by centre of mass and size instead.
-    const massCandidates = new Map<number, Array<{ tag: number; center: Vec3; size: Vec3 }>>();
-    const matchByMass = (dim: 1 | 2 | 3, shape: unknown): number | null => {
-      let candidates = massCandidates.get(dim);
-      if (!candidates) {
-        candidates = (gmshCandidates.get(dim) ?? []).map(({ tag }) => {
-          const c = gmsh.model.occ.getCenterOfMass(dim, tag) as { x: number; y: number; z: number };
-          const m = (gmsh.model.occ.getMass(dim, tag) as { mass: number }).mass;
-          return { tag, center: [c.x, c.y, c.z] as Vec3, size: [Math.abs(m) ** (1 / dim), 0, 0] as Vec3 };
-        });
-        massCandidates.set(dim, candidates);
-      }
-      const props = new oc.GProp_GProps_1();
-      cleanup.push(props);
-      if (dim === 3) volumePropertiesAdaptive(oc, shape, props);
-      else if (dim === 2) surfacePropertiesAdaptive(oc, shape, props);
-      else oc.BRepGProp.LinearProperties(shape, props, false, false);
-      const c = props.CentreOfMass();
-      cleanup.push(c);
-      return matchNearestBBox([c.X(), c.Y(), c.Z()], [Math.abs(props.Mass()) ** (1 / dim), 0, 0], candidates, tol);
-    };
+    const matchByMass = massMatcher(oc, gmsh, tol, cleanup);
     for (const i of neededFaceIdx) {
       if (faceIdToTag.has(`face-${i}`) || !faces[i]) continue;
       const tag = matchByMass(2, faces[i]);
@@ -604,14 +581,13 @@ function resolveTags(ids: string[], map: Map<string, number>): number[] {
   return tags;
 }
 
-/** Boundary entity tags of one dimension lower (`getBoundary` with
- * `combined: true`, unsigned — a SurfacesList-style tag is unsigned, same
- * convention `gmshSizingFields.ts`'s volume-to-surface conversion uses). */
+/** Boundary entity tags of one dimension lower, unsigned. Not `combined`,
+ * which would leave out the faces that two of the entities share. */
 function boundaryTags(gmsh: GmshApi, dim: 3 | 2, tags: number[], wantDim: 2 | 1): number[] {
   if (tags.length === 0) return [];
   const flat: number[] = [];
   for (const t of tags) flat.push(dim, t);
-  const boundary = gmsh.model.getBoundary(flat, true, false, false) as { outDimTags: number[] };
+  const boundary = gmsh.model.getBoundary(flat, false, false, false) as { outDimTags: number[] };
   const out: number[] = [];
   for (let i = 0; i < boundary.outDimTags.length; i += 2) {
     if (boundary.outDimTags[i] === wantDim) out.push(Math.abs(boundary.outDimTags[i + 1]));
@@ -727,6 +703,45 @@ function matchNearestBBox(
   if (bestTag === null) return null;
   if (secondDist < Infinity && bestDist >= 0.5 * secondDist) return null;
   return bestTag;
+}
+
+/**
+ * Matches what bounding boxes leave open, by centre of mass and size. A box is
+ * not always the entity's own: after a non-uniform scale the faces are
+ * splines, and a solid cut from one reports the box of the whole uncut shape,
+ * so both halves look alike. A pin and the plate around it share a centre too.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function massMatcher(oc: any, gmsh: GmshApi, tol: number, cleanup: Array<{ delete(): void }>): (dim: 1 | 2 | 3, shape: unknown) => number | null {
+  const byDim = new Map<number, Array<{ tag: number; center: Vec3; size: Vec3 }>>();
+  return (dim, shape) => {
+    let candidates = byDim.get(dim);
+    if (!candidates) {
+      const dimTags = (gmsh.model.getEntities(dim).dimTags as number[]) ?? [];
+      candidates = dimTags.filter((_, i) => i % 2 === 1).map((tag) => {
+        const c = gmsh.model.occ.getCenterOfMass(dim, tag) as { x: number; y: number; z: number };
+        const m = (gmsh.model.occ.getMass(dim, tag) as { mass: number }).mass;
+        return { tag, center: [c.x, c.y, c.z] as Vec3, size: [Math.abs(m) ** (1 / dim), 0, 0] as Vec3 };
+      });
+      byDim.set(dim, candidates);
+    }
+    const props = new oc.GProp_GProps_1();
+    cleanup.push(props);
+    if (dim === 3) volumePropertiesAdaptive(oc, shape, props);
+    else if (dim === 2) surfacePropertiesAdaptive(oc, shape, props);
+    else oc.BRepGProp.LinearProperties(shape, props, false, false);
+    const c = props.CentreOfMass();
+    cleanup.push(c);
+    return matchNearestBBox([c.X(), c.Y(), c.Z()], [Math.abs(props.Mass()) ** (1 / dim), 0, 0], candidates, tol);
+  };
+}
+
+/** The Gmsh volume of each given solid, or null where the two cannot be told apart. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function matchVolumes(oc: any, gmsh: GmshApi, solids: readonly unknown[], tol: number, cleanup: Array<{ delete(): void }>): Array<number | null> {
+  const boxes = collectGmshCandidates(gmsh).get(3) ?? [];
+  const matchByMass = massMatcher(oc, gmsh, tol, cleanup);
+  return solids.map((s) => matchNearest(bboxCenter(oc, s, cleanup), boxes, tol) ?? matchByMass(3, s));
 }
 
 /**

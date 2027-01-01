@@ -3,10 +3,10 @@
  * supplies each solid's faces and edges. A block has six faces, each bounded
  * by one loop of four edges, meeting in twelve edges and eight corners.
  * Tangent edges that together form one side are counted separately, so such a
- * solid is reported as not a block. The swept check (`planSweep`) is reported
+ * solid is reported as not a block. The swept check (`planSweeps`) is reported
  * beside it: a solid that is not a block can still take hexahedral layers.
  */
-import { planSweep, type SweepFaceFact } from "./sweptPlan";
+import { planSweeps, type SweepFaceFact } from "./sweptPlan";
 
 export interface EdgeFact {
   id: string;
@@ -70,11 +70,21 @@ function quadCycle(face: FaceFact): EdgeFact[] | string {
   return cycle;
 }
 
-/** The swept mesher's verdict on one solid, naming the two end faces. */
-export function sweepReadiness(faces: readonly SweepFaceFact[]): SweepReadiness {
-  const plan = planSweep(faces);
-  if (!plan.ok) return { sweepable: false, reason: plan.reason };
-  return { sweepable: true, from: faces[plan.endFaceIndex].id, to: faces[plan.farFaceIndex].id, length: plan.length };
+/**
+ * The swept mesher's verdict on one solid, naming the two end faces. An end
+ * that a neighbour touches over only part of its area cannot be one: a
+ * conformal mesh divides it, and the other end does not follow.
+ */
+export function sweepReadiness(faces: readonly SweepFaceFact[], contacts: NonNullable<SolidFact["partialContacts"]> = []): SweepReadiness {
+  const { sweeps, refusal } = planSweeps(faces);
+  let blocked: string | null = null;
+  for (const { endFaceIndex, farFaceIndex, length } of sweeps) {
+    const [from, to] = [faces[endFaceIndex].id, faces[farFaceIndex].id];
+    const contact = contacts.find((c) => c.face === from || c.face === to);
+    if (!contact) return { sweepable: true, from, to, length };
+    blocked ??= `${contact.by} touches only part of ${contact.face}, an end of the sweep`;
+  }
+  return { sweepable: false, reason: blocked ?? refusal };
 }
 
 export function hexReadiness(solids: SolidFact[]): HexReadiness {

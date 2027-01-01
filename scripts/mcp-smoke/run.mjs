@@ -4738,6 +4738,53 @@ try {
     assert(hexCount > 0 && tetCount === 0, `swept mesh is hexahedra only (got ${hexCount} hexes, ${tetCount} tets)`);
   }
 
+  // Swept stack (roadmap 2.32): a 3 x 4 x 5 block with two more on top, in 2, 3
+  // and 4 layers. One mesh runs through all nine layers and the interfaces
+  // share every node. A neighbour over half a face is refused, naming both faces.
+  {
+    const stackOf = async (name, boxes) => {
+      const model = path.join(dir, `${name}.stp`);
+      fs.copyFileSync(path.join(ROOT, "examples", "STP", "block.stp"), model);
+      await callWithCleanRetry("apply_edit_ops", { path: model, ops: boxes.map(([center, size]) => ({ op: "addBox", center, size })) }, () => {});
+      return model;
+    };
+    const meshOf = async (model, options) => {
+      const outputPath = model.replace(/\.stp$/, ".msh");
+      await call("export_mesh", { path: model, format: "msh", outputPath, options: { dimension: 3, ...options } });
+      return fs.readFileSync(outputPath, "utf8");
+    };
+    const stack = await stackOf("swept-stack", [[[0, 0, 3.5], [3, 4, 2]], [[0, 0, 6], [3, 4, 3]]]);
+    for (const [i, layers] of [2, 3, 4].entries()) await call("set_part", { path: stack, name: `S${i}`, volumes: [`solid-${i}`], meshSwept: { layers } });
+    const sweptText = await meshOf(stack, { sizeMax: 1 });
+    const cells = mshCellVolumes(sweptText);
+    const { coords, volumes } = mshVolumeNodes(sweptText);
+    const levels = new Set([...coords.values()].map((p) => p[2].toFixed(4)));
+    assert(cells.tet + cells.pyramid === 0 && cells.hex % 9 === 0 && levels.size === 10, `a stack of three solids meshes in nine layers of hexahedra (got ${JSON.stringify(cells)}, ${levels.size} levels)`);
+    assert(Math.abs(cells.volume - 120) < 1e-6 && cells.nonPositive === 0, `the stack's volume is exact (got ${cells.volume})`);
+    const used = [...volumes.values()].sort((a, b) => Math.min(...[...a].map((n) => coords.get(n)[2])) - Math.min(...[...b].map((n) => coords.get(n)[2])));
+    const perLevel = [...coords.values()].filter((p) => Math.abs(p[2] - 2.5) < 1e-6).length;
+    for (const k of [0, 1]) {
+      const shared = [...used[k]].filter((n) => used[k + 1].has(n)).length;
+      assert(shared === perLevel, `solids ${k} and ${k + 1} of the stack share every node of their interface (got ${shared} of ${perLevel})`);
+    }
+
+    const half = await stackOf("swept-half", [[[0, -1, 3.5], [1, 2, 2]]]);
+    await call("set_part", { path: half, name: "Both", volumes: ["solid-0", "solid-1"], meshSwept: { layers: 2 } });
+    const refused = await request("tools/call", { name: "generate_mesh", arguments: { path: half, options: { dimension: 3, sizeMax: 1 } } });
+    const refusal = refused.content?.[0]?.text ?? "";
+    assert(
+      refused.isError === true && /face-\d+ of solid-1 covers only part of (face-\d+).*Split \1 along face-\d+/.test(refusal),
+      `a swept solid on part of another's face is refused, naming both faces (got ${refusal.slice(0, 200)})`
+    );
+
+    // Gmsh alone leaves tetrahedra folded over their neighbours beside these
+    // hexahedra, which shows as too much volume.
+    const mixed = await stackOf("structured-beside", [[[0, 0, 3.5], [3, 4, 2]]]);
+    await call("set_part", { path: mixed, name: "S", volumes: ["solid-0"], meshStructured: { divisions: 5 } });
+    const beside = mshCellVolumes(await meshOf(mixed, { sizeMax: 0.5 }));
+    assert(beside.tet > 0 && beside.pyramid > 0 && Math.abs(beside.volume - 84) < 1e-6, `tetrahedra beside hexahedra do not overlap (volume 84, got ${JSON.stringify(beside)})`);
+  }
+
   // Consistent structured edge counts (roadmap 4.19): two touching boxes,
   // divisions 4 vs 6 — the shared face loop cannot carry both counts, so the
   // balancer changes some edges (named in warnings) and the generate stays

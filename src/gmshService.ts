@@ -40,7 +40,10 @@ import { measureBoundaryLayerRows, type BoundaryLayerAchieved, type BoundaryLaye
 import { summarizeQuality, type QualitySummary } from "./meshQuality";
 import type { Part, MeshElementGroup } from "./protocol";
 import { applyPartsToGmshModel, type PartGroupInfo, type PartGroupMaps } from "./gmshPartsMap";
-import { applySweptParts } from "./sweptMesh";
+import { planSweptParts } from "./sweptMesh";
+import { buildSweptLayers } from "./sweptLayers";
+import { unfoldTets } from "./foldedTets";
+import type { SweptSolid } from "./sweepLayout";
 import { getOcct, readShape } from "./occtService";
 import { tessellateByGroup } from "./meshExtract";
 import { TESSELLATION_PRESETS } from "./tessellationQuality";
@@ -189,28 +192,71 @@ function isWasmAbort(message: string): boolean {
  * and a crash can equally come from too fine a size (heap exhaustion), so there
  * is no reliable static "incompatible" matrix to gate on.
  */
-function runMeshGenerate(gmsh: GmshApi, options: MeshOptions): void {
+function runMeshGenerate(gmsh: GmshApi, options: MeshOptions, parts: readonly Part[], swept: readonly SweptSolid[], warnings: string[]): void {
+  // Only hexahedra beside tetrahedra need pyramids, and only these Parts make them.
+  const mixes = options.dimension === 3 && options.elementShape !== "hexDominant" && parts.some((p) => p.meshSwept != null || p.meshStructured != null);
   try {
-    gmsh.model.mesh.generate(options.dimension);
+    if (mixes) generateMixed(gmsh, options, swept, warnings);
+    else gmsh.model.mesh.generate(options.dimension);
   } catch (err) {
     const raw = ((err as Error)?.message ?? String(err)).trim();
-    // A PLC (segment/facet intersection) throw also poisons the singleton:
-    // probed 4.21 — after one, later generates in the same process silently
-    // produce EMPTY meshes (0 nodes) instead of meshing. Reset here so the
+    // Any failed generate poisons the singleton: after a PLC error (probed
+    // 4.21) or "overlapping facets", later generates in the same process
+    // silently produce EMPTY meshes instead of meshing. Reset here so the
     // caller's retry (and every later generate) starts clean; the original
     // error still propagates for reporting.
-    if (/PLC Error|segment and a facet intersect/i.test(raw)) {
-      resetGmsh();
-      throw err;
-    }
-    if (!isWasmAbort(raw)) throw err;
     resetGmsh();
+    if (!isWasmAbort(raw)) throw err;
     const hint =
       options.dimension === 3 && options.algorithm3D === 1
         ? " The 3D Delaunay algorithm is known to crash on imported CAD geometry in this build — switch the 3D algorithm to Frontal (4) in Advanced settings."
         : " Try a coarser Size max, a different meshing algorithm, or linear (order 1) elements.";
     throw new Error(`Gmsh crashed while meshing (${raw || "WASM abort"}).${hint}`);
   }
+}
+
+/**
+ * `generate(3)` for a model with hexahedra beside tetrahedra. Gmsh can leave a
+ * few tetrahedra near the transition pyramids folded over their neighbours,
+ * and then optimizes, subdivides and raises the order of that mesh. Here those
+ * three steps wait until the folds are gone.
+ */
+function generateMixed(gmsh: GmshApi, options: MeshOptions, swept: readonly SweptSolid[], warnings: string[]): void {
+  const mesh = gmsh.model.mesh;
+  const shape = gmshShapeOptions(options.elementShape, 3);
+  gmsh.option.setNumber("Mesh.SubdivisionAlgorithm", 0);
+  gmsh.option.setNumber("Mesh.ElementOrder", 1);
+  gmsh.option.setNumber("Mesh.Optimize", 0);
+  if (swept.length > 0) buildSweptLayers(gmsh, swept);
+  mesh.generate(3);
+
+  const byType = (type: number, size: number): number[][] => {
+    const { nodeTags } = mesh.getElementsByType(type) as { nodeTags: number[] };
+    return Array.from({ length: nodeTags.length / size }, (_, i) => nodeTags.slice(size * i, size * i + size));
+  };
+  const pyramids = byType(7, 5);
+  if (pyramids.length > 0) {
+    const nodesOf = (dim: number): { nodeTags: number[]; coord: number[] } => mesh.getNodes(dim, -1, false, false);
+    const { nodeTags, coord } = nodesOf(-1);
+    const nodes = new Map(nodeTags.map((n, i): [number, Vec3] => [n, [coord[3 * i], coord[3 * i + 1], coord[3 * i + 2]]]));
+    const free = new Set(nodesOf(3).nodeTags);
+    for (const n of [...byType(5, 8), ...byType(6, 6)].flat()) free.delete(n);
+    const { moved, remaining } = unfoldTets({ nodes, tets: byType(4, 4), pyramids, free });
+    for (const [n, p] of moved) mesh.setNode(n, p, []);
+    if (remaining > 0) {
+      warnings.push(`${remaining} tetrahedron(s) beside the hexahedra are folded over their neighbours, so do not solve on this mesh. Try another size around the hexahedra.`);
+    }
+  }
+
+  if (options.optimize !== "none") mesh.optimize("");
+  if (shape.subdivisionAlgorithm > 0) {
+    gmsh.option.setNumber("Mesh.SubdivisionAlgorithm", shape.subdivisionAlgorithm);
+    mesh.refine();
+    if (pyramids.length > 0) {
+      warnings.push(`The ${pyramids.length} transition pyramid(s) between hexahedra and tetrahedra were subdivided into hexahedra with collapsed corners. Use element shape "simplex" if the solver refuses them.`);
+    }
+  }
+  if (options.elementOrder > 1) mesh.setOrder(options.elementOrder);
 }
 
 /**
@@ -380,7 +426,7 @@ async function loadGeometryAndApplyOptions(
   input: MeshGenerationInput,
   options: MeshOptions,
   parts: Part[]
-): Promise<{ tmpPath: string; groupMaps: PartGroupMaps | null; warnings: string[]; conformalApplied: boolean; viewTag: number | null }> {
+): Promise<{ tmpPath: string; groupMaps: PartGroupMaps | null; warnings: string[]; conformalApplied: boolean; viewTag: number | null; swept: SweptSolid[] }> {
   // A boundary layer is refused up front on an algorithm that cannot carry it (some
   // abort the WASM module, some silently drop the layer) — see
   // `boundaryLayerAlgorithmProblem`. 2-D B-rep generates only: elsewhere the layer is
@@ -404,7 +450,7 @@ async function loadGeometryAndApplyOptions(
 
   let groupMaps: PartGroupMaps | null = null;
   let viewTag: number | null = null;
-  let sweptApplied = false;
+  let swept: SweptSolid[] = [];
   if (input.kind === "brep") {
     // 2-D: highestDimOnly=false imports free faces beside solids (a midSurface
     // sheet appended to its thin-walled solid, or a free sketch face), which
@@ -460,14 +506,11 @@ async function loadGeometryAndApplyOptions(
         throw new Error(`Conformal fragment failed (${reason}) — no mesh was produced. Retry with conformal: false to mesh the unfragmented solids.`);
       }
     }
-    // Swept Parts (roadmap 4.13) go first: their volume entity is replaced by
-    // an extruded layer mesh, and Parts correlation below remains geometric.
-    // Their own sizing fields are stripped for the correlation pass (the
-    // sweep already warned they are ignored).
-    sweptApplied = await applySweptParts(extensionPath, gmsh, input.stepBytes, parts, options, warnings);
-    const partsForCorrelation = parts.some((p) => p.meshSwept != null)
-      ? parts.map((p) => (p.meshSwept != null ? { ...p, meshSize: undefined, meshGrading: undefined, meshStructured: undefined } : p))
-      : parts;
+    // Swept Parts are laid out here and filled just before the last generate,
+    // once every size and option is in place. Their edges are divided by the
+    // layers, so a structured division on the same Part is left out.
+    swept = await planSweptParts(extensionPath, gmsh, input.stepBytes, parts, options, warnings);
+    const partsForCorrelation = parts.map((p) => (p.meshSwept != null ? { ...p, meshStructured: undefined } : p));
     const growthParam = (() => {
       if (!(options.growthRate && options.growthRate > 1)) return null;
       const num = (v: unknown): number => (typeof v === "number" ? v : (v as { value: number }).value);
@@ -547,17 +590,9 @@ async function loadGeometryAndApplyOptions(
   gmsh.option.setNumber("Mesh.MeshSizeFromPoints", viewTag !== null ? 0 : 1);
   gmsh.option.setNumber("Mesh.MeshSizeExtendFromBoundary", viewTag !== null ? 0 : 1);
   gmsh.option.setNumber("Mesh.MeshSizeFromCurvature", options.curvatureElements ? Math.round(options.curvatureElements) : 0);
-  // A swept Part's hex mesh survives the final generate(3) only if the
-  // recombine/algorithm options still match the ones its 2-D mesh was made
-  // with — changed options make Gmsh remesh the surfaces and silently
-  // replace the extruded hexes (probe 4.13 bisect F/I). Restore them last;
-  // other volumes mesh their surfaces with them too, which is harmless.
-  if (sweptApplied) {
-    gmsh.option.setNumber("Mesh.RecombineAll", 1);
-    gmsh.option.setNumber("Mesh.Algorithm", 8);
-  }
+  gmsh.option.setNumber("Mesh.MeshOnlyEmpty", 0);
 
-  return { tmpPath, groupMaps, warnings, conformalApplied, viewTag };
+  return { tmpPath, groupMaps, warnings, conformalApplied, viewTag, swept };
 }
 
 /**
@@ -800,6 +835,7 @@ function fillPrismVolume(gmsh: GmshApi, layered: MeshCadLayeredVolume, targetSiz
     if (actual !== 1) throw new Error(`prism fill: could not enforce ${k}=1 (got ${String(actual)}).`);
   }
   gmsh.option.setNumber("Mesh.ElementOrder", 1);
+  gmsh.option.setNumber("Mesh.MeshOnlyEmpty", 0);
   gmsh.option.setNumber("Mesh.Algorithm3D", 1);
   gmsh.option.setNumber("Mesh.MeshSizeMin", targetSize * 0.2);
   gmsh.option.setNumber("Mesh.MeshSizeMax", targetSize);
@@ -1150,7 +1186,7 @@ async function populateMeshedModel(
     let retryCentres: number | undefined;
     try {
       try {
-        runMeshGenerate(gmsh, options);
+        runMeshGenerate(gmsh, options, parts, loaded.swept, warnings);
       } catch (err) {
         // PLC retry (roadmap 4.21): a segment/facet intersection failure is
         // retried ONCE with Ball refinement at self-intersection clusters
@@ -1190,7 +1226,7 @@ async function populateMeshedModel(
         activeGmsh = fresh;
         retryCentres = centres.length;
         try {
-          runMeshGenerate(fresh, retryOptions);
+          runMeshGenerate(fresh, retryOptions, parts, loaded.swept, warnings);
         } catch (retryErr) {
           throw new Error(`${raw} (the local-refinement retry also failed: ${(retryErr as Error)?.message ?? String(retryErr)})`);
         }

@@ -66,6 +66,10 @@ describe("hexReadiness", () => {
     const sweep = sweepReadiness([...faces, bore]);
     expect(sweep).toEqual({ sweepable: true, from: "face-10", to: "face-9", length: 1 });
     expect(hexReadiness([{ ...block("solid-0", 0), sweep }]).solids[0]).toMatchObject({ block: true, sweep });
+    const pad = { face: "face-9", by: "solid-1" };
+    expect(sweepReadiness([...faces, bore], [pad])).toEqual({ sweepable: false, reason: "solid-1 touches only part of face-9, an end of the sweep" });
+    expect(sweepReadiness(faces, [pad])).toMatchObject({ sweepable: true });
+    expect(sweepReadiness(faces, [{ ...pad, face: "face-5" }])).toMatchObject({ sweepable: true });
     expect(sweepReadiness([...faces, { ...bore, type: "sphere" }])).toEqual({ sweepable: false, reason: expect.stringContaining("face-11 is a sphere") });
   });
 });

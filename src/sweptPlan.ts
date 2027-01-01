@@ -47,11 +47,14 @@ function wallProblem(f: SweepFaceFact, dir: Vec3): string | null {
   return `face ${f.id} is a ${f.type} surface, not a ruled wall along the sweep direction`;
 }
 
-/** Tries each pair of matching end faces in turn; a box drilled along Z is refused along X and accepted along Z. */
-export function planSweep(faces: readonly SweepFaceFact[]): SweepPlan {
+export type Sweep = Omit<Extract<SweepPlan, { ok: true }>, "ok">;
+
+/** Every direction the solid can be swept along, or why there is none. */
+export function planSweeps(faces: readonly SweepFaceFact[]): { sweeps: Sweep[]; refusal: string } {
   const planes = faces
     .map((f, index) => ({ f, index }))
     .filter(({ f }) => f.type === "plane" && f.plane !== undefined);
+  const sweeps: Sweep[] = [];
   let refusal: string | null = null;
   for (let i = 0; i < planes.length; i++) {
     for (let j = i + 1; j < planes.length; j++) {
@@ -76,12 +79,18 @@ export function planSweep(faces: readonly SweepFaceFact[]): SweepPlan {
       for (let k = 0; k < faces.length && problem === null; k++) {
         if (k !== start && k !== far) problem = wallProblem(faces[k], dir);
       }
-      if (problem === null) return { ok: true, endFaceIndex: start, farFaceIndex: far, dir, length: Math.abs(axial) };
-      refusal ??= problem;
+      if (problem === null) sweeps.push({ endFaceIndex: start, farFaceIndex: far, dir, length: Math.abs(axial) });
+      else refusal ??= problem;
     }
   }
   return {
-    ok: false,
-    reason: refusal ?? "no pair of congruent parallel planar end faces (the solid must be a prismatic extrusion or revolution-free sweep of one face)",
+    sweeps,
+    refusal: refusal ?? "no pair of congruent parallel planar end faces (the solid must be a prismatic extrusion or revolution-free sweep of one face)",
   };
+}
+
+/** The first direction the solid can be swept along; a box drilled along Z is refused along X and accepted along Z. */
+export function planSweep(faces: readonly SweepFaceFact[]): SweepPlan {
+  const { sweeps, refusal } = planSweeps(faces);
+  return sweeps.length > 0 ? { ok: true, ...sweeps[0] } : { ok: false, reason: refusal };
 }

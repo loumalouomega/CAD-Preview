@@ -3139,7 +3139,7 @@ export class MeshingPanel {
       sweptToggle.type = "button";
       sweptToggle.className = "meshing-part-swept-toggle";
       sweptToggle.textContent = "Swept";
-      sweptToggle.title = "Swept hexahedral layers for this part's single prismatic solid: source face meshed with quads, swept along its prism direction (B-rep sources, 3-D meshes only; a non-prismatic solid is refused by name)";
+      sweptToggle.title = "Hexahedral layers through this part's solids: one end face is meshed with quads and carried along to the other, through every swept solid stacked on it (B-rep sources, 3-D meshes only; a solid that cannot be swept is refused by name)";
       sweptToggle.setAttribute("aria-expanded", "false");
       sweptToggle.classList.toggle("active", part.meshSwept != null);
       row.appendChild(sweptToggle);

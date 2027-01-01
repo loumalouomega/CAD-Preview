@@ -212,7 +212,24 @@ A part can carry `meshStructured: { divisions, grading? }` (a node count per mes
 
 ## Swept hexahedral meshing per Part {#swept-meshing-per-part}
 
-A part carrying `meshSwept: { layers }` (integer ≥ 1, via `set_part` or the FE Mesh panel's **Swept** row) whose single solid is prismatic — two congruent parallel planar end faces joined by planar walls containing the sweep direction or cylinders parallel to it (a drilled hole) — meshes as hexahedral layers: the model is meshed in 2D with recombination, the solid's volume entity is replaced by an extrude of its source face with `layers` mesh layers, and the normal 3D generate leaves the hexes in place (probed: `block.stp` at size 2, 3 layers → 120 hexes, 0 tets, volume exact; a drilled plate → hexes with the hole wall chordal, like any surface mesh). Detection is a pure planner over the solid's classified faces (`src/sweptPlan.ts`); a non-prismatic solid is refused by name at generate. B-rep sources, dimension 3, gmsh engine, linear elements only; the swept part's own `meshSize`/`meshGrading`/`meshStructured` are ignored with a warning (its surface is meshed before sizing fields apply), and `elementShape: "hexDominant"` cannot combine. Two Gmsh traps are handled in `src/sweptMesh.ts`/`src/gmshService.ts`: the sweep runs before the caller's options application, so the shape options are restated from this run's options (a previous hex-dominant run's RTree state aborts the extrude), and `Mesh.RecombineAll`/`Mesh.Algorithm` are restored after the options application (changed options make the final generate remesh the surfaces and silently replace the hexes).
+A part carrying `meshSwept: { layers }` (integer ≥ 1, via `set_part` or the FE Mesh panel's **Swept** row) meshes its solids as hexahedral layers. Each solid must be prismatic: two congruent parallel planar end faces joined by planar walls containing the sweep direction or cylinders parallel to it (a drilled hole). B-rep sources, dimension 3, gmsh engine, linear elements only; `elementShape: "hexDominant"` cannot combine.
+
+**Stacks.** Swept solids that touch are meshed together, whichever Parts they are in. The first end face is meshed once and carried through the stack, and each solid keeps its own number of layers, so both sides of an interface hold the same nodes. `src/sweepLayout.ts` decides this before meshing, from the topology Gmsh has after the conformal fragment: one direction per group of touching solids (the one that runs through the stack, if there is a choice) and the order to mesh them in. Refused by name:
+
+- a solid that is not prismatic;
+- a neighbour that covers only part of an end face or ends partway along a wall. The message names both faces and suggests splitting the larger one. A wall split lengthways is fine;
+- touching solids with no common direction;
+- different layer counts in two Parts that share a side wall.
+
+**How the layers are built** (`src/sweptLayers.ts`, run just before the last generate, so the Part's own `meshSize` and `meshGrading` apply). The uprights get one segment per layer. The start face is recombined into quadrilaterals, and the walls, the far face and the volume are filled with copies of its nodes inside Gmsh's original entities. Physical groups and unswept neighbours therefore use the same nodes. `Mesh.MeshOnlyEmpty` then makes the last generate fill only the rest, and a full volume is marked transfinite so Gmsh does not put pyramids inside it. `meshStructured` on the same Part is ignored with a warning. A start face with an odd boundary keeps a few triangles, which become prisms.
+
+Earlier versions extruded each solid's start face (`occ.extrude`). Two touching solids then failed with "overlapping facets" or kept duplicate nodes, and holes off the X axis failed with "Could not find extruded node".
+
+### Tetrahedra beside hexahedra {#tetrahedra-beside-hexahedra}
+
+Gmsh joins swept or structured hexahedra to tetrahedra with pyramids, and moves interior nodes to make room for them. It can turn a few tetrahedra inside out doing so. It then reverses their node order, so their volume reads positive and no quality number shows that they overlap their neighbours. Two stacked 3 × 4 boxes, one structured with 5 divisions beside tetrahedra of size 0.5, had a total element volume of 84.06 instead of 84.
+
+`src/foldedTets.ts` finds them from their neighbours, which must lie on opposite sides of a shared face, and moves interior nodes until none is left. Optimizing, subdividing and raising the element order wait until then. If one remains, the generate warns. `elementShape: "subdivided"` turns each pyramid into hexahedra with collapsed corners, which is also warned about.
 
 ## Anisotropic boundary layers (2-D) {#anisotropic-boundary-layers}
 

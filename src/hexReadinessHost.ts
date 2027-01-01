@@ -42,7 +42,8 @@ export async function checkHexReadiness(
       }
     };
     const solids = collectSolids(oc, shape, cleanup);
-    const facts: SolidFact[] = solids.map(({ id, solid }) => {
+    const sweepFacts = solids.map(({ solid }) => sweepFactsForSolid(oc, solid, cleanup, faceId));
+    const facts: SolidFact[] = solids.map(({ id, solid }, i) => {
       const faces: SolidFact["faces"] = [];
       each(solid, "FACE", (face) => {
         let loops = 0;
@@ -56,12 +57,14 @@ export async function checkHexReadiness(
         });
         faces.push({ id: faceId(face), loops, edges: [...edges.values()] });
       });
-      return { id, faces, sweep: sweepReadiness(sweepFactsForSolid(oc, solid, cleanup, faceId)) };
+      return { id, faces, sweep: sweepReadiness(sweepFacts[i]) };
     });
     const alone = hexReadiness(facts);
-    if (solids.length < 2 || !alone.solids.some((s) => s.block)) return alone;
+    const canMesh = (s: HexReadiness["solids"][number]): boolean => s.block || s.sweep?.sweepable === true;
+    if (solids.length < 2 || !alone.solids.some(canMesh)) return alone;
     // Conformal meshing first divides touching solids against each other, so a
-    // block with a smaller neighbour on one of its faces is no longer one.
+    // smaller neighbour on one of its faces can stop a solid from being a block
+    // or from being swept.
     const edgeCount = (of: Oc): number => {
       const seen = new Set<string>();
       each(of, "EDGE", (e) => seen.add(edgeKey(e)));
@@ -70,7 +73,7 @@ export async function checkHexReadiness(
     const edgeKey = (e: Oc): string => String(e.HashCode(1 << 30));
     const bounds = solids.map(({ solid }) => boundsOf(oc, solid, cleanup));
     alone.solids.forEach((ready, i) => {
-      if (!ready.block) return;
+      if (!canMesh(ready)) return;
       const contacts: NonNullable<SolidFact["partialContacts"]> = [];
       solids.forEach((other, j) => {
         if (i === j || bboxGap(bounds[i], bounds[j]) > CONTACT_TOL) return;
@@ -94,6 +97,7 @@ export async function checkHexReadiness(
         });
       });
       facts[i].partialContacts = contacts;
+      facts[i].sweep = sweepReadiness(sweepFacts[i], contacts);
     });
     return hexReadiness(facts);
   } catch (err) {
