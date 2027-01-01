@@ -6,6 +6,7 @@ describe("exportTargetsFor", () => {
     expect(exportTargetsFor({ strategy: "occt", format: "step" })).toEqual([
       "iges",
       "brep",
+      "xao",
       "wrl",
       "stl",
       "obj",
@@ -19,6 +20,7 @@ describe("exportTargetsFor", () => {
     expect(exportTargetsFor({ strategy: "occt", format: "iges" })).toEqual([
       "step",
       "brep",
+      "xao",
       "wrl",
       "stl",
       "obj",
@@ -32,6 +34,7 @@ describe("exportTargetsFor", () => {
     expect(exportTargetsFor({ strategy: "occt", format: "brep" })).toEqual([
       "step",
       "iges",
+      "xao",
       "wrl",
       "stl",
       "obj",
@@ -46,6 +49,7 @@ describe("exportTargetsFor", () => {
       "step",
       "iges",
       "brep",
+      "xao",
       "wrl",
       "stl",
       "obj",
@@ -67,6 +71,7 @@ describe("exportTargetsFor", () => {
       "step",
       "iges",
       "brep",
+      "xao",
       "wrl",
       "stl",
       "obj",

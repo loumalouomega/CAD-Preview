@@ -63,7 +63,12 @@ import { ConfigTablePanel } from "./configTablePanel";
 import { evaluateEffective, applySuppression, findConfiguration } from "../configurations";
 import { VariablesPanel } from "./variablesPanel";
 import { collectVariableUsage, type VariableUsage } from "../variableUsage";
-import { evaluateVariables, resolveEditOps, dimensionIssues, parseVariablesCsv, parseVariablesJson, describeVariableImport, serializeVariablesCsv, serializeVariablesJson, promoteField } from "../editVariables";
+import { evaluateVariables, resolveEditOps, dimensionIssues, parseVariablesCsv, parseVariablesJson, describeVariableImport, serializeVariablesCsv, serializeVariablesJson, promoteField, type ParamVariable, type VariableImportResult } from "../editVariables";
+import { mergeCarriedParts } from "../partsRevision";
+import { isBlendOp, takeBlendSize, type BlendSize } from "../blendSize";
+import { PartsRevisionPanel } from "./partsRevisionPanel";
+import { isZip } from "../fcstd";
+import { FCSTD_VARIABLES_NOTE, parseVariablesFcstd } from "../fcstdVariables";
 import { replayTail } from "../editsSidecar";
 import { resolvePlaneRefs } from "../planeRefs";
 import { parseFieldPath, setNumericField, getNumericField } from "../paramExpr";
@@ -259,6 +264,24 @@ const treePanel = new TreePanel(
   visibilityState
 );
 
+let carryPartsRequestId: string | null = null;
+const ENTITY_TYPES: Record<string, SelectedEntity["entityType"]> = { solid: "volume", face: "surface", edge: "line", point: "point" };
+const partsRevisionPanel = new PartsRevisionPanel(document.getElementById("parts-revision")!, {
+  names: () => partsModel.list().map((p) => p.name),
+  onShow: (ids) => {
+    selection.clear();
+    for (const entityId of ids) selection.add({ entityType: ENTITY_TYPES[entityId.split("-")[0]!]!, entityId });
+    previewPartIndex = null;
+    previewLayerId = null;
+    renderHighlight();
+  },
+  onApply: (carried, left) => {
+    const { parts } = mergeCarriedParts(partsModel.list(), carried);
+    partsModel.replaceAll(parts);
+    setStatus(left.length ? `Parts carried: ${carried.length}. Left out: ${left.join(", ")}` : `Parts carried: ${carried.length}`, left.length > 0);
+  },
+});
+
 document.getElementById("tree-filter")?.addEventListener("input", (e) => {
   treePanel.filter((e.target as HTMLInputElement).value);
 });
@@ -357,6 +380,11 @@ const partsPanel = new PartsPanel(
       holeTableRequestId = requestId;
       setStatus("Copying hole table…");
       post({ type: "holeTableRequest", requestId });
+    },
+    onCarry: () => {
+      carryPartsRequestId = `${Date.now()}-${Math.random()}`;
+      post({ type: "carryPartsRequest", requestId: carryPartsRequestId });
+      partsRevisionPanel.message("Looking for the Parts of the previous revision…");
     },
   },
   visibilityState
@@ -857,6 +885,7 @@ function renderEditsUi(): void {
   // 2 item 1). They are NOT resolved here: they aren't applied yet, and the
   // resolve-on-read contract re-evaluates them at every future consumption
   // point anyway.
+  if (editsPanel.workingSize && (!blendSearch || historyKey(editsPanel.workingSize.index) !== blendSearch.key)) editsPanel.workingSize = null;
   editsPanel.render(ops, editsModel.canUndo, editsModel.canRedo, lastOpOutcomes, editsModel.redoList(), lastOpBuckets, editsModel.savePoint);
   variablesPanel.setModelSignature(JSON.stringify([ops, variablesModel.list().map((v) => [v.name, v.expr])]));
   variablesPanel.render(variablesModel.list(), values, errors, variableUsage());
@@ -895,6 +924,42 @@ function postHistoryState(): void {
  * showing an unchanged model. Cleared whenever a genuinely new model loads
  * before its fresh outcomes arrive (the geometry post always carries them). */
 let lastOpOutcomes: OpOutcome[] | null = null;
+/** The search for a size at which the last failed fillet or chamfer builds. `key` is the history it was asked for. */
+let blendSearch: { requestId: string; index: number; key: string; found?: BlendSize } | null = null;
+
+const historyKey = (index: number): string => JSON.stringify([currentResolvedOps().ops.slice(0, index + 1), editsModel.list()[index]]);
+
+/** Asks for a working size once per failure; a history that has not changed is not searched again. */
+function lookForBlendSize(): void {
+  const failed = lastOpOutcomes?.filter((o) => o.sizeFault).pop();
+  if (!failed || !isBlendOp(editsModel.list()[failed.index])) {
+    blendSearch = null;
+  } else {
+    const key = historyKey(failed.index);
+    if (blendSearch?.key === key) return;
+    blendSearch = { requestId: `bs-${Date.now()}`, index: failed.index, key };
+    post({ type: "blendSizeRequest", requestId: blendSearch.requestId, index: failed.index });
+    setStatus("This size does not work here. Looking for one that does…");
+  }
+}
+
+function takeBlendSearchResult(found: BlendSize | undefined): void {
+  const search = blendSearch!;
+  const op = editsModel.list()[search.index];
+  if (!isBlendOp(op) || historyKey(search.index) !== search.key) return;
+  search.found = found;
+  const only = found && op.edges.length > 1 && found.failingEdges.length > 0 && found.failingEdges.length < op.edges.length ? found.failingEdges.join(", ") : "";
+  const size = found?.size;
+  if (size === undefined) {
+    editsPanel.workingSize = null;
+    setStatus(only ? `No smaller size was found that works. The asked size fails at ${only}.` : "No smaller size was found that works.", true);
+    return;
+  }
+  const title = only ? `${size} works on every picked edge. The asked size fails only at ${only}.` : found!.stopped ? `${size} works. The search stopped for time, so a larger size may work too.` : `${size} works, and it is the largest that was found to.`;
+  editsPanel.workingSize = { index: search.index, size, title };
+  renderEditsUi();
+  setStatus(title);
+}
 /** The most recent replay's per-op produced-face classification buckets (see
  * `src/opBuckets.ts`) — set by the B-rep `"geometry"` handler, cleared by
  * `rebuildMeshModel()` (mesh sources have no B-rep buckets). Consumed by
@@ -1174,10 +1239,17 @@ const variablesPanel = new VariablesPanel(document.getElementById("variables-sec
   onSelectOp: (opIndex) => editsPanel.revealRow(opIndex),
   onRefresh: () => renderEditsUi(),
   onMove: (index, delta) => variablesModel.move(index, delta),
-  onImport: (fileName, text) => {
-    const parse = /\.json$/i.test(fileName) ? parseVariablesJson : parseVariablesCsv;
-    const plan = parse(text, variablesModel.list());
-    variablesPanel.showImportPreview(describeVariableImport(plan), plan.added.length + plan.updated.length > 0, () => {
+  onImport: (fileName, bytes) => {
+    const freecad = isZip(bytes);
+    const text = freecad ? "" : new TextDecoder().decode(bytes);
+    const parse = freecad ? (_: string, list: ParamVariable[]) => parseVariablesFcstd(bytes, list) : /\.json$/i.test(fileName) ? parseVariablesJson : parseVariablesCsv;
+    let plan: VariableImportResult;
+    try {
+      plan = parse(text, variablesModel.list());
+    } catch (err) {
+      return setStatus((err as Error).message, true);
+    }
+    variablesPanel.showImportPreview([...describeVariableImport(plan), ...(freecad ? [FCSTD_VARIABLES_NOTE] : [])], plan.added.length + plan.updated.length > 0, () => {
       // Parsed again: the list may have changed while the preview was open.
       const current = parse(text, variablesModel.list());
       variablesModel.applyImport(current);
@@ -2269,6 +2341,13 @@ const editsPanel = new EditsPanel(document.getElementById("edits-panel")!, {
   onSetOpState: (index, state) => {
     if (!editsModel.setState(index, state) && index < editsModel.savePoint) setStatus(SAVE_POINT_REFUSAL, true);
   },
+  onUseWorkingSize: (index) => {
+    const op = editsModel.list()[index];
+    const found = blendSearch?.found;
+    editsPanel.workingSize = null;
+    if (!isBlendOp(op) || found?.size === undefined || historyKey(index) !== blendSearch!.key) return void renderEditsUi();
+    if (!editsModel.replaceAt(index, takeBlendSize(op, found))) setStatus(SAVE_POINT_REFUSAL, true);
+  },
   onMoveOp: (from, to) => {
     const external = partsModel.list().flatMap((p) => (p.selector?.source.kind === "bucket" ? [p.selector.source.op] : []));
     const res = editsModel.move(from, to, external);
@@ -2315,6 +2394,11 @@ const editsPanel = new EditsPanel(document.getElementById("edits-panel")!, {
     if (out.length < ids.length) setStatus(`${ids.length - out.length} picked point(s) are not in the displayed model and were skipped.`, true);
     else setStatus(`Using ${out.length} picked point(s): ${out.map((p) => p.id).join(", ")}.`);
     return out;
+  },
+  onFaceCentre: () => {
+    const faces = selection.list().filter((e) => e.entityType === "surface").map((e) => e.entityId);
+    const at = faces.length === 1 ? combinedSelectionCenter(faces, "surface") : null;
+    return at && (worldToModelVector([at.x, at.y, at.z], viewer.getUpAxis()) as Vec3);
   },
   onCaptureBooleanA: () => {
     booleanA = selectedVolumes();
@@ -3373,8 +3457,10 @@ function refreshBomButton(): void {
     partsPanel.setBomEnabled(false, "Define a part first — an empty document would copy a header-only TSV");
   }
   if (sourceKind === "brep") {
+    partsPanel.setCarryEnabled(true, "Carry Parts from the previous revision of this file…");
     partsPanel.setHoleTableEnabled(true, "Copy the hole table (one row per hole size and axis) as tab-separated text");
   } else {
+    partsPanel.setCarryEnabled(false, "Carrying Parts needs a B-rep source (mesh sources have no faces or edges to compare)");
     partsPanel.setHoleTableEnabled(false, "Hole tables need a B-rep source (mesh sources have no analytic cylinder faces)");
   }
 }
@@ -4786,6 +4872,7 @@ function tintForPanelOp(id: PanelOpId, wrapVariant?: "emboss" | "engrave" | "sta
     case "splitByPlane":
       return "cut";
     case "splitFace":
+    case "addFaceArea":
       return "cut";
     case "addCircleProfile":
     case "addRectangleProfile":
@@ -5646,6 +5733,14 @@ function buildOpForPanelCore(id: PanelOpId, rawDraft: Record<string, unknown>): 
       }
       if (d.p1.every((v: number, i: number) => v === d.p2[i])) return { error: "P1 and P2 must be distinct points." };
       return { op: withExprs({ op: "splitFace", face: selFaces[0], points: [d.p1, d.p2] }) };
+    }
+    case "addFaceArea": {
+      if (selFaces.length !== 1) return { error: "Select exactly one flat face (Surf mode) for the area." };
+      const base = { op: "addFaceArea" as const, face: selFaces[0]!, shape: d.shape };
+      if (d.shape === "polygon") return d.points.length < 3 ? { error: "A polygon needs at least three corners." } : { op: withExprs({ ...base, points: d.points }) };
+      if (d.shape === "circle") return d.radius > 0 ? { op: withExprs({ ...base, center: d.center, radius: d.radius }) } : { error: "Radius must be positive." };
+      if (!(d.width > 0) || !(d.height > 0)) return { error: "Width and height must be positive." };
+      return { op: withExprs({ ...base, center: d.center, width: d.width, height: d.height, ...(d.direction.some((v: number) => v !== 0) ? { direction: d.direction } : {}) }) };
     }
     case "section": {
       if (selVolumes.length === 0) return { error: "Select one or more volumes (Vol mode) to section." };
@@ -9169,6 +9264,7 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
         hideHoverTip();
         lastOpOutcomes = msg.opOutcomes ?? null; // fresh replay outcomes for the Edits history markers
         reportCommandBarOutcome();
+        lookForBlendSize();
         lastOpBuckets = msg.opBuckets ?? null; // fresh produced-face classification for the Edits history chips
         applyPendingSymmetryCut();
         lastSketchEntities = msg.sketchEntities ?? [];
@@ -9226,7 +9322,7 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
         meshingPanel.setMeshioOpsAvailable(false); // B-rep has exact geometry — no meshio mesh model
         clashPanel.setEligible(true); // exact booleans exist only for B-rep
         clearClashResults(); // re-tessellation may renumber the ids results name
-        bomRequestId = null; holeTableRequestId = null; // a new model supersedes any in-flight BOM request
+        bomRequestId = null; holeTableRequestId = null; carryPartsRequestId = null; partsRevisionPanel.close(); // a new model supersedes any in-flight BOM request
         setPrimitivesEligible(true); // exact analytic surfaces exist only for B-rep
         primitiveRecognizeRequestId = null; // a new model supersedes any in-flight recognition
         lastPrimitiveReport = null;
@@ -9392,7 +9488,7 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
       meshingPanel.setMeshioOpsAvailable(false); // native mesh has no meshio++ mesh model
       clashPanel.setEligible(false); // no exact boolean geometry for a mesh
       clearClashResults();
-      bomRequestId = null; holeTableRequestId = null; // a new model supersedes any in-flight BOM request (eligibility refreshes in loadMeshObjectFromUrl once sourceKind settles)
+      bomRequestId = null; holeTableRequestId = null; carryPartsRequestId = null; partsRevisionPanel.close(); // a new model supersedes any in-flight BOM request (eligibility refreshes in loadMeshObjectFromUrl once sourceKind settles)
       setPrimitivesEligible(false); // a mesh has no analytic surfaces to classify
       viewer.setFitSeedPickHandler(null);
       lastRegionFit = null;
@@ -9425,7 +9521,7 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
       meshingPanel.setMeshioOpsAvailable(msg.sourceFormat !== "openfoam");
       meshioOpsRequestId = null; // a new document supersedes any in-flight op
       remeshRequestId = null;
-      bomRequestId = null; holeTableRequestId = null; // same for an in-flight BOM request (eligibility refreshes in loadMeshObjectFromUrl once sourceKind settles)
+      bomRequestId = null; holeTableRequestId = null; carryPartsRequestId = null; partsRevisionPanel.close(); // same for an in-flight BOM request (eligibility refreshes in loadMeshObjectFromUrl once sourceKind settles)
       clashPanel.setEligible(false); // meshio boundary has no B-rep booleans
       setPrimitivesEligible(false); // meshio boundary has no analytic surfaces
       viewer.setFitSeedPickHandler(null);
@@ -9825,6 +9921,23 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
       if (msg.requestId !== bomRequestId) break;
       bomRequestId = null;
       setStatus(msg.message, true);
+      break;
+
+    case "blendSizeResult":
+      if (msg.requestId === blendSearch?.requestId) takeBlendSearchResult(msg.found);
+      break;
+
+    case "carryPartsResult":
+      if (msg.requestId !== carryPartsRequestId) break; // the model was reloaded meanwhile
+      carryPartsRequestId = null;
+      partsRevisionPanel.show(msg.previousName, msg.parts, msg.revision, msg.warnings);
+      break;
+
+    case "carryPartsError":
+      if (msg.requestId !== carryPartsRequestId) break;
+      carryPartsRequestId = null;
+      if (msg.message) partsRevisionPanel.message(msg.message, true);
+      else partsRevisionPanel.close();
       break;
 
     case "holeTableResult": {

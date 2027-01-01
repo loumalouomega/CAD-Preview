@@ -159,5 +159,9 @@
   "Preparation report written ({0} section, {1} unavailable).": "Preparation report written ({0} section, {1} unavailable).",
   "Preparation report written ({0} sections, {1} unavailable).": "Preparation report written ({0} sections, {1} unavailable).",
   "Choose image": "Choose image",
-  "Choose a reference image for the sketch underlay": "Choose a reference image for the sketch underlay"
+  "Choose a reference image for the sketch underlay": "Choose a reference image for the sketch underlay",
+  "Compare": "Compare",
+  "Choose the previous revision of this file": "Choose the previous revision of this file",
+  "CAD files": "CAD files",
+  "Choose another file name: this is the file you have open.": "Choose another file name: this is the file you have open."
 }

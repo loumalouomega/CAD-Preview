@@ -174,7 +174,7 @@ function isWasmAbort(message: string): boolean {
   // see `occtService.ts`'s `isOcctWasmAbort` doc comment for the live-caught
   // finding) is a sixth abort signal, updated across all four kernel services
   // together like every earlier vocabulary addition.
-  return /out of bounds|abort|RuntimeError|unreachable|null function|table index|function table|funcref table|wasmtable|signature mismatch/i.test(message) || /^\d+$/.test(message);
+  return /out of bounds|abort|RuntimeError|unreachable|null function|table index|function table|funcref table|wasmtable|signature mismatch|maximum call stack/i.test(message) || /^\d+$/.test(message);
 }
 
 /**
@@ -1976,6 +1976,12 @@ function extractMdpaMesh(gmsh: GmshApi, groupMaps: PartGroupMaps | null, dimensi
   const cellSurfaceTag: number[] = [];
   collectCells(gmsh, dimension === 2 ? 1 : 2, surfaceCells, cellSurfaceTag);
 
+  // A Part that names edges of a solid keeps them as line cells: a load along
+  // an edge needs its length, which its nodes alone do not give.
+  const cellCurveTag: number[] = [];
+  const firstLine = surfaceCells.length;
+  if (dimension === 3 && groupMaps && groupMaps.curveTagToPart.size > 0) collectCells(gmsh, 1, surfaceCells, cellCurveTag, (tag) => groupMaps.curveTagToPart.has(tag));
+
   const groups: MdpaGroup[] = [];
   if (groupMaps) {
     for (const bucket of groupPartsAcrossDims(groupMaps)) {
@@ -1988,6 +1994,9 @@ function extractMdpaMesh(gmsh: GmshApi, groupMaps: PartGroupMaps | null, dimensi
       const surfaceCellIndices: number[] = [];
       cellSurfaceTag.forEach((sTag, idx) => {
         if (surfaceTagSet.has(sTag)) surfaceCellIndices.push(idx);
+      });
+      cellCurveTag.forEach((cTag, idx) => {
+        if (bucket.curveTags.includes(cTag)) surfaceCellIndices.push(firstLine + idx);
       });
 
       const extraNodeTags: number[] = [];
@@ -2010,10 +2019,11 @@ function extractMdpaMesh(gmsh: GmshApi, groupMaps: PartGroupMaps | null, dimensi
 /** Walks every `dim`-D entity, resolving each element through the shared
  * `gmshElementTypes.ts` table into a Kratos-ordered {@link MdpaCell}, and
  * records each cell's owning entity tag in the parallel `ownerTags` array. */
-function collectCells(gmsh: GmshApi, dim: 1 | 2 | 3, out: MdpaCell[], ownerTags: number[]): void {
+function collectCells(gmsh: GmshApi, dim: 1 | 2 | 3, out: MdpaCell[], ownerTags: number[], only?: (tag: number) => boolean): void {
   const entities = (gmsh.model.getEntities(dim).dimTags as number[]) ?? [];
   for (let i = 0; i < entities.length; i += 2) {
     const tag = entities[i + 1];
+    if (only && !only(tag)) continue;
     const els = gmsh.model.mesh.getElements(dim, tag) as { elementTypes: number[]; nodeTags: number[][] };
     for (let t = 0; t < els.elementTypes.length; t++) {
       const type = els.elementTypes[t];

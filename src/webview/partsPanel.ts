@@ -1,4 +1,5 @@
 import { PART_ROLES, type Part, type PartRole } from "../protocol";
+import { conditionText } from "../statedCondition";
 import { UI_GLYPHS } from "../uiGlyphs";
 import type { VisibilityState } from "./visibilityState";
 import { MATERIALS, materialLabel } from "../materialDensity";
@@ -29,6 +30,8 @@ export interface PartsPanelCallbacks {
   /** Copies the bill of materials (one TSV row per part, via a bomRequest host round trip). */
   onCopyBom: () => void;
   /** Copies the hole table (one TSV row per diameter + axis group, via a holeTableRequest host round trip). */
+  /** Look for the Parts of the file's previous revision. */
+  onCarry(): void;
   onCopyHoleTable: () => void;
 }
 
@@ -53,6 +56,7 @@ export class PartsPanel {
   private readonly isolateBtn: HTMLButtonElement;
   private readonly copyBomBtn: HTMLButtonElement;
   private readonly copyHolesBtn: HTMLButtonElement;
+  private readonly carryBtn: HTMLButtonElement;
   private selectedIndex: number | null = null;
 
   constructor(
@@ -71,10 +75,17 @@ export class PartsPanel {
     this.copyBomBtn.addEventListener("click", () => {
       if (!this.copyBomBtn.disabled) this.cb.onCopyBom();
     });
+    this.carryBtn = panel.querySelector("#parts-carry")!;
+    this.carryBtn.addEventListener("click", () => this.cb.onCarry());
     this.copyHolesBtn = panel.querySelector("#parts-copy-holes")!;
     this.copyHolesBtn.addEventListener("click", () => {
       if (!this.copyHolesBtn.disabled) this.cb.onCopyHoleTable();
     });
+  }
+
+  setCarryEnabled(enabled: boolean, reason: string): void {
+    this.carryBtn.disabled = !enabled;
+    this.carryBtn.title = reason;
   }
 
   /** Enables/disables the Copy hole table button — B-rep sources only (the
@@ -154,6 +165,7 @@ export class PartsPanel {
     name.className = "part-name";
     name.setAttribute("aria-label", `Part name (${part.name})`);
     name.value = part.name;
+    if (part.stated) name.title = conditionText(part.stated);
     name.addEventListener("change", () => this.cb.onRename(index, name.value));
     // Keyboard audit (roadmap "Sidebar layout and keyboard usability"):
     // Enter commits (blur fires `change`), Escape CANCELS — restoring the value

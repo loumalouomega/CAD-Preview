@@ -1,3 +1,4 @@
+import type { PartsRevision } from "./partsRevision";
 import type { CadFormat } from "./fileRouter";
 import type { QualityGateResult } from "./meshQualityGate";
 import type { EditOp } from "./editOps";
@@ -165,6 +166,9 @@ export interface Part {
    * auto-created mid-surface Parts carry their wall thickness here and the handoff
    * manifest writes it beside the Part for shell-property hand-off. Absent for solid Parts. */
   thicknessMm?: number;
+  /** What the source file states about this Part, such as a FreeCAD load and its values. A record for
+   * people and for whoever builds the case; nothing here applies it. */
+  stated?: StatedCondition;
   /** Fraction of the full mirror-symmetric model retained after Cut-to-half (0.5 for one
    * cut, 0.25 for two). Set on the symmetry-role cut-face Part and copied into the handoff
    * manifest so integrated results can be scaled back. */
@@ -205,10 +209,22 @@ export interface ProjectMaterial {
   disabledReason?: string;
 }
 
+/** One value, in the unit it names. A string is a formula or a word, kept as written. */
+export interface StatedQuantity { name: string; value: number | string | [number, number, number]; unit?: string }
+/** `kind` is plain words: "fixed support", "force", "contact"… (`fcstdFem.ts` lists them). */
+export interface StatedCondition {
+  kind: string;
+  values: StatedQuantity[];
+  /** The analysis it belongs to, when the file holds several: only one of them is meant at a time. */
+  analysis?: string;
+}
+
 export interface PartMaterial {
   projectId?: string;
   name: string;
   density?: number;
+  /** Every value of the source file's own material card, as written ("YoungsModulus": "210000 MPa"). */
+  card?: Record<string, string>;
 }
 
 /**
@@ -939,6 +955,10 @@ export type HostToWebview =
    * copies it. B-rep sources only; the host answers `holeTableError` otherwise. */
   | { type: "holeTableResult"; requestId: string; rows: HoleTableRow[]; warnings: string[] }
   | { type: "holeTableError"; requestId: string; message: string }
+  /** Parts of the previous revision and where they are in this file (`partsRevision.ts`). Nothing is written yet. */
+  | { type: "carryPartsResult"; requestId: string; previousName: string; parts: Part[]; revision: PartsRevision; warnings: string[] }
+  /** Without a message the file dialog was dismissed. */
+  | { type: "carryPartsError"; requestId: string; message?: string }
   /** Clash panel (roadmap Tier 1 "Clash panel"): Part-vs-Part interference
    * over the existing `checkInterference` kernel function — a new protocol
    * pair over existing kernel surface, not new geometry work (the same shape
@@ -1072,6 +1092,8 @@ export type HostToWebview =
       upper: { lastWorking: number; failsAt?: number; reason?: string };
     }
   | { type: "variableRangeError"; requestId: string; message: string }
+  /** Answer to `blendSizeRequest`; no `found` when the search itself failed. */
+  | { type: "blendSizeResult"; requestId: string; found?: import("./blendSize").BlendSize }
   /** Curvature (roadmap "Curvature, minimum radius and isocurve overlays"):
    * per-face minimum-radius facts plus the overlay payload (base64 Float32
    * soup positions and per-corner gaussian/mean/max/min fields; undefined
@@ -1411,6 +1433,8 @@ export type WebviewToHost =
   /** Parts-section "Copy hole table" button: like `bomRequest`, no params —
    * the host replays the current (tail) ops itself. Needs no Parts. */
   | { type: "holeTableRequest"; requestId: string }
+  /** Parts panel: pick the previous revision of this file and look for its Parts here. */
+  | { type: "carryPartsRequest"; requestId: string }
   /** Clash panel: check one Part against another (volumes only — same
    * Part-name resolution the `check_interference` MCP tool applies). */
   | { type: "clashCheckRequest"; requestId: string; partA: string; partB: string; minClearance?: number }
@@ -1552,6 +1576,8 @@ export type WebviewToHost =
       points: Array<{ index: number; overrides: Record<string, number> }>;
     }
   | { type: "variableSweepCancel"; requestId: string }
+  /** Look on a copy for a size at which the fillet or chamfer at `index` of the full history builds. */
+  | { type: "blendSizeRequest"; requestId: string; index: number }
   /** Find the range of one variable without writing any sidecar. */
   | { type: "variableRangeRequest"; requestId: string; variable: string }
   /** FE Mesh ▸ Quality gate: gate the last generated mesh (the host keeps its

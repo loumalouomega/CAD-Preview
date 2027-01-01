@@ -1,5 +1,6 @@
 import { enumerateEdges, buildEdgeFaceAdjacency, classifyEdgeSmoothness, polylineFromDiscretizer, type EdgeFaceAdjacency, type EnumeratedEdge } from "./edgeEnumeration";
-import { surfacePropertiesAdaptive } from "./brepGProp";
+import { surfacePropertiesAdaptive, UnmeasurableShapeError } from "./brepGProp";
+import { isOcctException } from "./occtExceptions";
 import { DEFAULT_DETAIL_EDGE_AREA_RATIO, isDetailEdgeFacts } from "./detailEdges";
 import { TESSELLATION_PRESETS, type TessellationParams } from "./tessellationQuality";
 
@@ -150,7 +151,8 @@ function triangulateFace(oc: any, face: any, cleanup: Array<{ delete(): void }>)
 }
 
 /**
- * Extract face geometry buffers from all faces in `shape` (no BRepMesh call).
+ * Extract face geometry buffers from all faces in `shape` (no BRepMesh call),
+ * null for a face without a triangulation.
  *
  * When `claim` is given, every visited face is recorded into `claim.map`
  * (`HashCode` bucket → face handles for later `IsSame` checks) so a later
@@ -166,10 +168,10 @@ function extractFacesFromShape(
   shape: any,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   claim?: { map: Map<number, any[]>; cleanup: Array<{ delete(): void }> }
-): GeometryBuffers[] {
+): (GeometryBuffers | null)[] {
   const cleanup: Array<{ delete(): void }> = [];
   try {
-    const results: GeometryBuffers[] = [];
+    const results: (GeometryBuffers | null)[] = [];
     const exp = new oc.TopExp_Explorer_2(
       shape,
       oc.TopAbs_ShapeEnum.TopAbs_FACE,
@@ -188,8 +190,7 @@ function extractFacesFromShape(
         cleanup.push(face);
       }
 
-      const g = triangulateFace(oc, face, cleanup);
-      if (g) results.push(g);
+      results.push(triangulateFace(oc, face, cleanup));
     }
     return results;
   } finally {
@@ -208,10 +209,10 @@ function extractFacesFromShape(
  * would silently drop them and they'd never become visible/pickable.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function extractFreeFaces(oc: any, shape: any, claimed: Map<number, any[]>): GeometryBuffers[] {
+function extractFreeFaces(oc: any, shape: any, claimed: Map<number, any[]>): (GeometryBuffers | null)[] {
   const cleanup: Array<{ delete(): void }> = [];
   try {
-    const results: GeometryBuffers[] = [];
+    const results: (GeometryBuffers | null)[] = [];
     const exp = new oc.TopExp_Explorer_2(
       shape,
       oc.TopAbs_ShapeEnum.TopAbs_FACE,
@@ -225,13 +226,31 @@ function extractFreeFaces(oc: any, shape: any, claimed: Map<number, any[]>): Geo
       const bucket = claimed.get(face.HashCode(HASH_UPPER));
       if (bucket && bucket.some((f) => f.IsSame(face))) continue; // owned by a solid
 
-      const g = triangulateFace(oc, face, cleanup);
-      if (g) results.push(g);
+      results.push(triangulateFace(oc, face, cleanup));
     }
     return results;
   } finally {
     for (let i = cleanup.length - 1; i >= 0; i--) {
       try { cleanup[i].delete(); } catch { /* ignore */ }
+    }
+  }
+}
+
+/** Gives every face of `shape` a triangulation, except those OCCT cannot mesh. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function meshShape(oc: any, shape: any, quality: TessellationParams, cleanup: Array<{ delete(): void }>): void {
+  const mesh = (part: unknown): void => {
+    cleanup.push(new oc.BRepMesh_IncrementalMesh_2(part, quality.linearDeflection, false, quality.angularDeflectionRad, true));
+  };
+  try {
+    mesh(shape);
+  } catch (err) {
+    if (!isOcctException(err)) throw err;
+    // One bad face stops the whole run, so take them one at a time.
+    const exp = new oc.TopExp_Explorer_2(shape, oc.TopAbs_ShapeEnum.TopAbs_FACE, oc.TopAbs_ShapeEnum.TopAbs_SHAPE);
+    cleanup.push(exp);
+    for (; exp.More(); exp.Next()) {
+      try { mesh(exp.Current()); } catch (e) { if (!isOcctException(e)) throw e; }
     }
   }
 }
@@ -251,9 +270,11 @@ function extractFreeFaces(oc: any, shape: any, claimed: Map<number, any[]>): Geo
  * both safe (no hang under Node's single-threaded Emscripten, confirmed on
  * a real multi-face STEP model) and meaningfully faster (~2x on a large
  * fixture), so there is no reason to ever run serially.
+ *
+ * Ids of faces that could not be meshed are appended to `undrawn`.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export function tessellateByGroup(oc: any, shape: any, quality: TessellationParams = TESSELLATION_PRESETS.standard): SolidGroup[] {
+export function tessellateByGroup(oc: any, shape: any, quality: TessellationParams = TESSELLATION_PRESETS.standard, undrawn: string[] = []): SolidGroup[] {
   const cleanup: Array<{ delete(): void }> = [];
   try {
     // An EMPTY compound aborts the WASM module outright inside
@@ -287,14 +308,7 @@ export function tessellateByGroup(oc: any, shape: any, quality: TessellationPara
     anyVertex.delete();
     if (isEmpty) return [];
 
-    const mesher = new oc.BRepMesh_IncrementalMesh_2(
-      shape,
-      quality.linearDeflection,
-      false,
-      quality.angularDeflectionRad,
-      true
-    );
-    cleanup.push(mesher);
+    meshShape(oc, shape, quality, cleanup);
 
     const groups: SolidGroup[] = [];
 
@@ -308,8 +322,14 @@ export function tessellateByGroup(oc: any, shape: any, quality: TessellationPara
     // Global face counter so faceIds are stable across reopen (explorer order is
     // deterministic for an unchanged shape) and unique across the whole model.
     let faceCounter = 0;
-    const toFaceMeshes = (buffers: GeometryBuffers[]): FaceMesh[] =>
-      buffers.map((b) => ({ faceId: `face-${faceCounter++}`, buffers: b }));
+    // A face that could not be meshed keeps its number: `collectFaces` counts it.
+    const toFaceMeshes = (buffers: (GeometryBuffers | null)[]): FaceMesh[] =>
+      buffers.flatMap((b) => {
+        const faceId = `face-${faceCounter++}`;
+        if (b) return [{ faceId, buffers: b }];
+        undrawn.push(faceId);
+        return [];
+      });
 
     // Face handles claimed by a solid are recorded here so the free-face pass
     // below (run only when solids exist) can skip them. The claimed handles are
@@ -359,12 +379,14 @@ export function tessellateByGroup(oc: any, shape: any, quality: TessellationPara
 }
 
 /** Bounding-box centre + diagonal via `Bnd_Box` corners (the bound `CornerMin`/
- * `CornerMax` shape — `Get()` is unbound in this build). */
+ * `CornerMax` shape — `Get()` is unbound in this build). A shape without extent
+ * gets an infinite diagonal, so nothing counts it as small. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function bboxCentreAndDiag(oc: any, s: any, cleanup: Array<{ delete(): void }>): { centre: [number, number, number]; diag: number } {
   const box = new oc.Bnd_Box_1();
   cleanup.push(box);
   oc.BRepBndLib.Add(s, box, false);
+  if (box.IsVoid()) return { centre: [0, 0, 0], diag: Infinity }; // CornerMin throws on it
   const mn = box.CornerMin();
   cleanup.push(mn);
   const mx = box.CornerMax();
@@ -398,7 +420,7 @@ export function classifyEdgeDetails(
   const none = edges.map(() => false);
   if (!(areaRatio > 0) || edges.length === 0) return none;
   const modelDiag = bboxCentreAndDiag(oc, shape, cleanup).diag;
-  if (!(modelDiag > 0)) return none;
+  if (!(modelDiag > 0) || modelDiag === Infinity) return none;
 
   const sigKeyOf = (edge: unknown): string => {
     const b = bboxCentreAndDiag(oc, edge, cleanup);
@@ -427,11 +449,16 @@ export function classifyEdgeDetails(
     const cached = faceCache.get(fi);
     if (cached) return cached;
     const face = adjacency.faces[fi];
-    const { diag } = bboxCentreAndDiag(oc, face, cleanup);
-    const props = new oc.GProp_GProps_1();
-    cleanup.push(props);
-    surfacePropertiesAdaptive(oc, face, props);
-    const measured = { diag, area: props.Mass() };
+    // A face OCCT cannot measure makes none of its edges a detail.
+    const measured = { diag: bboxCentreAndDiag(oc, face, cleanup).diag, area: Infinity };
+    try {
+      const props = new oc.GProp_GProps_1();
+      cleanup.push(props);
+      surfacePropertiesAdaptive(oc, face, props);
+      measured.area = props.Mass();
+    } catch (err) {
+      if (!(err instanceof UnmeasurableShapeError)) throw err;
+    }
     faceCache.set(fi, measured);
     return measured;
   };
@@ -530,24 +557,6 @@ export function extractVertices(oc: any, shape: any): PointEntity[] {
       pnt.delete();
     }
     return points;
-  } finally {
-    for (let i = cleanup.length - 1; i >= 0; i--) {
-      try { cleanup[i].delete(); } catch { /* ignore */ }
-    }
-  }
-}
-
-/**
- * Flat tessellation — kept for unit-test compatibility.
- * New callers should prefer tessellateByGroup.
- */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export function tessellateShape(oc: any, shape: any): GeometryBuffers[] {
-  const cleanup: Array<{ delete(): void }> = [];
-  try {
-    const mesher = new oc.BRepMesh_IncrementalMesh_2(shape, 0.1, false, 0.5, false);
-    cleanup.push(mesher);
-    return extractFacesFromShape(oc, shape);
   } finally {
     for (let i = cleanup.length - 1; i >= 0; i--) {
       try { cleanup[i].delete(); } catch { /* ignore */ }

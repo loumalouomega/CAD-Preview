@@ -384,8 +384,8 @@ try {
   assert(capsText.length > 100, "resources/read cad-preview://capabilities returns JSON text");
 
   const tools = (await request("tools/list", {})).tools.map((t) => t.name);
-  assert(tools.length === 152, `tools/list exposes 152 tools (got ${tools.length}: ${tools.join(", ")})`);
-  for (const t of ["select_entities", "check_draft", "check_printability", "list_workspace_models", "check_interference_all", "check_pose_sweep", "recommended_mesh_size", "find_interfaces", "generate_bom", "export_frame_mesh", "frame_join_review", "frame_cut_list", "generate_hole_table", "find_small_features", "add_text", "render_ops_prefix", "check_tolerance", "inspect_meshio_fields", "pin_annotation", "import_svg", "import_dxf", "save_mesh_preset", "list_frame_profiles", "list_mesh_presets", "apply_mesh_preset", "compare_mesh_refinement", "export_tessellated_stl", "estimate_mesh_budget", "analyze_passages", "measure_mesh_deviation", "save_sheet_template", "list_sheet_templates", "batch_export", "check_handoff_manifest", "generate_prep_report", "job_status", "job_cancel", "check_brep_health", "list_scad_parameters", "convert_scad", "list_layers", "set_layer", "assign_layer", "segment_mesh_surface", "fit_mesh_to_cad", "mesh_cad_surface", "check_mesh_conformity", "find_mesh_intersections", "measure_mesh_thickness", "select_mesh_region", "analyze_surface_geometry", "mesh_adjacency", "register_meshes", "measure_mesh", "analyze_deviation", "register_landmarks", "find_symmetry_plane", "auto_align_scan", "mesh_sections", "mesh_silhouette", "fit_mesh_curves", "clip_mesh", "offset_mesh_surface", "flip_mesh_normals", "remove_mesh_islands", "shrinkwrap_mesh", "constrain_primitives", "write_step_elements", "profile_to_solid", "fit_cad_iterate", "project_to_cad", "grow_prism_layers", "iga_sample", "iga_refine", "iga_evaluate", "check_mesh_quality", "set_configuration", "naca_section", "wing_from_sections", "create_wake_region", "inspect_step_pmi", "extract_flow_volume", "check_curvature", "unfold_sheet_metal", "find_symmetry", "cut_to_symmetry_half", "solve_sketch", "sketch_dimension", "set_named_pose", "delete_named_pose", "set_joint", "delete_joint", "trim_extend_sketch", "rebuild_brep_from_surface", "show_preview"]) {
+  assert(tools.length === 155, `tools/list exposes 155 tools (got ${tools.length}: ${tools.join(", ")})`);
+  for (const t of ["select_entities", "check_draft", "check_printability", "list_workspace_models", "check_interference_all", "check_pose_sweep", "recommended_mesh_size", "find_interfaces", "generate_bom", "export_frame_mesh", "frame_join_review", "frame_cut_list", "generate_hole_table", "find_small_features", "add_text", "render_ops_prefix", "check_tolerance", "inspect_meshio_fields", "pin_annotation", "import_svg", "import_dxf", "save_mesh_preset", "list_frame_profiles", "list_mesh_presets", "apply_mesh_preset", "compare_mesh_refinement", "export_tessellated_stl", "estimate_mesh_budget", "analyze_passages", "measure_mesh_deviation", "save_sheet_template", "list_sheet_templates", "batch_export", "check_handoff_manifest", "generate_prep_report", "job_status", "job_cancel", "check_brep_health", "list_scad_parameters", "convert_scad", "list_layers", "set_layer", "assign_layer", "segment_mesh_surface", "fit_mesh_to_cad", "mesh_cad_surface", "check_mesh_conformity", "find_mesh_intersections", "measure_mesh_thickness", "select_mesh_region", "analyze_surface_geometry", "mesh_adjacency", "register_meshes", "measure_mesh", "analyze_deviation", "register_landmarks", "find_symmetry_plane", "auto_align_scan", "mesh_sections", "mesh_silhouette", "fit_mesh_curves", "clip_mesh", "offset_mesh_surface", "flip_mesh_normals", "remove_mesh_islands", "shrinkwrap_mesh", "constrain_primitives", "write_step_elements", "profile_to_solid", "fit_cad_iterate", "project_to_cad", "grow_prism_layers", "iga_sample", "iga_refine", "iga_evaluate", "check_mesh_quality", "set_configuration", "naca_section", "wing_from_sections", "create_wake_region", "inspect_step_pmi", "inspect_fem_setup", "extract_flow_volume", "check_curvature", "unfold_sheet_metal", "find_symmetry", "cut_to_symmetry_half", "solve_sketch", "sketch_dimension", "set_named_pose", "delete_named_pose", "set_joint", "delete_joint", "trim_extend_sketch", "rebuild_brep_from_surface", "show_preview"]) {
     assert(tools.includes(t), `tools/list exposes ${t}`);
   }
 
@@ -461,6 +461,100 @@ try {
   assert(loaded.solids.length === 1 && loaded.solids[0].faceIds.length > 10, "load_model tessellates bull.stp");
   assert(loaded.bbox && loaded.bbox.diagonal > 0, "load_model reports a bounding box");
   const { bbox } = loaded;
+
+  // FreeCAD documents: every solid where FreeCAD 26.3 and 0.18.4 put it
+  // (scripts/freecad-fixtures/placements.py prints volume and centre).
+  {
+    const truth = {
+      "placements.FCStd": [
+        ["Plate", 937.16815, 10.2006, 5.0, 26.9975], ["Plate001", 213.20575, 40.573, 21.2197, 3.6703], ["Plate001", 213.20575, 4.4017, -56.351, 4.7719],
+        ["Plate copy", 937.16815, 10.2006, 77.8422, 27.3716], ["Row 1", 27, 101.3636, 1.625, 1.5], ["Row 2", 27, 100.9959, 1.873, 11.5],
+        ["Row 3", 27, 100.5847, 2.0391, 21.5], ["Plate copy 2", 937.16815, 10.3352, 144.1826, 3.7089],
+      ],
+      "placements-0.18.FCStd": [["Plate", 937.16815, 10.2006, 5.0, 26.9975], ["Plate001", 213.20575, 40.573, 21.2197, 3.6703], ["Loose", 27, 45.0354, -1.7676, 1.5]],
+    };
+    for (const [file, solids] of Object.entries(truth)) {
+      const doc = path.join(dir, file);
+      fs.copyFileSync(path.join(ROOT, "examples", "FreeCAD", file), doc);
+      const loadedDoc = await call("load_model", { path: doc });
+      assert(loadedDoc.format === "fcstd" && loadedDoc.solids.length === solids.length, `${file} opens with ${solids.length} solids (got ${loadedDoc.format}, ${loadedDoc.solids?.length})`);
+      assert(loadedDoc.warnings.some((w) => /history is not imported/.test(w)), `${file} says the history is not imported`);
+      for (const [i, [name, volume, ...centre]] of solids.entries()) {
+        const m = await call("get_mass_properties", { path: doc, entityId: `solid-${i}` });
+        assert(Math.abs(m.volume - volume) < 1e-3 * volume && centre.every((c, k) => Math.abs(c - m.centerOfMass[k]) < 2e-3), `${file}: ${name} is where FreeCAD puts it (got ${m.volume}, ${m.centerOfMass})`);
+      }
+      const parts = JSON.parse(fs.readFileSync(`${doc}.parts.json`, "utf8")).parts;
+      assert(parts.length === solids.length && parts[0].name === "Plate" && parts[0].color === "#ff8000", `${file} gives a Part per object, named and coloured`);
+      const step = path.join(dir, `${file}.step`);
+      await call("apply_edit_ops", { path: doc, ops: [{ op: "addBox", center: [0, 0, -100], size: [1, 1, 1] }] });
+      await call("export_brep", { path: doc, targetFormat: "step", outputPath: step });
+      assert((await call("load_model", { path: step })).solids.length === solids.length + 1, `${file} keeps an edit in its sidecar and exports it`);
+      assert(fs.readFileSync(doc).equals(fs.readFileSync(path.join(ROOT, "examples", "FreeCAD", file))), `${file} is never written`);
+    }
+  }
+
+  // XAO: groups Gmsh wrote arrive as Parts on the same geometry, and go back out.
+  // BREP topology version 3 (OCCT 7.6+) used to open empty.
+  {
+    const v3 = path.join(dir, "v3.brep");
+    fs.copyFileSync(path.join(ROOT, "examples", "BREP", "topology-v3.brep"), v3);
+    const volume = (await call("get_mass_properties", { path: v3 })).volume;
+    assert(Math.abs(volume - 5623.0089) < 0.01, `a version 3 .brep has its volume (got ${volume})`);
+    const expected = { "Fixed end": [1, 100, 0], "Interface & co": [2, 100, 10], Bore: [1, 125.6637, 5] };
+    const check = async (file) => {
+      const model = await call("load_model", { path: file });
+      const parts = JSON.parse(fs.readFileSync(`${file}.parts.json`, "utf8")).parts;
+      for (const [name, [count, area, x]] of Object.entries(expected)) {
+        const ids = parts.find((p) => p.name === name)?.surfaces ?? [];
+        assert(ids.length === count, `${path.basename(file)}: "${name}" has ${count} face(s) (got ${ids})`);
+        for (const entityId of ids) {
+          const facts = await call("inspect", { path: file, entityId });
+          assert(Math.abs(facts.area - area) < 1e-3 && Math.abs(facts.center[0] - x) < 1e-6, `${path.basename(file)}: "${name}" is where Gmsh put it (got ${facts.area}, ${facts.center})`);
+        }
+      }
+      assert(parts.find((p) => p.name === "Long block").volumes.join() === "solid-1" && parts.find((p) => p.name === "Two edges").lines.length === 2 && parts.find((p) => p.name === "Corner").points.length === 1, `${path.basename(file)}: solids, edges and points too`);
+      return model;
+    };
+    const xao = path.join(dir, "blocks.xao"), copy = path.join(dir, "blocks-copy.xao");
+    fs.copyFileSync(path.join(ROOT, "examples", "XAO", "blocks.xao"), xao);
+    assert((await check(xao)).format === "xao", "an .xao opens");
+    await call("apply_edit_ops", { path: xao, ops: [{ op: "addBox", center: [100, 0, 0], size: [5, 5, 5] }] });
+    await call("export_brep", { path: xao, targetFormat: "xao", outputPath: copy });
+    assert((await check(copy)).solids.length === 3, "the exported .xao holds the edit and the same groups");
+  }
+
+  // A FreeCAD simulation set-up becomes Parts on the faces FreeCAD put it on.
+  {
+    const doc = path.join(dir, "fem-setup.FCStd");
+    fs.copyFileSync(path.join(ROOT, "examples", "FreeCAD", "fem-setup.FCStd"), doc);
+    const setupLoad = await call("load_model", { path: doc });
+    const parts = JSON.parse(fs.readFileSync(`${doc}.parts.json`, "utf8")).parts;
+    const part = (name) => parts.find((p) => p.name === name);
+    // Where scripts/freecad-fixtures/fem_setup.py chose each face: plate 40 x 30 x 10 with a hole at (20, 15), pin of radius 5 and height 30 in it.
+    const where = { "Clamped_edge_face": [0, 15, 5], "Pull": [20, 15, 30], "Pin_in_hole (primary)": [20, 15, 5], "Pin_in_hole (secondary)": [20, 15, 15], "No_lift": [40, 15, 5] };
+    for (const [name, centre] of Object.entries(where)) {
+      const [face, ...rest] = part(name).surfaces;
+      const facts = await call("get_mass_properties", { path: doc, entityId: face });
+      assert(rest.length === 0 && centre.every((c, k) => Math.abs(c - facts.centerOfMass[k]) < 1e-3), `FreeCAD set-up: "${name}" is on the face FreeCAD put it on (got ${face} at ${facts.centerOfMass})`);
+    }
+    assert(part("Clamped_edge_face").role === "fixed" && part("Pull").role === "loaded" && part("Pull").stated.kind === "force" && part("Pull").stated.values[0].value === 250 && part("Pin").material.card.PoissonRatio === "0.33", "FreeCAD set-up: roles and load values are on the Parts");
+    assert(part("Plate").material.name === "Steel S235" && part("Pin").material.name === "Aluminium 6061" && part("Pin").density === 2.7, "FreeCAD set-up: each solid has its material");
+    assert(setupLoad.warnings.some((w) => /On_the_removed_top.*was not found/.test(w)) && setupLoad.warnings.some((w) => /switched off in FreeCAD: "Not_used"/.test(w)), "FreeCAD set-up: what has no Part is named");
+    const facts = await call("inspect_fem_setup", { path: doc });
+    assert(facts.supported && facts.analyses.length === 1 && facts.analyses[0].conditions.length === 8 && facts.analyses[0].materials[0].properties.YoungsModulus === "210000 MPa", "inspect_fem_setup lists every condition and the material cards");
+    // The same file with one support moved to another face by hand: FreeCAD's saved points say it is wrong.
+    const { unzipSync, zipSync, strFromU8, strToU8 } = await import("fflate");
+    const zip = unzipSync(fs.readFileSync(doc));
+    const xml = strFromU8(zip["Document.xml"]);
+    const start = xml.indexOf('name="Clamped_edge_face"', xml.indexOf("<ObjectData"));
+    zip["Document.xml"] = strToU8(xml.slice(0, start) + xml.slice(start).replace('sub="Face1"', 'sub="Face4"'));
+    const wrong = path.join(dir, "fem-wrong.FCStd");
+    fs.writeFileSync(wrong, zipSync(zip));
+    const moved = (await call("inspect_fem_setup", { path: wrong })).analyses[0].conditions[0];
+    assert(moved.on.length === 0 && /not where FreeCAD put/.test(moved.unplaced), `FreeCAD set-up: a reference that disagrees with the saved points is refused (got ${JSON.stringify(moved)})`);
+    const stl = await call("inspect_fem_setup", { path: path.join(ROOT, "examples", "STL", "cube.stl") });
+    assert(stl.supported === false, "inspect_fem_setup refuses a file that is not a FreeCAD document");
+  }
 
   // OpenSCAD .csg import (path (a) of the OpenSCAD support feature) — parsed by the
   // pure `csgImport.ts`, built kernel-side into an opaque base shape (like a
@@ -2653,6 +2747,68 @@ try {
     );
     const boxATsvLine = bomLines.find((l) => l.startsWith("BoxA\t"));
     assert(boxATsvLine && boxATsvLine.split("\t")[5] === "1000", `generate_bom's TSV carries the numbers through (${boxATsvLine})`);
+  }
+
+  // addFaceArea: a circle in the middle of a flat face, and the Parts on both faces.
+  {
+    const file = path.join(dir, "load-area.stp");
+    fs.copyFileSync(path.join(ROOT, "examples", "STP", "block.stp"), file);
+    await call("apply_edit_ops", { path: file, ops: [{ op: "addBox", center: [200, 0, 0], size: [20, 30, 10] }] });
+    const top = "face-11";
+    assert((await call("inspect", { path: file, entityId: top })).area === 600, "face-11 is the top of the added box");
+    await call("set_part", { path: file, name: "Top", surfaces: [top] });
+    const drawn = await call("apply_edit_ops", { path: file, ops: [{ op: "addFaceArea", face: top, shape: "circle", center: [200, 0, 5], radius: 5 }] });
+    const area = /face-\d+/.exec(JSON.stringify(drawn).match(/the load area is face-\d+/)?.[0] ?? "")?.[0];
+    const size = async (id) => (await call("inspect", { path: file, entityId: id })).area;
+    const partFace = async (name) => JSON.parse(fs.readFileSync(`${file}.parts.json`, "utf8")).parts.find((p) => p.name === name).surfaces[0];
+    assert(drawn.applied === 1 && area && Math.abs((await size(area)) - 78.5398) < 1e-3, `addFaceArea names the new face (got ${JSON.stringify(drawn.report)})`);
+    assert(Math.abs((await size(await partFace("Top"))) - 521.4602) < 1e-3, "a Part on the whole face keeps what is left of it");
+    const crossing = await callRaw("apply_edit_ops", { path: file, ops: [{ op: "addFaceArea", face: await partFace("Top"), shape: "circle", center: [208, 10, 5], radius: 5 }] });
+    assert(/crosses the edge/.test(JSON.stringify(crossing)), `an area across the edge is refused (got ${JSON.stringify(crossing).slice(0, 200)})`);
+  }
+
+  // A fillet that is too large: the report offers a size that works.
+  {
+    const file = path.join(dir, "blend-size.stp");
+    fs.copyFileSync(path.join(ROOT, "examples", "STP", "block.stp"), file);
+    await call("apply_edit_ops", { path: file, ops: [{ op: "addBox", center: [200, 0, 0], size: [10, 20, 30] }] });
+    const round = async (edges, radius) => (await call("apply_edit_ops", { path: file, ops: [{ op: "fillet", edges, radius }] })).report[0];
+    const failed = await round(["edge-12", "edge-20"], 12);
+    const found = failed.workingSize;
+    assert(failed.applied === false && found?.size > 9.9 && found.size < 10 && JSON.stringify(found.failingEdges) === '["edge-12"]', `a 12 mm fillet between 10 mm faces offers just under 10 mm and names the edge (got ${JSON.stringify(failed)})`);
+    await call("remove_edit_op", { path: file, index: 1 });
+    const again = await round(["edge-12", "edge-20"], found.size);
+    assert(again.applied === true && !again.workingSize, `the offered size builds (got ${JSON.stringify(again)})`);
+  }
+
+  // compare_part_revision / carry_parts: one of two holes moved between revisions.
+  {
+    const revision = async (name, x) => {
+      const file = path.join(dir, name);
+      fs.copyFileSync(FIXTURE, file);
+      await call("apply_edit_ops", {
+        path: file,
+        ops: [
+          { op: "addBox", center: [200, 0, 0], size: [100, 60, 10] },
+          { op: "addCylinder", center: [170, 0, -20], axis: [0, 0, 1], radius: 4, height: 40 },
+          { op: "addCylinder", center: [x, 0, -20], axis: [0, 0, 1], radius: 4, height: 40 },
+          { op: "boolean", kind: "subtract", a: ["solid-1"], b: ["solid-2", "solid-3"] },
+        ],
+      });
+      const holes = (await call("generate_hole_table", { path: file })).rows.find((r) => r.radius === 4).faceIds;
+      const centres = await Promise.all(holes.map(async (id) => ({ id, x: (await call("inspect", { path: file, entityId: id })).center[0] })));
+      return { file, left: centres.find((c) => c.x < 200).id, right: centres.find((c) => c.x > 200).id };
+    };
+    const a = await revision("bracket-a.stp", 230), b = await revision("bracket-b.stp", 234);
+    await call("set_part", { path: a.file, name: "Left bolt", surfaces: [a.left], density: 7.85 });
+    await call("set_part", { path: a.file, name: "Right bolt", surfaces: [a.right] });
+    const compared = await call("compare_part_revision", { path: b.file, previousPath: a.file });
+    assert(compared.parts.map((p) => p.status).join() === "kept,review" && compared.toReview.join() === a.right, `compare_part_revision keeps the unmoved hole and asks about the other (got ${JSON.stringify(compared)})`);
+    const refused = await call("carry_parts", { path: b.file, previousPath: a.file });
+    assert(refused.applied === false && !fs.existsSync(`${b.file}.parts.json`), `carry_parts writes nothing while a question is open (got ${JSON.stringify(refused)})`);
+    const carried = await call("carry_parts", { path: b.file, previousPath: a.file, choices: { [a.right]: refused.toReview[0].options[0].ids } });
+    const written = JSON.parse(fs.readFileSync(`${b.file}.parts.json`, "utf8")).parts;
+    assert(carried.applied === true && written[0].surfaces.join() === b.left && written[0].density === 7.85 && written[1].surfaces.join() === b.right, `carry_parts moves both Parts to the right holes (got ${JSON.stringify(written)})`);
   }
 
   // generate_hole_table (roadmap Tier 1 "Hole table") — one schedule row per
@@ -9870,6 +10026,8 @@ try {
     const table = "name,value,unit\nA,0.3,\nB,2,in\n";
     const preview = await call("import_variables", { path: curveModel, text: table });
     assert(preview.applied === false && preview.updated[0]?.to === "0.3" && preview.added[0]?.expr === "2[in]", `import_variables previews (got ${JSON.stringify(preview)})`);
+    const fromFreecad = await call("import_variables", { path: curveModel, fromPath: path.join(ROOT, "examples/FreeCAD/placements-0.18.FCStd") });
+    assert(fromFreecad.applied === false && /history is not run/.test(fromFreecad.note ?? ""), `import_variables reads a FreeCAD document (got ${JSON.stringify(fromFreecad)})`);
     const imported = await call("import_variables", { path: curveModel, text: table, apply: true });
     assert(imported.applied === true && imported.variables.map((v) => v.value).join() === "0.3,50.8", `import_variables writes (got ${JSON.stringify(imported)})`);
 

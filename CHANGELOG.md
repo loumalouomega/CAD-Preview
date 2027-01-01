@@ -18,7 +18,28 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 
 - Configure a simulation on named Parts. Save a draft and export a matching case with a single MDPA element mesh.
 
+### Fixed
+
+- A `.brep` file written by a current CAD program opened as an empty model, without a message. OCCT 7.6 and later write topology version 3 by default; it is now converted when read. A file with no readable shape now says so.
+- After very long sessions the CAD kernel could stop with "Maximum call stack size exceeded", and nothing worked until a restart. It is now replaced and the operation tried once more, as for other kernel faults.
+- A single face the CAD kernel cannot process no longer stops a model from opening. The face is left out of the view and named, and the rest works. The CAD kernel also survives operations it refuses, such as a fillet too large for its edge.
+- Face numbers no longer shift after a face that cannot be drawn, so picks and Parts stay on the right face.
+
+- Volume, centre of mass and area were wrong for solids with an extruded or revolved spline profile, in the worst case found by 90 %.
+
 ### Added
+
+- Open SALOME's `.xao` files, with their groups as Parts, and export any B-rep model as `.xao` with its Parts as groups. Checked both ways against Gmsh 5.0.0.
+- **A fillet or chamfer size that works.** When the size you asked for fails, the app tries smaller ones on a copy for up to four seconds. The row in the Edits history then offers the largest that worked, for example **Use 9.96**, and names the edges that fail. Nothing changes until you press it. For agents, `apply_edit_ops` reports `workingSize`.
+- **Load area** (Modify, or `addFaceArea`): draw a circle, rectangle or polygon on a flat face and get a face of its own there, so that a load or support covers only that area. The solid keeps its shape. A Part on the area follows it when you resize or move it.
+- **Carry Parts from the previous revision…** in the Parts panel (MCP: `compare_part_revision`, `carry_parts`). It finds the named Parts of an older file in the new one and lists what moved or has several candidates for you to decide. A file in other units or turned axes is recognised first.
+- Open FreeCAD documents (`.FCStd`) without FreeCAD: the visible parts, with their names, colours and positions, including assemblies and links.
+
+- A FreeCAD simulation set-up comes in as named Parts: supports, loads and contacts with their roles, on the faces FreeCAD put them on, and materials with their density. Load values and material cards are kept on the Part and in the handoff file, for the mesh side to suggest. `inspect_fem_setup` lists everything, including what could not be placed.
+
+- MDPA exports of a solid keep the edges a Part names as line conditions, so a load along an edge can be applied. Before, only their nodes were written. A document with several FreeCAD analyses records which one each condition belongs to.
+
+- Import the variables of a FreeCAD document: spreadsheet aliases and `VarSet` properties, with their formulas and units. `import_variables` takes a file with `fromPath`.
 
 - Accept project material snapshots from an embedder in Parts and `set_part`. Keep the chosen ID, label and density with the Part and in handoff exports. Wrap controls in narrow panels.
 - Separate the tutorial beam from the starter block before meshing.

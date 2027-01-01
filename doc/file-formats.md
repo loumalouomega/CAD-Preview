@@ -9,6 +9,8 @@ CAD Preview supports two classes of 3D files: **B-rep** (boundary representation
 | STEP | `.step`, `.stp` | OCCT → BRepMesh | ✅ |
 | IGES | `.iges`, `.igs` | OCCT → BRepMesh | ✅ |
 | BREP | `.brep` | OCCT → BRepMesh | ✅ |
+| FreeCAD | `.FCStd` | stored shapes → OCCT → BRepMesh ([details](#freecad)) | ✅ |
+| SALOME | `.xao` | stored shape and groups → OCCT → BRepMesh ([details](#xao)) | ✅ |
 | OpenSCAD CSG | `.csg` | CSG parse → OCCT build → BRepMesh | ✅ |
 | OpenSCAD Source | `.scad` | bundled OpenSCAD WASM → `.csg` → same as above (user-installed `openscad` binary as fallback) | ✅ |
 | STL | `.stl` | Three.js STLLoader | — |
@@ -94,7 +96,59 @@ IGES (Initial Graphics Exchange Specification) is an older format. The OCCT read
 
 ### BREP
 
-BREP is OpenCascade's native binary topology format. It reads fast and has no conversion artifacts. The `BRepTools::Read` function parses directly into a `TopoDS_Shape`.
+BREP is OpenCascade's own text format. It reads fast and has no conversion artifacts. Topology versions 1, 2 and 3 open; version 3 is what current programs such as SALOME and CadQuery write. A binary B-rep file is refused with a message: save it as text instead.
+
+### XAO {#xao}
+
+XAO is SALOME's exchange file: an exact shape plus named groups of its points, edges, faces or solids. Gmsh writes it too.
+
+- **Opening.** Each group becomes a Part with the same name, on first open. A face shared by two solids is listed once in the file and belongs to both solids here, so its Part holds both sides.
+- **Not read.** Values stored on the geometry (fields) are named in the warnings. Empty groups become no Part. If the file counts a different number of faces than its shape has, the face groups are left out, and you are told.
+- **Shape in another file.** SALOME can store the shape in a separate `.brep`. Such a file is refused, and the message names the file to open instead.
+- **Exporting.** **File ▸ Export… ▸ XAO (SALOME)** writes the edited model with one group per Part. A group holds one kind of entity, so a Part with faces and edges becomes two, such as "Support (faces)" and "Support (edges)". XAO records no unit: numbers are written in the export unit you pick.
+- **Your file is never written.** Edits go to the usual sidecars, and an export cannot overwrite the open file.
+
+### FreeCAD
+
+A `.FCStd` file opens without FreeCAD installed. You see the parts its author left visible, each with its name in Components and its colour, where FreeCAD puts it. A document of up to 150 objects also gets one Part per object, named and coloured, on first open; a larger one gets one Part per colour.
+
+- **Shapes, not history.** FreeCAD stores the finished shape of every step. CAD Preview reads those shapes as last saved. Sketches and features are not imported, and nothing is recomputed. Your edits go to the usual sidecars and the `.FCStd` file is never written; export to STEP or BREP instead.
+- **What is shown.** Visible objects only, and of a Body only its final shape. A building floor stores a copy of everything on it, so its contents are shown and the copy is not. If everything is hidden, or the file does not say, you get each shape that no other shape was built from.
+- **Placement.** Parts inside parts, assemblies, links and link arrays are placed as in FreeCAD.
+- **Left out, and listed when you open the file:** links to another FreeCAD file, scaled links, objects saved without a shape, shapes that cannot be read, and objects made only of lines.
+
+#### Variables {#freecad-variables}
+
+**Variables ▸ Import…** also takes a `.FCStd` file. It lists the spreadsheet cells that have an alias, and the lengths, angles and numbers of each `VarSet`, before anything is written.
+
+- **Formulas stay formulas.** `=Length / 2` arrives as `Length/2`, so changing `Length` still changes the other. References to other cells and sheets are followed, and units are converted to millimetres and degrees.
+- **The FreeCAD shape does not follow them.** Its modelling history is not run again. Use the variables in your own edits.
+- **Names.** An alias used on two sheets gets the sheet's name in front. Accents are dropped, and `max` becomes `max_` because it is a function here.
+- **Not imported, and listed:** text, conditions (`a > 2 ? 1 : 0`), true and false values, units other than length and angle, and the functions `asin`, `acos`, `atan` and `trunc`. A `VarSet` property with such a formula keeps its stored value instead.
+
+All 1,609 variables of FreeCAD's parts library that can be read give the value FreeCAD computes.
+
+#### Simulation set-ups {#freecad-simulation}
+
+If the document holds an FEM analysis and the model has no Parts yet, each condition becomes a Part on the faces, edges or points FreeCAD put it on, with the name its author gave it.
+
+| In FreeCAD | Here |
+| --- | --- |
+| Fixed support | Part with role `fixed` |
+| Force, pressure | Part with role `loaded` |
+| Contact | two Parts, `contact-primary` for the last face chosen and `contact-secondary` for the others |
+| Tie | two Parts with role `interface` |
+| Shell thickness on chosen faces | Part with that `thicknessMm` |
+| Material | name, density and the values on its card, on the Parts that hold its solids |
+| Displacement, temperature, spring and other conditions | Part without a role |
+
+- **Values are recorded, not applied.** "Total force 250 N, direction (0, 0, 1)" is shown when you point at the Part's name, and goes into the handoff file as `parts[].stated`. When the document holds several analyses, `parts[].stated.analysis` names the one each condition belongs to. No load is set on any solver.
+- **Checked.** FreeCAD also saves points on the chosen faces. If they are not on the face found here, the condition gets no Part and is listed with the reason.
+- **Listed when you open the file:** conditions for the whole model, such as gravity, those switched off, and those on something that is not in the visible model.
+
+FreeCAD's mesh, solver settings and results are not read. [`inspect_fem_setup`](./mcp-server.md) returns the whole set-up, with every value and material card.
+
+Lengths are always millimetres. Files that a newer FreeCAD wrote in a newer shape format may not read: re-save them, or export STEP from FreeCAD.
 
 ### OpenSCAD CSG
 
@@ -320,7 +374,24 @@ A part may be **rule-defined**: a stored `selector` of `{"version": 1, "source":
 
 A part may carry an optional `density` (g/cm³, a positive finite number — anything else is dropped on read; built-in materials store the number and project presets also retain a material reference); `generate_bom` and `get_mass_properties` turn it into a mass in grams (`volume mm³ / 1000 × density`), and a part without one reports its mass as missing, never zero. A part may additionally carry a re-executable `selector` (a SelectorQuery, same shape `resolve_selector` takes) beside its raw `surfaces` cache, plus a `selectorOpKind` tag naming the producing op's kind at synthesis time. The host re-resolves the query against the current op list on open and after every op-list change, overwriting `surfaces` only on an oracle-clean result — otherwise the cache freezes with a warning (a stored op index that now addresses a different op kind freezes rather than repointing). A malformed selector is dropped while the part survives on its raw ids. `set_part` accepts the query and derives the kind tag server-side from the current op list, so write-time mismatch is impossible by construction.
 
-Two additive optional Part fields support shell and symmetry hand-off: `thicknessMm` (positive finite model millimetres) is stored on mid-surface Parts auto-created from a `midSurface` op (one Part per distinct wall thickness, named `Mid-surface <t> mm`, with the sheet faces as `surfaces`) and can be set through `set_part`; `symmetryFraction` (0 < f ≤ 1) rides the symmetry-role cut-face Part created by `cut_to_symmetry_half` and the Symmetry panel's Cut-to-half (`0.5` after one half cut, `0.25` after two). Both parse tolerantly (invalid values dropped), serialize only when present, survive store writes, and are copied into the handoff manifest.
+Two additive optional Part fields support shell and symmetry hand-off: `thicknessMm` (positive finite model millimetres) is stored on mid-surface Parts auto-created from a `midSurface` op (one Part per distinct wall thickness, named `Mid-surface <t> mm`, with the sheet faces as `surfaces`) and can be set through `set_part`; `symmetryFraction` (0 < f ≤ 1) rides the symmetry-role cut-face Part created by `cut_to_symmetry_half` and the Symmetry panel's Cut-to-half (`0.5` after one half cut, `0.25` after two). Both parse tolerantly (invalid values dropped), serialize only when present, survive store writes, and are copied into the handoff manifest. `stated` is what the source file states about the Part: a FreeCAD load gives `{"kind": "force", "values": [{"name": "total force", "value": 250, "unit": "N"}, {"name": "direction", "value": [0, 0, 1]}]}`. `material.card` holds the values of the source file’s own material card, as written. Both are records; nothing applies them.
+
+### Carrying Parts to a revised file {#parts-revision}
+
+A new revision of a supplier's file numbers its faces afresh, so the Parts of the old file do not fit it. Open the new file and click **Carry Parts from the previous revision…** (clock icon in the Parts header), then choose the old file. Its Parts are read from the sidecar beside it. STEP, IGES, BREP, FreeCAD and OpenSCAD files can be compared, also one with another.
+
+Each Part is listed as:
+
+| Status | Meaning |
+| --- | --- |
+| Kept | Every entity was found. A face on the same surface with another outline, such as a plate with a hole added, is named. |
+| Partly kept | Some entities are gone from the new file. |
+| Needs review | An entity moved, changed size, was split or has several candidates. |
+| Not found | No entity is left. |
+
+Nothing is chosen for you under review, even with a single candidate. Picking a candidate highlights it in the view; **Leave it out** drops the entity. **Carry Parts** becomes available once every entity has an answer. Names, colours, roles, materials and mesh sizes travel with the Part. Parts already in the new file stay, except those of the same name, which are replaced. A rule that selects faces by an edit of the old file is not carried; the faces it had are.
+
+If the new file is in other units, has turned axes or was moved as a whole, this is recognised before the comparison and stated above the list. When a symmetric model was turned, two orientations can fit equally well. Check the highlighted faces then. If the two files have no face in common, nothing is carried without your confirmation.
 
 ## Layers Sidecar (`<model>.layers.json`)
 
@@ -720,7 +791,7 @@ Written beside an exported FE mesh when you ask for one (the FE Mesh panel's **H
 - **Coverage is reported, not judged.** `status` is `resolved` (at least one physical group), `unresolved` (ids given, none landed in a group), or `empty` (no ids). `unassignedSurfaceTags` are Gmsh surface entities in no surface group; `overlaps` are entities in more than one group of the same dimension. Whether any of that matters is the solver setup's call.
 - **Mesh-format sources** carry no Parts into physical groups (there is no entity correlation) and never bake their edits; both are stated in `notes`.
 - **`subModelPart`** sizes are exactly what the Kratos MDPA writer emits (absent for hex-dominant meshes, which MDPA cannot represent).
-- **`parts[].thicknessMm`** / **`parts[].symmetryFraction`** are the Part fields above, copied through when present.
+- **`parts[].thicknessMm`** / **`parts[].symmetryFraction`** are the Part fields above, copied through when present, as is **`parts[].stated`**.
 - **`sections`** is present when the edit history carries `frameMembers` ops: one row per distinct profile snapshot with exact analytic section properties (area, centroid, principal second moments and angle; torsion estimate `null`) plus `opIndices` and `memberCount`, for beam-section hand-off.
 - **`symmetryFraction`** is the minimum valid `symmetryFraction` among the model's symmetry-role Parts (`0.5` after one half cut, `0.25` after two), so integrated results can be scaled back; absent when no symmetry Part exists.
 - **`boundaryLayers`** is present only for a 2-D generate that requested a `Part.meshBoundaryLayer` and was measured: each row names the wall Part, the planned rows, the achieved minimum/median over sampled wall stations and the fraction of stations covered. A shortfall is also a `notes` entry, so a manifest that travels alone still says the layer did not fully form.
@@ -735,7 +806,7 @@ The **File ▸ Export…** menu item (or Ctrl+E) converts the currently displaye
 
 | Source pipeline | Export targets |
 | --- | --- |
-| B-rep (STEP/IGES/BREP/CSG/SCAD) | its **own** format first (confirmed save-in-place), then the other B-rep formats, **plus** STL/OBJ/PLY/glTF/3MF and VRML (`.wrl`, VRML 2.0, B-rep-only; never Collada, AMF, USD or FBX) |
+| B-rep (STEP/IGES/BREP/CSG/SCAD) | its **own** format first (confirmed save-in-place), then the other B-rep formats, **plus** STL/OBJ/PLY/glTF/3MF, XAO (`.xao`, B-rep-only, Parts as groups) and VRML (`.wrl`, VRML 2.0, B-rep-only; never Collada, AMF, USD or FBX) |
 | Mesh (STL/OBJ/PLY) | its **own** format first (confirmed save-in-place), then the other mesh formats |
 | Mesh (3MF, Collada, AMF, USD, VRML, FBX) | the other mesh formats only (never saved in place; Collada, AMF, USD, VRML and FBX are never export targets for mesh sources) |
 | Mesh (glTF) | the other mesh formats only (glTF is never offered its own format — the exporter only emits binary `.glb`, so saving in place would change container) |
