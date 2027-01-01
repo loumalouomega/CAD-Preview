@@ -7,7 +7,8 @@
 import { getOcct, readShape, wrapOcctFault } from "./occtService";
 import { applyEditsBRep, collectEdges, collectFaces, collectSolids, collectVertices } from "./occtOperations";
 import { hexReadiness, sweepReadiness, type EdgeFact, type HexReadiness, type SolidFact } from "./hexReadiness";
-import { bboxGap, boundsOf } from "./interfaceDetection";
+import { boundsOf } from "./entityFacts";
+import { bboxGap } from "./interfaceDetection";
 import { idOf, sweepFactsForSolid } from "./sweptMesh";
 import type { EditOp } from "./editOps";
 
