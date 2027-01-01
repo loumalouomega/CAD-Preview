@@ -13,6 +13,7 @@ design/**
 # assets; a broad `dist/**` carve-out also ships source maps and makes the
 # packaged-runtime check fail.
 !dist/extension.js
+!dist/kkss-common-LICENSE.txt
 !dist/mcp-server.js
 !dist/kernel-worker.js
 !dist/compute-worker.js

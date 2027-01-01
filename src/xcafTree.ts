@@ -1,7 +1,7 @@
 import type { Vec3 } from "./editOps";
 import type { TreeNode } from "./protocol";
 import { bboxCenter } from "./occtOperations";
-import { volumePropertiesAdaptive } from "./brepGProp";
+import { UnmeasurableShapeError, volumePropertiesAdaptive } from "./brepGProp";
 import { rebindEntities, type EntitySignature } from "./entityRebind";
 
 /**
@@ -52,13 +52,21 @@ export interface XcafAssemblyInfo {
    * until `correlateAssemblyTree` relabels every leaf to a real `solid-N`. */
   tree: TreeNode;
   sigs: XcafLeafSignature[];
+  /** The leaves carry real names, to be kept over the flat list's "Solid N". */
+  named?: boolean;
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function volumeOf(oc: any, shape: any, cleanup: Array<{ delete(): void }>): number {
+export function volumeOf(oc: any, shape: any, cleanup: Array<{ delete(): void }>): number {
   const props = new oc.GProp_GProps_1();
   cleanup.push(props);
-  volumePropertiesAdaptive(oc, shape, props);
+  try {
+    volumePropertiesAdaptive(oc, shape, props);
+  } catch (err) {
+    // A broken face: 0 on both sides of the match, which then rests on the centre.
+    if (!(err instanceof UnmeasurableShapeError)) throw err;
+    return 0;
+  }
   return props.Mass();
 }
 

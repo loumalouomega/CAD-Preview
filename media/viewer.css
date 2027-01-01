@@ -3023,6 +3023,77 @@ input[type="range"].meshing-slider:focus {
 
 /* ── Clash panel ────────────────────────────────────────────────────────── */
 
+#parts-revision {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow-y: auto;
+  padding: 6px 8px 0;
+  font-size: var(--ui-fs-sm);
+}
+#parts-revision[hidden] {
+  display: none;
+}
+/* The review takes the place of the Parts list until it is answered. */
+#parts-panel:has(#parts-revision:not([hidden])) {
+  flex: 0 0 auto;
+  max-height: 45vh;
+}
+#parts-revision:not([hidden]) ~ #parts-body {
+  display: none;
+}
+.parts-revision-actions {
+  position: sticky;
+  bottom: 0;
+  padding: 6px 0;
+  background: var(--vscode-sideBar-background, var(--vscode-editor-background, #252526));
+}
+#parts-revision ul {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.parts-revision-head,
+.parts-revision-entity,
+.parts-revision-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.parts-revision-entity.question {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  padding-top: 2px;
+}
+.parts-revision-name {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.parts-revision-note {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--vscode-descriptionForeground, currentColor);
+}
+.parts-revision-note.error,
+.parts-revision-status.lost {
+  color: var(--vscode-errorForeground, currentColor);
+}
+.parts-revision-status.review,
+.parts-revision-status.partly {
+  color: var(--vscode-editorWarning-foreground, currentColor);
+}
+.parts-revision-entity select {
+  flex: 1;
+  min-width: 0;
+}
+
 #clash-panel {
   display: flex;
   flex-direction: column;

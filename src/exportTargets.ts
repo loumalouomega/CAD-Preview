@@ -1,15 +1,15 @@
 import type { CadFormat, FileRoute } from "./fileRouter";
 
 const BREP_FORMATS: CadFormat[] = ["step", "iges", "brep"];
-/** The one extra export-only target a B-rep source has beyond true CAD writers: legacy VRML 2.0. */
-const BREP_EXPORT_ONLY_FORMATS: CadFormat[] = ["wrl"];
+/** Written beside the true CAD formats, never saved in place: XAO (which would lose the values stored in the file) and legacy VRML 2.0. */
+const BREP_EXPORT_ONLY_FORMATS: CadFormat[] = ["xao", "wrl"];
 
-/** Target formats a B-rep source can be written to by `exportBRep`: the three true CAD writers plus legacy VRML 2.0. */
-export type BRepExportFormat = "step" | "iges" | "brep" | "wrl";
+/** Target formats a B-rep source can be written to by `exportBRep`: the three true CAD writers, XAO with the Parts as groups, and legacy VRML 2.0. */
+export type BRepExportFormat = "step" | "iges" | "brep" | "xao" | "wrl";
 
 /** Type guard for {@link BRepExportFormat} — shared by the interactive and headless export paths so neither drifts. */
 export function isBRepExportTarget(format: string): format is BRepExportFormat {
-  return format === "step" || format === "iges" || format === "brep" || format === "wrl";
+  return format === "step" || format === "iges" || format === "brep" || format === "xao" || format === "wrl";
 }
 const MESH_FORMATS: CadFormat[] = ["stl", "obj", "ply", "gltf", "3mf"];
 /**
@@ -102,7 +102,7 @@ export function exportTargetsFor(route: FileRoute, allowSameFormat = false): Cad
  * real-world size under a correct label (the STEP/IGES rule) rather than
  * being a mislabelled-mm file.
  */
-export const UNIT_CONVERTIBLE_FORMATS: ReadonlySet<CadFormat> = new Set(["step", "iges", "brep", "wrl", "stl", "obj", "ply", "gltf", "3mf"]);
+export const UNIT_CONVERTIBLE_FORMATS: ReadonlySet<CadFormat> = new Set(["step", "iges", "brep", "xao", "wrl", "stl", "obj", "ply", "gltf", "3mf"]);
 
 /** File extension to use when saving an export of the given format. */
 export const EXPORT_EXTENSION: Record<CadFormat, string> = {
@@ -115,6 +115,9 @@ export const EXPORT_EXTENSION: Record<CadFormat, string> = {
   // OpenSCAD source — import-only, same as .csg above (a .scad doc converts
   // to .csg on open and exports from there, never back to .scad).
   scad: "scad",
+  // FreeCAD document: import-only. Nothing here writes one.
+  fcstd: "FCStd",
+  xao: "xao",
   stl: "stl",
   obj: "obj",
   ply: "ply",
@@ -182,6 +185,8 @@ export const EXPORT_LABEL: Record<CadFormat, string> = {
   // Never offered by exportTargetsFor (see EXPORT_EXTENSION's comment) — present only for Record exhaustiveness.
   csg: "OpenSCAD CSG",
   scad: "OpenSCAD Source",
+  fcstd: "FreeCAD Document",
+  xao: "XAO (SALOME)",
   stl: "STL",
   obj: "OBJ",
   ply: "PLY",

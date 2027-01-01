@@ -2,6 +2,7 @@ import { simulationRequest, exportSimulation } from "../../problemtypes/cad/stor
 import * as vscode from "vscode";
 import { sizeHistogram } from "./featureSizes";
 import { probedModel, variableRangeOf } from "./variableRange";
+import { answerBlendSize } from "./blendSizeRequest";
 import { pipeTeeParts, pipeTeePartsNote, type TeePartSpec } from "./pipeTeeParts";
 import { effectiveOrigins, originRecordPath, serializeOriginRecord } from "./partOrigins";
 import { modelOrigins } from "./partOriginsFile";
@@ -129,6 +130,7 @@ import { showLatestWhatsNew } from "./whatsNew";
 import { bundledSamplesDir, parseSampleIndex } from "./samples";
 import { buildIssueDraft, issueUrl } from "./issueDraft";
 import { runCompareModelsCommand } from "./modelComparePanel";
+import { REVISION_EXTENSIONS, runCarryParts } from "./partsRevisionRequest";
 import { runBatchExportCommand } from "./batchExportCommand";
 import { runPrepReportCommand } from "./prepReportCommand";
 import { buildExportHandoffManifest } from "./mcpTools";
@@ -665,7 +667,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
         // the final dot-segment only, so GiD's compound `post.msh` is covered by
         // the plain `msh` entry — a separate "post.msh" entry would never match.
         "CAD / Mesh": [
-          "stl", "obj", "ply", "gltf", "glb", "3mf", "dae", "amf", "usd", "usda", "usdc", "usdz", "wrl", "fbx", "step", "stp", "iges", "igs", "brep", "csg", "scad",
+          "stl", "obj", "ply", "gltf", "glb", "3mf", "dae", "amf", "usd", "usda", "usdc", "usdz", "wrl", "fbx", "step", "stp", "iges", "igs", "brep", "csg", "scad", "FCStd", "fcstd", "xao",
           "vtk", "vtu", "med", "cgns", "exo", "e", "xdmf", "mdpa", "foam",
           "msh", "msh2", "inp", "unv", "su2", "mesh", "bdf",
         ],
@@ -1794,7 +1796,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
         await writeParts(document.uri, parts);
         revisions.noteSynced("parts", await diskFingerprint("parts"));
         post({ type: "parts", parts });
-        post({ type: "status", text: csgColorPartsNote(parts.length) });
+        post({ type: "status", text: csgColorPartsNote(parts.length, groups) });
       } catch (err) {
         post({ type: "status", text: `Could not create Parts from color(): ${(err as Error).message}` });
       }
@@ -1892,7 +1894,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
           currentParts = parts;
         });
       } else {
-        const format = route.format as Extract<CadFormat, "step" | "iges" | "brep" | "csg" | "scad">;
+        const format = route.format as Extract<CadFormat, "step" | "iges" | "brep" | "csg" | "scad" | "fcstd" | "xao">;
         const generation = ++brepLoadGeneration.current;
         const autoFit = !showProgress;
         // Tier 0: replay only the unbaked tail — the baked prefix already
@@ -3440,6 +3442,19 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
         return;
       }
 
+      if (msg.type === "blendSizeRequest") {
+        void answerBlendSize(msg, {
+          tailOps: () => replayTail(effectiveEdits(), currentBakedThrough),
+          bakedThrough: currentBakedThrough,
+          find: async (ops, index) => {
+            const src = await this.readOcctSource(document.uri, route!.format, []);
+            return docPipeline.findBlendSize(this.context.extensionPath, src.bytes, src.format as Extract<CadFormat, "step" | "iges" | "brep" | "csg">, ops, index);
+          },
+          post,
+        });
+        return;
+      }
+
       if (msg.type === "variableSweepCancel") {
         this.cancelledVariableSweeps.add(msg.requestId);
         return;
@@ -3549,6 +3564,24 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
        * gaps"): the interactive half of `generate_hole_table`, over the same
        * `computeHoleTable` pipeline key and the same tail replay. B-rep only.
        */
+      if (msg.type === "carryPartsRequest") {
+        void runCarryParts({
+          modelPath: document.uri.fsPath,
+          pick: async () => (await vscode.window.showOpenDialog({
+            canSelectMany: false,
+            defaultUri: vscode.Uri.joinPath(document.uri, ".."),
+            openLabel: vscode.l10n.t("Compare"),
+            title: vscode.l10n.t("Choose the previous revision of this file"),
+            filters: { [vscode.l10n.t("CAD files")]: REVISION_EXTENSIONS },
+          }))?.[0]?.fsPath,
+          readSource: (file, format, warnings) => this.readOcctSource(vscode.Uri.file(file), format, warnings),
+          currentOps: () => replayTail(effectiveEdits(), currentBakedThrough),
+          compare: (before, after, parts) => docPipeline.comparePartsRevision(this.context.extensionPath, before, after, parts),
+          post,
+        }, msg.requestId);
+        return;
+      }
+
       if (msg.type === "holeTableRequest") {
         try {
           if (!route || route.strategy !== "occt") {
@@ -5057,7 +5090,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
 
     private async handleBRep(
      uri: vscode.Uri,
-     format: Extract<CadFormat, "step" | "iges" | "brep" | "csg" | "scad">,
+     format: Extract<CadFormat, "step" | "iges" | "brep" | "csg" | "scad" | "fcstd" | "xao">,
     post: (msg: HostToWebview) => void,
     ops: EditOp[] = [],
     documentKey: string,
@@ -5794,8 +5827,10 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
       }
     }
 
-    await this.promptSaveAndWrite(uri, EXPORT_EXTENSION[targetFormat], EXPORT_LABEL[targetFormat], async (_saveUri) => {
+    await this.promptSaveAndWrite(uri, EXPORT_EXTENSION[targetFormat], EXPORT_LABEL[targetFormat], async (saveUri) => {
       if (isBRepExportTarget(targetFormat)) {
+        // The edits stay in the sidecar, so they would be applied again on top of themselves.
+        if (saveUri.fsPath === uri.fsPath) throw new Error(vscode.l10n.t("Choose another file name: this is the file you have open."));
         const scadWarnings: string[] = [];
         const src = await this.readOcctSource(uri, route.format, scadWarnings);
         for (const w of scadWarnings) post({ type: "status", text: w });
@@ -7307,7 +7342,9 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
     post: (msg: HostToWebview) => void
   ): Promise<void> {
     const baseName = uri.path.slice(uri.path.lastIndexOf("/") + 1).replace(/\.[^.]+$/, "");
-    const defaultUri = vscode.Uri.joinPath(uri, "..", `${baseName}.${ext}`);
+    // Never propose the open file itself (an `.xao` exported as `.xao`).
+    const sameName = uri.path.endsWith(`/${baseName}.${ext}`);
+    const defaultUri = vscode.Uri.joinPath(uri, "..", `${baseName}${sameName ? "-export" : ""}.${ext}`);
 
     const saveUri = await vscode.window.showSaveDialog({
       defaultUri,

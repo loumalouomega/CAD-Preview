@@ -20,7 +20,7 @@
  * SubModelPart, and the neighbour lists live in the manifest.
  */
 
-import { MDPA_KIND_INFO, cellBoundaryRings, type MdpaCellKind } from "./gmshElementTypes";
+import { LINE_KIND_ORDER, MDPA_KIND_INFO, cellBoundaryRings, type MdpaCellKind } from "./gmshElementTypes";
 import type { MdpaPartitionMethod } from "./meshOptions";
 import { writeMdpa, mdpaNodeIds, type MdpaMesh, type MdpaMode, type MdpaRankView } from "./mdpaWriter";
 
@@ -154,7 +154,8 @@ export function planPartition(mesh: MdpaMesh, cellRank: number[], ranks: number)
     const corners = cell.nodeTags.slice(0, MDPA_KIND_INFO[cell.kind].numCorners);
     const parent = faceOwner.get(tagKey(corners));
     if (parent !== undefined) return cellRank[parent];
-    orphanSurfaceCells++;
+    // An edge of a solid has no single parent.
+    if (mesh.dimension === 2 || !LINE_KIND_ORDER.includes(cell.kind)) orphanSurfaceCells++;
     for (let r = 0; r < ranks; r++) if (corners.every((t) => nodeRanks.get(t)?.has(r))) return r;
     return 0;
   });

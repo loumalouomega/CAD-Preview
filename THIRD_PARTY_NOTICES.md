@@ -36,6 +36,7 @@ Because the packaged `.vsix` distributes the WebAssembly binaries listed above (
 | `node-hid` (SpaceMouse 6DOF input) | `node_modules/node-hid/` | MIT OR X11 |
 | `three`, `three-bvh-csg`, `three-mesh-bvh` | bundled in `media/viewer.js` / `dist/` | MIT |
 | `meshoptimizer` | bundled | MIT |
+| `kkss-common` (loop areas, including its Wasm bytes) | bundled in `dist/` and `media/`; license text at `dist/kkss-common-LICENSE.txt` | MIT |
 | `@modelcontextprotocol/sdk`, `zod` | bundled in `dist/mcp-server.js` | MIT |
 | `@xmldom/xmldom` | bundled in `dist/` | MIT |
 | `fflate` | bundled in `dist/` | MIT |

@@ -209,6 +209,21 @@ describe("validateEditOp", () => {
     expect(validateEditOp({ op: "splitFace", face: "face-0", points: [[-9, 1, 9], [9, 1, 9]], projectDir: [0, 0, -1] }))
       .toEqual({ op: "splitFace", face: "face-0", points: [[-9, 1, 9], [9, 1, 9]], projectDir: [0, 0, -1] });
     expect(validateEditOp({ op: "splitFace", face: "face-0", edgeIds: ["edge-1"], projectDir: [0, 0, 0] })).toBeNull();
+    const area = { op: "addFaceArea", face: "face-0" };
+    for (const ok of [
+      { ...area, shape: "circle", center: [0, 0, 5], radius: 5 },
+      { ...area, shape: "rectangle", center: [0, 0, 5], width: 10, height: 4, direction: [1, 1, 0] },
+      { ...area, shape: "polygon", points: [[0, 0, 5], [10, 0, 5], [0, 10, 5]] },
+    ]) expect(validateEditOp(ok)).toEqual(ok);
+    for (const bad of [
+      { ...area, shape: "circle", center: [0, 0, 5] },
+      { ...area, shape: "circle", center: [0, 0, 5], radius: 0 },
+      { ...area, shape: "rectangle", center: [0, 0, 5], width: 10 },
+      { ...area, shape: "rectangle", center: [0, 0, 5], width: 10, height: 4, direction: [0, 0, 0] },
+      { ...area, shape: "polygon", points: [[0, 0, 5], [10, 0, 5]] },
+      { ...area, shape: "star", center: [0, 0, 5], radius: 5 },
+      { op: "addFaceArea", face: "edge-0", shape: "circle", center: [0, 0, 5], radius: 5 },
+    ]) expect(validateEditOp(bad)).toBeNull();
   });
 
   it("rejects malformed modify ops", () => {

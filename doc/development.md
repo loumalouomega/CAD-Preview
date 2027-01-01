@@ -305,7 +305,7 @@ Two mechanisms keep dependencies current and non-malicious, configured in `.gith
 - **`dependabot.yml`** opens weekly PRs for outdated `npm` packages (dev-dependency minor/patch bumps grouped into one PR) and GitHub Actions versions. It also drives GitHub's native Dependabot security alerts/PRs for the `npm` ecosystem regardless of the update schedule.
 - **`dependency-review.yml`** runs `actions/dependency-review-action` on every PR to `master` and fails the check (`fail-on-severity: moderate`) if the diff introduces a package with a known moderate-or-worse vulnerability, posting a summary comment on the PR.
 
-Before adding any new **bundled** dependency (see the License section in [`AGENTS.md`](../AGENTS.md) — anything that ends up in the packaged `.vsix`, not just a dev/build-time tool), check its license for GPL compatibility first regardless of what these two checks report, since they scan for vulnerabilities/version currency, not license terms.
+Before adding any new **bundled** dependency (see the License section in [`AGENTS.md`](../AGENTS.md) — anything that ends up in the packaged `.vsix`, not just a dev/build-time tool), check that its license is compatible with the combined `.vsix`'s GPL-3.0-compatible terms first, and list it in `THIRD_PARTY_NOTICES.md`, regardless of what these two checks report, since they scan for vulnerabilities/version currency, not license terms.
 
 **`docs`** (see `.github/workflows/docs.yml`, every push to `master`):
 

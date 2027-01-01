@@ -1,6 +1,6 @@
 import { getOcct, wrapOcctFault, readShape } from "./occtService";
 import { applyEditsBRep, collectFaces } from "./occtOperations";
-import { extractFaceGeometry } from "./meshExtract";
+import { extractFaceGeometry, meshShape } from "./meshExtract";
 import { tessellationParamsFor, type TessellationQuality } from "./tessellationQuality";
 import type { EditOp, OpOutcome } from "./editOps";
 import type { CadFormat } from "./fileRouter";
@@ -64,7 +64,7 @@ export async function computeCurvature(
     }
 
     const params = tessellationParamsFor(opts.quality ?? "standard");
-    keep(new oc.BRepMesh_IncrementalMesh_2(shape, params.linearDeflection, false, params.angularDeflectionRad, true));
+    meshShape(oc, shape, params, cleanup);
 
     const faces = collectFaces(oc, shape, cleanup);
     const facts: CurvatureFaceFact[] = [];

@@ -38,6 +38,8 @@ import {
 } from "./editOps";
 import { planOpMove } from "./reorderOps";
 import { evaluateVariables, resolveEditOps, validateVariables, dimensionIssues, variableDimensions, parseVariablesCsv, parseVariablesJson, applyVariableImport, type ParamVariable } from "./editVariables";
+import { isZip } from "./fcstd";
+import { FCSTD_VARIABLES_NOTE, parseVariablesFcstd } from "./fcstdVariables";
 import { resolvePlaneRefs } from "./planeRefs";
 import { applyPointRefWriteback, pointRefRebindWarnings, type PointRefHit } from "./pointRefCache";
 import { parseSvgDocument, svgSubpathsToPolylineOps } from "./svgImport";
@@ -230,6 +232,10 @@ import type {
   PartSearchResult,
 } from "./stepPartsService";
 import type { compareModels, CompareSource } from "./modelDiffHost";
+import type { comparePartsRevision } from "./partsRevisionHost";
+import type { findBlendSize } from "./blendSizeHost";
+import { isBlendOp, type BlendSize } from "./blendSize";
+import { carriedParts, mergeCarriedParts, openReviews, type PartsRevision, type RevisionChoices } from "./partsRevision";
 import type { ModelDiff } from "./modelDiff";
 import type { MeshConformityFacts, TetrahedraCheckFacts, SurfaceAnalysisResult, SurfaceAnalysisSpec, SurfaceGeometryResult, SurfaceGeometrySpec, MeshAdjacencyResult, MeshAdjacencyKind, RegisterMeshesOptions, RegisterMeshesResult } from "./meshioService";
 import { SURFACE_ANALYSIS_MAX_ENTRIES, SURFACE_GEOMETRY_MAX_MODES } from "./meshioService";
@@ -239,6 +245,7 @@ import { PALETTE } from "./webview/partsModel";
 import { nacaSectionOps } from "./nacaSection";
 import { averageFaceNormal, classifyWingFaces, validateWingStations, wingFromSectionsBatch, type WingStation } from "./wingFromSections";
 import { buildPartsFromCsgColors, csgColorPartsNote, type CsgColorGroup } from "./csgColorParts";
+import { conditionText } from "./statedCondition";
 import { buildPartsFromXcafFacts, xcafLayerPartsNote } from "./xcafLayerParts";
 import { formatPmiDimension } from "./xcafPmi";
 import { validateMmgOptions, type MmgOptions } from "./mmgOptions";
@@ -473,6 +480,8 @@ export interface Pipeline {
   searchStandardParts: typeof searchStandardParts;
   downloadStandardPart: typeof downloadStandardPart;
   compareModels: typeof compareModels;
+  comparePartsRevision: typeof comparePartsRevision;
+  findBlendSize: typeof findBlendSize;
   convertToStlBoundary: typeof convertToStlBoundary;
   convertToStlBoundaryWithRegions: typeof convertToStlBoundaryWithRegions;
   convertFoamCaseToStlBoundary: typeof convertFoamCaseToStlBoundary;
@@ -531,6 +540,7 @@ export interface Pipeline {
   renderScadTextSvg: typeof renderScadTextSvg;
   readStepLayerFacts: typeof import("./xcafLayerRead").readStepLayerFactsForBytes;
   readStepPmiFacts: typeof import("./xcafPmiRead").readStepPmiFactsForBytes;
+  readFcstdSetups: typeof import("./occtService").readFcstdSetupsForBytes;
   extractFlowVolumeModel: typeof import("./flowVolume").extractFlowVolumeModel;
   computeCurvature: typeof import("./curvature").computeCurvature;
   computeSymmetry: typeof import("./massProperties").computeSymmetry;
@@ -661,6 +671,8 @@ export function describeCapabilities() {
       brep: exportTargetsFor({ strategy: "occt", format: "brep" }).filter(isBRepExportTarget),
       csg: exportTargetsFor({ strategy: "occt", format: "csg" }).filter(isBRepExportTarget),
       scad: exportTargetsFor({ strategy: "occt", format: "scad" }).filter(isBRepExportTarget),
+      fcstd: exportTargetsFor({ strategy: "occt", format: "fcstd" }).filter(isBRepExportTarget),
+      xao: exportTargetsFor({ strategy: "occt", format: "xao" }).filter(isBRepExportTarget),
     },
     meshExportFormats: MESH_EXPORT_FORMATS.map((f) => ({ id: f.id, label: f.label, extension: f.extension })),
     meshOptions: {
@@ -710,6 +722,8 @@ export function describeCapabilities() {
       "export_svg_silhouette writes an OUTLINE only — no hidden-line removal, so it is NOT a dimensioned 2D technical drawing: back-facing geometry isn't drawn, but neither are interior feature edges off the silhouette. OCCT's HLRBRep_* hidden-line classes are entirely unavailable in this WASM build, and HLRAppli_ReflectLines (the one green alternative) was probed and produced a strictly worse drawing, so the outline is derived from triangle adjacency instead — which is also why it works for STL/OBJ/PLY/glTF/Collada/AMF/USD/VRML/FBX sources and meshio++/3MF boundary surfaces, not just B-rep. Treat the result as a review/illustration artifact; use measure/measure_exact for any dimension you need to be sure of. For a drawing WITH hidden-line removal — interior feature edges, occluded runs dashed — use export_technical_drawing, which gets there on the same triangle adjacency rather than through the unavailable kernel API.",
       "export_drawing_sheet places several views (default front/top/right/iso) on ONE sheet at a shared scale with a title block, orthographically aligned per first-angle (default) or third-angle projection. It is the one drawing tool with dimension logic beyond baking a pin verbatim: each pinned annotation is drawn exactly once, in the orthographic view where its measured line reads at true length (never foreshortened, never repeated). paper:'fit' (default) sizes the sheet to the content at 1:1 or an explicit scale; a named ISO paper size picks the largest ISO 5455 standard scale that fits and reports if none does, rather than silently clipping. No unit conversion — a sheet's scale ratio is only meaningful against the model's native millimetres. Optional sections add full section views cut from the same tessellation: each names its parent view, is drawn looking along the plane normal with 45°-hatched cut loops on a SECTION layer/group, and marks the cutting plane with arrows and the label in the parent; viewSections cuts a view in place instead. A section whose plane misses the model is refused by name.",
       "B-rep sources (.step/.stp/.iges/.igs/.brep/.csg): full pipeline — load, edit, mesh, export. `.scad` converts to `.csg` first via a user-installed openscad binary (see below); without one every .scad tool returns supported:false.",
+      ".FCStd sources (FreeCAD): the visible shapes as last saved, placed as in FreeCAD, then the full B-rep pipeline. The modelling history, sketches and spreadsheets are not imported. Links to other files, scaled links and objects without a stored shape are listed in warnings. Read-only: edits go to the sidecars and .FCStd is never an export or save_model target; use export_brep.",
+      ".xao sources (SALOME): the stored B-rep, then the full B-rep pipeline; its groups of points, edges, faces and solids become Parts on first open. A shape kept in a separate file is refused, and values stored on the geometry are listed in warnings. Read-only like .FCStd; export_brep with targetFormat xao writes the edited model with its Parts as groups (one group per kind for a Part that mixes them).",
       ".scad sources: identical to .csg once converted — which needs the openscad binary (cadPreview.openscadBinary setting, OPENSCAD_BINARY env override, else PATH). Absent binary → supported:false with an install hint on every .scad call, never a throw. Conversion runs `openscad -o <tmp>/model.csg <real path>` with cwd = the source directory (relative use/include/import keep working), capped at a 2-minute kill; openscad's own stderr chatter surfaces as warnings. OPENSCAD_BACKEND (cgal|manifold; manifold needs a 2025+ OpenSCAD) selects the engine and OPENSCADPATH (or cadPreview.openscadLibraryPaths interactively) supplies library folders such as BOSL2. list_scad_parameters reads a file's Customizer parameters from its text (no binary needed); convert_scad re-evaluates it with `-D` overrides and writes a new .csg, leaving the .scad untouched.",
       ".stl sources: meshable headless; pending edit ops ARE baked into the meshed geometry by the kernel worker's headless mesh-edit replay (the same three.js engine and ids the viewer uses; a skipped op is reported by index), and parts cannot become physical groups.",
       ".obj/.ply/.gltf/.glb and the host three.js-loader formats (.dae/.amf/.usd/.usda/.usdc/.usdz/.wrl/.fbx) sources: meshable headless (host-side parsed into a welded triangle mesh via the same dedicated parsers compare_models/check_mesh_health/promote_mesh_to_brep already use, then re-serialized as STL for the meshing pipeline — no webview needed); pending edit ops are baked in by the headless mesh-edit replay (loaded with the viewer's own three.js loaders so node-N ids match), and parts cannot become physical groups, same as .stl. save_model bakes an STL/OBJ/PLY source in place in its own format; glTF and the host three.js-loader formats have no same-format writer.",
@@ -1248,10 +1262,10 @@ export async function loadModel(ctx: ToolContext, params: { path: string }) {
   if (colorGroups.length > 0) {
     if (ops.length === 0) {
       const created = await maybeAutoCreateCsgParts(modelPath, colorGroups);
-      if (created > 0) colorWarnings.push(csgColorPartsNote(created));
+      if (created > 0) colorWarnings.push(csgColorPartsNote(created, colorGroups));
     } else if ((await readParts(modelPath)).length === 0) {
       colorWarnings.push(
-        `${colorGroups.length} colour(s) found in color() but no Parts were created: ${ops.length} edit op(s) are replayed over the base, and solid ids shift after edits. Assign Parts by hand, or load the model with no edit ops.`
+        `${colorGroups.length} colour(s) or group(s) found in the source but no Parts were created: ${ops.length} edit op(s) are replayed over the base, and solid ids shift after edits. Assign Parts by hand, or load the model with no edit ops.`
       );
     }
   }
@@ -6082,7 +6096,7 @@ export async function applyEditOps(
   const route = requireRoute(modelPath);
   const warnings: string[] = [];
 
-  const report: Array<{ accepted: boolean; op?: EditOpKind; description?: string; reason?: string; code?: "invalid-op"; applied?: boolean; diagnostic?: string; hint?: string }> = [];
+  const report: Array<{ accepted: boolean; op?: EditOpKind; description?: string; reason?: string; code?: "invalid-op"; applied?: boolean; diagnostic?: string; hint?: string; workingSize?: BlendSize }> = [];
   const accepted: EditOp[] = [];
   const { layers } = await readLayers(modelPath).catch(() => ({ layers: [], nextId: 0 }));
   for (const raw of params.ops) {
@@ -6180,6 +6194,14 @@ export async function applyEditOps(
         if (outcome.diagnostic) entry.diagnostic = outcome.diagnostic;
         if (outcome.hint) entry.hint = outcome.hint;
         if (outcome.note) (entry as { note?: string }).note = outcome.note;
+        // Once per call: a second search would start from a model the first one's answer changes.
+        if (outcome.sizeFault && isBlendOp(tailOps[outcome.index]) && !report.some((r) => r.workingSize)) {
+          try {
+            entry.workingSize = await ctx.pipeline.findBlendSize(ctx.extensionPath, bytes, format as BRepFormat, tailOps, outcome.index);
+          } catch (err) {
+            warnings.push(`No working size was looked for: ${(err as Error).message}`);
+          }
+        }
       }
       // Count only THIS call's accepted ops that skipped — the replay's outcome
       // list also covers previously-persisted ops, and a PERSISTED op that skips
@@ -7437,16 +7459,21 @@ export async function listStandardHoleSizes(params: { standard?: string; designa
 // set_variables
 
 /** Headless twin of the panel's Import: a preview unless `apply` is true. */
-export async function importVariables(params: { path: string; text: string; format?: "csv" | "json"; apply?: boolean }) {
+export async function importVariables(params: { path: string; text?: string; fromPath?: string; format?: "csv" | "json"; apply?: boolean }) {
   requireRoute(params.path);
+  if ((params.text === undefined) === (params.fromPath === undefined)) throw new Error("Give either text or fromPath.");
+  const bytes = params.fromPath === undefined ? undefined : new Uint8Array(await fs.readFile(params.fromPath));
+  const freecad = !!bytes && isZip(bytes);
+  const text = params.text ?? (freecad ? "" : new TextDecoder().decode(bytes));
   const current = (await readEditsResolved(params.path)).variables;
-  const parse = (params.format ?? (params.text.trimStart().startsWith("[") ? "json" : "csv")) === "json" ? parseVariablesJson : parseVariablesCsv;
-  const plan = parse(params.text, current);
+  const parse = (params.format ?? (text.trimStart().startsWith("[") ? "json" : "csv")) === "json" ? parseVariablesJson : parseVariablesCsv;
+  const plan = freecad ? parseVariablesFcstd(bytes!, current) : parse(text, current);
   const report = {
     added: plan.added.map((v) => ({ name: v.name, expr: v.expr })),
     updated: plan.updated,
     unchanged: plan.unchanged,
     rejected: plan.rejected,
+    ...(freecad ? { note: FCSTD_VARIABLES_NOTE } : {}),
   };
   if (!params.apply || (!plan.added.length && !plan.updated.length)) return { applied: false, ...report };
   const written = await setVariables({ path: params.path, variables: applyVariableImport(current, plan) });
@@ -7610,6 +7637,58 @@ export async function setConfiguration(params: {
     resolvedOpCount: ops.length,
     warnings,
   };
+}
+
+// ---------------------------------------------------------------------------
+// compare_part_revision / carry_parts
+
+async function partRevision(ctx: ToolContext, params: { path: string; previousPath: string; parts?: string[] }): Promise<{ parts: Part[]; revision: PartsRevision; warnings: string[] }> {
+  const warnings: string[] = [];
+  if (path.resolve(params.path) === path.resolve(params.previousPath)) throw new Error("path and previousPath are the same file.");
+  const named = await readParts(params.previousPath);
+  if (!named.length) throw new Error(`No Parts beside the previous revision (${path.basename(params.previousPath)}.parts.json). Parts are read from there.`);
+  const unknown = (params.parts ?? []).filter((n) => !named.some((p) => p.name === n));
+  if (unknown.length) throw new Error(`The previous revision has no Part named ${unknown.map((n) => `"${n}"`).join(", ")}.`);
+  const parts = params.parts ? named.filter((p) => params.parts!.includes(p.name)) : named;
+  const source = async (modelPath: string) => {
+    const route = requireRoute(modelPath);
+    if (route.strategy !== "occt") throw new Error(`${path.basename(modelPath)}: Parts can be carried between STEP, IGES, BREP, FreeCAD and OpenSCAD files. Mesh files have no faces or edges to compare.`);
+    const src = await readOcctSource(ctx, modelPath, route, warnings);
+    if (!src.ok) throw new Error(src.reason);
+    return { bytes: src.bytes, format: src.format as BRepFormat, ops: (await readEditsResolved(modelPath)).ops };
+  };
+  const revision = await ctx.pipeline.comparePartsRevision(ctx.extensionPath, await source(params.previousPath), await source(params.path), parts);
+  return { parts, revision, warnings };
+}
+
+/** Read-only: where the previous revision's Parts are in this file. */
+export async function comparePartRevision(ctx: ToolContext, params: { path: string; previousPath: string; parts?: string[] }) {
+  const { revision, warnings } = await partRevision(ctx, params);
+  return {
+    frame: { kind: revision.frame.kind, ...(revision.frame.text ? { text: revision.frame.text } : {}) },
+    parts: revision.parts.map((p) => ({
+      name: p.name,
+      status: p.status,
+      unchanged: p.entities.filter((m) => m.status === "same").length,
+      // Only what differs: an unchanged entity needs no reading.
+      entities: p.entities.filter((m) => m.status !== "same"),
+    })),
+    toReview: openReviews(revision, {}),
+    warnings,
+  };
+}
+
+/** Writes the previous revision's Parts onto this file, once every entity under review has an answer. */
+export async function carryParts(ctx: ToolContext, params: { path: string; previousPath: string; parts?: string[]; choices?: RevisionChoices }) {
+  const { parts, revision, warnings } = await partRevision(ctx, params);
+  const open = openReviews(revision, params.choices ?? {});
+  if (open.length) return { applied: false, reason: `${open.length} ${open.length === 1 ? "entity needs" : "entities need"} a choice: give one of the listed candidates in choices, or [] to leave it out.`, toReview: revision.parts.flatMap((p) => p.entities.filter((m) => open.includes(m.id)).map((m) => ({ part: p.name, ...m }))), warnings };
+  const { parts: carried, left } = carriedParts(parts, revision, params.choices);
+  const { parts: merged, replaced } = mergeCarriedParts(await readParts(params.path), carried);
+  const planes = new Set((await readPlanes(params.path)).flatMap((p) => [p.id, p.name]));
+  for (const p of carried) if (p.axes && !planes.has(p.axes)) warnings.push(`Part "${p.name}" uses the local axes "${p.axes}", which this file does not have.`);
+  if (carried.length) await writeParts(params.path, merged);
+  return { applied: carried.length > 0, carried: carried.map((p) => p.name), replaced, notCarried: left, lostEntities: revision.parts.flatMap((p) => p.entities.filter((m) => m.status === "lost").map((m) => ({ part: p.name, id: m.id }))), warnings };
 }
 
 // ---------------------------------------------------------------------------
@@ -8542,6 +8621,27 @@ export async function inspectStepPmiTool(ctx: ToolContext, params: { path: strin
     geometricToleranceCount: facts.geometricToleranceCount,
     labelsWalked: facts.labelsWalked,
     warnings,
+  };
+}
+
+/** The simulation set-ups stored in a FreeCAD document, as facts on this model's ids. Read-only. */
+export async function inspectFemSetupTool(ctx: ToolContext, params: { path: string }) {
+  const modelPath = path.resolve(params.path);
+  const route = requireRoute(modelPath);
+  if (route.format !== "fcstd") return { supported: false as const, format: route.format, warnings: [`${route.format} files hold no simulation set-up this tool reads. It reads FreeCAD documents (.FCStd).`] };
+  const { ops } = await readEditsResolved(modelPath);
+  const setups = await ctx.pipeline.readFcstdSetups(ctx.extensionPath, await readModelBytes(modelPath));
+  return {
+    supported: true as const,
+    format: route.format,
+    analyses: setups.map((s) => ({
+      ...s,
+      conditions: s.conditions.map((c) => ({ ...c, text: conditionText(c) })),
+    })),
+    warnings: [
+      ...(setups.length === 0 ? ["This FreeCAD document holds no simulation set-up (FEM analysis)."] : []),
+      ...(ops.length > 0 ? [`${ops.length} edit op(s) are replayed over this file. The ids here are those of the file as stored, not of the edited shape.`] : []),
+    ],
   };
 }
 

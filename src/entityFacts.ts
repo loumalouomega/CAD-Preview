@@ -1,5 +1,5 @@
 import { getOcct, readShape, wrapOcctFault } from "./occtService";
-import {
+import { faceAreaIndex,
   applyEditsBRep,
   collectSolids,
   collectFaces,
@@ -12,6 +12,8 @@ import {
   faceSurfaceInfo,
   combineSolids,
 } from "./occtOperations";
+import { faceAreaOps, pairFaceAreas } from "./faceArea";
+import type { AddFaceAreaOp } from "./editOps";
 import { buildFaceAdjacency } from "./edgeEnumeration";
 import { findSimilarFaces, growFaceIds } from "./faceSimilarity";
 import { rebindEntities, remapPartEntityIds, type EntityRebindMatch, type EntitySignature } from "./entityRebind";
@@ -283,7 +285,7 @@ function resolveEntity(
 /** `Bnd_Box` corners + diagonal for `handle` (whole shape, a solid, a face,
  * an edge, or a vertex — `BRepBndLib.Add` accepts any `TopoDS_Shape`). */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function boundsOf(oc: any, handle: any, cleanup: Array<{ delete(): void }>): { min: Vec3; max: Vec3; diagonal: number } {
+export function boundsOf(oc: any, handle: any, cleanup: Array<{ delete(): void }>): { min: Vec3; max: Vec3; diagonal: number } {
   const box = new oc.Bnd_Box_1();
   cleanup.push(box);
   oc.BRepBndLib.Add(handle, box, false);
@@ -1200,7 +1202,7 @@ export async function checkInterferenceAllOverPoses(
 
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function areaOf(oc: any, handle: any, cleanup: Array<{ delete(): void }>): number {
+export function areaOf(oc: any, handle: any, cleanup: Array<{ delete(): void }>): number {
   const props = new oc.GProp_GProps_1();
   cleanup.push(props);
   surfacePropertiesAdaptive(oc, handle, props);
@@ -1208,7 +1210,7 @@ function areaOf(oc: any, handle: any, cleanup: Array<{ delete(): void }>): numbe
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function lengthOf(oc: any, handle: any, cleanup: Array<{ delete(): void }>): number {
+export function lengthOf(oc: any, handle: any, cleanup: Array<{ delete(): void }>): number {
   const props = new oc.GProp_GProps_1();
   cleanup.push(props);
   oc.BRepGProp.LinearProperties(handle, props, false, false);
@@ -1216,7 +1218,7 @@ function lengthOf(oc: any, handle: any, cleanup: Array<{ delete(): void }>): num
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function volumeOf(oc: any, handle: any, cleanup: Array<{ delete(): void }>): number {
+export function volumeOf(oc: any, handle: any, cleanup: Array<{ delete(): void }>): number {
   const props = new oc.GProp_GProps_1();
   cleanup.push(props);
   volumePropertiesAdaptive(oc, handle, props);
@@ -1419,7 +1421,17 @@ export async function rebindPartsAcrossOps(
       const newSigs = collectAllEntitySignatures(oc, shapeTo, cleanupTo);
 
       const toleranceAbs = Math.max(1e-3 * bboxDiagonal(oc, shapeTo, cleanupTo), 1e-6);
-      const idMap = new Map(rebindEntities(oldSigs, newSigs, toleranceAbs).map((m) => [m.oldId, m.newId]));
+      // A load area follows its edit, whatever its size or place becomes. Kept
+      // out of the matching by place, it is never taken for the face around it.
+      const oldAreas = faceAreaOps(from), newAreas = faceAreaOps(to);
+      const locate = (ops: AddFaceAreaOp[], shape: any, cleanup: Array<{ delete(): void }>): string[] => {
+        const faces = ops.length ? collectFaces(oc, shape, cleanup) : [];
+        return ops.map((op) => `face-${faceAreaIndex(oc, faces, op, cleanup)}`);
+      };
+      const oldIds = locate(oldAreas, shapeFrom, cleanupFrom), newIds = locate(newAreas, shapeTo, cleanupTo);
+      const followed = pairFaceAreas(oldAreas, newAreas).map(([i, j]) => [oldIds[i]!, newIds[j]!] as [string, string]).filter(([a, b]) => a !== "face--1" && b !== "face--1");
+      const others = (sigs: EntitySignature[], ids: string[]): EntitySignature[] => sigs.filter((s) => !ids.includes(s.id));
+      const idMap = new Map([...rebindEntities(others(oldSigs, oldIds), others(newSigs, newIds), toleranceAbs).map((m) => [m.oldId, m.newId] as [string, string]), ...followed]);
 
       // Skip an empty list entirely rather than calling remapPartEntityIds([],
       // idMap) — `[].map()` always returns a NEW array, which would flip the

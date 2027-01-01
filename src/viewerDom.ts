@@ -124,9 +124,11 @@ export function viewerBodyHtml(): string {
             <button id="parts-isolate" class="panel-icon-btn" title="Isolate the selected part (show only it)">${glyph("target")}</button>
             <button id="parts-copy-bom" class="panel-icon-btn" title="Copy the bill of materials (one row per part) as tab-separated text">${glyph("copy")}</button>
             <button id="parts-copy-holes" class="panel-icon-btn" title="Copy the hole table (one row per hole size and axis) as tab-separated text">${glyph("holes")}</button>
+            <button id="parts-carry" class="panel-icon-btn" title="Carry Parts from the previous revision of this file…">${glyph("history")}</button>
             <button id="parts-new" class="panel-primary-btn" title="New part">${glyph("plus")} New</button>
           </div>
         </div>
+        <div id="parts-revision" role="group" aria-label="Parts from the previous revision" hidden></div>
         <div id="parts-body"></div>
         <div id="poses-box" hidden>
           <label class="ui-field" title="Preview a named pose stored in the parts sidecar — display-only, never writes geometry or an edit op">
@@ -210,8 +212,8 @@ export function viewerBodyHtml(): string {
             </div>
             <div id="variables-tools">
               <input id="variables-filter" type="text" placeholder="Filter" spellcheck="false" title="Filter variables by name, expression or comment">
-              <button id="variables-import" title="Import variables from a CSV or JSON file (Name, Expression or Value, Unit, Comment), after a preview">Import…</button>
-              <input id="variables-import-file" type="file" accept=".csv,.json,text/csv,application/json" aria-label="Import variables file" hidden>
+              <button id="variables-import" title="Import variables from a CSV or JSON file (Name, Expression or Value, Unit, Comment) or a FreeCAD document, after a preview">Import…</button>
+              <input id="variables-import-file" type="file" accept=".csv,.json,.FCStd,.fcstd,text/csv,application/json" aria-label="Import variables file" hidden>
               <button id="variables-export-csv" title="Export variables as CSV">CSV…</button>
               <button id="variables-export-json" title="Export variables as JSON">JSON…</button>
             </div>

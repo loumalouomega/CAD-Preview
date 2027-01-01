@@ -357,6 +357,13 @@ export interface SplitByPlaneOp { op: "splitByPlane"; targets: string[]; planePo
  * warning when its centroid no longer matches, never repointed).
  */
 export interface SplitFaceOp { op: "splitFace"; face: string; edgeIds?: string[]; points?: [Vec3, Vec3]; /** Project the splitting edge(s) onto the face along this direction first (BRepProj_Projection), so they need not lie on it. */ projectDir?: Vec3; }
+/**
+ * Draw a load area on a flat face: a circle, rectangle or polygon inside it
+ * becomes a face of its own, and the solid keeps its shape. `center` and
+ * `points` are model coordinates, moved onto the face at right angles.
+ * `direction` turns the rectangle's width along it.
+ */
+export interface AddFaceAreaOp { op: "addFaceArea"; face: string; shape: "circle" | "rectangle" | "polygon"; center?: Vec3; radius?: number; width?: number; height?: number; direction?: Vec3; points?: Vec3[]; }
 /** Append the planar cross-section of the target solids with the plane (`planePoint`, `planeNormal`), the saved construction plane `planeId` (`plane-N`), or the midplane of `midplaneFaces` as a standalone face (under "Sketches"), leaving the solids untouched. `planePoint`/`planeNormal` may ride alongside `planeId` as the resolved cache. */
 export interface SectionOp { op: "section"; targets: string[]; planePoint?: Vec3; planeNormal?: Vec3; planeId?: string; midplaneFaces?: [string, string]; }
 /**
@@ -404,7 +411,7 @@ export type EditOp = (
   | BooleanOp | FilletOp | ChamferOp
   | ExtrudeOp | RevolveOp | SweepOp | LoftOp
   | ExplodeOp | MateOp
-   | ShellOp | DraftOp | DefeatureOp | UnifySameDomainOp | MidSurfaceOp | SplitByPlaneOp | SplitFaceOp | SectionOp | RibOp | WrapOp | FrameMembersOp
+   | ShellOp | DraftOp | DefeatureOp | UnifySameDomainOp | MidSurfaceOp | SplitByPlaneOp | SplitFaceOp | AddFaceAreaOp | SectionOp | RibOp | WrapOp | FrameMembersOp
   | AddBoxOp | AddSphereOp | AddCylinderOp | AddConeOp | AddPipeTeeOp
   | AddTorusOp | AddPrismOp
   | AddWedgeOp | AddHoleOp | AddCounterboreHoleOp | AddCountersinkHoleOp
@@ -548,7 +555,7 @@ export const QUERYABLE_OPERAND_FIELDS: Record<EditOpKind, readonly string[]> = {
   extrude: ["profile", "profileEdges", "upToFace"], revolve: ["profile", "profileEdges"],
   sweep: ["profile", "profileEdges", "path"], loft: ["profiles", "profileEdgeSets", "guides"],
   explode: [], mate: ["faceA", "faceB"],
-  shell: ["openingFaces"], draft: ["faces"], defeature: ["faces"], unifySameDomain: [], midSurface: [], splitByPlane: ["targets"], splitFace: ["face", "edgeIds"], section: ["targets"],
+  shell: ["openingFaces"], draft: ["faces"], defeature: ["faces"], unifySameDomain: [], midSurface: [], splitByPlane: ["targets"], splitFace: ["face", "edgeIds"], addFaceArea: ["face"], section: ["targets"],
   rib: ["spineEdges", "upTo"],
   wrap: ["profile", "targets"],
   frameMembers: ["edgeIds"],
@@ -605,6 +612,8 @@ export interface OpOutcome {
   note?: string;
   /** True when the op was skipped because it is suppressed — not a failure: warnings and ⚠ rows ignore it. */
   suppressed?: boolean;
+  /** True when a fillet or chamfer failed, or gave a faulty solid, because of its size: a smaller one may work (`blendSizeHost.ts`). */
+  sizeFault?: boolean;
 }
 
 /** Called by an op helper at each of its skip sites, immediately before
@@ -612,12 +621,14 @@ export interface OpOutcome {
 export type OutcomeFail = ((diagnostic: string, hint?: string) => void) & {
   /** Records an informational `OpOutcome.note` for this op (the op still counts as applied). */
   note?: (text: string) => void;
+  /** Marks the outcome as `OpOutcome.sizeFault`. */
+  sizeFault?: () => void;
 };
 
 /** Ops that change topology and therefore reassign `face-N`/`edge-N` ids on reload. */
 export const TOPOLOGY_CHANGING_OPS: ReadonlySet<EditOpKind> = new Set([
   "boolean", "fillet", "chamfer", "extrude", "revolve", "sweep", "loft",
-  "shell", "draft", "defeature", "unifySameDomain", "midSurface", "splitByPlane", "splitFace", "section", "rib", "wrap", "frameMembers",
+  "shell", "draft", "defeature", "unifySameDomain", "midSurface", "splitByPlane", "splitFace", "addFaceArea", "section", "rib", "wrap", "frameMembers",
   "addBox", "addSphere", "addCylinder", "addCone", "addTorus", "addPrism",
   "addWedge", "addPipeTee", "addHole", "addCounterboreHole", "addCountersinkHole",
   "addCircleProfile", "addRectangleProfile", "addPolygonProfile",
@@ -632,7 +643,7 @@ export const TOPOLOGY_CHANGING_OPS: ReadonlySet<EditOpKind> = new Set([
  * The hole family is deliberately NOT here — the mesh engine cuts holes via CSG. */
 export const BREP_ONLY_OPS: ReadonlySet<EditOpKind> = new Set([
   "fillet", "chamfer", "extrude", "revolve", "sweep", "loft", "mate", "patternPath",
-  "shell", "draft", "defeature", "unifySameDomain", "midSurface", "splitByPlane", "splitFace", "section", "rib", "wrap", "frameMembers",
+  "shell", "draft", "defeature", "unifySameDomain", "midSurface", "splitByPlane", "splitFace", "addFaceArea", "section", "rib", "wrap", "frameMembers",
   "addWedge", "addPipeTee",
   "addCircleProfile", "addRectangleProfile", "addPolygonProfile",
   "addEllipseProfile", "addRoundedRectangleProfile", "addSlotProfile", "addTrapezoidProfile",
@@ -1412,6 +1423,21 @@ function validateEditOpCore(raw: unknown): EditOp | null {
       const points = asVec3Array(o.points, 2);
       if (!points || points.length !== 2 || vecEqual(points[0], points[1])) return null;
       return withDir({ op: "splitFace", face, points: [points[0], points[1]] });
+    }
+    case "addFaceArea": {
+      const face = asFaceId(o.face);
+      if (!face) return null;
+      if (o.shape === "polygon") {
+        const points = asVec3Array(o.points, 3);
+        return points ? { op: "addFaceArea", face, shape: "polygon", points } : null;
+      }
+      const center = asVec3(o.center);
+      if (!center) return null;
+      if (o.shape === "circle") return isPositive(o.radius) ? { op: "addFaceArea", face, shape: "circle", center, radius: o.radius } : null;
+      if (o.shape !== "rectangle" || !isPositive(o.width) || !isPositive(o.height)) return null;
+      const direction = o.direction === undefined ? undefined : asNonZeroVec3(o.direction);
+      if (direction === null) return null;
+      return { op: "addFaceArea", face, shape: "rectangle", center, width: o.width, height: o.height, ...(direction ? { direction } : {}) };
     }
     case "section": {
       const targets = asIdArray(o.targets);

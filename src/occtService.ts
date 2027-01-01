@@ -3,14 +3,19 @@ import * as path from "path";
 // Use the raw emscripten factory directly (NOT the initOpenCascade wrapper from
 // index.js, which takes no arguments and ignores wasmBinary). Passing wasmBinary
 // bypasses Node 18's built-in fetch(), which fails to parse filesystem paths.
+import { installOcctCatch, KERNEL_FAULT } from "./occtExceptions";
 import openCascadeFactory from "opencascade.js/dist/opencascade.wasm.js";
 import { tessellateByGroup, extractEdges, extractVertices, type SolidGroup, type EdgeLine, type PointEntity } from "./meshExtract";
 import { DEFAULT_DETAIL_EDGE_AREA_RATIO } from "./detailEdges";
 import { applyEditsBRep, scaleShapeForExport, collectSolids, bboxCenter, collectGuideIds, collectSketchOpEntities, type GuideCollector, type PointRefResolution, type SketchHandleEntry } from "./occtOperations";
 import type { BRepExportFormat } from "./exportTargets";
 import type { OpBucket } from "./opBuckets";
-import { volumePropertiesAdaptive } from "./brepGProp";
-import { readXcafAssembly, correlateAssemblyTree, type XcafAssemblyInfo } from "./xcafTree";
+import { isZip } from "./fcstd";
+import { isXao } from "./xao";
+import { buildXaoShape, readBrepShape, xaoText } from "./xaoModel";
+import { buildFcstdShape, fcstdSetups, fcstdTree } from "./fcstdModel";
+import { setupGroups, type FcstdSetup } from "./fcstdSetupParts";
+import { readXcafAssembly, correlateAssemblyTree, volumeOf, type XcafAssemblyInfo } from "./xcafTree";
 import { buildXcafDocumentForExport, writeXcafStep, readXcafFallbackShape } from "./xcafWrite";
 import type { TreeNode, Part, SketchOpEntities } from "./protocol";
 import type { CadFormat } from "./fileRouter";
@@ -44,10 +49,16 @@ export function getOcct(extensionPath: string): Promise<any> {
   if (!_ocPromise) {
     const wasmPath = path.join(extensionPath, "dist", "opencascade.wasm.wasm");
     const wasmBinary = fs.readFileSync(wasmPath);
-    _ocPromise = openCascadeFactory({ wasmBinary }).catch((err) => {
-      _ocPromise = null;
-      throw err;
-    });
+    _ocPromise = openCascadeFactory({ wasmBinary }).then(
+      (oc) => {
+        installOcctCatch(oc);
+        return oc;
+      },
+      (err) => {
+        _ocPromise = null;
+        throw err;
+      },
+    );
   }
   return _ocPromise;
 }
@@ -126,8 +137,15 @@ export function resetOcct(): void {
  * (every deliberate `throw` here is a template-literal sentence), so it is
  * exactly as safe to key on as `wasmtable` was.
  */
-function isOcctWasmAbort(message: string): boolean {
-  return /out of bounds|abort|RuntimeError|unreachable|null function|table index|function table|funcref table|wasmtable|signature mismatch/i.test(message) || /^\d+$/.test(message);
+export function isOcctWasmAbort(message: string): boolean {
+  return KERNEL_FAULT.test(message) || /^\d+$/.test(message);
+}
+
+/** The warning for faces OCCT could not mesh. They are still in the model. */
+function undrawnNote(ids: string[]): string[] {
+  if (ids.length === 0) return [];
+  const list = ids.slice(0, 5).join(", ") + (ids.length > 5 ? ` and ${ids.length - 5} more` : "");
+  return [`${ids.length === 1 ? "1 face" : `${ids.length} faces`} could not be drawn, because the CAD kernel cannot process ${ids.length === 1 ? "its" : "their"} geometry: ${list}.`];
 }
 
 /**
@@ -395,7 +413,7 @@ export async function loadBRepCached(
       // comment for why this can't reuse `baseShape`/the plain reader's
       // shape. Best-effort: any failure degrades to `null` (flat tree),
       // never blocks the primary read.
-      assemblyTreeCache = format !== "step" ? null : options.deferAssemblyTree ? undefined : readXcafAssembly(oc, tmpName);
+      assemblyTreeCache = !hasAssembly(format, bytes) ? null : options.deferAssemblyTree ? undefined : isZip(bytes) ? fcstdTree(oc, bytes) : readXcafAssembly(oc, tmpName);
     } catch (err) {
       throw wrapOcctFault(err);
     } finally {
@@ -404,7 +422,7 @@ export async function loadBRepCached(
   }
   // A reused base whose assembly read was deferred earlier, now asked for
   // synchronously: pay the read here rather than leave the caller a flat tree.
-  if (assemblyTreeCache === undefined && format === "step" && !options.deferAssemblyTree) {
+  if (assemblyTreeCache === undefined && hasAssembly(format, bytes) && !options.deferAssemblyTree) {
     assemblyTreeCache = readAssemblyInfo(oc, bytes);
   }
 
@@ -479,10 +497,11 @@ export async function loadBRepCached(
       shape = applyEditsBRep(oc, baseShape, foldOps, opsCleanup, opOutcomes, guideCollector, opBuckets, pointRefs, sketchCollector, undefined, midSurfaceFacts);
     }
 
-    const groups = tessellateByGroup(oc, shape, quality);
+    const undrawn: string[] = [];
+    const groups = tessellateByGroup(oc, shape, quality, undrawn);
     const edges = extractEdges(oc, shape, options.detailEdgeAreaRatio ?? DEFAULT_DETAIL_EDGE_AREA_RATIO);
     const points = extractVertices(oc, shape);
-    const tree = buildTree(oc, format, groups, shape, assemblyTreeCache ?? null);
+    const tree = buildTree(oc, treeLabel(format, bytes), groups, shape, assemblyTreeCache ?? null);
     const solidSigs = assemblyTreeCache === undefined ? solidSignatures(oc, shape) : undefined;
     const guideTmp: Array<{ delete(): void }> = [];
     const guideIds = collectGuideIds(oc, shape, guideCollector, guideTmp);
@@ -495,8 +514,8 @@ export async function loadBRepCached(
     const result: BRepResult = { groups, edges, points, tree, opOutcomes, opBuckets, guideIds, sketchEntities, queryWarnings };
     if (midSurfaceFacts.length > 0) result.midSurfaceFacts = midSurfaceFacts;
     if (pointRefs.length > 0) result.pointRefs = pointRefs;
-    if (baseWarnings.length > 0) result.warnings = [...baseWarnings];
-    if (baseCsgColors.length > 0) result.csgColors = baseCsgColors.map((g) => ({ color: g.color, solidIds: [...g.solidIds] }));
+    if (baseWarnings.length + undrawn.length > 0) result.warnings = [...baseWarnings, ...undrawnNote(undrawn)];
+    if (baseCsgColors.length > 0) result.csgColors = baseCsgColors.map((g) => ({ ...g, solidIds: [...g.solidIds] }));
     if (assemblyTreeCache === undefined) result.assemblyPending = true;
     return { result, cache };
   } catch (err) {
@@ -528,7 +547,7 @@ export async function loadBRep(
     const baseWarnings: string[] = [];
     const baseCsgColors: CsgColorGroup[] = [];
     const baseShape = readShape(oc, tmpName, format, cleanup, baseWarnings, baseCsgColors);
-    const assemblyTreeCache = format === "step" ? readXcafAssembly(oc, tmpName) : null;
+    const assemblyTreeCache = format === "step" ? readXcafAssembly(oc, tmpName) : hasAssembly(format, bytes) ? fcstdTree(oc, bytes) : null;
     const opOutcomes: OpOutcome[] = [];
     const opBuckets: OpBucket[] = [];
     const guideCollector: GuideCollector = { faces: [], edges: [], vertices: [] };
@@ -545,10 +564,11 @@ export async function loadBRep(
       if (resolution.warnings.length > 0) queryWarnings = resolution.warnings;
     }
     const shape = applyEditsBRep(oc, baseShape, foldOps, cleanup, opOutcomes, guideCollector, opBuckets, pointRefs, sketchCollector, undefined, midSurfaceFacts);
-    const groups = tessellateByGroup(oc, shape, quality);
+    const undrawn: string[] = [];
+    const groups = tessellateByGroup(oc, shape, quality, undrawn);
     const edges = extractEdges(oc, shape, detailEdgeAreaRatio);
     const points = extractVertices(oc, shape);
-    const tree = buildTree(oc, format, groups, shape, assemblyTreeCache);
+    const tree = buildTree(oc, treeLabel(format, bytes), groups, shape, assemblyTreeCache);
     const guideTmp: Array<{ delete(): void }> = [];
     const guideIds = collectGuideIds(oc, shape, guideCollector, guideTmp);
     const sketchEntities = collectSketchOpEntities(oc, shape, sketchCollector, guideTmp);
@@ -556,7 +576,7 @@ export async function loadBRep(
     const result: BRepResult = { groups, edges, points, tree, opOutcomes, opBuckets, guideIds, sketchEntities, queryWarnings };
     if (midSurfaceFacts.length > 0) result.midSurfaceFacts = midSurfaceFacts;
     if (pointRefs.length > 0) result.pointRefs = pointRefs;
-    if (baseWarnings.length > 0) result.warnings = [...baseWarnings];
+    if (baseWarnings.length + undrawn.length > 0) result.warnings = [...baseWarnings, ...undrawnNote(undrawn)];
     if (baseCsgColors.length > 0) result.csgColors = baseCsgColors;
     return result;
   } catch (err) {
@@ -585,6 +605,15 @@ export async function loadBRep(
  * highlight, no hide) — only LEAF rows, which always carry a real `solid-N`
  * id, behave identically to the flat tree's rows.
  */
+/** Whether the source describes an assembly: STEP, or a FreeCAD document (which arrives as "brep"). */
+function hasAssembly(format: string, bytes: Uint8Array): boolean {
+  return format === "step" || (format === "brep" && isZip(bytes));
+}
+
+function treeLabel(format: string, bytes: Uint8Array): string {
+  return format === "brep" && isZip(bytes) ? "fcstd" : format;
+}
+
 function summarizeGroups(groups: SolidGroup[]): TreeGroupSummary[] {
   return groups.map((g) => ({ id: g.id, label: g.label, faceCount: g.faceCount }));
 }
@@ -594,6 +623,7 @@ function summarizeGroups(groups: SolidGroup[]): TreeGroupSummary[] {
  * effort: `readXcafAssembly` itself returns `null` on any failure. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function readAssemblyInfo(oc: any, bytes: Uint8Array): XcafAssemblyInfo | null {
+  if (isZip(bytes)) return fcstdTree(oc, bytes);
   const tmpName = "/in.step";
   oc.FS.writeFile(tmpName, bytes);
   try {
@@ -615,12 +645,12 @@ function readAssemblyInfo(oc: any, bytes: Uint8Array): XcafAssemblyInfo | null {
  */
 export async function resolveAssemblyTree(extensionPath: string, entry: BRepCacheEntry): Promise<TreeNode | null> {
   const oc = await getOcct(extensionPath);
-  if (entry.ocInstance !== oc || entry.format !== "step") return null;
+  if (entry.ocInstance !== oc || !hasAssembly(entry.format, entry.bytes)) return null;
   try {
     if (entry.assemblyTreeCache === undefined) entry.assemblyTreeCache = readAssemblyInfo(oc, entry.bytes);
     if (!entry.assemblyTreeCache) return null;
     const sigs = entry.solidSigs ?? solidSignatures(oc, entry.shape);
-    return treeFromSignatures(entry.format, entry.treeGroups, sigs, entry.assemblyTreeCache);
+    return treeFromSignatures(treeLabel(entry.format, entry.bytes), entry.treeGroups, sigs, entry.assemblyTreeCache);
   } catch (err) {
     throw wrapOcctFault(err);
   }
@@ -633,12 +663,7 @@ interface SolidSig { id: string; centre: [number, number, number]; volume: numbe
 function solidSignatures(oc: any, shape: unknown): SolidSig[] {
   const cleanup: Array<{ delete(): void }> = [];
   try {
-    return collectSolids(oc, shape, cleanup).map(({ id, solid }) => {
-      const props = new oc.GProp_GProps_1();
-      cleanup.push(props);
-      volumePropertiesAdaptive(oc, solid, props);
-      return { id, centre: bboxCenter(oc, solid, cleanup), volume: props.Mass() };
-    });
+    return collectSolids(oc, shape, cleanup).map(({ id, solid }) => ({ id, centre: bboxCenter(oc, solid, cleanup), volume: volumeOf(oc, solid, cleanup) }));
   } finally {
     for (let i = cleanup.length - 1; i >= 0; i--) {
       try { cleanup[i].delete(); } catch { /* ignore */ }
@@ -650,7 +675,7 @@ function solidSignatures(oc: any, shape: unknown): SolidSig[] {
 function treeFromSignatures(format: string, groups: TreeGroupSummary[], sigs: SolidSig[], assemblyTreeCache: XcafAssemblyInfo): TreeNode | null {
   const correlated = correlateAssemblyTree(assemblyTreeCache, sigs);
   if (correlated?.children) {
-    return { id: "root", label: format.toUpperCase(), children: correlated.children.map(attachFaceCounts.bind(null, groups)) };
+    return { id: "root", label: format.toUpperCase(), children: correlated.children.map((n) => attachFaceCounts(groups, n, assemblyTreeCache.named)) };
   }
   return null;
 }
@@ -689,12 +714,12 @@ function buildTree(oc: any, format: string, groups: TreeGroupSummary[], shape: u
  * this codebase has ever had, and stays more informative than a meaningless
  * renumbering) from the flat `groups` list onto an assembly-tree node,
  * recursing into group (`children`) nodes unchanged. */
-function attachFaceCounts(groups: TreeGroupSummary[], node: TreeNode): TreeNode {
+function attachFaceCounts(groups: TreeGroupSummary[], node: TreeNode, named = false): TreeNode {
   if (node.children) {
-    return { ...node, children: node.children.map(attachFaceCounts.bind(null, groups)) };
+    return { ...node, children: node.children.map((n) => attachFaceCounts(groups, n, named)) };
   }
   const match = groups.find((g) => g.id === node.id);
-  return match ? { ...node, label: match.label, faceCount: match.faceCount } : node;
+  return match ? { ...node, label: named ? node.label : match.label, faceCount: match.faceCount } : node;
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -753,17 +778,22 @@ export function readShape(oc: any, filePath: string, format: string, cleanup: Ar
   }
 
   if (format === "brep") {
-    const builder = new oc.BRep_Builder();
-    cleanup.push(builder);
-    const shape = new oc.TopoDS_Shape();
-    cleanup.push(shape);
-    // Not `Message_ProgressRange_1` — that constructor doesn't exist in this OCCT
-    // build and throws immediately. `Read_2`'s 4th param is actually a
-    // `Handle_Message_ProgressIndicator`.
-    const progress = new oc.Handle_Message_ProgressIndicator_1();
-    cleanup.push(progress);
-    oc.BRepTools.Read_2(shape, filePath, builder, progress);
-    return shape;
+    const source: Uint8Array = oc.FS.readFile(filePath);
+    if (isZip(source)) {
+      const built = buildFcstdShape(oc, source, cleanup, csgWarnings ?? []);
+      const setups = fcstdSetups(oc, source, built, cleanup);
+      const { groups, warnings } = setupGroups(setups, built.named);
+      csgColors?.push(...groups);
+      csgWarnings?.push(...warnings);
+      return built.shape;
+    }
+    if (isXao(source)) {
+      const built = buildXaoShape(oc, source, cleanup);
+      csgColors?.push(...built.groups);
+      csgWarnings?.push(...built.warnings);
+      return built.shape;
+    }
+    return readBrepShape(oc, source, cleanup);
   }
 
   throw new Error(`Unknown B-rep format: ${format}`);
@@ -909,6 +939,12 @@ export async function exportBRep(
   }
 }
 
+/** `ops` with their stored selections resolved on `baseShape`, as a load resolves them. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function resolvedOperands(oc: any, baseShape: any, ops: EditOp[], cleanup: Array<{ delete(): void }>): EditOp[] {
+  return hasTargetQueries(ops) ? resolveOpOperandQueries(oc, baseShape, ops, cleanup).ops : ops;
+}
+
 /** Fresh re-exports tried when a STEP file comes back containing a non-finite number. */
 const NON_FINITE_STEP_RETRIES = 3;
 
@@ -972,6 +1008,13 @@ export function writeShape(oc: any, shape: any, filePath: string, format: BRepEx
     return;
   }
 
+  if (format === "xao") {
+    writeShape(oc, shape, "/x.brep", "brep", cleanup);
+    try { oc.FS.writeFile(filePath, new TextEncoder().encode(xaoText(oc, shape, oc.FS.readFile("/x.brep"), parts, cleanup))); }
+    finally { oc.FS.unlink("/x.brep"); }
+    return;
+  }
+
   if (format === "wrl") {
     // Probe-verified (scripts/probe/examples/occt-vrml.ts, opencascade.js 1.1.1):
     // VrmlAPI_Writer takes no _N ctor and no static Write overloads; it writes
@@ -987,4 +1030,17 @@ export function writeShape(oc: any, shape: any, filePath: string, format: BRepEx
   }
 
   throw new Error(`Unknown B-rep export format: ${format}`);
+}
+
+/** Kernel entry point (`Pipeline.readFcstdSetups`): a FreeCAD document's simulation set-ups, on the ids of the shape as stored. */
+export async function readFcstdSetupsForBytes(extensionPath: string, bytes: Uint8Array): Promise<FcstdSetup[]> {
+  const oc = await getOcct(extensionPath);
+  const cleanup: Array<{ delete(): void }> = [];
+  try {
+    return fcstdSetups(oc, bytes, buildFcstdShape(oc, bytes, cleanup, []), cleanup);
+  } catch (err) {
+    throw wrapOcctFault(err);
+  } finally {
+    for (let i = cleanup.length - 1; i >= 0; i--) try { cleanup[i].delete(); } catch { /* a dead kernel cannot free them */ }
+  }
 }

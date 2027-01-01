@@ -17,7 +17,7 @@ import type { BoundaryLayerAchieved } from "./boundaryLayerMeasurement";
 import type { HandoffFacts } from "./gmshService";
 import type { KernelVersions } from "./kernelVersions";
 import type { MeshOptions, OctreeStats, OctreeMeshStats, MeshCadStats, MeshioppStats } from "./meshOptions";
-import type { ConstructionPlane, CoordSystemType, Part, PartMaterial, PartOrigin, PartRole } from "./protocol";
+import type { ConstructionPlane, CoordSystemType, Part, PartMaterial, PartOrigin, PartRole, StatedCondition } from "./protocol";
 import { coordSystemAxes } from "./planeFrame";
 import { frameSectionTableFromOps, type FrameSectionTableRow } from "./frameMembers";
 
@@ -46,6 +46,8 @@ export interface ManifestPart {
   thicknessMm?: number;
   /** Fraction of the full mirror-symmetric model retained after Cut-to-half. */
   symmetryFraction?: number;
+  /** What the source file states about this Part (a FreeCAD load and its values). A fact, never an applied load. */
+  stated?: StatedCondition;
 }
 
 export interface ManifestCoordinateSystem {
@@ -162,6 +164,7 @@ export function buildHandoffManifest(input: ManifestInput): HandoffManifest {
       ...(p.axes ? { axes: p.axes } : {}),
       ...(typeof p.thicknessMm === "number" && Number.isFinite(p.thicknessMm) && p.thicknessMm > 0 ? { thicknessMm: p.thicknessMm } : {}),
       ...(typeof p.symmetryFraction === "number" && Number.isFinite(p.symmetryFraction) && p.symmetryFraction > 0 && p.symmetryFraction <= 1 ? { symmetryFraction: p.symmetryFraction } : {}),
+      ...(p.stated ? { stated: p.stated } : {}),
       ...(smp ? { subModelPart: { nodeCount: smp.nodeCount, volumeCellCount: smp.volumeCellCount, surfaceCellCount: smp.surfaceCellCount } } : {}),
     };
   });

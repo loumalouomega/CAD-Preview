@@ -159,5 +159,9 @@
   "Preparation report written ({0} section, {1} unavailable).": "Rapport de préparation écrit ({0} section, {1} indisponible).",
   "Preparation report written ({0} sections, {1} unavailable).": "Rapport de préparation écrit ({0} sections, {1} indisponibles).",
   "Choose image": "Choisir une image",
-  "Choose a reference image for the sketch underlay": "Choisir une image de référence pour le calque d'esquisse"
+  "Choose a reference image for the sketch underlay": "Choisir une image de référence pour le calque d'esquisse",
+  "Compare": "Comparer",
+  "Choose the previous revision of this file": "Choisissez la révision précédente de ce fichier",
+  "CAD files": "Fichiers CAO",
+  "Choose another file name: this is the file you have open.": "Choisissez un autre nom de fichier : celui-ci est déjà ouvert."
 }

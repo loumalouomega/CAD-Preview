@@ -89,7 +89,7 @@ export function resetScadWasm(): void {
  */
 function isScadWasmAbort(message: string): boolean {
   return (
-    /out of bounds|abort|RuntimeError|unreachable|null function|table index|function table|funcref table|wasmtable|signature mismatch/i.test(
+    /out of bounds|abort|RuntimeError|unreachable|null function|table index|function table|funcref table|wasmtable|signature mismatch|maximum call stack/i.test(
       message
     ) || /^\d+$/.test(message.trim())
   );

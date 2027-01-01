@@ -25,7 +25,7 @@ console.warn = console.error.bind(console);
 console.debug = console.error.bind(console);
 /* eslint-enable no-console */
 
-import { loadBRep, exportBRep, loadBRepCached, disposeBRepCache, resolveAssemblyTree, type BRepCacheEntry, type BRepResult } from "./occtService";
+import { loadBRep, exportBRep, loadBRepCached, disposeBRepCache, resolveAssemblyTree, readFcstdSetupsForBytes, type BRepCacheEntry, type BRepResult } from "./occtService";
 import type { TreeNode } from "./protocol";
 import { diagnoseMeshSurface, repairMeshSurface } from "./meshRepairService";
 import { generateMesh, exportMeshFormat, exportMdpa, exportMdpaPartitioned, computeHandoffFacts, exportGeoUnrolled, repairMesh } from "./gmshService";
@@ -37,6 +37,8 @@ import { getEntityFacts, measureEntities, measureExact, checkInterference, check
 import { renderSnapshot, isRenderAvailable } from "./renderService";
 import { searchStandardParts, downloadStandardPart } from "./stepPartsService";
 import { compareModels } from "./modelDiffHost";
+import { comparePartsRevision } from "./partsRevisionHost";
+import { findBlendSize } from "./blendSizeHost";
 import {
   convertToStlBoundary,
   convertToStlBoundaryWithRegions,
@@ -188,6 +190,8 @@ const handlers: Record<keyof DocumentPipeline, Handler> = {
   findInterfaces: findInterfaces as Handler,
   rebindPartsAcrossOps: rebindPartsAcrossOps as Handler,
   rebindPartsAcrossSave: rebindPartsAcrossSave as Handler,
+  comparePartsRevision: comparePartsRevision as Handler,
+  findBlendSize: findBlendSize as Handler,
   resolveBucketSelector: resolveBucketSelector as Handler,
   selectEntitiesBRep: selectEntitiesBRep as Handler,
   synthesizeSelector: synthesizeSelector as Handler,
@@ -227,6 +231,7 @@ const handlers: Record<keyof DocumentPipeline, Handler> = {
   readStepFaceColours: readStepFaceColoursForBytes as Handler,
   readStepLayerFacts: readStepLayerFactsForBytes as Handler,
   readStepPmiFacts: readStepPmiFactsForBytes as Handler,
+  readFcstdSetups: readFcstdSetupsForBytes as Handler,
   extractFlowVolumeModel: extractFlowVolumeModel as Handler,
   computeCurvature: computeCurvature as Handler,
   computeSymmetry: computeSymmetry as Handler,

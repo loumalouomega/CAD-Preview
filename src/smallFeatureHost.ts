@@ -13,7 +13,7 @@ import {
   collectSolids,
   faceSurfaceInfo,
 } from "./occtOperations";
-import { surfacePropertiesAdaptive } from "./brepGProp";
+import { surfacePropertiesAdaptive, volumePropertiesAdaptive } from "./brepGProp";
 import {
   buildSmallFeatureReport,
   type BuildSmallFeatureReportOptions,
@@ -59,7 +59,7 @@ export async function measureEntitySizes(
     }
     return collectSolids(oc, shape, cleanup).map((s) => ({
       id: s.id,
-      size: Math.abs(measure((p) => oc.BRepGProp.VolumeProperties_1(s.solid, p, false, false, false))),
+      size: Math.abs(measure((p) => volumePropertiesAdaptive(oc, s.solid, p))),
     }));
   } catch (err) {
     throw wrapOcctFault(err);
