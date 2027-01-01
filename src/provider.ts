@@ -2764,7 +2764,9 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
       if (msg.type === "partsChanged") {
         // Debounced autosave; the CAD file itself is never written, only the sidecar.
         const parts: Part[] = msg.parts;
+        const before = currentParts;
         currentParts = parts;
+        rulesHost.partsEdited(before, parts);
         if (partsSaveTimer) clearTimeout(partsSaveTimer);
         revisions.markLocalPending("parts");
         partsSaveTimer = setTimeout(() => {
@@ -2865,6 +2867,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
                 text: "Customizer overrides changed the base shape — Part and annotation ids may have shifted; check highlights before meshing.",
               });
             }
+            rulesHost.edited();
             loadModel(true);
           } catch (err) {
             post({ type: "error", message: `Could not apply Customizer overrides: ${(err as Error).message}` });

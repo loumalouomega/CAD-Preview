@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { DesignRule } from "./designRules";
-import type { HostToWebview } from "./protocol";
+import type { HostToWebview, Part } from "./protocol";
 import { QUICK_CHECK_MS, RulesHost, type RulesHostDeps } from "./rulesHost";
 import type { RuleReadings } from "./ruleMeasure";
 
@@ -46,6 +46,20 @@ describe("design rules of an open document", () => {
     expect(last(sent)).toEqual({ type: "designRulesOutdated", checking: false });
     await h.check();
     expect(last(types())).toBe("designRulesResult");
+  });
+  it("checks again when a Part gets another density or other solids, not for its colour", async () => {
+    const measure = vi.fn(async () => read(47.1)), { h, settle } = host(measure);
+    const steel: Part = { id: "p1", name: "Bar", color: "#f00", volumes: ["solid-0"], surfaces: [], lines: [], points: [], density: 7.85 };
+    h.adopt([light]);
+    await settle();
+    h.partsEdited([steel], [{ ...steel, color: "#0f0", meshSize: 2 }]);
+    await settle();
+    expect(measure).toHaveBeenCalledTimes(1);
+    h.partsEdited([steel], [{ ...steel, density: 2.7 }]);
+    await settle();
+    h.partsEdited([steel], [{ ...steel, volumes: ["solid-0", "solid-1"] }]);
+    await settle();
+    expect(measure).toHaveBeenCalledTimes(3);
   });
   it("never shows the answer of an older model", async () => {
     const waiting: Array<(r: RuleReadings) => void> = [];

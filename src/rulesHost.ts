@@ -5,7 +5,7 @@
  */
 import { judgeRule, ruleLimits, validateRules, type DesignRule } from "./designRules";
 import type { ParamVariable } from "./editVariables";
-import type { HostToWebview, WebviewToHost } from "./protocol";
+import type { HostToWebview, Part, WebviewToHost } from "./protocol";
 import { analyseTolerances, pointOf, type TolerancePoint } from "./toleranceAnalysis";
 import type { RuleReadings } from "./ruleMeasure";
 
@@ -72,6 +72,12 @@ export class RulesHost {
     const quick = this.tookMs <= QUICK_CHECK_MS;
     this.deps.post({ type: "designRulesOutdated", checking: quick });
     if (quick) void this.check();
+  }
+
+  /** The Parts changed. A colour or a mesh size does not matter to a rule, what a Part holds and its density do. */
+  partsEdited(before: readonly Part[], after: readonly Part[]): void {
+    const seen = (parts: readonly Part[]) => JSON.stringify(parts.map((p) => [p.id, p.name, p.density, p.volumes, p.surfaces, p.lines, p.points]));
+    if (seen(before) !== seen(after)) this.edited();
   }
 
   /** One check at a time: a change that arrives meanwhile causes one more. */
