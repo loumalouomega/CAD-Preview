@@ -19,7 +19,7 @@ export interface SweepFaceFact {
 }
 
 export type SweepPlan =
-  | { ok: true; endFaceIndex: number; dir: Vec3; length: number }
+  | { ok: true; endFaceIndex: number; farFaceIndex: number; dir: Vec3; length: number }
   | { ok: false; reason: string };
 
 const dot = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -34,18 +34,33 @@ const unit = (a: Vec3): Vec3 => {
 const NORMAL_TOL = 1e-6;
 const AREA_REL_TOL = 1e-7;
 
+/** Why face `f` cannot be a wall of a sweep along `dir`, or null when it can. */
+function wallProblem(f: SweepFaceFact, dir: Vec3): string | null {
+  if (f.type === "plane" && f.plane) {
+    return Math.abs(dot(unit(f.plane.normal), dir)) > NORMAL_TOL ? `face ${f.id} is a plane that does not contain the sweep direction` : null;
+  }
+  if (f.type === "cylinder" && f.cylinderAxis) {
+    return Math.abs(Math.abs(dot(unit(f.cylinderAxis), dir)) - 1) > NORMAL_TOL
+      ? `face ${f.id} is a cylinder whose axis is not parallel to the sweep direction`
+      : null;
+  }
+  return `face ${f.id} is a ${f.type} surface, not a ruled wall along the sweep direction`;
+}
+
+/** Tries each pair of matching end faces in turn; a box drilled along Z is refused along X and accepted along Z. */
 export function planSweep(faces: readonly SweepFaceFact[]): SweepPlan {
   const planes = faces
     .map((f, index) => ({ f, index }))
     .filter(({ f }) => f.type === "plane" && f.plane !== undefined);
-  let pair: { a: number; b: number; start: number; dir: Vec3; length: number } | null = null;
+  let refusal: string | null = null;
   for (let i = 0; i < planes.length; i++) {
     for (let j = i + 1; j < planes.length; j++) {
       const A = planes[i].f;
       const B = planes[j].f;
       const na = unit(A.plane!.normal);
       const nb = unit(B.plane!.normal);
-      if (Math.abs(dot(na, nb) + 1) > NORMAL_TOL) continue;
+      // Surface normals, not outward ones: a cut can leave both ends pointing the same way.
+      if (Math.abs(Math.abs(dot(na, nb)) - 1) > NORMAL_TOL) continue;
       const areaScale = Math.max(A.area, B.area);
       if (!(areaScale > 0) || Math.abs(A.area - B.area) > AREA_REL_TOL * areaScale) continue;
       const offset = sub(B.centre, A.centre);
@@ -55,30 +70,18 @@ export function planSweep(faces: readonly SweepFaceFact[]): SweepPlan {
       const perpLen = Math.hypot(offset[0] - na[0] * axial, offset[1] - na[1] * axial, offset[2] - na[2] * axial);
       if (perpLen > Math.max(inPlane, 1e-7)) continue;
       const startIsA = axial > 0; // start = smaller projection on na (axial = projB − projA)
-      const start = startIsA ? planes[i].index : planes[j].index;
+      const [start, far] = startIsA ? [planes[i].index, planes[j].index] : [planes[j].index, planes[i].index];
       const dir = unit(startIsA ? offset : [-offset[0], -offset[1], -offset[2]]);
-      pair = { a: planes[i].index, b: planes[j].index, start, dir, length: Math.abs(axial) };
-      break;
-    }
-    if (pair) break;
-  }
-  if (!pair) {
-    return { ok: false, reason: "no pair of congruent parallel planar end faces (the solid must be a prismatic extrusion or revolution-free sweep of one face)" };
-  }
-  for (let k = 0; k < faces.length; k++) {
-    if (k === pair.a || k === pair.b) continue;
-    const f = faces[k];
-    if (f.type === "plane" && f.plane) {
-      if (Math.abs(dot(unit(f.plane.normal), pair.dir)) > NORMAL_TOL) {
-        return { ok: false, reason: `face ${f.id} is a plane that does not contain the sweep direction` };
+      let problem: string | null = null;
+      for (let k = 0; k < faces.length && problem === null; k++) {
+        if (k !== start && k !== far) problem = wallProblem(faces[k], dir);
       }
-    } else if (f.type === "cylinder" && f.cylinderAxis) {
-      if (Math.abs(Math.abs(dot(unit(f.cylinderAxis), pair.dir)) - 1) > NORMAL_TOL) {
-        return { ok: false, reason: `face ${f.id} is a cylinder whose axis is not parallel to the sweep direction` };
-      }
-    } else {
-      return { ok: false, reason: `face ${f.id} is a ${f.type} surface, not a ruled wall along the sweep direction` };
+      if (problem === null) return { ok: true, endFaceIndex: start, farFaceIndex: far, dir, length: Math.abs(axial) };
+      refusal ??= problem;
     }
   }
-  return { ok: true, endFaceIndex: pair.start, dir: pair.dir, length: pair.length };
+  return {
+    ok: false,
+    reason: refusal ?? "no pair of congruent parallel planar end faces (the solid must be a prismatic extrusion or revolution-free sweep of one face)",
+  };
 }

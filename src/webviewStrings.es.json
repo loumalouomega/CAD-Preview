@@ -2736,5 +2736,11 @@
   "Save as Part": "Guardar como pieza",
   "Saved {0} entities as Part \"{1}\".": "Se han guardado {0} entidades como pieza \"{1}\".",
   "What to measure": "Qué medir",
-  "· {0} with no measurable size": "· {0} sin tamaño medible"
+  "· {0} with no measurable size": "· {0} sin tamaño medible",
+  "Check which of this part's solids can take structured or swept hexahedra, and select the faces at fault (every solid when the part lists none)": "Comprueba qué sólidos de esta parte admiten hexaedros estructurados o barridos y selecciona las caras que lo impiden (todos los sólidos si la parte no incluye ninguno)",
+  "No solid to check.": "No hay ningún sólido que comprobar.",
+  "{0}: a block, ready for structured hexahedra.": "{0}: es un bloque, listo para hexaedros estructurados.",
+  "{0}: can be swept from {1} to {2}.": "{0}: se puede barrer de {1} a {2}.",
+  "{0}: cannot be swept. {1}.": "{0}: no se puede barrer. {1}.",
+  "{0}: not a block. {1}.": "{0}: no es un bloque. {1}."
 }

@@ -12247,6 +12247,56 @@ test("FE Mesh Part sizes: Swept toggle expands, commits layers, rejects, and cle
   assert(cleared === null, `blank layers clears the sweep (got ${JSON.stringify(cleared)})`);
 });
 
+test("FE Mesh Struct row: Check asks the host, names each solid's verdict, selects the faces at fault, and an edit clears it", async (page) => {
+  await populate(page);
+  await post(page, { type: "parts", parts: [{ name: "Body", color: "#00ff00", volumes: ["solid-0"], surfaces: [], lines: [], points: [] }] });
+  await sleep(200);
+  await page.click("#meshing-part-sizes .meshing-part-struct-toggle");
+  await page.click("#meshing-part-sizes .meshing-part-hex-check");
+  const view = () => page.evaluate(() => ({
+    lines: [...document.querySelectorAll(".meshing-part-hex-result > div")].map((e) => [e.className, e.textContent]),
+    text: document.querySelector(".meshing-part-hex-result").textContent,
+    busy: document.querySelector(".meshing-part-hex-check").disabled,
+    shown: document.querySelector(".meshing-part-hex-check").offsetParent !== null,
+    counts: (window.__sent ?? []).findLast((m) => m.type === "selectionChanged")?.counts ?? null,
+  }));
+  const ask = () => page.evaluate(() => (window.__sent ?? []).findLast((m) => m.type === "hexReadinessRequest") ?? null);
+  const req = await ask();
+  let v = await view();
+  assert(req && v.shown && v.busy && /Checking/.test(v.text), `Check posts a hexReadinessRequest and waits (got ${JSON.stringify([req, v])})`);
+
+  const report = {
+    edgeGroups: [],
+    solids: [
+      { id: "solid-0", block: false, reasons: ["7 faces, not six", "face-0 has a hole", "face-1 has a hole"], faultFaces: ["face-0", "face-1"], neighbours: [], sweep: { sweepable: true, from: "face-1", to: "face-0", length: 5 } },
+      { id: "solid-1", block: false, reasons: ["5 faces, not six"], faultFaces: ["face-2"], neighbours: [], sweep: { sweepable: false, reason: "no pair" } },
+    ],
+  };
+  await post(page, { type: "hexReadinessResult", requestId: "stale", report });
+  await sleep(100);
+  assert(/Checking/.test((await view()).text), "a stale reply renders nothing");
+  await post(page, { type: "hexReadinessResult", requestId: req.requestId, report });
+  await sleep(200);
+  v = await view();
+  assert(
+    JSON.stringify(v.lines) === JSON.stringify([
+      ["is-refused", "solid-0: not a block. 7 faces, not six; face-0 has a hole; face-1 has a hole."],
+      ["is-ready", "solid-0: can be swept from face-1 to face-0."],
+    ]) && !v.busy,
+    `only the Part's own solid is reported, with the reasons and the sweep (got ${JSON.stringify(v)})`
+  );
+  assert(v.counts?.surface === 2, `both holed faces are selected, and not the other solid's (got ${JSON.stringify(v.counts)})`);
+
+  await page.click("#meshing-part-sizes .meshing-part-hex-check");
+  await post(page, { type: "hexReadinessError", requestId: (await ask()).requestId, message: "no kernel" });
+  await sleep(100);
+  v = await view();
+  assert(v.text === "no kernel" && !v.busy, `an error is shown and Check can be used again (got ${JSON.stringify(v)})`);
+  await post(page, fixture("geometry"));
+  await sleep(700);
+  assert((await view()).text === "", "new geometry clears the verdict");
+});
+
 test("FE Mesh Part sizes: Struct toggle expands, commits divisions, rejects, and clears", async (page) => {
   await populate(page);
 

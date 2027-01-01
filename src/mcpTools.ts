@@ -1935,7 +1935,7 @@ export async function hexReadinessTool(ctx: ToolContext, params: { path: string 
   return {
     ...report,
     blocks: report.solids.filter((s) => s.block).length,
-    note: "A block has six one-loop, four-edge faces meeting in twelve edges and eight corners. Tangent edges are not merged into one side, the swept check is not run, and solids that only touch over part of a face show no neighbour.",
+    note: "A block has six one-loop, four-edge faces meeting in twelve edges and eight corners. `sweep` is the swept mesher's own check (`meshSwept`), naming the two end faces. Tangent edges are not merged into one side. `neighbours` lists whole shared faces; a neighbour that touches only part of a block's face is a reason against it, because conformal meshing divides that face.",
     warnings,
   };
 }

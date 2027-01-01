@@ -2808,7 +2808,8 @@ input[type="range"].meshing-slider:focus {
 .meshing-part-grade-toggle,
 .meshing-part-struct-toggle,
 .meshing-part-swept-toggle,
-.meshing-part-layer-toggle {
+.meshing-part-layer-toggle,
+.meshing-part-hex-check {
   flex-shrink: 0;
   font: inherit;
   font-size: var(--ui-fs-micro);
@@ -2822,7 +2823,8 @@ input[type="range"].meshing-slider:focus {
 .meshing-part-grade-toggle:hover,
 .meshing-part-struct-toggle:hover,
 .meshing-part-swept-toggle:hover,
-.meshing-part-layer-toggle:hover {
+.meshing-part-layer-toggle:hover,
+.meshing-part-hex-check:hover {
   background: var(--vscode-button-secondaryHoverBackground, #45494e);
 }
 .meshing-part-grade-toggle.active,
@@ -2879,6 +2881,17 @@ input[type="range"].meshing-slider:focus {
 .meshing-part-layer-plan.is-warning {
   color: var(--vscode-editorWarning-foreground, #cca700);
   opacity: 1;
+}
+
+.meshing-part-hex-result {
+  flex-basis: 100%;
+  font-size: var(--ui-fs-micro);
+}
+.meshing-part-hex-result:empty {
+  display: none;
+}
+.meshing-part-hex-result .is-refused {
+  color: var(--vscode-editorWarning-foreground, #cca700);
 }
 
 .meshing-part-grading-error {

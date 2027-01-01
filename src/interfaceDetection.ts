@@ -41,12 +41,12 @@ export interface FindInterfacesOptions {
   maxFacePairs?: number;
 }
 
-interface Bounds {
+export interface Bounds {
   min: Vec3;
   max: Vec3;
 }
 
-function boundsOf(oc: Oc, handle: unknown, cleanup: Cleanup): Bounds {
+export function boundsOf(oc: Oc, handle: unknown, cleanup: Cleanup): Bounds {
   const box = new oc.Bnd_Box_1();
   cleanup.push(box);
   oc.BRepBndLib.Add(handle, box, false);
@@ -57,7 +57,7 @@ function boundsOf(oc: Oc, handle: unknown, cleanup: Cleanup): Bounds {
   return { min: [mn.X(), mn.Y(), mn.Z()], max: [mx.X(), mx.Y(), mx.Z()] };
 }
 
-function bboxGap(a: Bounds, b: Bounds): number {
+export function bboxGap(a: Bounds, b: Bounds): number {
   let sum = 0;
   for (let axis = 0; axis < 3; axis++) {
     const gap = Math.max(0, a.min[axis] - b.max[axis], b.min[axis] - a.max[axis]);

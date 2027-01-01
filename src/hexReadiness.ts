@@ -3,8 +3,10 @@
  * supplies each solid's faces and edges. A block has six faces, each bounded
  * by one loop of four edges, meeting in twelve edges and eight corners.
  * Tangent edges that together form one side are counted separately, so such a
- * solid is reported as not a block.
+ * solid is reported as not a block. The swept check (`planSweep`) is reported
+ * beside it: a solid that is not a block can still take hexahedral layers.
  */
+import { planSweep, type SweepFaceFact } from "./sweptPlan";
 
 export interface EdgeFact {
   id: string;
@@ -22,7 +24,14 @@ export interface FaceFact {
 export interface SolidFact {
   id: string;
   faces: FaceFact[];
+  sweep?: SweepReadiness;
+  /** Faces that a neighbour touches over only part of their area. */
+  partialContacts?: Array<{ face: string; by: string }>;
 }
+
+export type SweepReadiness =
+  | { sweepable: true; from: string; to: string; length: number }
+  | { sweepable: false; reason: string };
 
 export interface SolidReadiness {
   id: string;
@@ -33,6 +42,8 @@ export interface SolidReadiness {
   faultFaces: string[];
   /** Other solids that share a whole face with this one. */
   neighbours: string[];
+  /** Whether `meshSwept` accepts the solid, and between which faces. */
+  sweep?: SweepReadiness;
 }
 
 export interface HexReadiness {
@@ -57,6 +68,13 @@ function quadCycle(face: FaceFact): EdgeFact[] | string {
   }
   if (end !== face.edges[0].ends[0]) return `${face.id} has edges that do not form one loop`;
   return cycle;
+}
+
+/** The swept mesher's verdict on one solid, naming the two end faces. */
+export function sweepReadiness(faces: readonly SweepFaceFact[]): SweepReadiness {
+  const plan = planSweep(faces);
+  if (!plan.ok) return { sweepable: false, reason: plan.reason };
+  return { sweepable: true, from: faces[plan.endFaceIndex].id, to: faces[plan.farFaceIndex].id, length: plan.length };
 }
 
 export function hexReadiness(solids: SolidFact[]): HexReadiness {
@@ -89,6 +107,11 @@ export function hexReadiness(solids: SolidFact[]): HexReadiness {
       const corners = new Set(s.faces.flatMap((f) => f.edges.flatMap((e) => e.ends)));
       if (edges.size !== 12 || corners.size !== 8) reasons.push(`${edges.size} edges and ${corners.size} corners, not twelve and eight`);
     }
+    for (const by of new Set(s.partialContacts?.map((c) => c.by))) {
+      const faces = s.partialContacts!.filter((c) => c.by === by).map((c) => c.face);
+      reasons.push(`${by} touches only part of ${faces.join(", ")}, which a conformal mesh divides`);
+      for (const f of faces) if (!faultFaces.includes(f)) faultFaces.push(f);
+    }
     const block = reasons.length === 0;
     if (block) {
       for (const c of cycles) {
@@ -98,7 +121,7 @@ export function hexReadiness(solids: SolidFact[]): HexReadiness {
       }
     }
     const neighbours = [...new Set(s.faces.flatMap((f) => owners.get(f.id)!).filter((id) => id !== s.id))];
-    return { id: s.id, block, reasons, faultFaces, neighbours };
+    return { id: s.id, block, reasons, faultFaces, neighbours, ...(s.sweep ? { sweep: s.sweep } : {}) };
   });
 
   const groups = new Map<string, string[]>();

@@ -12,17 +12,36 @@ type GmshApi = any;
 /** Fixed short MEMFS path — same ≤10-char rule as every other STEP write here. */
 const SWEEP_TMP_PATH = "/sw.step";
 
-/** Classifies every face of one solid into planner facts (area from the adaptive surface integral). */
+const HASH_UPPER = 1_000_000;
+
+/** Id lookup by shape identity, bucketed by hash. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function sweepFactsForSolid(oc: any, solid: any, cleanup: Array<{ delete(): void }>): SweepFaceFact[] {
+export function idOf(shapes: any[], prefix: string): (shape: any) => string {
+  const buckets = new Map<number, Array<[unknown, number]>>();
+  shapes.forEach((s, i) => {
+    const hash = s.HashCode(HASH_UPPER);
+    buckets.set(hash, [...(buckets.get(hash) ?? []), [s, i]]);
+  });
+  return (shape) => {
+    const found = buckets.get(shape.HashCode(HASH_UPPER))?.find(([s]) => shape.IsSame(s));
+    return found ? `${prefix}-${found[1]}` : `${prefix}-?`;
+  };
+}
+
+/**
+ * Classifies every face of one solid into planner facts (area from the
+ * adaptive surface integral). `faceId` names a face in refusal messages.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function sweepFactsForSolid(oc: any, solid: any, cleanup: Array<{ delete(): void }>, faceId: (face: any) => string): SweepFaceFact[] {
   const faces = collectFaces(oc, solid, cleanup);
-  return faces.map((face, i) => {
+  return faces.map((face) => {
     const info = faceSurfaceInfo(oc, face, cleanup);
     const props = new oc.GProp_GProps_1();
     cleanup.push(props);
     surfacePropertiesAdaptive(oc, face, props);
     const fact: SweepFaceFact = {
-      id: `face-${i}`,
+      id: faceId(face),
       type: info.type,
       area: props.Mass(),
       centre: bboxCenter(oc, face, cleanup),
@@ -103,6 +122,7 @@ export async function applySweptParts(
   try {
     const shape = readShape(oc, SWEEP_TMP_PATH, "step", cleanup);
     const solids = collectSolids(oc, shape, cleanup);
+    const faceId = idOf(collectFaces(oc, shape, cleanup), "face");
     const tol = Math.max(bboxDiagonal(oc, shape, cleanup) * 1e-3, 1e-6);
     const volCandidates = gmshCandidates(gmsh, 3);
     const faceCandidates = gmshCandidates(gmsh, 2);
@@ -115,7 +135,7 @@ export async function applySweptParts(
       const m = /^solid-(\d+)$/.exec(part.volumes[0]);
       const entry = m ? solids[Number(m[1])] : undefined;
       if (!entry) throw new Error(`Part "${part.name}": volume ${part.volumes[0]} did not resolve to a solid.`);
-      const facts = sweepFactsForSolid(oc, entry.solid, cleanup);
+      const facts = sweepFactsForSolid(oc, entry.solid, cleanup, faceId);
       const plan = planSweep(facts);
       if (!plan.ok) throw new Error(`Part "${part.name}" cannot be swept: ${plan.reason}.`);
       const endFace = collectFaces(oc, entry.solid, cleanup)[plan.endFaceIndex];

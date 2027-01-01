@@ -2,6 +2,7 @@ import { SIZE_MAX_SENTINEL, DEFAULT_PRISM_LAYERS, PRISM_LAYERS_LIMIT, validateMe
 import type { QualitySummary } from "../meshQuality";
 import type { BoundaryLayerAchieved } from "../boundaryLayerMeasurement";
 import { describeGateCheck, type QualityGateResult } from "../meshQualityGate";
+import type { SolidReadiness } from "../hexReadiness";
 import { TOOLBAR_ICONS } from "../toolbarIcons";
 import { MESH_EXPORT_FORMATS, type MeshExportFormatId } from "../meshExportFormats";
 import { DISPLAY_UNITS, UNIT_LABELS, type DisplayUnit } from "../lengthUnits";
@@ -124,6 +125,8 @@ export interface MeshingPanelCallbacks {
    * forwarded (same contract as `onPartMeshGrading`). */
   onPartMeshStructured: (index: number, structured: MeshStructured | undefined) => void;
   onPartMeshSwept: (index: number, swept: MeshSwept | undefined) => void;
+  /** Check which of this part's solids take hexahedra (the wiring posts `hexReadinessRequest`). */
+  onHexCheck: (index: number) => void;
   /** Crinkle-cut toggle (roadmap "Looking inside a volume mesh"): show the
    * cells the clip plane crosses, coloured by quality. Session-only. */
   onCrinkleToggle?: (checked: boolean) => void;
@@ -2555,6 +2558,7 @@ export class MeshingPanel {
    */
   setSourceKind(kind: "brep" | "mesh"): void {
     this.sourceKind = kind;
+    this.partsBody.querySelectorAll<HTMLElement>(".meshing-part-hex-check").forEach((b) => { b.hidden = kind === "mesh"; });
     this.stlAngleInput.disabled = kind === "brep";
     this.stlAngleInput.title =
       kind === "brep" ? "Only used for mesh/STL sources" : "Surface-classification angle for mesh/STL sources";
@@ -3337,7 +3341,58 @@ export class MeshingPanel {
     inp.addEventListener("change", commit);
     gradeInp.addEventListener("change", commit);
 
+    const check = document.createElement("button");
+    check.type = "button";
+    check.className = "meshing-part-hex-check";
+    check.textContent = "Check";
+    check.title = "Check which of this part's solids can take structured or swept hexahedra, and select the faces at fault (every solid when the part lists none)";
+    check.hidden = this.sourceKind === "mesh";
+    check.addEventListener("click", () => this.cb.onHexCheck(index));
+    row.insertBefore(check, error);
+    const result = document.createElement("div");
+    result.className = "meshing-part-hex-result";
+    row.appendChild(result);
+
     return row;
+  }
+
+  private hexCheckRow(index: number): { button: HTMLButtonElement; result: HTMLElement } | null {
+    const row = this.partsBody.querySelectorAll(".meshing-part-structured")[index];
+    if (!row) return null;
+    return { button: row.querySelector(".meshing-part-hex-check")!, result: row.querySelector(".meshing-part-hex-result")! };
+  }
+
+  /** A single line under the Struct row's Check button; `busy` holds the button until the answer. */
+  renderHexCheckMessage(index: number, text: string, state: "busy" | "error" | "none" = "none"): void {
+    const at = this.hexCheckRow(index);
+    if (!at) return;
+    at.button.disabled = state === "busy";
+    at.result.textContent = text;
+    at.result.classList.toggle("meshing-status-error", state === "error");
+  }
+
+  /** Forgets every earlier check: the geometry it described has changed. */
+  clearHexChecks(): void {
+    this.partsBody.querySelectorAll(".meshing-part-structured").forEach((_, i) => this.renderHexCheckMessage(i, ""));
+  }
+
+  renderHexCheck(index: number, solids: readonly SolidReadiness[]): void {
+    this.renderHexCheckMessage(index, "");
+    const at = this.hexCheckRow(index);
+    if (!at) return;
+    const line = (text: string, className = ""): void => {
+      const el = document.createElement("div");
+      el.textContent = text;
+      if (className) el.className = className;
+      at.result.appendChild(el);
+    };
+    if (solids.length === 0) line("No solid to check.");
+    for (const s of solids) {
+      if (s.block) line(`${s.id}: a block, ready for structured hexahedra.`, "is-ready");
+      else line(`${s.id}: not a block. ${s.reasons.join("; ")}.`, "is-refused");
+      if (s.sweep?.sweepable) line(`${s.id}: can be swept from ${s.sweep.from} to ${s.sweep.to}.`, "is-ready");
+      else if (s.sweep && !s.block) line(`${s.id}: cannot be swept. ${s.sweep.reason}.`, "is-refused");
+    }
   }
 
   private buildPartSweptRow(index: number, initial: MeshSwept | undefined): HTMLDivElement {

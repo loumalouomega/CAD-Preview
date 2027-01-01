@@ -10035,9 +10035,30 @@ try {
       const hexModel = path.join(dir, "hex.stp");
       fs.copyFileSync(path.join(ROOT, "examples", "STP", "block.stp"), hexModel);
       const plain = await call("check_hex_readiness", { path: hexModel });
+      assert(plain.solids[0].sweep.sweepable === true, `a box can also be swept (got ${JSON.stringify(plain.solids)})`);
       assert(plain.blocks === 1 && plain.edgeGroups.map((g) => g.length).join() === "4,4,4", `a box is a block with three groups of four edges (got ${JSON.stringify(plain)})`);
       await callWithCleanRetry("apply_edit_ops", { path: hexModel, ops: [{ op: "addHole", targets: ["solid-0"], position: [0, 0, -4], axis: [0, 0, 1], radius: 0.5, depth: 8 }] }, () => {});
       const drilled = await call("check_hex_readiness", { path: hexModel });
+      const { from, to, sweepable } = drilled.solids[0].sweep;
+      const holed = drilled.solids[0].reasons.filter((r) => r.includes("has a hole")).map((r) => r.split(" ")[0]);
+      assert(sweepable && [from, to].sort().join() === holed.sort().join(), `the drilled box is swept between its two holed faces (got ${JSON.stringify(drilled.solids)})`);
+      await call("set_part", { path: hexModel, name: "Body", volumes: ["solid-0"], meshSwept: { layers: 4 } });
+      const sweptMesh = await call("generate_mesh", { path: hexModel, options: { sizeMax: 1 } });
+      // A second box on top of the 3 x 4 x 5 block: over its whole top face, then over half of it.
+      const stacked = async (name, centerY, sizeY) => {
+        const model = path.join(dir, `${name}.stp`);
+        fs.copyFileSync(path.join(ROOT, "examples", "STP", "block.stp"), model);
+        await callWithCleanRetry("apply_edit_ops", { path: model, ops: [{ op: "addBox", center: [0, centerY, 3.5], size: [3, sizeY, 2] }] }, () => {});
+        return call("check_hex_readiness", { path: model });
+      };
+      const whole = await stacked("hex-whole", 0, 4);
+      const partial = await stacked("hex-partial", -1, 2);
+      assert(whole.blocks === 2, `a neighbour that matches the whole face leaves both as blocks (got ${JSON.stringify(whole.solids)})`);
+      assert(
+        partial.blocks === 1 && partial.solids.some((s) => s.reasons.join().includes("touches only part of")),
+        `a neighbour on half the face is named, because a conformal mesh divides the face (got ${JSON.stringify(partial.solids)})`
+      );
+      assert(/swept 4 hexahedral layer/.test(sweptMesh.warnings.join(" ")), `a hole along Z does not stop the sweep (got ${JSON.stringify(sweptMesh.warnings)})`);
       assert(drilled.blocks === 0 && drilled.solids[0].reasons.filter((r) => r.includes("has a hole")).length === 2, `a drilled box is refused and both holed faces are named (got ${JSON.stringify(drilled.solids)})`);
     }
     {

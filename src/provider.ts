@@ -4575,6 +4575,27 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
         return;
       }
 
+      if (msg.type === "hexReadinessRequest") {
+        try {
+          if (!route || route.strategy !== "occt") {
+            throw new Error("The hexahedra check needs a B-rep source; a mesh has no faces or edges to count.");
+          }
+          const scadWarnings: string[] = [];
+          const src = await this.readOcctSource(document.uri, route.format, scadWarnings);
+          for (const w of scadWarnings) post({ type: "status", text: w });
+          const report = await docPipeline.checkHexReadiness(
+            this.context.extensionPath,
+            src.bytes,
+            src.format as Extract<CadFormat, "step" | "iges" | "brep" | "csg">,
+            replayTail(effectiveEdits(), currentBakedThrough)
+          );
+          post({ type: "hexReadinessResult", requestId: msg.requestId, report });
+        } catch (err) {
+          post({ type: "hexReadinessError", requestId: msg.requestId, message: (err as Error).message });
+        }
+        return;
+      }
+
       if (msg.type === "draftRequest") {
         try {
           if (!route) throw new Error("Unsupported file type.");

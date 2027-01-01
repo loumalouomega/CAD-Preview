@@ -10,6 +10,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 - Take the command bar, menu folding, panel navigation and navigation cube from KKSS-Common, which Mesh uses too. Nothing changes on screen.
 - CAD-Preview's own source is MIT licensed again. The packaged extension still ships GPL and LGPL modules, listed with their licenses and source links in the new `THIRD_PARTY_NOTICES.md`.
 
+- **Check** beside a Part's structured divisions (FE Mesh ▸ Part sizes ▸ **Struct**) says which of its solids take structured or swept hexahedra and selects the faces at fault. `check_hex_readiness` reports the swept check too.
+- Swept hexahedra no longer depend on which faces a solid lists first. A box drilled along Y or Z was refused although the same box drilled along X was accepted.
+
 - Speed up surface creation from SVGs with many separate outlines by skipping containment tests outside each outline’s bounds.
 
 - Export optional local bending releases on shared beam joints. Name the node when a release would leave no fully connected member.

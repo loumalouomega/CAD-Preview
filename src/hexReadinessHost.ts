@@ -1,29 +1,20 @@
 /**
  * The OCCT half of the hex-readiness check: reads each solid's faces, loops,
  * edges and corners from the edited B-rep, under the same entity ids the
- * viewer shows, and hands them to the pure `hexReadiness`.
+ * viewer shows, and hands them to the pure `hexReadiness`, with the swept
+ * mesher's own check of each solid.
  */
 import { getOcct, readShape, wrapOcctFault } from "./occtService";
 import { applyEditsBRep, collectEdges, collectFaces, collectSolids, collectVertices } from "./occtOperations";
-import { hexReadiness, type EdgeFact, type HexReadiness, type SolidFact } from "./hexReadiness";
+import { hexReadiness, sweepReadiness, type EdgeFact, type HexReadiness, type SolidFact } from "./hexReadiness";
+import { bboxGap, boundsOf } from "./interfaceDetection";
+import { idOf, sweepFactsForSolid } from "./sweptMesh";
 import type { EditOp } from "./editOps";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Oc = any;
-const HASH_UPPER = 1_000_000;
-
-/** Id lookup by shape identity, bucketed by hash. */
-function idOf(shapes: Oc[], prefix: string): (shape: Oc) => string {
-  const buckets = new Map<number, Array<[Oc, number]>>();
-  shapes.forEach((s, i) => {
-    const hash = s.HashCode(HASH_UPPER);
-    buckets.set(hash, [...(buckets.get(hash) ?? []), [s, i]]);
-  });
-  return (shape) => {
-    const found = buckets.get(shape.HashCode(HASH_UPPER))?.find(([s]) => s.IsSame(shape));
-    return found ? `${prefix}-${found[1]}` : `${prefix}-?`;
-  };
-}
+/** Solids further apart than this (mm) do not divide each other. */
+const CONTACT_TOL = 1e-4;
 
 export async function checkHexReadiness(
   extensionPath: string,
@@ -50,7 +41,8 @@ export async function checkHexReadiness(
         run(s);
       }
     };
-    const facts: SolidFact[] = collectSolids(oc, shape, cleanup).map(({ id, solid }) => {
+    const solids = collectSolids(oc, shape, cleanup);
+    const facts: SolidFact[] = solids.map(({ id, solid }) => {
       const faces: SolidFact["faces"] = [];
       each(solid, "FACE", (face) => {
         let loops = 0;
@@ -64,7 +56,44 @@ export async function checkHexReadiness(
         });
         faces.push({ id: faceId(face), loops, edges: [...edges.values()] });
       });
-      return { id, faces };
+      return { id, faces, sweep: sweepReadiness(sweepFactsForSolid(oc, solid, cleanup, faceId)) };
+    });
+    const alone = hexReadiness(facts);
+    if (solids.length < 2 || !alone.solids.some((s) => s.block)) return alone;
+    // Conformal meshing first divides touching solids against each other, so a
+    // block with a smaller neighbour on one of its faces is no longer one.
+    const edgeCount = (of: Oc): number => {
+      const seen = new Set<string>();
+      each(of, "EDGE", (e) => seen.add(edgeKey(e)));
+      return seen.size;
+    };
+    const edgeKey = (e: Oc): string => String(e.HashCode(1 << 30));
+    const bounds = solids.map(({ solid }) => boundsOf(oc, solid, cleanup));
+    alone.solids.forEach((ready, i) => {
+      if (!ready.block) return;
+      const contacts: NonNullable<SolidFact["partialContacts"]> = [];
+      solids.forEach((other, j) => {
+        if (i === j || bboxGap(bounds[i], bounds[j]) > CONTACT_TOL) return;
+        const splitter = new oc.BRepAlgoAPI_Splitter_1();
+        cleanup.push(splitter);
+        const list = (s: Oc): Oc => {
+          const l = new oc.TopTools_ListOfShape_1();
+          cleanup.push(l);
+          l.Append_1(s);
+          return l;
+        };
+        splitter.SetArguments(list(solids[i].solid));
+        splitter.SetTools(list(other.solid));
+        splitter.Build();
+        if (!splitter.IsDone()) return;
+        each(solids[i].solid, "FACE", (face) => {
+          const images = splitter.Modified(face);
+          cleanup.push(images);
+          const n = images.Size();
+          if (n > 1 || (n === 1 && edgeCount(images.First_1()) > edgeCount(face))) contacts.push({ face: faceId(face), by: other.id });
+        });
+      });
+      facts[i].partialContacts = contacts;
     });
     return hexReadiness(facts);
   } catch (err) {

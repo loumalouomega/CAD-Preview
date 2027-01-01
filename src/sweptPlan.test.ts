@@ -24,6 +24,7 @@ describe("planSweep", () => {
     expect(plan.ok).toBe(true);
     if (!plan.ok) return;
     expect(plan.endFaceIndex).toBe(1);
+    expect(plan.farFaceIndex).toBe(0);
     expect(plan.dir).toEqual([0, 0, 1]);
     expect(plan.length).toBeCloseTo(5, 9);
   });
@@ -35,9 +36,27 @@ describe("planSweep", () => {
     expect(plan.ok).toBe(true);
   });
 
-  it("refuses a cylinder whose axis crosses the sweep direction", () => {
+  it.each([
+    ["X", [1, 0, 0], 3, 2, 3],
+    ["Y", [0, 1, 0], 5, 4, 4],
+    ["Z", [0, 0, 1], 1, 0, 5],
+  ] as const)("sweeps a block drilled along %s in that direction, whichever end faces are listed first", (_, axis, from, to, length) => {
+    const faces = blockFaces();
+    faces.push({ id: "face-6", type: "cylinder", area: 28.27, centre: [0, 0, 0], cylinderAxis: [...axis] });
+    expect(planSweep(faces)).toEqual({ ok: true, endFaceIndex: from, farFaceIndex: to, dir: axis, length });
+  });
+
+  it("accepts end faces whose surface normals point the same way, as a cut leaves them", () => {
+    const faces = blockFaces();
+    faces[1] = plane("face-1", 12, [0, 0, -2.5], [0, 0, 1]);
+    faces.push({ id: "face-6", type: "cylinder", area: 28.27, centre: [0, 0, 0], cylinderAxis: [0, 0, 1] });
+    expect(planSweep(faces)).toEqual({ ok: true, endFaceIndex: 1, farFaceIndex: 0, dir: [0, 0, 1], length: 5 });
+  });
+
+  it("refuses a block drilled both ways: one cylinder always crosses the sweep direction", () => {
     const faces = blockFaces();
     faces.push({ id: "face-6", type: "cylinder", area: 28.27, centre: [0, 0, 0], cylinderAxis: [1, 0, 0] });
+    faces.push({ id: "face-7", type: "cylinder", area: 28.27, centre: [0, 0, 0], cylinderAxis: [0, 0, 1] });
     const plan = planSweep(faces);
     expect(plan.ok).toBe(false);
     if (plan.ok) return;
