@@ -15878,6 +15878,21 @@ test("sheet form panel: real standalone webview markup applies templates, filter
     assert(JSON.stringify(dims) === JSON.stringify(want), `a template's sets survive the form (got ${JSON.stringify(dims)})`);
   }
 
+  // Breaks are JSON: sent as given, put back by a template, and a typing error
+  // is reported instead of exported.
+  const breaks = [{ axis: "x", from: 500, to: 5500, view: "front" }];
+  const exports = () => page.evaluate(() => window.__sent.filter((m) => m.type === "export").map((m) => m.settings.breaks ?? null));
+  assert((await exports()).every((b) => b === null), "views are whole by default");
+  await page.fill("#breaks", "[{");
+  const before = (await exports()).length;
+  await page.evaluate(() => document.getElementById("export").click());
+  assert((await exports()).length === before && /Breaks is not valid JSON/.test(await page.textContent("#warn")), "broken JSON for breaks is reported and nothing is exported");
+  await page.evaluate((t) => window.postMessage({ type: "templates", templates: t }, "*"), [{ name: "beam", breaks }]);
+  await sleep(100);
+  await page.selectOption("#template", "beam");
+  await page.evaluate(() => document.getElementById("export").click());
+  assert(JSON.stringify((await exports()).at(-1)) === JSON.stringify(breaks), `a template's breaks fill the form and are exported (got ${JSON.stringify((await exports()).at(-1))})`);
+
   // Save as template sends the current settings to the host and leaving the
   // panel posts cancel.
   await page.fill("#title", "Assembly sheet");

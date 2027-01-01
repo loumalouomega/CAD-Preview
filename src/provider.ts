@@ -6927,6 +6927,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
           }),
           sections: settings.sections,
           ...(settings.detailViews.length > 0 ? { detailViews: settings.detailViews } : {}),
+          ...(settings.breaks.length > 0 ? { breaks: settings.breaks } : {}),
           format,
           paper: settings.paper,
           projection: settings.projection,

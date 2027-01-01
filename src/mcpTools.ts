@@ -285,7 +285,7 @@ import { fitConstructionPlane, fitOpForKind, fitStoreWarning, FIT_DERIVED_FROM }
 import { emitPrimitiveOps } from "./primitiveEmit";
 import type { buildPrimitivesFile } from "./primitiveWrite";
 import type { exportTessellatedStl } from "./tessellationExport";
-import { resolveSheetSettings, DEFAULT_SHEET_VIEWS, type SheetSectionInput, type SheetSettingsInput } from "./sheetSettings";
+import { resolveSheetSettings, DEFAULT_SHEET_VIEWS, type SheetBreakInput, type SheetSectionInput, type SheetSettingsInput } from "./sheetSettings";
 export { DEFAULT_SHEET_VIEWS };
 import { mergeSheetTemplates, type SheetTemplate } from "./sheetTemplates";
 import type { TitleBlockFields } from "./drawingSheet";
@@ -11264,6 +11264,8 @@ export async function exportDrawingSheetTool(
      */
     viewSections?: Record<string, { origin: [number, number, number]; normal: [number, number, number]; flip?: boolean }>;
     /** Circular magnified detail callouts cropped from a parent view's projected 2D segments. */
+    /** Stretches of a long part to leave out, each along a model axis. */
+    breaks?: SheetBreakInput[];
     detailViews?: Array<{ label: string; view: string; center: [number, number]; radius: number; magnification: number }>;
     /** Title-block date, `YYYY-MM-DD`. Default: today, or none when `deterministic`. */
     date?: string;
@@ -11288,7 +11290,7 @@ export async function exportDrawingSheetTool(
   }
   // One resolver for this tool AND the extension's Export Drawing Sheet form.
   const settings = resolveSheetSettings(
-    { views: params.views, format: params.format, paper: params.paper, projection: params.projection, scale: params.scale, title: params.title, fields: params.fields, layers: params.layers, sections: params.sections, viewSections: params.viewSections, detailViews: params.detailViews, holeCallouts: params.holeCallouts, holeDimensions: params.holeDimensions, partHatching: params.partHatching, partsList: params.partsList, balloonView: params.balloonView },
+    { views: params.views, format: params.format, paper: params.paper, projection: params.projection, scale: params.scale, title: params.title, fields: params.fields, layers: params.layers, sections: params.sections, viewSections: params.viewSections, breaks: params.breaks, detailViews: params.detailViews, holeCallouts: params.holeCallouts, holeDimensions: params.holeDimensions, partHatching: params.partHatching, partsList: params.partsList, balloonView: params.balloonView },
     template,
     { title: path.basename(modelPath) }
   );
@@ -11307,6 +11309,7 @@ export async function exportDrawingSheetTool(
     views: sheetViews,
     sections: settings.sections,
     ...(settings.detailViews.length > 0 ? { detailViews: settings.detailViews } : {}),
+    ...(settings.breaks.length > 0 ? { breaks: settings.breaks } : {}),
     quality: normalizeTessellationQuality(params.tessellationQuality ?? "fine"),
     format,
     annotations,
@@ -11338,6 +11341,7 @@ export async function exportDrawingSheetTool(
     scale: result.scaleLabel,
     views: result.views,
     sections: result.sections,
+    ...(result.breaks ? { breaks: result.breaks } : {}),
     ...(result.detailViews && result.detailViews.length > 0 ? { detailViews: result.detailViews } : {}),
     triangleCount: result.triangleCount,
     ...(annotations.length > 0 ? { dimensionCount: drawnDimensions } : {}),
@@ -11371,6 +11375,7 @@ export async function saveSheetTemplate(params: {
   layers?: string[];
   sections?: SheetSectionInput[];
   viewSections?: Record<string, { origin: [number, number, number]; normal: [number, number, number]; flip?: boolean }>;
+  breaks?: SheetBreakInput[];
   holeCallouts?: boolean;
   holeDimensions?: SheetSettingsInput["holeDimensions"];
   partHatching?: boolean;

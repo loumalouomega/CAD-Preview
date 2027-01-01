@@ -8,7 +8,7 @@
  * title-block fields; never geometry.
  */
 import type { TitleBlockFields } from "./drawingSheet";
-import type { HoleDimensionInput, SheetSectionInput, SheetSettingsInput, SheetViewSectionInput } from "./sheetSettings";
+import type { HoleDimensionInput, SheetBreakInput, SheetSectionInput, SheetSettingsInput, SheetViewSectionInput } from "./sheetSettings";
 
 export const SHEET_TEMPLATE_LIBRARY_VERSION = 1;
 export const BUNDLED_SHEET_TEMPLATES_FILE = "starter-templates.json";
@@ -77,6 +77,11 @@ function validateTemplate(key: string, value: unknown): SheetTemplate | null {
       );
     });
     if (sections.length > 0) t.sections = sections;
+  }
+  if (Array.isArray(r.breaks)) {
+    // The settings resolver checks each one when the sheet is drawn.
+    const breaks = r.breaks.filter((b): b is SheetBreakInput => !!b && typeof b === "object" && !Array.isArray(b) && typeof (b as SheetBreakInput).axis === "string");
+    if (breaks.length > 0) t.breaks = breaks;
   }
   if (r.viewSections && typeof r.viewSections === "object" && !Array.isArray(r.viewSections)) {
     const cuts: Record<string, SheetViewSectionInput> = {};

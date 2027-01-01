@@ -188,3 +188,33 @@ describe("hole dimension settings", () => {
     expect(parseSheetTemplatesJson(serializeSheetTemplatesJson(parsed))).toEqual(parsed);
   });
 });
+
+describe("breaks", () => {
+  const resolve = (breaks: unknown) =>
+    resolveSheetSettings({ views: ["front", "top"], sections: [{ id: "A-A", view: "front", origin: [0, 0, 0], normal: [1, 0, 0] }], breaks: breaks as SheetSettingsInput["breaks"] }, undefined, { title: "t" });
+
+  it("takes breaks for all views, one view or a section", () => {
+    expect(resolve(undefined).breaks).toEqual([]);
+    expect(resolve([{ axis: "X", from: 5500, to: 500 }, { axis: "y", from: 1, to: 2, view: "TOP" }, { axis: "z", from: 1, to: 2, view: "A-A" }])).toMatchObject({
+      breaks: [{ axis: "x", from: 500, to: 5500 }, { axis: "y", from: 1, to: 2, view: "top" }, { axis: "z", from: 1, to: 2, view: "A-A" }],
+      warnings: [],
+    });
+  });
+
+  it("names what is wrong with a break it skips", () => {
+    expect(resolve({ axis: "x" })).toMatchObject({ breaks: [], warnings: [expect.stringMatching(/must be an array/)] });
+    expect(resolve([{ axis: "q", from: 1, to: 2 }, { axis: "x", from: 2, to: 2 }, null])).toMatchObject({
+      breaks: [],
+      warnings: [0, 1, 2].map((i) => expect.stringMatching(new RegExp(`breaks\\[${i}\\] needs an axis`))),
+    });
+    expect(resolve([{ axis: "x", from: 1, to: 2, view: "left" }])).toMatchObject({ breaks: [], warnings: [expect.stringMatching(/names view "left" — valid: front, top, A-A/)] });
+  });
+
+  it("keeps breaks in a template", () => {
+    const breaks = [{ axis: "x", from: 500, to: 5500 }];
+    const parsed = parseSheetTemplatesJson(JSON.stringify({ version: 1, templates: { a: { name: "a", breaks: [...breaks, 7] }, b: { name: "b", breaks: "x" } } }));
+    expect(parsed.a.breaks).toEqual(breaks);
+    expect(parsed.b.breaks).toBeUndefined();
+    expect(resolveSheetSettings({}, parsed.a, { title: "t" }).breaks).toEqual(breaks);
+  });
+});

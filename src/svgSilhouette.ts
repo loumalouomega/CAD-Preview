@@ -466,6 +466,9 @@ export function sheetSvg(layout: SheetLayout, options: { stroke?: string; title?
           `</g>`
       );
     }
+    if (view.breakLines) {
+      parts.push(`<path class="BREAK" id="break-${viewId(view.name)}" fill="none" stroke="${stroke}" stroke-width="${fmtStrokeWidth(SHEET_STROKE.centre)}" d="${seg(view.breakLines)}"/>`);
+    }
     if (view.holeMarks) {
       const crossD = seg(view.holeMarks.crosses);
       const leaderD = seg(view.holeMarks.callouts.map((c) => c.leader));

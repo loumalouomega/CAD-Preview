@@ -1117,6 +1117,7 @@ A settings form opens with every choice on one page:
 - **Scale** — Auto, a standard ratio, or **Custom** (any ratio like `3:4`).
 - **Title block** — title (default the file name), drawn by, drawing number, revision and material; each field adds a cell only when filled.
 - **Sections (optional, JSON)** — **Named sections**: a list of `{id, label?, view, origin, normal, flip?}`; each names the parent view it is marked on and is drawn as its own `SECTION <label>` view looking along the plane normal, with the cut loops hatched at 45°. With `points` in place of `origin` and `normal` the section is *stepped* (see below). **In-place cuts**: an object keyed by view name (`{"front": {"origin": […], "normal": […]}}`); the view draws the clipped half-space itself. A section whose plane misses the model is refused by name instead of drawing an empty view.
+- **Breaks in long parts (optional, JSON)** — a list of `{axis, from, to, view?}`: leaves out that stretch of the model and moves the rest together (see below).
 - **Hole dimensions** — chain, baseline or coordinate dimensions of the hole centres in the views looking down their axis. A chain also gives the overall length in brackets as a reference; a value that does not fit between its arrows moves down a row. B-rep sources only, off by default. Three more fields refine them:
   - **of holes** — leave empty for every hole, or list hole faces (`face-7, face-9`). **Selected** takes the faces selected in the 3D view.
   - **read from** — a corner of the view (bottom left by default), a hole face, or a model point as `x, y, z`. Read from a hole, only the holes are dimensioned, not the edges; coordinate values are negative to its left or below it when holes lie on both sides.
@@ -1142,6 +1143,16 @@ A **stepped section** shows features that do not lie on one plane, such as two h
 ```
 
 The line continues from its first and last point to the edge of the view. The section is seen from the right-hand side of the line: from below when the line runs from left to right on the sheet, or from above with `"flip": true`. All cuts share one hatching, and a step draws no edge. A line that turns by any other angle, runs back over itself or misses the model is refused with the reason.
+
+A **broken view** draws a long part, such as a 6 m beam, at a readable scale by leaving out its uniform middle:
+
+```json
+[{ "axis": "x", "from": 500, "to": 5500 }]
+```
+
+Positions are model millimetres along the axis. The break applies to every view and section that shows the axis, so they stay aligned; `view` limits it to one of them, by view name or section id. Two thin zigzag lines mark the gap (a `BREAK` group in SVG, a `BREAK` layer in DXF). Dimensions across the break print the true length. Isometric views are never broken, so leave them off the sheet of a long part: they would set its scale.
+
+Holes and edges that a break cuts or leaves out are named in the warnings, and a dimension that ends inside a break is left out with a warning. Breaks that overlap, or that reach past an end of the part, are refused.
 
 The MCP server exposes the identical capability as `export_drawing_sheet` (plus `save_sheet_template` / `list_sheet_templates`) — both paths resolve settings through the same code, so identical settings produce identical sheets. See [`doc/mcp-server.md`](mcp-server.md).
 

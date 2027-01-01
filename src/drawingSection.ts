@@ -486,8 +486,10 @@ export interface SectionMark {
 export function cuttingPlaneMark(
   plane: SectionPlane,
   parentBasis: { right: Vec3; up: Vec3; forward: Vec3 },
-  bounds: { minX: number; minY: number; maxX: number; maxY: number },
-  label: string
+  bounds: Bounds,
+  label: string,
+  /** What arrows are sized by, when the view is drawn smaller than `bounds`. */
+  size = sizeOf(bounds)
 ): SectionMark | null {
   const n = normalize(plane.normal);
   const dir = cross(n, parentBasis.forward);
@@ -506,7 +508,7 @@ export function cuttingPlaneMark(
 
   // Extend the infinite line through a/b to the parent bounds, with a small
   // overrun so the arrowheads sit outside the drawn outline.
-  const pad = Math.max(bounds.maxX - bounds.minX, bounds.maxY - bounds.minY) * 0.03;
+  const pad = size * 0.03;
   const minX = bounds.minX - pad, maxX = bounds.maxX + pad;
   const minY = bounds.minY - pad, maxY = bounds.maxY + pad;
   const ts: number[] = [];
@@ -540,14 +542,15 @@ export function cuttingPlaneMark(
   const arrow: Pt2 = pv > 1e-9
     ? [projectedView[0] / pv, projectedView[1] / pv]
     : [-dy / dl, dx / dl];
-  return markAlong([p0, p1], arrow, bounds, label);
+  return markAlong([p0, p1], arrow, size, label);
 }
 
 type Bounds = { minX: number; minY: number; maxX: number; maxY: number };
+const sizeOf = (b: Bounds): number => Math.max(b.maxX - b.minX, b.maxY - b.minY);
 
 /** A cutting line through `line`, with an arrowhead on each end and the label behind the first one. */
-function markAlong(line: readonly Pt2[], arrow: Pt2, bounds: Bounds, label: string): SectionMark {
-  const arrowSize = Math.max(bounds.maxX - bounds.minX, bounds.maxY - bounds.minY) * 0.04;
+function markAlong(line: readonly Pt2[], arrow: Pt2, size: number, label: string): SectionMark {
+  const arrowSize = size * 0.04;
   const wing = 0.45;
   const head = (tip: Pt2): Segment2[] =>
     [1, -1].map((side): Segment2 => [
@@ -623,9 +626,9 @@ export function planSteppedSection(points: readonly Vec3[], parent: { right: Vec
 }
 
 /** The mark of a stepped section: its line, run out to the edge of the parent view. */
-export function steppedSectionMark(section: SteppedSection, parent: { right: Vec3; up: Vec3 }, bounds: Bounds, label: string): SectionMark {
+export function steppedSectionMark(section: SteppedSection, parent: { right: Vec3; up: Vec3 }, bounds: Bounds, label: string, size = sizeOf(bounds)): SectionMark {
   const { line, normal, steps } = section;
-  const pad = Math.max(bounds.maxX - bounds.minX, bounds.maxY - bounds.minY) * 0.03;
+  const pad = size * 0.03;
   const { axis } = steps[0].band;
   const e: Pt2 = [dot(axis, parent.right), -dot(axis, parent.up)];
   const corners = [bounds.minX, bounds.maxX].flatMap((x) => [bounds.minY, bounds.maxY].map((y) => x * e[0] + y * e[1]));
@@ -638,7 +641,7 @@ export function steppedSectionMark(section: SteppedSection, parent: { right: Vec
     ...line.slice(1, -1),
     runOut(line[line.length - 1], Math.max(...corners) + pad, 1),
   ];
-  return markAlong(out, [-dot(normal, parent.right), dot(normal, parent.up)], bounds, label);
+  return markAlong(out, [-dot(normal, parent.right), dot(normal, parent.up)], size, label);
 }
 
 /** The parts of 2D segments from `from` to `to` along a direction. */

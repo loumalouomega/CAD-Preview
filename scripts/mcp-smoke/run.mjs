@@ -7417,6 +7417,40 @@ try {
     const beside = await stepSheet("sheet-beside.svg", [{ id: "C-C", view: "top", points: [[0, 0, 90], [50, 0, 90], [50, 0, 99], [100, 0, 99]] }]);
     assert(/Section "C-C" misses the model/.test(beside.error ?? ""), `a stepped line beside the part is refused (got ${JSON.stringify(beside)})`);
 
+    // Broken views (roadmap "Broken views for long parts"): a 6 m beam, 200 x 100,
+    // with holes near its ends and one of 40 mm in the middle.
+    const beamModel = path.join(dir, "sheet-beam.brep");
+    fs.copyFileSync(path.join(ROOT, "examples", "BREP", "blank.brep"), beamModel);
+    const beamHole = (x, radius) => ({ op: "addHole", targets: ["solid-0"], position: [x, 100, 100], axis: [0, 0, -1], radius, depth: 100 });
+    await call("apply_edit_ops", { path: beamModel, ops: [{ op: "addBox", center: [3000, 100, 50], size: [6000, 200, 100] }, beamHole(100, 11), beamHole(5900, 11), beamHole(3000, 20)] });
+    await call("pin_annotation", { path: beamModel, tool: "distance", text: "6000 mm", anchorPoint: [3000, 0, 100], linePoints: [[0, 0, 100], [6000, 0, 100]], surfaces: ["face-0"] });
+    const beamSheet = async (name, breaks, extra = {}) => {
+      const r = await callTolerant("export_drawing_sheet", { path: beamModel, outputPath: path.join(dir, name), views: ["front", "top"], paper: "fit", scale: "1:10", holeCallouts: true, holeDimensions: "baseline", breaks, ...extra });
+      return { ...(r.value ?? r), text: r.error ? "" : fs.readFileSync(path.join(dir, name), "utf8") };
+    };
+    const beamWhole = await beamSheet("sheet-beam.svg");
+    const beamOne = await beamSheet("sheet-beam-1.svg", [{ axis: "x", from: 500, to: 5500 }], { sections: [{ id: "A-A", view: "top", origin: [0, 100, 0], normal: [0, 1, 0] }] });
+    assert(beamWhole.breaks === undefined && beamWhole.sheetSize[0] > 600, `the whole beam needs a wide sheet (got ${beamWhole.sheetSize})`);
+    assert(beamOne.sheetSize[0] < 420, `the broken beam fits a narrow one (got ${beamOne.sheetSize})`);
+    assert(JSON.stringify(beamOne.breaks?.[0].views) === JSON.stringify(["front", "top", "A-A"]), `every view along the beam is broken (got ${JSON.stringify(beamOne.breaks)})`);
+    assert([">6000<", ">5900<", ">6000 mm<"].every((t) => beamOne.text.includes(t)) && !beamOne.text.includes(">3000<"), "dimensions across the break print true lengths, and the hole left out has none");
+    assert((beamOne.text.match(/class="BREAK"/g) ?? []).length === 3, "every broken view draws its break lines");
+    assert(beamOne.sections?.[0].hatchLineCount > 0 && beamOne.sections[0].loopCount === 4, `the section is hatched on both sides of the break (got ${JSON.stringify(beamOne.sections)})`);
+    assert(beamOne.warnings.some((w) => /^Break x 500 to 5500 cuts or leaves out hole Ø40 \(face-\d+\)\.$/.test(w)), `the hole in the break is named (got ${JSON.stringify(beamOne.warnings)})`);
+    const beamTwo = await beamSheet("sheet-beam-2.dxf", [{ axis: "x", from: 500, to: 2700 }, { axis: "x", from: 3300, to: 5500 }], { format: "dxf" });
+    assert(beamTwo.warnings.length === 0, `two breaks beside the hole meet nothing (got ${JSON.stringify(beamTwo.warnings)})`);
+    const dxfTexts = [...beamTwo.text.matchAll(/^\s*1\r?\n(.*)$/gm)].map((m) => m[1].trim());
+    assert(["3000", "5900", "6000", "6000 mm"].every((t) => dxfTexts.includes(t)), `DXF prints true lengths across two breaks (got ${JSON.stringify(dxfTexts)})`);
+    assert(/\n\s*8\r?\nBREAK\r?\n/.test(beamTwo.text), "DXF keeps the break lines on their own layer");
+    for (const [breaks, why] of [
+      [[{ axis: "x", from: 500, to: 3000 }, { axis: "x", from: 2900, to: 5500 }], /Breaks x 500 to 3000 and x 2900 to 5500 overlap/],
+      [[{ axis: "x", from: 500, to: 6000 }], /reaches past the end of view "front"/],
+      [[{ axis: "x", from: -1, to: 6001 }], /would leave nothing of view "front"/],
+    ]) {
+      const refused = await beamSheet("sheet-beam-no.svg", breaks);
+      assert(why.test(refused.error ?? ""), `the break is refused with its reason (got ${JSON.stringify(refused)})`);
+    }
+
     // A sheet with no sections still writes byte-identical output.
     await call("export_drawing_sheet", { path: sheetModel, outputPath: path.join(dir, "sheet-plain-a.svg"), deterministic: true });
     await call("export_drawing_sheet", { path: sheetModel, outputPath: path.join(dir, "sheet-plain-b.svg"), deterministic: true });

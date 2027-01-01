@@ -72,12 +72,14 @@ import {
   planSteppedSection,
   steppedSectionMark,
   type Pt2,
+  type SectionMark,
   type SectionPlane,
   type SectionSpec,
   type SectionStep,
   type Segment2,
   type SteppedSection,
 } from "./drawingSection";
+import { breakName, breakView, featuresInBreak, type BreakSpec, type BrokenView } from "./drawingBreak";
 
 /**
  * Tangent-continuity threshold for a given tessellation quality.
@@ -603,6 +605,8 @@ export interface DrawingSheetOptions {
   views: DrawingSheetView[];
   /** Named section views, each cut from the same tessellation as its parent. */
   sections?: SectionSpec[];
+  /** Stretches of a long part to leave out (roadmap "Broken views for long parts"). */
+  breaks?: BreakSpec[];
   /** Circular magnified detail callouts cropped from a parent view's projected segments. */
   detailViews?: SheetDetailSpec[];
   quality?: TessellationQuality;
@@ -669,6 +673,8 @@ export interface DrawingSheetResult {
   }>;
   /** Every section in the sheet, its parent view and its cut-loop count. */
   sections: Array<{ id: string; label: string; parentView: string; loopCount: number; hatchLineCount: number }>;
+  /** The breaks that were drawn, with the views that show them. */
+  breaks?: Array<{ axis: string; from: number; to: number; views: string[] }>;
   /** Magnified detail views included on the sheet (present only when requested). */
   detailViews?: Array<{ label: string; parentView: string; magnification: number; segmentCount: number }>;
   triangleCount: number;
@@ -681,6 +687,34 @@ const PARALLEL_MIN_TRIANGLES = 60_000;
 const SLICES_PER_DRAWING = 4;
 /** ...unless the mesh is so large that every slice's own set-up would outweigh that. */
 const SLICE_MAX_TRIANGLES = 200_000;
+
+/** The model's diagonal without the stretches that breaks leave out. */
+function diagonalWithout(positions: Float32Array, breaks: readonly BreakSpec[]): number {
+  const size = [0, 1, 2].map((k) => {
+    let min = Infinity, max = -Infinity;
+    for (let i = k; i < positions.length; i += 3) (min = Math.min(min, positions[i])), (max = Math.max(max, positions[i]));
+    const cut = breaks.filter((b) => b.axis === "xyz"[k]).reduce((n, b) => n + Math.max(0, Math.min(b.to, max) - Math.max(b.from, min)), 0);
+    return Math.max(0, max - min - cut);
+  });
+  return Math.hypot(...size);
+}
+
+/** A cutting line in a broken view, or null when the break leaves none of it. */
+function moveMark(mark: SectionMark, by: BrokenView): SectionMark | null {
+  const segments = by.segments(mark.segments);
+  if (segments.length === 0) return null;
+  // Arrows and label keep their shape and go where the arrow's tip goes.
+  const along = (from: Pt2) => (p: Pt2): Pt2 => {
+    const to = by.place(from);
+    return [p[0] + to[0] - from[0], p[1] + to[1] - from[1]];
+  };
+  return {
+    ...mark,
+    segments,
+    arrows: mark.arrows.map(([tip, wing]): Segment2 => [by.place(tip), along(tip)(wing)]),
+    labelAt: along(mark.arrows[0][0])(mark.labelAt),
+  };
+}
 
 /** One planar cut of a section; a stepped section has several, side by side. */
 type SectionCut = { plane: SectionPlane; band?: SectionStep["band"] };
@@ -712,29 +746,35 @@ export async function exportDrawingSheet(
   if (options.views.length === 0) throw new Error("A drawing sheet needs at least one view.");
   const quality = options.quality ?? "fine";
   const wantCallouts = options.holeCallouts === true;
+  const breaks = options.breaks ?? [];
   const wantHoles = wantCallouts || (options.holeDimensions?.length ?? 0) > 0;
   const { mesh, triangleFace, triangleFaceId, triangleGroupId, edgeLines, cylinders, cones } = await loadDrawingMesh(
     extensionPath,
     source,
     quality,
-    wantHoles && source.kind === "brep"
+    (wantHoles || breaks.length > 0) && source.kind === "brep"
   );
   if (wantHoles && source.kind !== "brep") {
     warnings.push("Hole callouts and dimensions need a B-rep source — this mesh source is drawn without them.");
   }
   const holeGroups =
-    wantHoles && cylinders && triangleFaceId
+    cylinders && triangleFaceId
       ? groupHoleCallouts(extractHoles(mesh.positions, mesh.indices, triangleFaceId, cylinders, cones ?? []))
       : [];
   /** Centre marks + callouts for one orthographic view looking along a hole axis. */
   const holeMarksFor = (
     basis: ReturnType<typeof viewBasis>,
     direction: Vec3,
-    visible: Array<[[number, number], [number, number]]>
+    visible: Array<[[number, number], [number, number]]>,
+    broken: BrokenView | undefined
   ): HoleMarksInput | undefined => {
     if (!wantCallouts || holeGroups.length === 0 || !isOrthographic(direction)) return undefined;
     const fwd = basis.forward;
-    const groups = holeGroups.filter((g) => Math.abs(g.axis[0] * fwd[0] + g.axis[1] * fwd[1] + g.axis[2] * fwd[2]) > 0.9999);
+    const groups = holeGroups
+      .filter((g) => Math.abs(g.axis[0] * fwd[0] + g.axis[1] * fwd[1] + g.axis[2] * fwd[2]) > 0.9999)
+      .map((g) => ({ text: g.text, holes: g.holes.filter((h) => !broken || broken.shows(project3(h.centre, basis))) }))
+      .filter((g) => g.holes.length > 0);
+    const drawnAt = (p: Vec3): Pt2 => (broken ? broken.place(project3(p, basis)) : project3(p, basis));
     if (groups.length === 0) return undefined;
     let minY = Infinity;
     let minX = Infinity;
@@ -753,13 +793,13 @@ export async function exportDrawingSheet(
     const pad = 0.08 * Math.max(maxX - minX, 1);
     groups.forEach((g, gi) => {
       for (const h of g.holes) {
-        const c = project3(h.centre, basis);
+        const c = drawnAt(h.centre);
         const arm = Math.max(1.5 * h.radius, 1e-3);
         crosses.push([[c[0] - arm, c[1]], [c[0] + arm, c[1]]]);
         crosses.push([[c[0], c[1] - arm], [c[0], c[1] + arm]]);
         holeCount++;
       }
-      const c0 = project3(g.holes[0].centre, basis);
+      const c0 = drawnAt(g.holes[0].centre);
       const at: [number, number] = [c0[0], minY - pad * (gi + 1)];
       callouts.push({ text: g.text, at, leader: [c0, at] });
     });
@@ -771,10 +811,11 @@ export async function exportDrawingSheet(
     view: DrawingSheetOptions["views"][number],
     basis: ReturnType<typeof viewBasis>,
     visible: Array<[[number, number], [number, number]]>,
-    marks: HoleMarksInput | undefined
+    marks: HoleMarksInput | undefined,
+    broken: BrokenView | undefined
   ): HoleDimensionsInput[] =>
     holeDimensions && isOrthographic(view.direction)
-      ? holeDimensions.forView({ name: view.name, forward: basis.forward, project: (p) => project3(p, basis) }, visible, {
+      ? holeDimensions.forView({ name: view.name, forward: basis.forward, project: (p) => project3(p, basis), broken }, visible, {
           segments: marks?.callouts.map((c) => c.leader) ?? [],
           labels: marks?.callouts.map((c) => ({ at: c.at, width: c.text.length * 0.6 * SHEET.cellTextHeight, height: SHEET.cellTextHeight })) ?? [],
         })
@@ -1137,51 +1178,95 @@ export async function exportDrawingSheet(
       return [{ number: i + 1, anchor: project3(at, basis) }];
     });
 
+  // The size of the model as drawn: what stands on a drawing, and the gap of a
+  // break, is sized by what the breaks leave.
+  const drawnDiag = breaks.length > 0 ? diagonalWithout(positions, breaks) : modelDiag;
+  const glyphSize = glyphScale > 0 ? drawnDiag : 0;
+  const shownIn = new Map<BreakSpec, string[]>();
+  const broken: Array<BrokenView | undefined> = [];
+  /** The lines of each view before it is broken. */
+  const whole: Array<{ visible: Segment2[]; hidden: Segment2[] }> = [];
+  const breakFor = (name: string, basis: ReturnType<typeof viewBasis>, runs: { visible: Segment2[]; hidden: Segment2[] }): BrokenView | undefined => {
+    const own = breaks.filter((b) => b.view === undefined || b.view === name);
+    const made = own.length > 0 ? breakView(own, { name, ...basis }, [...runs.visible, ...runs.hidden], drawnDiag * 0.02) : undefined;
+    for (const b of made?.applied ?? []) shownIn.set(b, [...(shownIn.get(b) ?? []), name]);
+    return made;
+  };
+  const brokenRuns = (runs: { visible: Segment2[]; hidden: Segment2[] }, by: BrokenView | undefined): { visible: Segment2[]; hidden: Segment2[]; breakLines?: Segment2[] } =>
+    by ? { visible: by.segments(runs.visible), hidden: by.segments(runs.hidden), breakLines: by.lines } : runs;
+  const brokenCut = <T extends ReturnType<typeof drawCut>["section"]>(section: T, by: BrokenView | undefined): T =>
+    by
+      ? {
+          ...section,
+          loops: by.loops(section.loops),
+          outline: by.segments(section.outline ?? section.loops.flatMap(loopSides)),
+          ...(section.regions ? { regions: section.regions.map((r) => ({ ...r, loops: by.loops(r.loops) })) } : {}),
+        }
+      : section;
+  /** The pins of a view as its breaks move them, without those that end in one. */
+  const pinsOf = (i: number, view: (typeof options.views)[number], basis: ReturnType<typeof viewBasis>, by: BrokenView | undefined) => {
+    const pins = assignment[i].map((ai) => annotations[ai]).flatMap((pin) => {
+      if (!by) return [pin];
+      if (![...(pin.linePoints ?? [pin.anchorPoint])].every((p) => by.shows(project3(p, basis)))) {
+        warnings.push(`Dimension "${pin.text}" ends in a break of view "${view.name}" — left out.`);
+        return [];
+      }
+      return [{ ...pin, anchorPoint: by.placeModel(pin.anchorPoint), ...(pin.linePoints ? { linePoints: pin.linePoints.map(by.placeModel) } : {}) }];
+    });
+    return pins.length > 0 ? { dimensions: dimensionDrawings(pins, view, glyphSize) } : {};
+  };
+
   options.views.forEach((view, i) => {
     const basis = viewBasis(view.direction, view.up);
-    const subset = assignment[i].map((ai) => annotations[ai]);
     if (layerFilter.length > 0) {
-      const layerGroups = layerFilter.map((sub) => {
+      const groups = layerFilter.map((sub) => {
         const { indices, face } = subsetFor(sub);
-        const runs = runsFor(indices, face, basis, view.direction, sub.edges);
-        return { id: sub.id, name: sub.name, color: sub.color, visible: runs.visible, hidden: runs.hidden };
+        return { id: sub.id, name: sub.name, color: sub.color, ...runsFor(indices, face, basis, view.direction, sub.edges) };
       });
+      whole[i] = { visible: groups.flatMap((g) => g.visible), hidden: groups.flatMap((g) => g.hidden) };
+      const by = (broken[i] = breakFor(view.name, basis, whole[i]));
       inputs.push({
         name: view.name,
         direction: view.direction,
         visible: [],
         hidden: [],
-        layerGroups,
-        ...(subset.length > 0 ? { dimensions: dimensionDrawings(subset, view, glyphScale) } : {}),
+        layerGroups: groups.map((g) => ({ ...g, visible: by?.segments(g.visible) ?? g.visible, hidden: by?.segments(g.hidden) ?? g.hidden })),
+        ...(by ? { breakLines: by.lines } : {}),
+        ...pinsOf(i, view, basis, by),
       });
       return;
     }
     const plane = validPlane(view.sectionPlane, `View "${view.name}"`);
     if (!plane) {
-      const runs = runsFor(mesh.indices, triangleFace, basis, view.direction, []);
-      const holeMarks = holeMarksFor(basis, view.direction, runs.visible);
-      const dimensioned = holeDimensionsFor(view, basis, runs.visible, holeMarks);
+      whole[i] = runsFor(mesh.indices, triangleFace, basis, view.direction, []);
+      const by = (broken[i] = breakFor(view.name, basis, whole[i]));
+      const runs = brokenRuns(whole[i], by);
+      const holeMarks = holeMarksFor(basis, view.direction, runs.visible, by);
+      const dimensioned = holeDimensionsFor(view, basis, runs.visible, holeMarks, by);
       inputs.push({
         name: view.name,
         direction: view.direction,
-        visible: runs.visible,
-        hidden: runs.hidden,
+        ...runs,
         ...(holeMarks ? { holeMarks } : {}),
         ...(dimensioned.length > 0 ? { holeDimensions: dimensioned } : {}),
-        ...(i === balloonIndex && partsList.length > 0 ? { balloons: balloonsFor(view, basis) } : {}),
-        ...(subset.length > 0 ? { dimensions: dimensionDrawings(subset, view, glyphScale) } : {}),
+        ...(i === balloonIndex && partsList.length > 0
+          ? { balloons: balloonsFor(view, basis).map((b) => ({ ...b, anchor: by?.place(b.anchor) ?? b.anchor })) }
+          : {}),
+        ...pinsOf(i, view, basis, by),
       });
       return;
     }
     // In-place cut: this view draws the retained half-space, with the cut
     // loops hatched. A miss names the view, like a named section names itself.
     const { section, ...runs } = drawCut([{ plane }], `view "${view.name}"`, basis, view.direction);
+    whole[i] = runs;
+    const by = (broken[i] = breakFor(view.name, basis, runs));
     inputs.push({
       name: view.name,
       direction: view.direction,
-      ...runs,
-      section: { id: `view-${view.name}`, label: view.name, ...section },
-      ...(subset.length > 0 ? { dimensions: dimensionDrawings(subset, view, glyphScale) } : {}),
+      ...brokenRuns(runs, by),
+      section: { id: `view-${view.name}`, label: view.name, ...brokenCut(section, by) },
+      ...pinsOf(i, view, basis, by),
     });
   });
 
@@ -1195,24 +1280,47 @@ export async function exportDrawingSheet(
     const parent = options.views[built.parentIndex];
     const parentInput = inputs[built.parentIndex];
     const parentBasis = viewBasis(parent.direction, parent.up);
+    const by = broken[built.parentIndex];
     const label = built.spec.label?.trim() || built.spec.id;
-    const bounds = drawingBounds(parentInput.visible, parentInput.hidden, []);
-    const mark = !bounds ? null : built.stepped ? steppedSectionMark(built.stepped, parentBasis, bounds, label) : cuttingPlaneMark(built.cuts[0].plane, parentBasis, bounds, label);
-    if (mark) {
-      parentInput.sectionMarks = [...(parentInput.sectionMarks ?? []), mark];
-    } else {
+    const bounds = drawingBounds(whole[built.parentIndex].visible, whole[built.parentIndex].hidden, []);
+    const drawn = by && drawingBounds(parentInput.visible, parentInput.hidden, []);
+    const size = drawn ? Math.max(drawn.maxX - drawn.minX, drawn.maxY - drawn.minY) : undefined;
+    const mark = !bounds
+      ? null
+      : built.stepped
+        ? steppedSectionMark(built.stepped, parentBasis, bounds, label, size)
+        : cuttingPlaneMark(built.cuts[0].plane, parentBasis, bounds, label, size);
+    const placed = mark && by ? moveMark(mark, by) : mark;
+    if (placed) parentInput.sectionMarks = [...(parentInput.sectionMarks ?? []), placed];
+    else if (mark) warnings.push(`The cutting line of section "${built.spec.id}" lies in a break of view "${parent.name}" — drawn without it.`);
+    else {
       warnings.push(
         `Section "${built.spec.id}" is face-on to view "${parent.name}" — drawn without a cutting-plane mark.`
       );
     }
-    const { section, ...runs } = drawCut(built.cuts, built.spec.id, viewBasis(built.direction), built.direction);
+    const basis = viewBasis(built.direction);
+    const { section, ...runs } = drawCut(built.cuts, built.spec.id, basis, built.direction);
+    const own = breakFor(built.spec.id, basis, runs);
     inputs.push({
       name: `section-${built.spec.id}`,
       labelText: `SECTION ${label}`,
       direction: built.direction,
-      ...runs,
-      section: { id: built.spec.id, label, ...section },
+      ...brokenRuns(runs, own),
+      section: { id: built.spec.id, label, ...brokenCut(section, own) },
     });
+  }
+
+  for (const spec of breaks) {
+    if (!shownIn.has(spec)) {
+      warnings.push(`Break ${breakName(spec)} is not drawn: ${spec.view ? `view "${spec.view}" does not show` : "no view along an axis shows"} that stretch of the model.`);
+      continue;
+    }
+    const met = featuresInBreak(
+      spec,
+      holeGroups.flatMap((g) => g.holes.map((h) => ({ ...h, radius: Math.max(h.radius, (h.counterbore?.diameter ?? 0) / 2, (h.countersink?.diameter ?? 0) / 2) }))),
+      edgeLines ?? []
+    );
+    if (met.length > 0) warnings.push(`Break ${breakName(spec)} cuts or leaves out ${met.slice(0, 4).join(", ")}${met.length > 4 ? ` and ${met.length - 4} more` : ""}.`);
   }
 
   // Circular magnified detail views cropped from a parent view's projected segments.
@@ -1236,10 +1344,9 @@ export async function exportDrawingSheet(
       return;
     }
     const parent = options.views[parentIndex];
-    const parentInput = inputs[parentIndex];
     const segs: DetailSeg2D[] = [];
-    for (const [a, b] of parentInput.visible) segs.push({ x1: a[0], y1: a[1], x2: b[0], y2: b[1] });
-    for (const [a, b] of parentInput.hidden) segs.push({ x1: a[0], y1: a[1], x2: b[0], y2: b[1], hidden: true });
+    for (const [a, b] of whole[parentIndex].visible) segs.push({ x1: a[0], y1: a[1], x2: b[0], y2: b[1] });
+    for (const [a, b] of whole[parentIndex].hidden) segs.push({ x1: a[0], y1: a[1], x2: b[0], y2: b[1], hidden: true });
     let detail: ReturnType<typeof extractDetailView>;
     try {
       detail = extractDetailView(segs, {
@@ -1334,6 +1441,7 @@ export async function exportDrawingSheet(
       ...(v.section ? { sectionLoopCount: v.section.loopCount } : {}),
     })),
     sections,
+    ...(shownIn.size > 0 ? { breaks: [...shownIn].map(([{ axis, from, to }, views]) => ({ axis, from, to, views })) } : {}),
     ...(detailSummaries.length > 0 ? { detailViews: detailSummaries } : {}),
     triangleCount,
     warnings,

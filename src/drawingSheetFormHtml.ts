@@ -81,10 +81,11 @@ ${formLayers.length > 0 ? `<fieldset><legend>Layers</legend><div class="views">
   <span>Revision</span><input id="revision" type="text" value="${esc(f.revision ?? "")}" />
   <span>Material</span><input id="material" type="text" value="${esc(f.material ?? "")}" />
 </div></fieldset>
-<fieldset><legend>Sections &amp; details (optional, JSON)</legend>
+<fieldset><legend>Sections, breaks &amp; details (optional, JSON)</legend>
   <div class="grid">
   <span>Named sections</span><textarea id="sections" rows="3" cols="40" placeholder='[{"id":"A-A","view":"front","origin":[0,0,0],"normal":[0,1,0]},{"id":"B-B","view":"top","points":[[0,0,0],[50,0,0],[50,0,20],[90,0,20]]}]'>${esc(initial.sections !== undefined ? JSON.stringify(initial.sections) : "")}</textarea>
   <span>In-place cuts</span><textarea id="viewSections" rows="2" cols="40" placeholder='{"front":{"origin":[0,0,0],"normal":[0,1,0]}}'>${esc(initial.viewSections !== undefined ? JSON.stringify(initial.viewSections) : "")}</textarea>
+  <span>Breaks in long parts</span><textarea id="breaks" rows="2" cols="40" placeholder='[{"axis":"x","from":500,"to":5500}]'>${esc(initial.breaks !== undefined ? JSON.stringify(initial.breaks) : "")}</textarea>
   <span>More hole dimensions</span><textarea id="dimMore" rows="2" cols="40" placeholder='[{"form":"chain","view":"top","holes":["face-7","face-9"],"from":"face-7","along":"row"}]'></textarea>
   <span>Detail callouts</span><textarea id="detailViews" rows="2" cols="40" placeholder='[{"label":"B","view":"front","center":[0,0],"radius":5,"magnification":2}]'>${esc(initial.detailViews !== undefined ? JSON.stringify(initial.detailViews) : "")}</textarea>
   </div>
@@ -121,12 +122,14 @@ ${formLayers.length > 0 ? `<fieldset><legend>Layers</legend><div class="views">
     if (sections === null) return undefined;
     const viewSections = parseJson("viewSections", "In-place cuts");
     if (viewSections === null) return undefined;
+    const breaks = parseJson("breaks", "Breaks");
+    if (breaks === null) return undefined;
     const detailViews = parseJson("detailViews", "Detail callouts");
     if (detailViews === null) return undefined;
     const more = parseJson("dimMore", "More hole dimensions");
     if (more === null) return undefined;
     const holeDimensions = [...(readDimensions() ?? []), ...(more === undefined ? [] : [more].flat())];
-    return { views, projection: $("projection").value, paper: $("paper").value, scale, format: $("format").value, title: $("title").value.trim(), fields, layers, sections, viewSections, detailViews, ...($("holeCallouts").checked ? { holeCallouts: true } : {}), ...(holeDimensions.length > 0 ? { holeDimensions: holeDimensions.length === 1 ? holeDimensions[0] : holeDimensions } : {}), ...($("partsList").checked ? { partsList: true } : {}), ...($("balloonView").value.trim() ? { balloonView: $("balloonView").value.trim() } : {}), ...($("partHatching").checked ? { partHatching: true } : {}) };
+    return { views, projection: $("projection").value, paper: $("paper").value, scale, format: $("format").value, title: $("title").value.trim(), fields, layers, sections, viewSections, breaks, detailViews, ...($("holeCallouts").checked ? { holeCallouts: true } : {}), ...(holeDimensions.length > 0 ? { holeDimensions: holeDimensions.length === 1 ? holeDimensions[0] : holeDimensions } : {}), ...($("partsList").checked ? { partsList: true } : {}), ...($("balloonView").value.trim() ? { balloonView: $("balloonView").value.trim() } : {}), ...($("partHatching").checked ? { partHatching: true } : {}) };
   }
   // One set of hole dimensions has its own fields; further sets are JSON.
   function readDimensions() {
@@ -171,6 +174,7 @@ ${formLayers.length > 0 ? `<fieldset><legend>Layers</legend><div class="views">
     for (const k of ["author", "drawingNumber", "revision", "material"]) if (t.fields && t.fields[k] !== undefined) $(k).value = t.fields[k];
     if (t.sections !== undefined) $("sections").value = typeof t.sections === "string" ? t.sections : JSON.stringify(t.sections);
     if (t.viewSections !== undefined) $("viewSections").value = typeof t.viewSections === "string" ? t.viewSections : JSON.stringify(t.viewSections);
+    if (t.breaks !== undefined) $("breaks").value = typeof t.breaks === "string" ? t.breaks : JSON.stringify(t.breaks);
     if (t.detailViews !== undefined) $("detailViews").value = typeof t.detailViews === "string" ? t.detailViews : JSON.stringify(t.detailViews);
   }
   applyDimensions(${JSON.stringify(initial.holeDimensions ?? "").replace(/</g, "\\u003c")});

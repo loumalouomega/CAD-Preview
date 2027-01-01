@@ -39,6 +39,8 @@ export interface HoleDimensionsInput {
   along?: DimensionDirection;
   /** What the values of a row must not be written over. */
   clear?: DimensionObstacles;
+  /** In a broken view: the true place of a drawn point, which the values are measured at. */
+  trueAt?: (p: Pt) => Pt;
 }
 
 export interface DimensionObstacles {
@@ -71,7 +73,11 @@ export function holeDimensionPlanner(specs: readonly HoleDimensionSpec[], holes:
   }
   return {
     /** The sets to draw in one view, whose visible lines are `visible`. */
-    forView(view: { name: string; forward: Vec3; project: (p: Vec3) => Pt }, visible: Segment[], other?: DimensionObstacles): HoleDimensionsInput[] {
+    forView(
+      view: { name: string; forward: Vec3; project: (p: Vec3) => Pt; broken?: { place(p: Pt): Pt; trueAt(p: Pt): Pt; shows(p: Pt): boolean } },
+      visible: Segment[],
+      other?: DimensionObstacles
+    ): HoleDimensionsInput[] {
       if (visible.length === 0) return [];
       const box = { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity };
       for (const segment of visible) {
@@ -85,24 +91,44 @@ export function holeDimensionPlanner(specs: readonly HoleDimensionSpec[], holes:
       const endOn = (h: DimensionedHole): boolean => Math.abs(h.axis[0] * view.forward[0] + h.axis[1] * view.forward[1] + h.axis[2] * view.forward[2]) > 0.9999;
       return specs.flatMap((spec) => {
         if (spec.view !== undefined && spec.view !== view.name) return [];
-        const chosen = holes.filter((h) => endOn(h) && (!spec.holes || h.faceIds.some((f) => spec.holes!.includes(f))));
-        if (chosen.length === 0) return [];
+        const { broken } = view;
+        const shown = (p: Vec3): boolean => !broken || broken.shows(view.project(p));
+        const drawnAt = (p: Vec3): Pt => (broken ? broken.place(view.project(p)) : view.project(p));
+        const asked = holes.filter((h) => endOn(h) && (!spec.holes || h.faceIds.some((f) => spec.holes!.includes(f))));
+        if (asked.length === 0) return [];
+        const chosen = asked.filter((h) => shown(h.centre));
+        const refuse = (why: string): [] => {
+          drawn.add(spec);
+          warnings.push(`${nameOf(spec)}: ${why}, so nothing is drawn there.`);
+          return [];
+        };
+        if (chosen.length === 0) return refuse(`every hole lies in a break of view "${view.name}"`);
         const { from } = spec;
         let origin: HoleDimensionsInput["origin"];
-        if (Array.isArray(from)) origin = view.project(from);
-        else if (from?.startsWith("face-")) {
+        const outside = `the origin lies in a break of view "${view.name}"`;
+        if (Array.isArray(from)) {
+          if (!shown(from)) return refuse(outside);
+          origin = drawnAt(from);
+        }
+        else if (typeof from === "string" && from.startsWith("face-")) {
           const hole = holeAt(from);
           if (!hole) return [];
-          origin = view.project(hole.centre);
+          if (!shown(hole.centre)) return refuse(outside);
+          origin = drawnAt(hole.centre);
         } else origin = from as DimensionCorner | undefined;
         const input: HoleDimensionsInput = {
           form: spec.form,
-          centres: chosen.map((h) => view.project(h.centre)),
+          centres: chosen.map((h) => drawnAt(h.centre)),
           box,
+          ...(broken ? { trueAt: (p: Pt) => broken.trueAt(p) } : {}),
           ...(origin ? { origin } : {}),
           ...(spec.along ? { along: spec.along } : {}),
           ...(spec.along === "row" ? { clear: { segments: [...visible, ...(other?.segments ?? [])], labels: other?.labels ?? [] } } : {}),
         };
+        if (spec.along === "row" && broken) {
+          const [flat, real] = [holeRow(input.centres), holeRow(chosen.map((h) => view.project(h.centre)))];
+          if (real && !(flat && Math.abs(flat.u[0] * real.u[0] + flat.u[1] * real.u[1]) > 1 - 1e-9)) return refuse(`the row crosses a break of view "${view.name}" at an angle`);
+        }
         if (linesOf(input).length === 0) {
           if (spec.along === "row") {
             drawn.add(spec);
@@ -134,9 +160,14 @@ export const HOLE_DIMENSION = { first: 6, row: 6, column: 11, textHeight: 2.5, a
 const label = (v: number): string => String(Number(v.toFixed(2)));
 const textWidth = (s: string): number => s.length * HOLE_DIMENSION.textHeight * 0.6;
 
-/** A place on the dimensioned line: `d` along it, and where its extension line starts. */
+/**
+ * A place on the dimensioned line: `d` along it as drawn, and where its
+ * extension line starts. `value` is the true distance, longer than `d` across a
+ * break.
+ */
 interface Station {
   d: number;
+  value: number;
   start: Pt;
 }
 
@@ -195,6 +226,7 @@ function linesOf(input: HoleDimensionsInput): Line[] {
   const along = input.along ?? "both";
   const origin = input.origin;
   const isPoint = Array.isArray(origin);
+  const real = input.trueAt ?? ((p: Pt): Pt => p);
   if (along === "row") {
     const row = holeRow(isPoint && centres.length === 1 ? [origin, ...centres] : centres);
     if (!row) return [];
@@ -203,9 +235,11 @@ function linesOf(input: HoleDimensionsInput): Line[] {
     let v: Pt = [u[1], -u[0]];
     if (v[1] > 1e-9 || (Math.abs(v[1]) <= 1e-9 && v[0] < 0)) v = [-v[0], -v[1]];
     const d = (p: Pt): number => (p[0] - from[0]) * u[0] + (p[1] - from[1]) * u[1];
-    const raw = [...centres, ...(isPoint ? [origin] : [])].map((c) => ({ d: d(c), start: c }));
+    const start = real(from);
+    const value = (p: Pt): number => (real(p)[0] - start[0]) * u[0] + (real(p)[1] - start[1]) * u[1];
+    const raw = [...centres, ...(isPoint ? [origin] : [])].map((c) => ({ d: d(c), value: value(c), start: c }));
     const at = collect(raw, Math.max(row.length, 1) * 1e-6, (a) => a);
-    const widest = Math.max(...at.map((s) => textWidth(label(s.d)) + 2 * textWidth("-")));
+    const widest = Math.max(...at.map((s) => textWidth(label(s.value)) + 2 * textWidth("-")));
     const pitch = Math.max(HOLE_DIMENSION.row, widest * Math.abs(v[0]) + HOLE_DIMENSION.textHeight * Math.abs(v[1]) + 2.5);
     return [{ form, at, origin: isPoint ? nearest(at, d(origin)) : 0, farEdge: false, pitch, u, v, base: from, side: "free" }];
   }
@@ -218,17 +252,21 @@ function linesOf(input: HoleDimensionsInput): Line[] {
     const d = (p: Pt): number => (axis === 0 ? p[0] - box.minX : box.maxY - p[1]);
     // The extension line starts at the hole nearest to the dimensions.
     const shorter = (a: Pt, b: Pt): Pt => (axis === 0 ? [a[0], Math.max(a[1], b[1])] : [Math.min(a[0], b[0]), a[1]]);
-    const holes = centres.map((c) => ({ d: d(c), start: c }));
+    const value = (p: Pt): number => (axis === 0 ? real(p)[0] - real([box.minX, p[1]])[0] : real([p[0], box.maxY])[1] - real(p)[1]);
+    const holes = centres.map((c) => ({ d: d(c), value: value(c), start: c }));
     let at: Station[];
     let from = 0;
     if (isPoint) {
-      at = collect([...holes, { d: d(origin), start: origin }], eps, shorter);
+      at = collect([...holes, { d: d(origin), value: value(origin), start: origin }], eps, shorter);
       if (at.length < 2) continue;
       from = nearest(at, d(origin));
     } else {
       const inside = collect(holes.filter((h) => h.d > eps && h.d < length - eps), eps, shorter);
       if (inside.length === 0) continue;
-      const edge = (at0: number): Station => ({ d: at0, start: axis === 0 ? [box.minX + at0, box.maxY] : [box.minX, box.maxY - at0] });
+      const edge = (at0: number): Station => {
+        const start: Pt = axis === 0 ? [box.minX + at0, box.maxY] : [box.minX, box.maxY - at0];
+        return { d: at0, value: value(start), start };
+      };
       at = [edge(0), ...inside, edge(length)];
       if (axis === 0 ? origin?.endsWith("right") : origin?.startsWith("top")) from = at.length - 1;
     }
@@ -249,7 +287,7 @@ function textAlong(line: Line, value: string): number {
 
 /** The value read at a station: signed only when holes lie on both sides of the origin. */
 function valueAt(line: Line, i: number): number {
-  const d = line.at[i].d - line.at[line.origin].d;
+  const d = line.at[i].value - line.at[line.origin].value;
   return line.origin === line.at.length - 1 ? -d : d;
 }
 
@@ -257,7 +295,7 @@ function valueAt(line: Line, i: number): number {
 function rowsOf(line: Line, scale: number): number {
   const { at, form, origin } = line;
   if (form === "baseline") return Math.max(origin, at.length - 1 - origin);
-  const crowded = at.slice(1).some((s, i) => (s.d - at[i].d) * scale < textAlong(line, label(form === "chain" ? s.d - at[i].d : valueAt(line, i + 1))) + 1);
+  const crowded = at.slice(1).some((s, i) => (s.d - at[i].d) * scale < textAlong(line, label(form === "chain" ? s.value - at[i].value : valueAt(line, i + 1))) + 1);
   // A chain also carries the overall length, as a reference value.
   return (form === "chain" && at.length > 2 ? 2 : 1) + (crowded ? 1 : 0);
 }
@@ -417,7 +455,7 @@ function draw(lines: ReadonlyArray<ReturnType<typeof arrange>[number]>, tp: (p: 
       at.forEach((s, i) => {
         if (i === origin) return;
         const row = rowAt(Math.abs(i - origin) - 1);
-        dimension(Math.min(at[origin].d, s.d), Math.max(at[origin].d, s.d), row, label(Math.abs(s.d - at[origin].d)));
+        dimension(Math.min(at[origin].d, s.d), Math.max(at[origin].d, s.d), row, label(Math.abs(s.value - at[origin].value)));
         reach[origin] = Math.max(reach[origin], row);
         reach[i] = row;
       });
@@ -425,7 +463,7 @@ function draw(lines: ReadonlyArray<ReturnType<typeof arrange>[number]>, tp: (p: 
       const rows = rowsOf(line, scale);
       let crowdedBefore = false;
       at.slice(1).forEach((s, i) => {
-        const value = label(s.d - at[i].d);
+        const value = label(s.value - at[i].value);
         const crowded = (s.d - at[i].d) * scale < textAlong(line, value) + 1 && !crowdedBefore;
         dimension(at[i].d, s.d, rowAt(0), value, crowded ? rowAt(1) : rowAt(0));
         crowdedBefore = crowded;
@@ -434,7 +472,7 @@ function draw(lines: ReadonlyArray<ReturnType<typeof arrange>[number]>, tp: (p: 
       });
       if (at.length > 2) {
         const overall = rowAt(rows - 1);
-        dimension(at[0].d, at[at.length - 1].d, overall, `(${label(at[at.length - 1].d - at[0].d)})`);
+        dimension(at[0].d, at[at.length - 1].d, overall, `(${label(at[at.length - 1].value - at[0].value)})`);
         reach[0] = overall;
         reach[at.length - 1] = overall;
       }

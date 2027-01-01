@@ -254,6 +254,19 @@ describe("sheet sections", () => {
     expect(layout.views.find((x) => x.name === "top")!.section).toBeUndefined();
   });
 
+  it("draws break lines at a gap, on a layer of their own, and counts them in the view's size", () => {
+    const views = sectioned();
+    const plain = layoutSheet(views, { paper: "fit", scale: 1 });
+    views[0].breakLines = [[[120, -240], [120, 40]], [[125, -240], [125, 40]]];
+    const layout = layoutSheet(views, { paper: "fit", scale: 1 });
+    expect(layout.views.find((v) => v.name === "front")!.breakLines).toHaveLength(2);
+    expect(layout.height).toBeGreaterThan(plain.height);
+    expect(sheetSvg(layout)).toMatch(/<path class="BREAK" id="break-front"[^>]* d="M [^"]+"/);
+    const layers = new Set(parseDxfRawEntities(sheetDxf(layout).dxf).map((e) => e.pairs.find(([code]) => code === 8)?.[1]));
+    expect(layers.has("BREAK")).toBe(true);
+    expect(sheetSvg(plain)).not.toContain("BREAK");
+  });
+
   it("sheetSvg draws a SECTION group and the mark; sheetDxf uses a SECTION layer", () => {
     const layout = layoutSheet(sectioned(), { paper: "A4", title: "box.step" });
     const svg = sheetSvg(layout);

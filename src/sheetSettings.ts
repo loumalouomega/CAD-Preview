@@ -27,6 +27,7 @@ import {
   type ProjectionMethod,
   type TitleBlockFields,
 } from "./drawingSheet";
+import { BREAK_AXES, type BreakSpec } from "./drawingBreak";
 import { NAMED_VIEW_NAMES, resolveNamedView } from "./viewDirections";
 
 type Vec3 = [number, number, number];
@@ -68,6 +69,15 @@ export interface HoleDimensionInput {
   along?: string;
 }
 
+/** One stretch of a long part to leave out, in model millimetres; see `drawingBreak.ts`. */
+export interface SheetBreakInput {
+  axis: string;
+  from: number;
+  to: number;
+  /** A sheet view or the id of a named section; absent = every one that shows the axis. */
+  view?: string;
+}
+
 export interface SheetSettingsInput {
   views?: string[];
   format?: string;
@@ -91,6 +101,8 @@ export interface SheetSettingsInput {
    * half-space instead of gaining a separate section view.
    */
   viewSections?: Record<string, SheetViewSectionInput>;
+  /** Stretches of a long part to leave out. Absent = whole views. */
+  breaks?: SheetBreakInput[];
   /** Circular magnified detail callouts cropped from a parent view's projected 2D segments. */
   detailViews?: SheetDetailViewInput[];
   /** Centre marks + leader callouts for holes (B-rep sources only). Absent = off. */
@@ -121,6 +133,8 @@ export interface ResolvedSheetSettings {
   layers: string[] | undefined;
   /** Validated sections; a section whose parent view is absent is skipped with a warning. */
   sections: SheetSectionInput[];
+  /** Validated breaks; empty = none. */
+  breaks: BreakSpec[];
   holeCallouts: boolean;
   /** Validated sets of hole dimensions; empty = none. */
   holeDimensions: HoleDimensionSpec[];
@@ -218,6 +232,7 @@ export function resolveSheetSettings(
   const sections = resolveSections(pick("sections"), views, warnings);
   const viewSections = resolveViewSections(pick("viewSections"), views, warnings);
   const detailViews = resolveDetailViews(pick("detailViews"), views, warnings);
+  const breaks = resolveBreaks(pick("breaks"), views, sections, warnings);
   const rawHoles = pick("holeCallouts");
   if (rawHoles !== undefined && typeof rawHoles !== "boolean") warnings.push("holeCallouts must be true or false — drawing no hole callouts.");
   const holeCallouts = rawHoles === true;
@@ -230,7 +245,38 @@ export function resolveSheetSettings(
   const partHatching = flag("partHatching");
   const partsList = flag("partsList");
   const balloonView = pick("balloonView")?.trim() || undefined;
-  return { views, format, paper, projection, scale, title, fields, layers, sections, viewSections, detailViews, holeCallouts, holeDimensions, partHatching, partsList, balloonView, warnings };
+  return { views, format, paper, projection, scale, title, fields, layers, sections, viewSections, breaks, detailViews, holeCallouts, holeDimensions, partHatching, partsList, balloonView, warnings };
+}
+
+function resolveBreaks(
+  raw: SheetSettingsInput["breaks"],
+  views: ResolvedSheetSettings["views"],
+  sections: readonly SheetSectionInput[],
+  warnings: string[]
+): BreakSpec[] {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw)) {
+    warnings.push("breaks must be an array of { axis, from, to, view? } — drawing whole views.");
+    return [];
+  }
+  return raw.flatMap((entry: SheetBreakInput | undefined, i): BreakSpec[] => {
+    const axis = typeof entry?.axis === "string" ? entry.axis.toLowerCase() : "";
+    const ends = [entry?.from, entry?.to];
+    if (!(BREAK_AXES as readonly string[]).includes(axis) || !ends.every(Number.isFinite) || ends[0] === ends[1]) {
+      warnings.push(`breaks[${i}] needs an axis (${BREAK_AXES.join(", ")}) and two different numbers from and to — skipped.`);
+      return [];
+    }
+    const [from, to] = (ends as number[]).sort((a, b) => a - b);
+    const spec: BreakSpec = { axis: axis as BreakSpec["axis"], from, to };
+    if (entry!.view === undefined) return [spec];
+    const asked = String(entry!.view);
+    const named = sections.find((s) => s.id === asked)?.id ?? resolveNamedView(asked)?.canonical;
+    if (!named || !(sections.some((s) => s.id === named) || views.some((v) => v.name === named))) {
+      warnings.push(`breaks[${i}] names view "${asked}" — valid: ${[...views.map((v) => v.name), ...sections.map((s) => s.id)].join(", ")}. Skipped.`);
+      return [];
+    }
+    return [{ ...spec, view: named }];
+  });
 }
 
 function resolveHoleDimensions(

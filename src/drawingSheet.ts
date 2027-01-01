@@ -77,6 +77,8 @@ export interface SheetViewInput {
   section?: SectionCutInput;
   /** Cutting-plane lines/arrows/labels drawn in a parent view. */
   sectionMarks?: SectionMark[];
+  /** The lines on both sides of a gap where a long view is broken. */
+  breakLines?: Segment2[];
   /**
    * Per-layer geometry (roadmap "Layers, distinct from Parts"): when present,
    * `visible`/`hidden` above are empty and each entry carries that layer's
@@ -199,6 +201,7 @@ export interface PlacedView {
     loopCount: number;
   };
   sectionMarks?: SectionMark[];
+  breakLines?: Segment2[];
   /** Hole marks in SHEET coordinates (present iff the input had any). */
   holeMarks?: { crosses: Segment2[]; callouts: Array<{ text: string; leader: Segment2; label: SheetText }>; holeCount: number };
   /** Hole dimensions in SHEET coordinates. */
@@ -378,6 +381,7 @@ export function layoutSheet(inputs: ReadonlyArray<SheetViewInput>, options: Shee
         : []
     );
     const markSegments = [
+      ...(input.breakLines ?? []),
       ...(input.sectionMarks ?? []).flatMap((m) => [...m.segments, ...m.arrows]),
       ...(input.holeMarks ? [...input.holeMarks.crosses, ...input.holeMarks.callouts.map((c) => c.leader)] : []),
     ];
@@ -588,6 +592,7 @@ export function layoutSheet(inputs: ReadonlyArray<SheetViewInput>, options: Shee
       hidden: m.input.hidden.map(ts),
       ...(section ? { section } : {}),
       ...(sectionMarks && sectionMarks.length > 0 ? { sectionMarks } : {}),
+      ...(m.input.breakLines && m.input.breakLines.length > 0 ? { breakLines: m.input.breakLines.map(ts) } : {}),
       ...(holeMarks ? { holeMarks } : {}),
       ...(balloons ? { balloons } : {}),
       ...(holeDimensions && holeDimensions.lines.length > 0 ? { holeDimensions } : {}),

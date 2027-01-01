@@ -653,6 +653,14 @@ const sheetHoleDimensionSet = z.object({
   along: z.enum(["both", "horizontal", "vertical", "row"]).optional().describe("row = along a straight row of holes at any angle (default both)"),
 });
 const sheetHoleDimensionsSchema = z.union([sheetHoleDimensionForm, sheetHoleDimensionSet, z.array(z.union([sheetHoleDimensionForm, sheetHoleDimensionSet]))]);
+const sheetBreaksSchema = z.array(
+  z.object({
+    axis: z.enum(["x", "y", "z"]).describe("The model axis the part is long along"),
+    from: z.number().describe("Where the left-out stretch begins on that axis, in model millimetres"),
+    to: z.number().describe("Where it ends"),
+    view: z.string().optional().describe("Only this view or named section (by id). Omit for every one that shows the axis, which keeps them aligned"),
+  })
+);
 const sheetViewSectionSchema = z.object({
   origin: z.tuple([z.number(), z.number(), z.number()]),
   normal: z.tuple([z.number(), z.number(), z.number()]),
@@ -2281,6 +2289,9 @@ server.registerTool(
       layers: z.array(z.string()).optional().describe("Layer names/ids to restrict every view to (one group per layer in each view). Absent = every layer. B-rep sources only."),
       sections: z.array(sheetSectionSchema).optional(),
       viewSections: z.record(z.string(), sheetViewSectionSchema).optional(),
+      breaks: sheetBreaksSchema
+        .optional()
+        .describe("Broken views of a long part: leave out its uniform middle and draw the rest together at a larger scale. Dimensions across a break print the true length. Holes and edges that a break meets are named in the warnings; breaks that overlap or reach past an end are refused"),
       detailViews: z
         .array(
           z.object({
@@ -2324,6 +2335,7 @@ server.registerTool(
       layers?: string[];
       sections?: import("./sheetSettings").SheetSectionInput[];
       viewSections?: Record<string, { origin: [number, number, number]; normal: [number, number, number]; flip?: boolean }>;
+      breaks?: import("./sheetSettings").SheetBreakInput[];
       detailViews?: Array<{ label: string; view: string; center: [number, number]; radius: number; magnification: number }>;
       date?: string;
       deterministic?: boolean;
@@ -2395,6 +2407,7 @@ server.registerTool(
       layers: z.array(z.string()).optional().describe("Layer names/ids to restrict every view to"),
       sections: z.array(sheetSectionSchema).optional().describe("Named section views, each cut from the same tessellation as its parent view"),
       viewSections: z.record(z.string(), sheetViewSectionSchema).optional().describe("In-place cuts keyed by view name"),
+      breaks: sheetBreaksSchema.optional().describe("Stretches of a long part to leave out"),
       holeCallouts: z.boolean().optional(),
       holeDimensions: sheetHoleDimensionsSchema.optional(),
       partHatching: z.boolean().optional().describe("Hatch each cut Part differently"),
