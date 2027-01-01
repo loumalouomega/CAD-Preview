@@ -16018,6 +16018,31 @@ test("sheet form panel: real standalone webview markup applies templates, filter
     assert(JSON.stringify(dims) === JSON.stringify(want), `a template's sets survive the form (got ${JSON.stringify(dims)})`);
   }
 
+  // A straight section has its own fields. Everything else about sections is JSON.
+  const sections = async () => {
+    await page.evaluate(() => document.getElementById("export").click());
+    return page.evaluate(() => window.__sent.filter((m) => m.type === "export").at(-1).settings.sections);
+  };
+  assert((await sections()) === undefined, "no section by default");
+  await page.selectOption("#cutAxis", "y");
+  await page.fill("#cutAt", "2,5");
+  await page.selectOption("#cutView", "top");
+  const cut = { id: "A", view: "top", origin: [0, 2.5, 0], normal: [0, 1, 0] };
+  let cuts = await sections();
+  assert(JSON.stringify(cuts) === JSON.stringify([cut]), `the fields make one section (got ${JSON.stringify(cuts)})`);
+  await page.fill("#cutAt", "middle");
+  await sections();
+  assert((await page.textContent("#warn")) === "Cut at needs a number.", "a position that is not a number is reported, not read as zero");
+  await page.evaluate(() => { document.getElementById("warn").textContent = ""; });
+  const stepped = { id: "B", view: "top", points: [[0, 0, 0], [5, 0, 0], [5, 0, 2]] }, slanted = { id: "C", view: "front", origin: [0, 0, 0], normal: [1, 1, 0] };
+  await page.evaluate((t) => window.postMessage({ type: "templates", templates: t }, "*"), [{ name: "two", sections: [cut, stepped] }, { name: "slanted", sections: [slanted] }]);
+  await sleep(100);
+  for (const [name, want, axis] of [["two", [cut, stepped], "y"], ["slanted", [slanted], ""]]) {
+    await page.selectOption("#template", name);
+    cuts = await sections();
+    assert(JSON.stringify(cuts) === JSON.stringify(want) && (await page.inputValue("#cutAxis")) === axis, `a template's sections survive the form (got ${JSON.stringify(cuts)})`);
+  }
+
   // Breaks are JSON: sent as given, put back by a template, and a typing error
   // is reported instead of exported.
   const breaks = [{ axis: "x", from: 500, to: 5500, view: "front" }];

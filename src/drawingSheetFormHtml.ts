@@ -65,6 +65,10 @@ ${formLayers.length > 0 ? `<fieldset><legend>Layers</legend><div class="views">
   <span>Scale</span><span><select id="scale">${scaleOptions.map((s) => `<option value="${esc(s)}" ${s === initialScale ? "selected" : ""}>${s === "auto" ? "Auto (largest standard that fits)" : s === "custom" ? "Custom…" : s}</option>`).join("")}</select>
     <input id="scaleCustom" type="text" size="6" placeholder="e.g. 3:4" value="${initialScale === "custom" ? esc(String(initial.scale)) : ""}" /></span>
   <span>Format</span><select id="format"><option value="svg" ${initial.format !== "dxf" ? "selected" : ""}>SVG</option><option value="dxf" ${initial.format === "dxf" ? "selected" : ""}>DXF</option><option value="pdf" ${initial.format === "pdf" ? "selected" : ""}>PDF</option></select>
+  <span>Section</span><select id="cutAxis"><option value="">None</option><option value="x">Across X</option><option value="y">Across Y</option><option value="z">Across Z</option></select>
+  <span>· cut at</span><input id="cutAt" type="text" size="8" placeholder="0" title="Where the plane crosses that axis, in model units" />
+  <span>· marked in</span><select id="cutView">${NAMED_VIEW_NAMES.map((v) => `<option value="${esc(v)}">${esc(v)}</option>`).join("")}</select>
+  <span>· letter</span><input id="cutLabel" type="text" size="4" placeholder="A" />
   <span>Hole callouts</span><label><input id="holeCallouts" type="checkbox" ${initial.holeCallouts ? "checked" : ""}/> Centre marks and Ø callouts (B-rep sources)</label>
   <span>Hole dimensions</span><select id="holeDimensions">${["", "chain", "baseline", "coordinate"].map((f) => `<option value="${f}">${f === "" ? "None" : f === "chain" ? "Chain" : f === "baseline" ? "Baseline" : "Coordinate"}</option>`).join("")}</select>
   <span>· of holes</span><span><input id="dimHoles" type="text" size="18" placeholder="all, or face-7, face-9" />${opts.selectedFaces?.length ? ` <button id="dimSelected" title="Use the faces selected in the 3D view">Selected (${opts.selectedFaces.length})</button>` : ""}</span>
@@ -85,9 +89,9 @@ ${formLayers.length > 0 ? `<fieldset><legend>Layers</legend><div class="views">
   <span>Revision</span><input id="revision" type="text" value="${esc(f.revision ?? "")}" />
   <span>Material</span><input id="material" type="text" value="${esc(f.material ?? "")}" />
 </div></fieldset>
-<fieldset><legend>Sections, breaks &amp; details (optional, JSON)</legend>
+<fieldset><legend>More sections, breaks &amp; details (optional, JSON)</legend>
   <div class="grid">
-  <span>Named sections</span><textarea id="sections" rows="3" cols="40" placeholder='[{"id":"A-A","view":"front","origin":[0,0,0],"normal":[0,1,0]},{"id":"B-B","view":"top","points":[[0,0,0],[50,0,0],[50,0,20],[90,0,20]]}]'>${esc(initial.sections !== undefined ? JSON.stringify(initial.sections) : "")}</textarea>
+  <span>Named sections</span><textarea id="sections" rows="3" cols="40" placeholder='[{"id":"A-A","view":"front","origin":[0,0,0],"normal":[0,1,0]},{"id":"B-B","view":"top","points":[[0,0,0],[50,0,0],[50,0,20],[90,0,20]]}]'></textarea>
   <span>In-place cuts</span><textarea id="viewSections" rows="2" cols="40" placeholder='{"front":{"origin":[0,0,0],"normal":[0,1,0]}}'>${esc(initial.viewSections !== undefined ? JSON.stringify(initial.viewSections) : "")}</textarea>
   <span>Breaks in long parts</span><textarea id="breaks" rows="2" cols="40" placeholder='[{"axis":"x","from":500,"to":5500}]'>${esc(initial.breaks !== undefined ? JSON.stringify(initial.breaks) : "")}</textarea>
   <span>More hole dimensions</span><textarea id="dimMore" rows="2" cols="40" placeholder='[{"form":"chain","view":"top","holes":["face-7","face-9"],"from":"face-7","along":"row"}]'></textarea>
@@ -122,8 +126,11 @@ ${formLayers.length > 0 ? `<fieldset><legend>Layers</legend><div class="views">
         return null;
       }
     };
-    const sections = parseJson("sections", "Sections");
-    if (sections === null) return undefined;
+    const moreSections = parseJson("sections", "Sections");
+    if (moreSections === null) return undefined;
+    const cut = readCut();
+    if (!cut) { $("warn").textContent = "Cut at needs a number."; return undefined; }
+    const sections = [...cut, ...(moreSections === undefined ? [] : [moreSections].flat())];
     const viewSections = parseJson("viewSections", "In-place cuts");
     if (viewSections === null) return undefined;
     const breaks = parseJson("breaks", "Breaks");
@@ -133,7 +140,29 @@ ${formLayers.length > 0 ? `<fieldset><legend>Layers</legend><div class="views">
     const more = parseJson("dimMore", "More hole dimensions");
     if (more === null) return undefined;
     const holeDimensions = [...(readDimensions() ?? []), ...(more === undefined ? [] : [more].flat())];
-    return { views, projection: $("projection").value, paper: $("paper").value, scale, format: $("format").value, title: $("title").value.trim(), fields, layers, sections, viewSections, breaks, detailViews, ...($("holeCallouts").checked ? { holeCallouts: true } : {}), ...(holeDimensions.length > 0 ? { holeDimensions: holeDimensions.length === 1 ? holeDimensions[0] : holeDimensions } : {}), ...($("partsList").checked ? { partsList: true } : {}), ...($("balloonView").value.trim() ? { balloonView: $("balloonView").value.trim() } : {}), ...($("partHatching").checked ? { partHatching: true } : {}), ...(readHatches() ? { hatchPatterns: readHatches() } : {}) };
+    return { views, projection: $("projection").value, paper: $("paper").value, scale, format: $("format").value, title: $("title").value.trim(), fields, layers, ...(sections.length > 0 ? { sections } : {}), viewSections, breaks, detailViews, ...($("holeCallouts").checked ? { holeCallouts: true } : {}), ...(holeDimensions.length > 0 ? { holeDimensions: holeDimensions.length === 1 ? holeDimensions[0] : holeDimensions } : {}), ...($("partsList").checked ? { partsList: true } : {}), ...($("balloonView").value.trim() ? { balloonView: $("balloonView").value.trim() } : {}), ...($("partHatching").checked ? { partHatching: true } : {}), ...(readHatches() ? { hatchPatterns: readHatches() } : {}) };
+  }
+  // One straight section across an axis has its own fields; the others are JSON.
+  function readCut() {
+    const axis = $("cutAxis").value;
+    if (!axis) return [];
+    const at = Number($("cutAt").value.trim().replace(",", "."));
+    if (!Number.isFinite(at)) return undefined;
+    const along = (n) => ["x", "y", "z"].map((a) => (a === axis ? n : 0));
+    const id = $("cutLabel").value.trim() || "A";
+    return [{ id, view: $("cutView").value, origin: along(at), normal: along(1) }];
+  }
+  function applySections(given) {
+    const all = [given].flat();
+    const plain = (s) => s && Object.keys(s).every((k) => ["id", "view", "origin", "normal"].includes(k)) && Array.isArray(s.origin) && Array.isArray(s.normal) &&
+      s.normal.filter((n) => n === 1).length === 1 && s.normal.filter((n) => n === 0).length === 2 && s.origin.every((n, i) => n === 0 || s.normal[i] === 1);
+    const first = plain(all[0]) ? all[0] : undefined, rest = first ? all.slice(1) : all;
+    const at = first ? first.normal.indexOf(1) : -1;
+    $("cutAxis").value = first ? "xyz"[at] : "";
+    $("cutAt").value = first && first.origin[at] !== 0 ? String(first.origin[at]) : "";
+    if (first) $("cutView").value = first.view;
+    $("cutLabel").value = first ? first.id : "";
+    $("sections").value = rest.length > 0 ? JSON.stringify(rest) : "";
   }
   // "ANSI31; Bush = ANSI33": a name alone is for every other cut.
   function readHatches() {
@@ -195,12 +224,13 @@ ${formLayers.length > 0 ? `<fieldset><legend>Layers</legend><div class="views">
     for (const k of ["holeCallouts", "partsList", "partHatching"]) if (t[k] !== undefined) $(k).checked = t[k] === true;
     if (t.title) $("title").value = t.title;
     for (const k of ["author", "drawingNumber", "revision", "material"]) if (t.fields && t.fields[k] !== undefined) $(k).value = t.fields[k];
-    if (t.sections !== undefined) $("sections").value = typeof t.sections === "string" ? t.sections : JSON.stringify(t.sections);
+    if (t.sections !== undefined) applySections(t.sections);
     if (t.viewSections !== undefined) $("viewSections").value = typeof t.viewSections === "string" ? t.viewSections : JSON.stringify(t.viewSections);
     if (t.breaks !== undefined) $("breaks").value = typeof t.breaks === "string" ? t.breaks : JSON.stringify(t.breaks);
     if (t.detailViews !== undefined) $("detailViews").value = typeof t.detailViews === "string" ? t.detailViews : JSON.stringify(t.detailViews);
   }
   applyDimensions(${JSON.stringify(initial.holeDimensions ?? "").replace(/</g, "\\u003c")});
+  applySections(${JSON.stringify(initial.sections ?? []).replace(/</g, "\\u003c")});
   applyHatches(${JSON.stringify(initial.hatchPatterns ?? null).replace(/</g, "\\u003c")});
   $("hatchPick").addEventListener("click", () => vscode.postMessage({ type: "pickHatchFile" }));
   if ($("dimSelected")) $("dimSelected").addEventListener("click", () => { $("dimHoles").value = ${JSON.stringify((opts.selectedFaces ?? []).join(", ")).replace(/</g, "\\u003c")}; });

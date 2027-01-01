@@ -19,7 +19,7 @@ import { exportSimulation } from "../../problemtypes/cad/storage.js";
 import { frameBeamMesh, type FrameRelease } from "./frameBeamMesh";
 import { describeCollisions, frameCollisions, type FrameCollision } from "./frameCollisions";
 import { reviewFrameEnds } from "./frameJoinReview";
-import { sheetPartOptions } from "./sheetParts";
+import { needsParts, sheetExportOptions, sheetPartOptions } from "./sheetParts";
 import { checkSketch } from "./sketchCheck";
 import { pipeTeeParts, pipeTeePartsNote } from "./pipeTeeParts";
 import * as fs from "fs/promises";
@@ -11333,40 +11333,19 @@ export async function exportDrawingSheetTool(
     { title: path.basename(modelPath) }
   );
   warnings.push(...settings.warnings);
-  const { views, format, paper, projection, scale } = settings;
+  const { format } = settings;
 
   const { source, annotations } = await resolveDrawingSource(ctx, modelPath, warnings, "export_drawing_sheet");
   const layerFilter = await resolveLayerFilterParam(modelPath, route, settings.layers, warnings);
-  const needsParts = settings.partHatching || settings.partsList || settings.hatchPatterns?.use !== undefined;
   const hatchText = settings.hatchPatterns ? await readHatchFile(modelPath, settings.hatchPatterns.file) : undefined;
-  const fromParts = sheetPartOptions(settings, needsParts ? await readParts(modelPath) : [], source.kind === "brep", hatchText);
+  const fromParts = sheetPartOptions(settings, needsParts(settings) ? await readParts(modelPath) : [], source.kind === "brep", hatchText);
   warnings.push(...fromParts.warnings);
-  const sheetViews = views.map((view) => {
-    const cut = settings.viewSections.find((s) => s.view === view.name);
-    return cut ? { ...view, sectionPlane: { origin: cut.origin, normal: cut.normal, flip: cut.flip } } : view;
-  });
   const result = await ctx.pipeline.exportDrawingSheet(ctx.extensionPath, source, {
-    views: sheetViews,
-    sections: settings.sections,
-    ...(settings.detailViews.length > 0 ? { detailViews: settings.detailViews } : {}),
-    ...(settings.breaks.length > 0 ? { breaks: settings.breaks } : {}),
+    ...sheetExportOptions(settings, fromParts, layerFilter),
     quality: normalizeTessellationQuality(params.tessellationQuality ?? "fine"),
-    format,
     annotations,
     hiddenLines: params.hiddenLines ?? true,
     creaseAngleDeg: params.creaseAngleDeg,
-    ...(layerFilter ? { layerFilter } : {}),
-    ...(settings.holeCallouts ? { holeCallouts: true } : {}),
-    ...(settings.holeDimensions.length > 0 ? { holeDimensions: settings.holeDimensions } : {}),
-    ...(fromParts.partHatches ? { partHatches: fromParts.partHatches, hatchesDiffer: fromParts.hatchesDiffer } : {}),
-    ...(fromParts.cutHatch ? { cutHatch: fromParts.cutHatch } : {}),
-    ...(fromParts.partsList ? { partsList: fromParts.partsList } : {}),
-    ...(fromParts.balloonView ? { balloonView: fromParts.balloonView } : {}),
-    paper,
-    projection,
-    scale,
-    title: settings.title,
-    fields: settings.fields,
     date: params.date ?? (params.deterministic === true ? undefined : new Date().toISOString().slice(0, 10)),
   });
   await fs.writeFile(outputPath, result.content, "utf8");
