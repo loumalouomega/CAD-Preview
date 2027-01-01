@@ -35,6 +35,11 @@ type Vec3 = [number, number, number];
 
 export const DEFAULT_SHEET_VIEWS: readonly string[] = ["front", "top", "right", "iso"];
 
+/** The names a form's tick boxes carry. Defaults and templates may use an alias such as `iso`. */
+export function canonicalViewNames(names: readonly string[]): string[] {
+  return names.map((name) => resolveNamedView(name)?.canonical ?? name);
+}
+
 export interface SheetSectionInput {
   id: string;
   label?: string;

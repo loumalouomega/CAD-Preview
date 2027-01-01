@@ -17,7 +17,7 @@
 import * as vscode from "vscode";
 import { getNonce } from "./nonce";
 import { drawingSheetFormHtml, type DrawingSheetFormHtmlOptions } from "./drawingSheetFormHtml";
-import type { SheetSettingsInput } from "./sheetSettings";
+import { canonicalViewNames, type SheetSettingsInput } from "./sheetSettings";
 import type { SheetTemplate } from "./sheetTemplates";
 
 export interface SheetFormOptions extends DrawingSheetFormHtmlOptions {
@@ -50,7 +50,9 @@ export async function showDrawingSheetForm(opts: SheetFormOptions): Promise<Shee
       resolve(v);
       panel.dispose();
     };
-    const sendTemplates = async () => void panel.webview.postMessage({ type: "templates", templates: await opts.templates() });
+    const sendTemplates = async () => void panel.webview.postMessage({
+      type: "templates", templates: (await opts.templates()).map((t) => (t.views ? { ...t, views: canonicalViewNames(t.views) } : t)),
+    });
     panel.onDidDispose(() => finish(undefined));
     panel.webview.onDidReceiveMessage(async (msg: { type: string; settings?: SheetSettingsInput }) => {
       if (msg.type === "ready") await sendTemplates();

@@ -7,7 +7,7 @@
 import { NAMED_VIEW_NAMES } from "./viewDirections";
 import { PAPER_SIZES } from "./drawingSheet";
 import { DIMENSION_CORNERS } from "./sheetHoleDimensions";
-import { DEFAULT_SHEET_VIEWS, STANDARD_SCALE_LABELS, type SheetSettingsInput } from "./sheetSettings";
+import { canonicalViewNames, DEFAULT_SHEET_VIEWS, STANDARD_SCALE_LABELS, type SheetSettingsInput } from "./sheetSettings";
 
 export interface DrawingSheetFormHtmlOptions {
   defaultTitle: string;
@@ -23,7 +23,7 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&
 
 export function drawingSheetFormHtml(opts: DrawingSheetFormHtmlOptions, nonce: string): string {
   const initial = opts.initial ?? {};
-  const views = new Set(initial.views ?? DEFAULT_SHEET_VIEWS);
+  const views = new Set(canonicalViewNames(initial.views ?? DEFAULT_SHEET_VIEWS));
   const formLayers = opts.layers ?? [];
   // Checked by default (the export default: every layer unless told
   // otherwise); an unchecked layer is excluded. `initial.layers` pre-fills

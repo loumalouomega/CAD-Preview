@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
-import { parseScale, resolveSheetSettings, STANDARD_SCALE_LABELS, type SheetSettingsInput } from "./sheetSettings";
+import { canonicalViewNames, parseScale, resolveSheetSettings, STANDARD_SCALE_LABELS, type SheetSettingsInput } from "./sheetSettings";
 import { mergeSheetTemplates, parseSheetTemplatesJson, serializeSheetTemplatesJson, type SheetTemplateLibrary } from "./sheetTemplates";
+import { drawingSheetFormHtml } from "./drawingSheetFormHtml";
 import { layoutSheet, titleBlockExtraRows, SHEET } from "./drawingSheet";
 
 describe("parseScale", () => {
@@ -109,6 +110,15 @@ describe("resolveSheetSettings", () => {
     );
     expect(s.sections).toEqual([{ id: "A-A", view: "front", flip: true, points }, { id: "B-B", view: "front", points }]);
     expect(s.warnings.join(" ")).toMatch(/"B-B" has points and a plane.*"C-C" needs at least two.*"D-D" needs a 3-number origin and normal, or points/s);
+  });
+});
+
+describe("the form's tick boxes", () => {
+  const ticked = (html: string) => [...html.matchAll(/class="view" value="([^"]+)" checked/g)].map((m) => m[1]);
+  it("ticks the iso view for the defaults and for a template that says iso", () => {
+    expect(ticked(drawingSheetFormHtml({ defaultTitle: "part" }, "n"))).toEqual(["front", "top", "right", "iso-ftr"]);
+    expect(ticked(drawingSheetFormHtml({ defaultTitle: "part", initial: { views: ["iso", "back"] } }, "n"))).toEqual(["back", "iso-ftr"]);
+    expect(canonicalViewNames(["ISO", "top", "sideways"])).toEqual(["iso-ftr", "top", "sideways"]);
   });
 });
 
