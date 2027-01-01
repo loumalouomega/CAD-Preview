@@ -7,6 +7,12 @@ on:
   pull_request:
     branches: [master]
 
+# A newer push to a pull request replaces its running checks. Every other event
+# gets a group of its own, so runs on master and tags always finish.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   build-and-test:
     name: Build & test
@@ -78,7 +84,11 @@ jobs:
       - name: Install Playwright Chromium
         run: npx playwright install --with-deps chromium
 
+      # Three browsers side by side in this one job: the cases mostly wait on
+      # the page, and more jobs would each have to queue for a runner.
       - name: Test (webview, Playwright over the real viewer bundle)
+        env:
+          WEBVIEW_JOBS: 3
         run: xvfb-run -a npm run test:webview
 
       - name: Check icon contact sheet (completeness + visibility across themes)

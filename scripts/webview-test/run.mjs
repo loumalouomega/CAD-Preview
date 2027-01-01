@@ -23,6 +23,8 @@
  */
 import * as fs from "fs";
 import * as path from "path";
+import { fork } from "child_process";
+import { fileURLToPath } from "url";
 import { unzipSync, strFromU8 } from "fflate";
 import {
   ROOT,
@@ -15494,7 +15496,57 @@ async function runCaseList(browser, base, list, dpr) {
   }
 }
 
+/**
+ * `WEBVIEW_SHARD=i/n` (1-based) runs every n-th case. Cases are dealt out one
+ * by one, so the slow families, which sit together in this file, spread evenly.
+ */
+function shardOf(list) {
+  const raw = process.env.WEBVIEW_SHARD;
+  if (!raw) return list;
+  const [, i, n] = (/^(\d+)\/(\d+)$/.exec(raw) ?? []).map(Number);
+  if (!(i >= 1 && i <= n)) throw new Error(`WEBVIEW_SHARD must be i/n with 1 <= i <= n (got "${raw}")`);
+  return list.filter((_, k) => k % n === i - 1);
+}
+
+/**
+ * `WEBVIEW_JOBS=n` runs the n shards as child processes, each with its own
+ * browser and server. Output is held back per shard so cases stay readable,
+ * and the check counts are added up: the total must equal a one-process run's.
+ */
+async function runShards(n) {
+  const started = Date.now();
+  const results = await Promise.all(
+    Array.from({ length: n }, (_, k) => new Promise((resolve) => {
+      const shard = `${k + 1}/${n}`;
+      const child = fork(fileURLToPath(import.meta.url), [], { env: { ...process.env, WEBVIEW_JOBS: "", WEBVIEW_SHARD: shard }, silent: true });
+      const output = [];
+      let counts = null;
+      child.stdout.on("data", (b) => output.push(b));
+      child.stderr.on("data", (b) => output.push(b));
+      child.on("message", (m) => { counts = m; });
+      child.on("error", (err) => output.push(Buffer.from(`${err.stack}\n`)));
+      child.on("close", (code) => {
+        console.log(`\n━━ Shard ${shard}: exit ${code}, ${Math.round((Date.now() - started) / 1000)} s ━━`);
+        process.stdout.write(Buffer.concat(output));
+        resolve({ shard, code, counts });
+      });
+    }))
+  );
+  // A shard that died before reporting has run an unknown number of checks.
+  const broken = results.filter((r) => r.code !== 0 || !r.counts);
+  const total = results.reduce((sum, r) => sum + (r.counts?.checks ?? 0), 0);
+  const failed = results.reduce((sum, r) => sum + (r.counts?.failures ?? 0), 0);
+  console.log(
+    broken.length
+      ? `\nWebview tests FAILED in shard ${broken.map((r) => r.shard).join(", ")}: ${failed} of ${total} checks.`
+      : `\nWebview tests passed (${total} checks in ${n} shards, ${Math.round((Date.now() - started) / 1000)} s).`
+  );
+  process.exit(broken.length ? 1 : 0);
+}
+
 async function main() {
+  // Without this, a shard would keep its browser running after the parent died.
+  if (process.env.WEBVIEW_SHARD) process.on("disconnect", () => process.exit(1));
   if (!nodeSupportsPlaywright()) {
     // Not a failure: playwright-core would `process.exit(1)` at module load, so
     // the only safe response is to never import it. Same guard/reason as
@@ -15515,6 +15567,10 @@ async function main() {
     process.exit(1);
   }
 
+  const jobs = Number(process.env.WEBVIEW_JOBS || 1);
+  if (!Number.isInteger(jobs) || jobs < 1) throw new Error(`WEBVIEW_JOBS must be a positive integer (got "${process.env.WEBVIEW_JOBS}")`);
+  if (jobs > 1) return runShards(jobs);
+
   const { chromium } = await import("playwright");
   const server = await startServer();
   const base = `http://127.0.0.1:${server.address().port}`;
@@ -15524,7 +15580,7 @@ async function main() {
 
   try {
     const only = process.env.WEBVIEW_TEST_ONLY; // substring filter for iterating on one case
-    const filtered = CASES.filter((x) => !only || x.name.includes(only));
+    const filtered = shardOf(CASES.filter((x) => !only || x.name.includes(only)));
     if (!process.env.WEBVIEW_DPR) {
       await runCaseList(browser, base, filtered, 1);
     }
@@ -15546,6 +15602,7 @@ async function main() {
       ? `\nWebview tests FAILED: ${failures} of ${checks} checks (DPRs tested: ${DPR_RATIOS.join(", ")}).`
       : `\nWebview tests passed (${checks} checks, DPRs tested: ${DPR_RATIOS.join(", ")}).`
   );
+  if (process.send) await new Promise((done) => process.send({ checks, failures }, done));
   process.exit(failures ? 1 : 0);
 }
 
