@@ -14,9 +14,10 @@ import type { ParamVariable } from "./editVariables";
 import { parseEditsJson, serializeEditsJson, type ParsedEdits } from "./editsSidecar";
 import type { ConfigurationState } from "./configurations";
 import type { Annotation, ConstructionPlane, Layer, Part } from "./protocol";
-import { parsePartsFile, serializePartsFile } from "./partsSidecar";
+import { parsePartsFile, serializePartsFile, type PartsFile } from "./partsSidecar";
 import type { NamedPose } from "./poseTransforms";
 import type { Joint } from "./joints";
+import type { DesignRule } from "./designRules";
 import { parseLayersFile, serializeLayersJson } from "./layersSidecar";
 import { parseAnnotationsJson, serializeAnnotationsJson } from "./annotationsSidecar";
 import { parsePlanesJson, serializePlanesJson } from "./planesSidecar";
@@ -131,12 +132,12 @@ export async function writeEdits(
 }
 
 /** Reads + validates the parts sidecar (parts plus additive named poses and joints); empty when missing/unreadable. */
-export async function readPartsFile(modelPath: string): Promise<{ parts: Part[]; poses: NamedPose[]; joints: Joint[] }> {
+export async function readPartsFile(modelPath: string): Promise<PartsFile> {
   try {
     const text = await fs.readFile(partsSidecarPath(modelPath), "utf8");
     return parsePartsFile(text);
   } catch {
-    return { parts: [], poses: [], joints: [] };
+    return { parts: [], poses: [], joints: [], rules: [] };
   }
 }
 
@@ -147,19 +148,20 @@ export async function readParts(modelPath: string): Promise<Part[]> {
 
 /**
  * Writes the parts sidecar beside the model. The model file itself is never
- * touched. When `poses` is omitted the named poses already on disk are kept,
- * so a part-mutating tool never drops the stored pose list.
+ * touched. Omitted poses, joints and design rules are kept as they are on disk,
+ * so a part-mutating tool never drops them.
  */
 export async function writeParts(
   modelPath: string,
   parts: Part[],
   poses?: readonly NamedPose[],
-  joints?: readonly Joint[]
+  joints?: readonly Joint[],
+  rules?: readonly DesignRule[]
 ): Promise<void> {
-  const existing = poses === undefined || joints === undefined ? await readPartsFile(modelPath) : undefined;
+  const existing = poses === undefined || joints === undefined || rules === undefined ? await readPartsFile(modelPath) : undefined;
   const finalPoses = poses ?? existing!.poses;
   const finalJoints = joints ?? existing!.joints;
-  await fs.writeFile(partsSidecarPath(modelPath), serializePartsFile(path.basename(modelPath), parts, finalPoses, finalJoints), "utf8");
+  await fs.writeFile(partsSidecarPath(modelPath), serializePartsFile(path.basename(modelPath), parts, finalPoses, finalJoints, rules ?? existing!.rules), "utf8");
 }
 
 /** Reads + validates the layers sidecar; `{ layers: [], nextId: 0 }` when missing or unreadable. */

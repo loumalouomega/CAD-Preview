@@ -431,6 +431,32 @@ const SHOTS = [
     target: { sel: "#mass-panel" },
   },
   {
+    // Design rules: the stack of `npm run mcp:smoke` (three blocks of 10, 12
+    // and 8 mm in a housing of 30.2 mm) with the numbers the kernel gives there.
+    file: "design-rules.png",
+    setup: async (page) => {
+      await page.setViewportSize({ width: 1360, height: 1500 });
+      await populate(page);
+      await openAdvanced(page);
+      const room = { name: "Room for the lid", quantity: "gap", a: { id: "face-23" }, b: { id: "face-28" }, min: 0.1 };
+      const mass = { name: "Light enough", quantity: "mass", max: 50 };
+      await post(page, { type: "designRules", rules: [room, mass] });
+      await post(page, { type: "designRulesResult", skipped: [], results: [{ name: room.name, quantity: "gap", min: 0.1, status: "met", value: 0.2 }, { name: mass.name, quantity: "mass", max: 50, status: "broken", value: 51.81 }] });
+      await sleep(150);
+      await page.click(".rule-row .rule-tool");
+      const requestId = await page.evaluate(() => window.__sent.filter((m) => m.type === "toleranceRequest").at(-1).requestId);
+      const blocks = [["A", 10], ["B", 12], ["C", 8]];
+      await post(page, { type: "toleranceResult", requestId, quantity: "gap", report: {
+        nominal: 0.2, worst: { min: -0.05, max: 0.45 }, likely: { min: 0.0677124, max: 0.3322876 }, rebuilt: { min: -0.05, max: 0.45 }, rebuilds: 11, outside: 0.0116711,
+        shares: [{ name: "D", atLower: -0.1, atUpper: 0.1, share: 4 / 7 }, ...blocks.map(([name]) => ({ name, atLower: 0.05, atUpper: -0.05, share: 1 / 7 }))],
+        dimensions: [{ name: "D", nominal: 30.2, tolerance: "±0.1", lower: -0.1, upper: 0.1 }, ...blocks.map(([name, nominal]) => ({ name, nominal, tolerance: "±0.05", lower: -0.05, upper: 0.05 }))],
+        corners: { min: {}, max: {} } } });
+      await page.evaluate(() => { document.getElementById("rules-panel").style.maxHeight = "none"; });
+      await sleep(200);
+    },
+    target: { sel: "#rules-panel" },
+  },
+  {
     file: "brep-health.png",
     setup: async (page) => {
       await populate(page);
@@ -520,7 +546,17 @@ const SHOTS = [
     },
     target: { sel: "#edits-panel" },
   },
-  { file: "variables.png", setup: populate, target: { sel: "#variables-section" } },
+  {
+    file: "variables.png",
+    setup: async (page) => {
+      // The section lives in the Edits scroller, which clips it otherwise.
+      await page.setViewportSize({ width: 1360, height: 1400 });
+      await populate(page);
+      await page.evaluate(() => document.getElementById("meshing-panel").classList.add("collapsed"));
+      await sleep(150);
+    },
+    target: { sel: "#variables-section" },
+  },
   { file: "edit-history.png", setup: populate, target: { sel: "#edits-body" } },
   {
     file: "mmg-remesh.png",

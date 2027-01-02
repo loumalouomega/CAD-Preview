@@ -165,5 +165,7 @@
   "CAD files": "Archivos CAD",
   "Choose another file name: this is the file you have open.": "Elija otro nombre de archivo: este es el que tiene abierto.",
   "Removed {0} sketch constraint(s) together with the edit they used.": "Se han eliminado {0} restricciones de boceto junto con la edición que usaban.",
-  "Hatch patterns": "Patrones de sombreado"
+  "Hatch patterns": "Patrones de sombreado",
+  "Analysing tolerances…": "Analizando tolerancias…",
+  "{0} models rebuilt": "{0} modelos reconstruidos"
 }
