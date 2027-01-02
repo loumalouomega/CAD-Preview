@@ -13901,8 +13901,11 @@ test("sketch panel: From face redraws the selected flat face and selects the new
   await post(page, { type: "sketchFromFaceResult", ops: [4, 5] });
   await post(page, { type: "sketchState", constraints: [], report: null, skipped: [], curves: [{ op: 4, kind: "addLine" }], canDraw: true });
   await post(page, { ...geom, sketchEntities: [{ op: 3, faceIds: [], edgeIds: [edges[0]] }, { op: 4, faceIds: [], edgeIds: [edges[1]] }, { op: 5, faceIds: [], edgeIds: [edges[2]] }] });
-  await sleep(250);
-  assert(eq((await picked()).sort(), [edges[1], edges[2]].sort()), `only the curves of the new sketch are selected (got ${await picked()})`);
+  const sent = await page.waitForFunction(() => {
+    const ids = (window.__sent ?? []).filter((m) => m.type === "selectionChanged").at(-1)?.sample.map((e) => e.entityId) ?? [];
+    return ids.some((id) => id.startsWith("edge-")) && ids;
+  }, null, { timeout: 5000 }).then((h) => h.jsonValue(), picked);
+  assert(eq([...sent].sort(), [edges[1], edges[2]].sort()), `only the curves of the new sketch are selected (got ${sent})`);
   assert(!(await page.evaluate(() => document.getElementById("sketch-face").disabled)), "the button is free again");
 });
 
