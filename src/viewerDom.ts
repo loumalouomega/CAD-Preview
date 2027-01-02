@@ -662,6 +662,7 @@ export function viewerBodyHtml(): string {
           </label>
         </div>
         <div id="sketch-face-row">
+          <button id="sketch-edge" title="Add the selected straight or round edges of the model to the sketch as guide curves. Dimensions to them hold when the model changes.">Use edge</button>
           <button id="sketch-face" title="Redraw the selected flat face as lines, arcs and circles that you can change">From face</button>
           <label class="ui-field" title="Add the lengths, radii and positions as variables. Without them the curves keep only how they join and line up."><input id="sketch-face-dims" type="checkbox" checked /> With dimensions</label>
         </div>
@@ -689,7 +690,7 @@ export function viewerBodyHtml(): string {
         <div id="sketch-dim-row">
           <input id="sketch-dim-value" type="text" placeholder="value / expr" size="9" title="Dimension value (model mm, or degrees for angle) or an expression over document variables" aria-label="Dimension value or expression" />
           <input id="sketch-dim-variable" type="text" placeholder="variable (auto)" size="8" title="Document variable to create/update for this dimension; empty = next free D1, D2, …" aria-label="Dimension variable name" />
-          <button id="sketch-dimension" title="Add a driving dimension over the selected sketch geometry, create/update its document variable and solve (one line = length, arc/circle = radius, two lines = angle)">Dimension</button>
+          <button id="sketch-dimension" title="Add a driving dimension over the selected sketch geometry, create/update its document variable and solve (one line = length, arc/circle = radius, two lines = angle, a line and an arc/circle = distance from its centre)">Dimension</button>
         </div>
         <div id="sketch-corner-row">
           <select id="sketch-corner-mode" title="Corner treatment for the two selected adjacent sketch edges" aria-label="Corner fillet or chamfer mode">

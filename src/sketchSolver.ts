@@ -1,5 +1,6 @@
 import type { EditOp, Vec3 } from "./editOps";
 import type { SketchConstraint, SketchPointRef } from "./sketchConstraints";
+import { edgeReferenceOf } from "./edgeReference";
 import { pointSlotOf, sketchConstraintOps } from "./sketchConstraints";
 import { importRuntimePackage } from "./runtimePackage";
 import { evalExpr } from "./paramExpr";
@@ -278,12 +279,17 @@ export function derivePlaneFrame(points: ReadonlyArray<{ x: number; y: number; z
   return { frame: { origin: firstPt, u, v, normal, mode: "plane" } };
 }
 
+/** A curve that stands for a model edge stays where the model has it. */
+const isReference = (op: EditOp): boolean => edgeReferenceOf(op) !== undefined;
+
 function exprBound(op: EditOp, field: string): boolean[] {
+  if (isReference(op)) return [true, true, true];
   const e = (op as { exprs?: Record<string, string> }).exprs;
   if (!e) return [false, false, false];
   return [0, 1, 2].map((i) => e[`${field}[${i}]`] !== undefined);
 }
 function scalarExprBound(op: EditOp, field: string): boolean {
+  if (isReference(op) && field === "radius") return true;
   const e = (op as { exprs?: Record<string, string> }).exprs;
   return !!e && e[field] !== undefined;
 }
@@ -303,7 +309,7 @@ export interface SketchSolveInput {
 }
 
 /** The constraints in sets that share no curve. */
-function separateSketches(constraints: readonly SketchConstraint[]): number[][] {
+export function separateSketches(constraints: readonly SketchConstraint[]): number[][] {
   const sets: Array<{ ops: Set<number>; list: number[] }> = [];
   constraints.forEach((c, i) => {
     const ops = sketchConstraintOps(c), joined = sets.filter((s) => ops.some((op) => s.ops.has(op)));
@@ -487,8 +493,8 @@ async function solveOneSketch(input: SketchSolveInput): Promise<SketchSolveResul
       const a = (deg * Math.PI) / 180;
       return add3(center, add3(scale3(basis.xAxis, radius * Math.cos(a)), scale3(basis.yAxis, radius * Math.sin(a))));
     };
-    const startKey = createPoint(opIndex, "start", `${opIndex}:start`, pointAt(startDeg), false, { arcOp: opIndex, which: "start" });
-    const endKey = createPoint(opIndex, "end", `${opIndex}:end`, pointAt(endDeg), false, { arcOp: opIndex, which: "end" });
+    const startKey = createPoint(opIndex, "start", `${opIndex}:start`, pointAt(startDeg), isReference(op as EditOp), { arcOp: opIndex, which: "start" });
+    const endKey = createPoint(opIndex, "end", `${opIndex}:end`, pointAt(endDeg), isReference(op as EditOp), { arcOp: opIndex, which: "end" });
     normals.push(basis.normal);
     arcs.set(opIndex, {
       opIndex,

@@ -40,6 +40,17 @@ export class EditsModel {
     this.bakedThrough = Math.min(Math.max(Math.floor(bakedThrough) || 0, 0), this.ops.length);
   }
 
+  /**
+   * Takes new numbers for the same ops, because a sketch follows a variable or
+   * a model edge. What was undone stays there to redo. False, and nothing
+   * taken, when the list has changed meanwhile: the host looks at it again.
+   */
+  follow(ops: EditOp[]): boolean {
+    if (ops.length !== this.ops.length || ops.some((o, i) => o.op !== this.ops[i]!.op)) return false;
+    this.ops = ops.map(clone);
+    return true;
+  }
+
   /** Leading ops already saved into the source file (refused as undo/remove/jump targets). */
   get savePoint(): number {
     return this.bakedThrough;

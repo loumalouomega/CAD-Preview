@@ -243,7 +243,7 @@ export function allCatalogEntries(): CatalogEntry[] {
  * `[field = expr, …]` suffix so the history reveals which numbers are
  * variable-driven rather than literal. */
 export function describeOp(op: EditOp): string {
-  const base = describeOpBase(op);
+  const base = describeOpBase(op) + (op.edgeRef ? ` (${op.edgeRef.edge})` : "");
   if (!op.exprs) return base;
   const bindings = Object.entries(op.exprs).map(([k, v]) => `${k} = ${v}`).join(", ");
   return bindings ? `${base} [${bindings}]` : base;
@@ -476,7 +476,7 @@ export function referencedEntities(op: EditOp): string[] {
     case "addCircleProfile":
     case "addRectangleProfile":
     case "addPolygonProfile": {
-      const refs: string[] = [];
+      const refs: string[] = op.edgeRef ? [op.edgeRef.edge] : [];
       if ((op as any).planeId) refs.push((op as any).planeId as string);
       return refs;
     }
@@ -496,7 +496,7 @@ export function referencedEntities(op: EditOp): string[] {
     case "addBezier":
     case "addEllipseArc":
     case "addHelix":
-      return op.pointRefs ? [...new Set(Object.values(op.pointRefs).map((r) => r.id))] : [];
+      return [...(op.edgeRef ? [op.edgeRef.edge] : []), ...new Set(Object.values(op.pointRefs ?? {}).map((r) => r.id))];
     case "addParametricCurve":
       return [];
     case "addEdgeSlot":

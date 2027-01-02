@@ -102,6 +102,7 @@ import { emitPrimitiveOps } from "../primitiveEmit";
 import { fitConstructionPlane, fitOpForKind, fitStoreWarning } from "../fitMapping";
 import { coreProblem, CORE_MAX, CORE_MIN, divisionOf, type Division } from "../dividedDisk";
 import { validateEditOp, GUIDE_KINDS, COINCIDENT_CURVE_KINDS, curveEndpointSlots, getVec3Slot } from "../editOps";
+import { edgeReferenceOf, modelBefore } from "../edgeReference";
 import type { SelectorQuery } from "../selectorQuery";
 import { ruleFromFaceFacts, type RuleKind } from "../ruleFromSelection";
 import type { FacePredicate } from "../selectorPredicate";
@@ -871,7 +872,8 @@ function variableUsage(): Map<string, VariableUsage> {
 }
 
 /** Re-renders the Edits + Variables panels from the models (no host post). */
-function renderEditsUi(): void {
+/** `variables` false: only ops have new numbers, so a variable being typed is left alone. */
+function renderEditsUi(variables = true): void {
   refreshBrowser(); // Features rows follow the op list, including the silent sidecar hydration
   // The one choke point every op-list change funnels through — sidecar
   // hydration, a user edit, an undo/redo/jump, and an external reconciliation.
@@ -896,9 +898,11 @@ function renderEditsUi(): void {
   if (editsPanel.workingSize && (!blendSearch || historyKey(editsPanel.workingSize.index) !== blendSearch.key)) editsPanel.workingSize = null;
   editsPanel.render(ops, editsModel.canUndo, editsModel.canRedo, lastOpOutcomes, editsModel.redoList(), lastOpBuckets, editsModel.savePoint);
   variablesPanel.setModelSignature(JSON.stringify([ops, variablesModel.list().map((v) => [v.name, v.expr])]));
-  variablesPanel.render(variablesModel.list(), values, errors, variableUsage());
-  configTablePanel.render(variablesModel.list(), configurationsModel.state);
-  variablesPanel.renderModelParams(editsModel.list(), editsModel.savePoint);
+  if (variables) {
+    variablesPanel.render(variablesModel.list(), values, errors, variableUsage());
+    configTablePanel.render(variablesModel.list(), configurationsModel.state);
+  }
+  if (variables || !variablesPanel.editingModelParams) variablesPanel.renderModelParams(editsModel.list(), editsModel.savePoint);
   variablesPanel.setDeferState(variablesModel.isDeferred, variablesModel.hasPendingChanges);
   // The history length beside the section title, so it reads while collapsed.
   // Empty (not "0") when there are no ops, so the badge collapses away.
@@ -1014,11 +1018,14 @@ function flashExternalEdits(): void {
   setTimeout(() => renderHighlight(), 1500);
 }
 
+/** How many `editsChanged` this window has sent. */
+let editsSent = 0;
 function syncEdits(): void {
   externalEditsFrom = null; // a local change ends the "added externally" marking
   const { ops, issues } = currentResolvedOps();
   const configState = configurationsModel.state;
   const indexMap = editsModel.takeIndexMap();
+  editsSent++;
   post({
     type: "editsChanged", ops, variables: variablesModel.list(),
     configurations: configState.configurations, activeConfiguration: configState.activeConfiguration, ...(indexMap ? { indexMap } : {}),
@@ -4083,7 +4090,7 @@ function requestSketchDimension(value: string, variable: string): void {
   }
   const edgeIds = selection.list().filter((e) => e.entityType === "line").map((e) => e.entityId);
   if (edgeIds.length === 0) {
-    setStatus("Select one sketch line (length), an arc/circle (radius), or two sketch lines (angle) in Line mode, then Dimension.", true);
+    setStatus("Select a sketch line (length), an arc or circle (radius), two lines (angle), or a line and an arc or circle (distance) in Line mode, then Dimension.", true);
     return;
   }
   const opForEdge = new Map<string, number>();
@@ -4091,6 +4098,11 @@ function requestSketchDimension(value: string, variable: string): void {
     for (const id of s.edgeIds) if (!opForEdge.has(id)) opForEdge.set(id, s.op);
   }
   const ops = currentResolvedOps().ops;
+  // The model edge under a guide curve that follows it means the curve, as long as nothing after the sketch has renumbered the edges.
+  for (let i = modelBefore(ops, ops.length); i < ops.length; i++) {
+    const edge = edgeReferenceOf(ops[i])?.edge;
+    if (edge && !opForEdge.has(edge)) opForEdge.set(edge, i);
+  }
   const selectedOps: number[] = [];
   for (const id of edgeIds) {
     const opIndex = opForEdge.get(id);
@@ -4100,8 +4112,12 @@ function requestSketchDimension(value: string, variable: string): void {
     }
     if (!selectedOps.includes(opIndex)) selectedOps.push(opIndex);
   }
+  const isLine = (i: number): boolean => ops[i].op === "addLine", isRound = (i: number): boolean => ops[i].op === "addCircleProfile" || ops[i].op === "addArc";
+  const line = selectedOps.find(isLine), round = selectedOps.find(isRound);
   const request: import("../sketchDimension").SketchDimensionRequest | null =
-    selectedOps.length === 1
+    selectedOps.length === 2 && line !== undefined && round !== undefined
+      ? { kind: "pointLineDistance", a: { op: round, at: "center" }, line: { op: line }, value, ...(variable ? { variable } : {}) }
+    : selectedOps.length === 1
       ? ops[selectedOps[0]].op === "addLine"
         ? { kind: "distance", a: { op: selectedOps[0], at: "start" }, b: { op: selectedOps[0], at: "end" }, value, ...(variable ? { variable } : {}) }
         : ops[selectedOps[0]].op === "addCircleProfile" || ops[selectedOps[0]].op === "addArc"
@@ -4111,7 +4127,7 @@ function requestSketchDimension(value: string, variable: string): void {
         ? { kind: "angle", lineA: { op: selectedOps[0] }, lineB: { op: selectedOps[1] }, value, ...(variable ? { variable } : {}) }
         : null;
   if (!request) {
-    setStatus("Dimension supports one sketch line (length), one arc/circle (radius), or two sketch lines (angle).", true);
+    setStatus("Dimension takes one sketch line (length), one arc or circle (radius), two lines (angle), or a line and an arc or circle (distance from its centre).", true);
     return;
   }
   sketchPanel.setBusy(true);
@@ -4341,7 +4357,7 @@ function clearSketchUnderlay(): void {
   sketchPanel.setUnderlayState({ loaded: false });
 }
 
-/** Ops that From face added: their edges are selected once the geometry with them is here, so Extrude can follow. */
+/** Ops that From face or Use edge added: their edges are selected once the geometry with them is here, so Extrude can follow. */
 let selectSketchOps: number[] = [];
 function selectNewSketch(): void {
   const edges = lastSketchEntities.filter((s) => selectSketchOps.includes(s.op)).flatMap((s) => s.edgeIds);
@@ -4363,6 +4379,12 @@ const sketchPanel = new SketchPanel(document.getElementById("sketch-panel")!, {
     sketchPanel.setBusy(true);
     setStatus("Redrawing the face…");
     post({ type: "sketchFromFaceRequest", face: picked[0]!.entityId, dimensions });
+  },
+  onUseEdge: (planeId) => {
+    const edges = selection.list().filter((e) => e.entityType === "line").map((e) => e.entityId);
+    if (!edges.length) { setStatus("Select one or more straight or round edges first (Line mode).", true); return; }
+    sketchPanel.setBusy(true);
+    post({ type: "sketchUseEdgeRequest", edges, ...(planeId === "xy" ? {} : { planeId }) });
   },
   onTrim: (end) => requestSketchTrimExtend("trim", end),
   onExtend: (end) => requestSketchTrimExtend("extend", end),
@@ -9705,6 +9727,12 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
       // as a write — both `load`s deliberately skip onChange). The watermark
       // travels with it so the timeline knows which rows are saved into the
       // file itself (Tier 0 Phase 2 — undo/remove/jump refuse to cross it).
+      if (msg.followed !== undefined) {
+        if (msg.followed !== editsSent || !editsModel.follow(msg.ops)) break;
+        renderEditsUi(false);
+        if (pristineMesh) rebuildMeshModel();
+        break;
+      }
       variablesModel.load(msg.variables);
       configurationsModel.load(msg.configurations, msg.activeConfiguration);
       editsModel.load(msg.ops, msg.bakedThrough ?? 0);

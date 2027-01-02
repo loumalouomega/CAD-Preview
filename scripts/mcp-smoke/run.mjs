@@ -395,7 +395,7 @@ try {
   assert(capsText.length > 100, "resources/read cad-preview://capabilities returns JSON text");
 
   const tools = (await request("tools/list", {})).tools.map((t) => t.name);
-  assert(tools.length === 164, `tools/list exposes 164 tools (got ${tools.length}: ${tools.join(", ")})`);
+  assert(tools.length === 165, `tools/list exposes 165 tools (got ${tools.length}: ${tools.join(", ")})`);
   for (const t of ["select_entities", "check_draft", "check_printability", "list_workspace_models", "check_interference_all", "set_design_rule", "delete_design_rule", "check_design_rules", "analyze_tolerances", "check_part_removal", "plan_disassembly", "set_exploded_view", "delete_exploded_view", "check_pose_sweep", "recommended_mesh_size", "find_interfaces", "generate_bom", "export_frame_mesh", "frame_join_review", "frame_cut_list", "generate_hole_table", "find_small_features", "add_text", "render_ops_prefix", "check_tolerance", "inspect_meshio_fields", "pin_annotation", "import_svg", "import_dxf", "save_mesh_preset", "list_frame_profiles", "list_mesh_presets", "apply_mesh_preset", "compare_mesh_refinement", "export_tessellated_stl", "estimate_mesh_budget", "analyze_passages", "measure_mesh_deviation", "save_sheet_template", "list_sheet_templates", "batch_export", "check_handoff_manifest", "generate_prep_report", "job_status", "job_cancel", "check_brep_health", "list_scad_parameters", "convert_scad", "list_layers", "set_layer", "assign_layer", "segment_mesh_surface", "fit_mesh_to_cad", "mesh_cad_surface", "check_mesh_conformity", "find_mesh_intersections", "measure_mesh_thickness", "select_mesh_region", "analyze_surface_geometry", "mesh_adjacency", "register_meshes", "measure_mesh", "analyze_deviation", "register_landmarks", "find_symmetry_plane", "auto_align_scan", "mesh_sections", "mesh_silhouette", "fit_mesh_curves", "clip_mesh", "offset_mesh_surface", "flip_mesh_normals", "remove_mesh_islands", "shrinkwrap_mesh", "constrain_primitives", "write_step_elements", "profile_to_solid", "fit_cad_iterate", "project_to_cad", "grow_prism_layers", "iga_sample", "iga_refine", "iga_evaluate", "check_mesh_quality", "set_configuration", "naca_section", "wing_from_sections", "create_wake_region", "inspect_step_pmi", "inspect_fem_setup", "extract_flow_volume", "check_curvature", "unfold_sheet_metal", "find_symmetry", "cut_to_symmetry_half", "solve_sketch", "sketch_dimension", "set_named_pose", "delete_named_pose", "set_joint", "delete_joint", "trim_extend_sketch", "rebuild_brep_from_surface", "show_preview"]) {
     assert(tools.includes(t), `tools/list exposes ${t}`);
   }
@@ -13415,6 +13415,83 @@ try {
       const now = (await call("inspect", { path: own, entityId: `face-${count}` })).area;
       assert(near(now, was, was * 1e-6), `${file} ${face} made from its own edges has its area (got ${now} of ${was})`);
     }
+  }
+
+  // --- live sketches: a hole that stays 10 mm from an edge of the block ---
+  {
+    const near = (a, b, tol = 1e-6) => Math.abs(a - b) <= tol, block = path.join(dir, "live-block.csg"), stored = () => JSON.parse(fs.readFileSync(`${block}.edits.json`, "utf8"));
+    fs.writeFileSync(block, "cube([1, 1, 1]);\n");
+    const set = (L, gap) => call("set_variables", { path: block, variables: [{ name: "L", expr: String(L) }, { name: "gap", expr: String(gap) }] });
+    await set(100, 10);
+    await call("apply_edit_ops", { path: block, ops: [
+      { op: "deleteSolids", targets: ["solid-0"] },
+      { op: "addBox", center: [50, 30, 5], size: [100, 60, 10], exprs: { "center[0]": "L/2", "size[0]": "L" } },
+    ] });
+    /** The first entity of a kind whose middle is here. */
+    const at = async (prefix, center) => {
+      for (let i = 0; i < 40; i++) if ((await call("inspect", { path: block, entityId: `${prefix}-${i}` })).center.every((x, k) => near(x, center[k], 1e-3))) return `${prefix}-${i}`;
+    };
+    const right = await at("edge", [100, 30, 10]), top = await at("face", [50, 30, 10]), upright = await at("edge", [100, 60, 5]);
+    const used = await call("sketch_use_edge", { path: block, edges: [right, upright], face: top });
+    assert(used.applied && used.references.length === 1 && used.references[0].op === 2 && used.references[0].kind === "addLine" && /stands upright on the sketch plane/.test(used.refused[0]), `an edge becomes a line of the sketch, and one square to the plane is refused (got ${JSON.stringify(used)})`);
+    const again = await call("sketch_use_edge", { path: block, edges: [right], face: top });
+    assert(!again.applied && again.references[0].op === 2 && again.references[0].known, "an edge that the sketch has already is not drawn twice");
+    await call("apply_edit_ops", { path: block, ops: [{ op: "addCircleProfile", center: [84, 27, 10], normal: [0, 0, 1], radius: 5 }], sketchConstraints: [
+      { kind: "pointLineDistance", point: { op: 3, at: "center" }, line: { op: 2 }, value: 10, expr: "gap" },
+      { kind: "distanceY", a: { op: 2, at: "start" }, b: { op: 3, at: "center" }, value: 30 },
+      { kind: "radius", entity: { op: 3 }, value: 5 },
+    ] });
+    const solved = await call("solve_sketch", { path: block });
+    assert(solved.applied && near(stored().ops[3].center[0], 90) && near(stored().ops[2].end[0], 100), `the hole moves to the edge, not the edge to the hole (got ${JSON.stringify(stored().ops.slice(2))})`);
+    const rim = await at("edge", [90, 30, 10]);
+    await call("apply_edit_ops", { path: block, ops: [{ op: "extrude", profileEdges: [rim], dir: [0, 0, -1], length: 10 }, { op: "boolean", kind: "subtract", a: ["solid-0"], b: ["solid-1"] }] });
+    const wall = await at("face", [90, 30, 5]), centre = async () => (await call("inspect", { path: block, entityId: wall })).center[0], volume = async () => (await call("get_mass_properties", { path: block })).volume;
+    const rest = (L) => L * 600 - Math.PI * 250;
+    for (const [L, gap] of [[140, 10], [140, 25], [60, 10], [100, 10]]) {
+      const set_ = await set(L, gap);
+      assert(!set_.warnings.length && near(stored().ops[3].center[0], L - gap) && near(stored().sketchConstraints[0].value, gap), `L = ${L}, gap = ${gap}: the saved sketch has followed (got ${JSON.stringify([set_.warnings, stored().ops[3].center])})`);
+      assert(near(await centre(), L - gap, 1e-3) && near(await volume(), rest(L), 1e-2), `L = ${L}, gap = ${gap}: so has the hole in the block (got ${await centre()}, ${await volume()} of ${rest(L)})`);
+    }
+    // A sweep sees each width with its own sketch, and saves nothing.
+    const before = fs.readFileSync(`${block}.edits.json`, "utf8");
+    const sweep = await call("sweep_variables", { path: block, axes: [{ name: "L", values: [60, 120, 200] }], metrics: ["volume"] });
+    assert(sweep.rows.length === 3 && sweep.rows.every((r, i) => near(r.volume, rest([60, 120, 200][i]), 1e-2)) && !sweep.warnings?.length, `a sweep sees each width with its own sketch (got ${JSON.stringify(sweep.rows)})`);
+    await call("set_configuration", { path: block, name: "long", overrides: { L: "150" }, active: false });
+    const long = path.join(dir, "live-long.step");
+    const withConfig = fs.readFileSync(`${block}.edits.json`, "utf8");
+    await call("export_brep", { path: block, targetFormat: "step", outputPath: long, configuration: "long" });
+    const ids = (await call("load_model", { path: long })).solids.flatMap((x) => x.faceIds), holes = [];
+    for (const entityId of ids) { const f = await call("inspect", { path: long, entityId }); if (f.surfaceType === "cylinder") holes.push(f.center[0]); }
+    assert(holes.length === 1 && near(holes[0], 140, 1e-3), `a configuration is exported with its own sketch (got ${holes})`);
+    assert(fs.readFileSync(`${block}.edits.json`, "utf8") === withConfig && JSON.parse(withConfig).ops[3].center[0] === JSON.parse(before).ops[3].center[0], "neither a sweep nor a configuration changes what is saved");
+
+    // Two demands that cannot both be met: the sketch keeps its shape, and every tool that reads it says so.
+    await call("solve_sketch", { path: block, constraints: [...stored().sketchConstraints, { kind: "distanceX", a: { op: 2, at: "start" }, b: { op: 3, at: "center" }, value: -10 }] });
+    const clash = await set(100, 20);
+    assert(near(stored().ops[3].center[0], 90) && /^The sketch of edit 3 could not follow and keeps its last shape: .*gap \(20\).*contradict each other now/.test(clash.warnings[0]) && clash.warnings.length === 1, `contradicting dimensions are reported and change nothing (got ${JSON.stringify(clash.warnings)})`);
+    assert((await call("get_mass_properties", { path: block })).warnings.some((w) => /could not follow/.test(w)), "the next tool reports it as well");
+    assert(!(await set(100, 10)).warnings.length, "and it is settled when the dimensions agree again");
+  }
+
+  // --- live sketches: a renumbered edge is found where it was, and one that is gone is never replaced ---
+  {
+    const near = (a, b, tol = 1e-6) => Math.abs(a - b) <= tol, block = path.join(dir, "lost-edge.csg"), line = () => JSON.parse(fs.readFileSync(`${block}.edits.json`, "utf8")).ops[4];
+    fs.writeFileSync(block, "cube([1, 1, 1]);\n");
+    await call("apply_edit_ops", { path: block, ops: [{ op: "deleteSolids", targets: ["solid-0"] }, { op: "addBox", center: [50, 30, 5], size: [100, 60, 10] }] });
+    const at = async (center) => { for (let i = 0; i < 18; i++) { const r = await callTolerant("inspect", { path: block, entityId: `edge-${i}` }); if (r.value?.center?.every((x, k) => near(x, center[k], 1e-3))) return `edge-${i}`; } };
+    const left = await at([0, 30, 10]), right = await at([100, 30, 10]);
+    for (const edge of [left, right]) await call("apply_edit_ops", { path: block, ops: [{ op: "chamfer", edges: [edge], distance: 2 }] });
+    // Both chamfers off, then a line along the right edge.
+    for (const index of [2, 3]) await call("set_edit_op_state", { path: block, index, suppressed: true });
+    await call("sketch_use_edge", { path: block, edges: [right], origin: [0, 0, 10] });
+    assert(line().edgeRef.edge === right && near(line().start[0], 100), `the line is on ${right}`);
+    const on = await call("set_edit_op_state", { path: block, index: 2, suppressed: false });
+    assert(!on.warnings.some((w) => /is gone/.test(w)) && line().edgeRef.edge === (await at([100, 30, 10])) && near(line().start[0], 100), `a chamfer elsewhere gives the edge another number, and the line keeps to the edge (got ${JSON.stringify(line().edgeRef)}, was ${right})`);
+    await call("set_edit_op_state", { path: block, index: 2, suppressed: true });
+    const gone = await call("set_edit_op_state", { path: block, index: 3, suppressed: false });
+    assert(gone.warnings.some((w) => /^Edit 5: edge-\d+ is gone: .* The sketch keeps its last position/.test(w)) && near(line().start[0], 100), `a chamfer on the edge itself takes it away: the line stays and is reported (got ${JSON.stringify(gone.warnings)}, ${JSON.stringify(line().start)})`);
+    const back = await call("set_edit_op_state", { path: block, index: 3, suppressed: true });
+    assert(!back.warnings.some((w) => /is gone/.test(w)), "it is found again when the chamfer is off");
   }
 
   assert(Buffer.compare(fs.readFileSync(model), originalBytes) === 0, "CAD source file is byte-identical");

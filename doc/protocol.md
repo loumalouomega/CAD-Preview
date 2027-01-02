@@ -503,7 +503,7 @@ type HostToWebview =
   | { type: 'toleranceError'; requestId: string; message: string }
   | { type: 'layers';   layers: Layer[]; nextId: number }
   | { type: 'annotations'; annotations: Annotation[] }
-  | { type: 'edits';    ops: EditOp[]; variables: ParamVariable[]; bakedThrough?: number; externalFrom?: number }
+  | { type: 'edits';    ops: EditOp[]; variables: ParamVariable[]; bakedThrough?: number; externalFrom?: number; followed?: number }
   | { type: 'status';   text: string }
   | { type: 'error';    message: string }
   | { type: 'editError'; message: string }
@@ -795,7 +795,7 @@ An op may carry an optional `exprs` annotation (field path → expression string
 }
 ```
 
-`configurations` and `activeConfiguration` (both optional) carry the design table, see [`editsChanged`](#editschanged). `bakedThrough` (optional) is the save-point watermark. `externalFrom` (optional) is sent only when the host's edits watcher reconciled a **pure append** made by another writer — an agent, a script: the index of the first appended op. The history marks rows from that index as external (a transient badge, webview memory only) until the next local edit; any other external change (a removal, a reorder, an edited prefix) is adopted without it.
+`configurations` and `activeConfiguration` (both optional) carry the design table, see [`editsChanged`](#editschanged). `bakedThrough` (optional) is the save-point watermark. `externalFrom` (optional) is sent only when the host's edits watcher reconciled a **pure append** made by another writer — an agent, a script: the index of the first appended op. The history marks rows from that index as external (a transient badge, webview memory only) until the next local edit; any other external change (a removal, a reorder, an edited prefix) is adopted without it. `followed` (optional) marks a post in which only numbers of sketch ops changed, because the sketch followed a variable or a model edge: the redo buffer stays, and so does a variable that is being typed. It counts the `editsChanged` messages that the host has seen from this webview; when another one is on its way the post is ignored, and the host solves again from that one.
 
 ### `editError`
 
@@ -1362,6 +1362,7 @@ type WebviewToHost =
   | { type: 'remeshRequest'; requestId: string; source: 'file' | 'generated'; options: object; meshOptions: MeshOptions; stl?: string }
   | { type: 'opPreviewRequest'; requestId: string; op: EditOp }
   | { type: 'sketchFromFaceRequest'; face: string; dimensions: boolean }
+  | { type: 'sketchUseEdgeRequest'; edges: string[]; planeId?: string }
   | { type: 'sketchTrimExtendRequest'; action: 'trim' | 'extend'; targetOp: number; cutterOps: number[]; end: 'start' | 'end' }
   | { type: 'sketchDimensionRequest'; request: SketchDimensionRequest }
 ```
@@ -1831,7 +1832,7 @@ Sent from the Draft panel (roadmap "Draft and undercut analysis") — the intera
 { "type": "draftRequest", "requestId": "1234-0.56", "pull": "+Z", "minDraftDeg": 2, "twoSided": false }
 ```
 
-### `sketchState` / `sketchSolveRequest` / `sketchCreateRequest` / `sketchFromFaceRequest` / `sketchUnderlayRequest` / `sketchTrimExtendRequest` / `sketchDimensionRequest`
+### `sketchState` / `sketchSolveRequest` / `sketchCreateRequest` / `sketchFromFaceRequest` / `sketchUseEdgeRequest` / `sketchUnderlayRequest` / `sketchTrimExtendRequest` / `sketchDimensionRequest`
 
 The Sketch panel (roadmap "Constrained 2D sketches", Phase 1 + Phase 2 slices) — the interactive half of `solve_sketch` and `trim_extend_sketch`. `sketchState` is host → webview, posted with every edits post, after an edit-op change and after a solve: `constraints` is the edits sidecar's constraint list described by name (`{index, description}`), `report` the last PlaneGCS solve (`status`, `dof`, `fullyConstrained`, `planeMode` (`"xy"` for shared-Z sketches or `"plane"` for a derived plane-local frame on a tilted coplanar sketch), `conflicts`/`redundant`/`partiallyRedundant` constraint indices, `solveMs`; `null` until a solve runs — and cleared host-side when the ops change), `skipped` the constraints whose op/slot is unsupported (e.g. non-coplanar or collinear referenced points), `curves` the `{op, kind}` sketch curve ops (`addLine`/`addArc`/`addCircleProfile`) eligible for trim/extend, `canDraw` true for B-rep sources (reveals the **Tool**/**Plane** click-to-place and drag rows plus the reference-image underlay row), and optional `message` an error line. The panel is hidden only when `canDraw` is false and both `constraints` and `curves` are empty; with curves but no constraints it shows the trim/extend hint and disables Solve, and with constraints it lists rows plus **Solve**.
 
@@ -1841,16 +1842,21 @@ The Sketch panel (roadmap "Constrained 2D sketches", Phase 1 + Phase 2 slices) �
 
 `sketchFromFaceRequest` (webview → host) asks for a flat face to be redrawn. The host reads its edges in the kernel worker (`faceOutline`), plans the curves, constraints and, with `dimensions`, the variables (`src/sketchFromFace.ts`), saves the three together and replays. `sketchFromFaceResult {ops}` comes before the new `geometry`, and names the new ops so that the webview can select their edges once they are there. A refusal (a face that is not flat, or has no straight or round edge) comes back through `sketchState.message` and the status line, and nothing is saved.
 
+`sketchUseEdgeRequest` (webview → host) carries the selected `edges` and, unless the **Plane** picker is on World XY, the `planeId`. Without it the plane is that of the sketch at the end of the list, else world XY. The host reads the edges in the kernel worker (`edgesForReference`), appends a guide curve with an `edgeRef` for each one that the sketch does not have yet, saves and replays; `sketchFromFaceResult {ops}` names the curves so that they are selected. Edges that cannot be drawn in the plane are named in the status line.
+
+The host solves the sketches again (`LiveSketches` in `src/sketchHost.ts`) before each load when a variable or a model edge that they use has changed. New numbers go out as an `edits` post with `followed`. What could not follow is in `sketchState.message` until it can. Requests that ask about the model wait for it.
+
 `sketchUnderlayRequest` (webview → host) carries `{requestId}`: the host opens an image picker (PNG/JPEG/WebP/SVG, 10 MB cap) and replies `sketchUnderlayResult {requestId, name, mime, dataBase64}` or `sketchUnderlayError {requestId, message}` (cancellation included). The webview decodes it into a scene-sibling, display-only underlay quad on the selected sketch plane; it is session-only and never persisted, so it has no headless counterpart.
 
 `sketchTrimExtendRequest` (webview → host) carries `action` (`"trim"`/`"extend"`), `targetOp`, `cutterOps` and `end` (`"start"`/`"end"`): the webview maps the first-selected Line-mode sketch curve edge to `targetOp` (via `sketchEntities`) and the remaining selected curve edges to the distinct `cutterOps`; the host runs the pure intersection maths (`src/sketchTrimExtend.ts`), updates only the target op's numeric fields on success, persists the edits sidecar (keeping constraints/configurations) and replays, posting the result message as a status line, or reports the refusal through `sketchState.message`.
 
-`sketchDimensionRequest` (webview → host) carries a `SketchDimensionRequest` (`src/sketchDimension.ts`): `kind` (`distance`/`distanceX`/`distanceY`/`radius`/`angle`), the operand refs (one sketch line → `distance` start/end, arc/circle → `radius` entity, two lines → `angle` `lineA`/`lineB`), `value` (number or expression string) and optional `variable`. The host creates/updates the document variable, adds the `expr`-bound driving constraint and solves with the resolved variable values; a clean solve persists variable, constraint and solved op numbers together and replays, while refusals/conflicts write nothing and report through `sketchState.message` + status. All sidecar-writing requests stay sidecar-only — the CAD source is never written.
+`sketchDimensionRequest` (webview → host) carries a `SketchDimensionRequest` (`src/sketchDimension.ts`): `kind` (`distance`/`distanceX`/`distanceY`/`radius`/`angle`), the operand refs (one sketch line → `distance` start/end, arc/circle → `radius` entity, two lines → `angle` `lineA`/`lineB`, a line and an arc/circle → `pointLineDistance` from its centre), `value` (number or expression string) and optional `variable`. The host creates/updates the document variable, adds the `expr`-bound driving constraint and solves with the resolved variable values; a clean solve persists variable, constraint and solved op numbers together and replays, while refusals/conflicts write nothing and report through `sketchState.message` + status. All sidecar-writing requests stay sidecar-only — the CAD source is never written.
 
 ```json
 { "type": "sketchSolveRequest", "drag": { "at": { "op": 0, "at": "start" }, "target": [10, 2, 0] } }
 { "type": "sketchCreateRequest", "request": { "tool": "rectangle", "points": [[0,0,0], [10,5,0]], "plane": { "origin": [0,0,0], "normal": [0,0,1] }, "tolerance": 0.2 } }
 { "type": "sketchFromFaceRequest", "face": "face-4", "dimensions": true }
+{ "type": "sketchUseEdgeRequest", "edges": ["edge-5"] }
 { "type": "sketchUnderlayRequest", "requestId": "1234-0.56" }
 { "type": "sketchTrimExtendRequest", "action": "trim", "targetOp": 0, "cutterOps": [1], "end": "start" }
 { "type": "sketchDimensionRequest", "request": { "kind": "distance", "a": { "op": 0, "at": "start" }, "b": { "op": 0, "at": "end" }, "value": "2*L", "variable": "Len" } }

@@ -12,6 +12,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 - Drawing sheets can show a saved exploded view with trail lines and balloons. The model itself is not moved.
 - The explode slider and the previews of poses and joints move the edges and points of a part with it. They stayed behind before.
 - **Sketch ▸ From face** redraws a flat face of the model as lines, arcs and circles, with the constraints that already hold on it and its dimensions as variables. Extrude it with its holes and delete the original to get an imported part that you can change. Also as `sketch_from_face`.
+- Sketches follow their variables. Change a variable and every sketch dimension that uses it is solved again, also in sweeps, tolerances, design rules and configurations. Before, the sketch stayed as it was until you pressed **Solve**.
+- **Sketch ▸ Use edge** adds straight and round edges of the model to a sketch. A hole dimensioned 10 mm from an edge stays 10 mm from it when the part changes. An edge that is gone keeps its last position and is reported. Also as `sketch_use_edge`.
+- **Dimension** in the Sketch panel takes a line and a circle or arc together, for the distance from the centre to the line.
+- The variable sweep and **Find range** in the editor leave out the edits that the active configuration suppresses. They counted them before.
 - **Delete solids** (`deleteSolids`) takes solids out of the model. Sketches and the other solids stay.
 - Extrude, revolve and the other features accept the edges of an outline together with those of its holes.
 - **Surface from lines** could lose a hole or part of the outline without a word, depending on the order in which the edges were picked or when a hole touched the outline. It also refused round holes.
