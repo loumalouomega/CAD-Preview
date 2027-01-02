@@ -38,3 +38,13 @@ describe("cadCoreWasm webview stand-in", () => {
     webview.resetCadCoreForTests();
   });
 });
+
+describe("committed cad-core binary", () => {
+  // CI rebuilds the binary and compares bytes. The official wasm-bindgen release writes its
+  // git hash into `producers`; a cargo-installed one of the same version does not.
+  it("was written by the official wasm-bindgen release", async () => {
+    const bytes = fs.readFileSync(path.join(__dirname, "wasm", "cad-core", "cad_core_bg.wasm"));
+    const producers = WebAssembly.Module.customSections(await WebAssembly.compile(bytes), "producers");
+    expect(producers.map((section) => Buffer.from(section).toString("latin1")).join()).toMatch(/wasm-bindgen.\d+\.\d+\.\d+ \([0-9a-f]+\)/s);
+  });
+});
