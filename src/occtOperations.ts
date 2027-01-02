@@ -2308,7 +2308,7 @@ function resolveProfileSection(oc: any, shape: any, faceId: string | undefined, 
   if (picked.length === 0) { fail?.("the profile named no edges"); return null; }
   const loops = splitEdgesIntoComponents(oc, picked, cleanup);
   if (loops.length > 1) {
-    const face = faceOfLoops(oc, loops, cleanup, fail);
+    const face = faceOfLoops(oc, loops, cleanup, fail, `the profile edges (${label}) do not connect into a single wire or into closed loops`);
     return face ? { face, wire: keep(oc.BRepTools.OuterWire(face)), closed: true, holed: true, label } : null;
   }
   const mkWire = keep(new oc.BRepBuilderAPI_MakeWire_1());
@@ -5388,10 +5388,11 @@ function buildSurfaceFromLines(oc: any, shape: any, op: Extract<EditOp, { op: "a
 
 /**
  * One flat face from several closed loops: the outline and its holes. Used by
- * `addSurfaceFromLines` and by the features that take `profileEdges`.
+ * `addSurfaceFromLines` and by the features that take `profileEdges`. `open`
+ * says why edges that leave a loop open are refused.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function faceOfLoops(oc: any, components: any[][], cleanup: Array<{ delete(): void }>, fail?: OutcomeFail): any {
+function faceOfLoops(oc: any, components: any[][], cleanup: Array<{ delete(): void }>, fail?: OutcomeFail, open = "one of the selected loops is open"): any {
   const keep = <T extends { delete(): void }>(h: T): T => { cleanup.push(h); return h; };
   try {
     const wires: any[] = [];
@@ -5405,10 +5406,7 @@ function faceOfLoops(oc: any, components: any[][], cleanup: Array<{ delete(): vo
       }
       const wire = keep(mk.Wire());
       if (!wireIsClosed(oc, wire, cleanup)) {
-        fail?.(
-          "one of the selected loops is open",
-          "with several loops, the outline and every hole have to be closed"
-        );
+        fail?.(open, "with several loops, the outline and every hole have to be closed");
         return null;
       }
       // Sampled finely for its size: on a small loop the usual step is a coarse one.
