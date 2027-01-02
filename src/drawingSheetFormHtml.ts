@@ -17,6 +17,8 @@ export interface DrawingSheetFormHtmlOptions {
   layers?: Array<{ id: string; name: string }>;
   /** Faces selected in the 3D view, offered as the holes to dimension. */
   selectedFaces?: string[];
+  /** The exploded views of the model. */
+  explodedViews?: Array<{ name: string; steps: number }>;
 }
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -76,7 +78,10 @@ ${formLayers.length > 0 ? `<fieldset><legend>Layers</legend><div class="views">
   <datalist id="dimCorners">${DIMENSION_CORNERS.map((c) => `<option value="${c}"></option>`).join("")}</datalist>
   <span>· direction</span><select id="dimAlong"><option value="">Both</option><option value="horizontal">Horizontal</option><option value="vertical">Vertical</option><option value="row">Along the row</option></select>
   <span>Parts list</span><label><input id="partsList" type="checkbox" ${initial.partsList ? "checked" : ""}/> List the Parts and number one balloon each (B-rep sources)</label>
-  <span>Balloon view</span><input id="balloonView" type="text" size="10" placeholder="first view" value="${esc(initial.balloonView ?? "")}" />
+  <span>Balloon view</span><input id="balloonView" type="text" size="10" placeholder="exploded or first view" value="${esc(initial.balloonView ?? "")}" />
+  <span>Exploded view</span><select id="exploded" ${opts.explodedViews?.length ? "" : 'disabled title="Plan and save one in the Assembly Steps panel first (B-rep sources)"'}><option value="">None</option>${(opts.explodedViews ?? []).map((v) => `<option value="${esc(v.name)}">${esc(v.name)}</option>`).join("")}</select>
+  <span>· drawn in</span><select id="explodedIn">${NAMED_VIEW_NAMES.map((v) => `<option value="${esc(v)}" ${v === "iso-ftr" ? "selected" : ""}>${esc(v)}</option>`).join("")}</select>
+  <span>· up to step</span><input id="explodedStep" type="text" size="6" placeholder="last" />
   <span>Part hatching</span><label><input id="partHatching" type="checkbox" ${initial.partHatching ? "checked" : ""}/> Hatch each cut Part differently (B-rep sources)</label>
   <span>Hatch patterns</span><span><input id="hatchFile" type="text" size="22" placeholder="none, or a .pat file" /> <button id="hatchPick">Browse…</button></span>
   <span>· pattern</span><span><input id="hatchUse" type="text" size="30" placeholder="ANSI31; Bush = ANSI33" title="One pattern for every cut, and others by Part or material, separated by semicolons. Empty: the first pattern of the file." /><div id="hatchNames"></div></span>
@@ -140,8 +145,26 @@ ${formLayers.length > 0 ? `<fieldset><legend>Layers</legend><div class="views">
     const more = parseJson("dimMore", "More hole dimensions");
     if (more === null) return undefined;
     const holeDimensions = [...(readDimensions() ?? []), ...(more === undefined ? [] : [more].flat())];
-    return { views, projection: $("projection").value, paper: $("paper").value, scale, format: $("format").value, title: $("title").value.trim(), fields, layers, ...(sections.length > 0 ? { sections } : {}), viewSections, breaks, detailViews, ...($("holeCallouts").checked ? { holeCallouts: true } : {}), ...(holeDimensions.length > 0 ? { holeDimensions: holeDimensions.length === 1 ? holeDimensions[0] : holeDimensions } : {}), ...($("partsList").checked ? { partsList: true } : {}), ...($("balloonView").value.trim() ? { balloonView: $("balloonView").value.trim() } : {}), ...($("partHatching").checked ? { partHatching: true } : {}), ...(readHatches() ? { hatchPatterns: readHatches() } : {}) };
+    const exploded = readExploded();
+    return { views, projection: $("projection").value, paper: $("paper").value, scale, format: $("format").value, title: $("title").value.trim(), fields, layers, ...(sections.length > 0 ? { sections } : {}), viewSections, breaks, detailViews, ...($("holeCallouts").checked ? { holeCallouts: true } : {}), ...(holeDimensions.length > 0 ? { holeDimensions: holeDimensions.length === 1 ? holeDimensions[0] : holeDimensions } : {}), ...($("partsList").checked ? { partsList: true } : {}), ...($("balloonView").value.trim() ? { balloonView: $("balloonView").value.trim() } : {}), ...($("partHatching").checked ? { partHatching: true } : {}), ...(readHatches() ? { hatchPatterns: readHatches() } : {}), ...(Object.keys(exploded).length > 0 ? { exploded } : {}) };
   }
+  // One exploded view has its own fields. A template may hold more of them: they stay as they are.
+  let moreExploded = {};
+  function readExploded() {
+    const name = $("exploded").value, step = Number($("explodedStep").value.trim());
+    return name ? { ...moreExploded, [$("explodedIn").value]: step > 0 ? { name, step } : name } : moreExploded;
+  }
+  function applyExploded(given) {
+    const all = Object.entries(given), known = [...$("exploded").options].map((o) => o.value);
+    const first = all.find(([, v]) => known.includes(v.name ?? v));
+    moreExploded = Object.fromEntries(all.filter((e) => e !== first));
+    const view = first ? first[0] : "";
+    $("exploded").value = first ? first[1].name ?? first[1] : "";
+    if ([...$("explodedIn").options].some((o) => o.value === view)) $("explodedIn").value = view;
+    $("explodedStep").value = first && first[1].step ? String(first[1].step) : "";
+  }
+  // A view that is not on the sheet cannot show anything.
+  const tickExploded = () => { if ($("exploded").value) document.querySelector('.view[value="' + $("explodedIn").value + '"]').checked = true; };
   // One straight section across an axis has its own fields; the others are JSON.
   function readCut() {
     const axis = $("cutAxis").value;
@@ -221,6 +244,7 @@ ${formLayers.length > 0 ? `<fieldset><legend>Layers</legend><div class="views">
     if (t.holeDimensions !== undefined) applyDimensions(t.holeDimensions);
     if (t.hatchPatterns !== undefined) applyHatches(t.hatchPatterns);
     if (t.balloonView !== undefined) $("balloonView").value = t.balloonView;
+    if (t.exploded !== undefined) applyExploded(t.exploded);
     for (const k of ["holeCallouts", "partsList", "partHatching"]) if (t[k] !== undefined) $(k).checked = t[k] === true;
     if (t.title) $("title").value = t.title;
     for (const k of ["author", "drawingNumber", "revision", "material"]) if (t.fields && t.fields[k] !== undefined) $(k).value = t.fields[k];
@@ -231,6 +255,9 @@ ${formLayers.length > 0 ? `<fieldset><legend>Layers</legend><div class="views">
   }
   applyDimensions(${JSON.stringify(initial.holeDimensions ?? "").replace(/</g, "\\u003c")});
   applySections(${JSON.stringify(initial.sections ?? []).replace(/</g, "\\u003c")});
+  applyExploded(${JSON.stringify(initial.exploded ?? {}).replace(/</g, "\\u003c")});
+  $("exploded").addEventListener("change", tickExploded);
+  $("explodedIn").addEventListener("change", tickExploded);
   applyHatches(${JSON.stringify(initial.hatchPatterns ?? null).replace(/</g, "\\u003c")});
   $("hatchPick").addEventListener("click", () => vscode.postMessage({ type: "pickHatchFile" }));
   if ($("dimSelected")) $("dimSelected").addEventListener("click", () => { $("dimHoles").value = ${JSON.stringify((opts.selectedFaces ?? []).join(", ")).replace(/</g, "\\u003c")}; });

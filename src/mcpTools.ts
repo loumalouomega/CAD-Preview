@@ -140,7 +140,8 @@ import {
   type SweepRow,
 } from "./variableSweep";
 import { probedModel, variableRangeOf } from "./variableRange";
-import { carryRules, describeRule } from "./designRules";
+import { describeRule } from "./designRules";
+import { carryStored, describeView } from "./explodedViews";
 import { formatTolerance, parseTolerance } from "./toleranceStack";
 import { diffOverlayFromModelDiff, type DiffOverlayPlan } from "./modelDiffOverlay";
 import {
@@ -470,6 +471,8 @@ export interface Pipeline {
   measureEntities: typeof measureEntities;
   measureExact: typeof measureExact;
   measureRules: typeof import("./ruleMeasure").measureRules;
+  checkPartRemoval: typeof import("./disassemblyHost").checkPartRemoval;
+  planAssemblySteps: typeof import("./disassemblyHost").planAssemblySteps;
   checkInterference: typeof checkInterference;
   checkInterferenceAll: typeof checkInterferenceAll;
   checkInterferenceAllOverPoses: typeof checkInterferenceAllOverPoses;
@@ -5765,7 +5768,7 @@ export async function getState(params: { path: string }) {
   requireRoute(modelPath);
   const { fullOps, variables, bakedThrough, configurations, activeConfiguration } = await readEditsResolved(modelPath);
   const activeEval = activeConfiguration ? evaluateEffective(variables, { configurations, activeConfiguration }) : null;
-  const { parts, poses: namedPoses, joints, rules } = await readPartsFile(modelPath);
+  const { parts, poses: namedPoses, joints, rules, explodedViews } = await readPartsFile(modelPath);
   const { layers } = await readLayers(modelPath);
   const annotations = await readAnnotations(modelPath);
   const planes = await readPlanes(modelPath);
@@ -5811,6 +5814,7 @@ export async function getState(params: { path: string }) {
     // check_interference/check_interference_all `namedPose`).
     namedPoses,
     designRules: rules.map((r) => ({ ...r, means: describeRule(r, parts) })),
+    explodedViews: explodedViews.map((v) => describeView(v, parts)),
     // Checking-only kinematic joints stored additively in the same parts
     // sidecar (`joints` list; one moving Part + resolved axis + limits); use
     // one via check_pose_sweep `joint`.
@@ -6024,8 +6028,8 @@ async function maybeRebindParts(
   selectorWarnings: string[];
 } | null> {
   if (route.strategy !== "occt" || (oldOps.length === newOps.length && JSON.stringify(oldOps) === JSON.stringify(newOps))) return null;
-  const [{ parts, rules }, annotations, { layers, nextId: layersNextId }] = await Promise.all([readPartsFile(modelPath), readAnnotations(modelPath), readLayers(modelPath)]);
-  const carried = carryRules(parts, rules);
+  const [{ parts, rules, explodedViews }, annotations, { layers, nextId: layersNextId }] = await Promise.all([readPartsFile(modelPath), readAnnotations(modelPath), readLayers(modelPath)]);
+  const carried = carryStored(parts, rules, explodedViews);
   if (carried.parts.length === 0 && annotations.length === 0 && layers.length === 0) return null;
   // Tier 0 save-in-place: both lists replay against the current (possibly
   // baked) bytes, so both are tailed identically — the diff stays meaningful.
@@ -6071,7 +6075,7 @@ async function maybeRebindParts(
   // warnings here would make a silently-stale query, the failure this whole
   // feature exists to prevent.
   if (!partsChanged && !annotationsChanged && !layersChanged && selected.warnings.length === 0) return null; // nothing topology-changing, or nothing matched
-  if (partsChanged) await writeParts(modelPath, finalParts, undefined, undefined, moved.rules);
+  if (partsChanged) await writeParts(modelPath, finalParts, undefined, undefined, moved.rules, moved.views);
   if (annotationsChanged) await writeAnnotations(modelPath, result.annotations);
   if (layersChanged) await writeLayers(modelPath, result.layers, layersNextId);
   return {
@@ -10933,8 +10937,8 @@ export async function saveModelTool(ctx: ToolContext, params: { path: string }) 
   if (!src.ok) {
     throw new Error(`Cannot save ${path.basename(modelPath)} — ${src.reason}`);
   }
-  const { parts, rules } = await readPartsFile(modelPath);
-  const carried = carryRules(parts, rules);
+  const { parts, rules, explodedViews } = await readPartsFile(modelPath);
+  const carried = carryStored(parts, rules, explodedViews);
   const annotations = await readAnnotations(modelPath);
   const { layers, nextId: layersNextId } = await readLayers(modelPath);
   // Save at native mm (no conversion): a save must preserve the file's own
@@ -11026,7 +11030,7 @@ export async function saveModelTool(ctx: ToolContext, params: { path: string }) 
       rebindResult = await rebind();
     }
     const moved = carried.back(rebindResult.parts);
-    if (rebindResult.parts !== carried.parts) await writeParts(modelPath, moved.parts, undefined, undefined, moved.rules);
+    if (rebindResult.parts !== carried.parts) await writeParts(modelPath, moved.parts, undefined, undefined, moved.rules, moved.views);
     if (rebindResult.annotations !== annotations) await writeAnnotations(modelPath, rebindResult.annotations);
     if (rebindResult.layers !== layers) await writeLayers(modelPath, rebindResult.layers, layersNextId);
   } catch (err) {
@@ -11282,6 +11286,7 @@ export async function exportDrawingSheetTool(
     partsList?: boolean;
     /** The view that gets the balloons; default the first view that is not cut. */
     balloonView?: string;
+    exploded?: SheetSettingsInput["exploded"];
     title?: string;
     fields?: TitleBlockFields;
     /** A sheet template (bundled starters ∪ `libraryPath`) supplying any setting not given explicitly. */
@@ -11328,7 +11333,7 @@ export async function exportDrawingSheetTool(
   }
   // One resolver for this tool AND the extension's Export Drawing Sheet form.
   const settings = resolveSheetSettings(
-    { views: params.views, format: params.format, paper: params.paper, projection: params.projection, scale: params.scale, title: params.title, fields: params.fields, layers: params.layers, sections: params.sections, viewSections: params.viewSections, breaks: params.breaks, detailViews: params.detailViews, holeCallouts: params.holeCallouts, holeDimensions: params.holeDimensions, partHatching: params.partHatching, hatchPatterns: params.hatchPatterns, partsList: params.partsList, balloonView: params.balloonView },
+    { views: params.views, format: params.format, paper: params.paper, projection: params.projection, scale: params.scale, title: params.title, fields: params.fields, layers: params.layers, sections: params.sections, viewSections: params.viewSections, breaks: params.breaks, detailViews: params.detailViews, holeCallouts: params.holeCallouts, holeDimensions: params.holeDimensions, partHatching: params.partHatching, hatchPatterns: params.hatchPatterns, partsList: params.partsList, balloonView: params.balloonView, exploded: params.exploded },
     template,
     { title: path.basename(modelPath) }
   );
@@ -11338,7 +11343,8 @@ export async function exportDrawingSheetTool(
   const { source, annotations } = await resolveDrawingSource(ctx, modelPath, warnings, "export_drawing_sheet");
   const layerFilter = await resolveLayerFilterParam(modelPath, route, settings.layers, warnings);
   const hatchText = settings.hatchPatterns ? await readHatchFile(modelPath, settings.hatchPatterns.file) : undefined;
-  const fromParts = sheetPartOptions(settings, needsParts(settings) ? await readParts(modelPath) : [], source.kind === "brep", hatchText);
+  const stored = needsParts(settings) ? await readPartsFile(modelPath) : undefined;
+  const fromParts = sheetPartOptions(settings, stored?.parts ?? [], source.kind === "brep", hatchText, stored?.explodedViews);
   warnings.push(...fromParts.warnings);
   const result = await ctx.pipeline.exportDrawingSheet(ctx.extensionPath, source, {
     ...sheetExportOptions(settings, fromParts, layerFilter),
@@ -11406,6 +11412,7 @@ export async function saveSheetTemplate(params: {
   hatchPatterns?: HatchFileInput;
   partsList?: boolean;
   balloonView?: string;
+  exploded?: SheetSettingsInput["exploded"];
   overwrite?: boolean;
 }) {
   const name = params.name.trim();

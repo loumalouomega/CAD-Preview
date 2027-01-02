@@ -14,10 +14,11 @@ import type { ParamVariable } from "./editVariables";
 import { parseEditsJson, serializeEditsJson, type ParsedEdits } from "./editsSidecar";
 import type { ConfigurationState } from "./configurations";
 import type { Annotation, ConstructionPlane, Layer, Part } from "./protocol";
-import { parsePartsFile, serializePartsFile, type PartsFile } from "./partsSidecar";
+import { emptyPartsFile, parsePartsFile, serializePartsFile, type PartsFile } from "./partsSidecar";
 import type { NamedPose } from "./poseTransforms";
 import type { Joint } from "./joints";
 import type { DesignRule } from "./designRules";
+import type { ExplodedView } from "./explodedViews";
 import { parseLayersFile, serializeLayersJson } from "./layersSidecar";
 import { parseAnnotationsJson, serializeAnnotationsJson } from "./annotationsSidecar";
 import { parsePlanesJson, serializePlanesJson } from "./planesSidecar";
@@ -137,7 +138,7 @@ export async function readPartsFile(modelPath: string): Promise<PartsFile> {
     const text = await fs.readFile(partsSidecarPath(modelPath), "utf8");
     return parsePartsFile(text);
   } catch {
-    return { parts: [], poses: [], joints: [], rules: [] };
+    return emptyPartsFile();
   }
 }
 
@@ -148,7 +149,7 @@ export async function readParts(modelPath: string): Promise<Part[]> {
 
 /**
  * Writes the parts sidecar beside the model. The model file itself is never
- * touched. Omitted poses, joints and design rules are kept as they are on disk,
+ * touched. Omitted poses, joints, design rules and exploded views are kept as they are on disk,
  * so a part-mutating tool never drops them.
  */
 export async function writeParts(
@@ -156,12 +157,13 @@ export async function writeParts(
   parts: Part[],
   poses?: readonly NamedPose[],
   joints?: readonly Joint[],
-  rules?: readonly DesignRule[]
+  rules?: readonly DesignRule[],
+  explodedViews?: readonly ExplodedView[]
 ): Promise<void> {
-  const existing = poses === undefined || joints === undefined || rules === undefined ? await readPartsFile(modelPath) : undefined;
+  const existing = poses === undefined || joints === undefined || rules === undefined || explodedViews === undefined ? await readPartsFile(modelPath) : undefined;
   const finalPoses = poses ?? existing!.poses;
   const finalJoints = joints ?? existing!.joints;
-  await fs.writeFile(partsSidecarPath(modelPath), serializePartsFile(path.basename(modelPath), parts, finalPoses, finalJoints, rules ?? existing!.rules), "utf8");
+  await fs.writeFile(partsSidecarPath(modelPath), serializePartsFile(path.basename(modelPath), parts, finalPoses, finalJoints, rules ?? existing!.rules, explodedViews ?? existing!.explodedViews), "utf8");
 }
 
 /** Reads + validates the layers sidecar; `{ layers: [], nextId: 0 }` when missing or unreadable. */

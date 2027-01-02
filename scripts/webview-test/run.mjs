@@ -266,6 +266,7 @@ test("panels: every documented panel id exists and is populated", async (page) =
     "meshing-panel", "standard-parts-panel",
     "clash-panel", "clash-body",
     "rules-panel", "rules-body",
+    "assembly-panel", "assembly-body",
   ];
   const missing = await page.evaluate((list) => list.filter((id) => !document.getElementById(id)), ids);
   assert(missing.length === 0, `all ${ids.length} panel ids present (missing: ${JSON.stringify(missing)})`);
@@ -5838,7 +5839,7 @@ test("collapse: every sidebar section has a working chevron", async (page) => {
     "tree-panel", "parts-panel", "simulation-panel", "edits-panel", "scad-panel", "meshing-panel",
     "advanced-group",
     "mass-panel",
-    "clash-panel", "rules-panel", "brep-health-panel", "small-features-panel", "feature-sizes-panel", "surface-tools-panel",
+    "clash-panel", "rules-panel", "assembly-panel", "brep-health-panel", "small-features-panel", "feature-sizes-panel", "surface-tools-panel",
     "mesh-health-panel", "region-fit-panel", "primitives-panel", "macros-panel", "standard-parts-panel",
   ];
   const missing = await page.evaluate(
@@ -5915,7 +5916,7 @@ test("advanced: the group ships collapsed, hides its eleven children, and opens 
   // hold only the four sections that EDIT the document.
   const shut = await page.evaluate(() => {
     const ids = [
-      "mass-panel", "clash-panel", "rules-panel", "brep-health-panel", "small-features-panel", "feature-sizes-panel", "mesh-health-panel", "surface-tools-panel", "region-fit-panel",
+      "mass-panel", "clash-panel", "rules-panel", "assembly-panel", "brep-health-panel", "small-features-panel", "feature-sizes-panel", "mesh-health-panel", "surface-tools-panel", "region-fit-panel",
       "primitives-panel", "passages-panel", "printability-panel", "draft-panel", "curvature-panel", "sheet-panel", "symmetry-panel", "macros-panel", "standard-parts-panel",
     ];
     return {
@@ -5938,7 +5939,7 @@ test("advanced: the group ships collapsed, hides its eleven children, and opens 
   // The badge must report availability, not the raw child count: on this
   // B-rep fixture Mesh Health and Region fit gate themselves out (Surface Tools shows for STEP).
   const badge = await page.evaluate(() => document.getElementById("advanced-count").textContent.trim());
-  assert(badge === "16 of 19", `the badge counts only the available children (got ${JSON.stringify(badge)})`);
+  assert(badge === "17 of 20", `the badge counts only the available children (got ${JSON.stringify(badge)})`);
 
   await openAdvanced(page);
   const open = await page.evaluate(() => ({
@@ -6385,6 +6386,142 @@ test("design rules: a rule is saved with the picked faces, shows its result, and
   assert((await lastSent(page, "designRulesCheck")) !== null, "Check asks the host to measure again");
   await page.click('.rule-row[data-rule="light"] .rule-tool[title^="Delete"]');
   assert(eq((await lastSent(page, "designRulesChanged")).rules.map((r) => r.name), ["room", "wall"]), "a deleted rule leaves the others");
+});
+
+// ── Assembly steps ────────────────────────────────────────────────────────
+//
+// What blocks what, the order and the exploded sheet run against live OCCT in
+// `npm run mcp:smoke`. The answers here come from the kernel too: the fixture
+// is as1_pe.stp, two brackets bolted to a plate, and a rod with its nuts.
+
+async function openAssembly(page) {
+  const fix = fixture("assembly");
+  await post(page, fix.geometry);
+  await post(page, { type: "viewState", view: null });
+  await sleep(700);
+  await post(page, fix.tree);
+  await post(page, fix.parts);
+  await openAdvanced(page);
+  await sleep(200);
+  const answer = async (type, message) => {
+    const sent = await lastSent(page, type);
+    await post(page, { ...message, requestId: sent.requestId });
+    await sleep(200);
+    return sent;
+  };
+  return { fix, answer };
+}
+/** What the 3D view shows, as a count of pixels that differ from another look at it. */
+async function look(page) {
+  const box = await page.evaluate(() => { const r = document.querySelector("#app canvas").getBoundingClientRect(); return { x: r.x + r.width * 0.25, y: r.y + r.height * 0.15, width: r.width * 0.7, height: r.height * 0.65 }; });
+  return (await page.screenshot({ clip: box })).toString("base64");
+}
+const changedPixels = (page, a, b) => page.evaluate(async ([a, b]) => {
+  const load = async (b64) => {
+    const bmp = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob()), c = document.createElement("canvas");
+    c.width = bmp.width; c.height = bmp.height;
+    c.getContext("2d").drawImage(bmp, 0, 0);
+    return c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
+  };
+  const [da, db] = await Promise.all([load(a), load(b)]);
+  let n = 0;
+  for (let i = 0; i < da.length; i += 4) if (Math.abs(da[i] - db[i]) + Math.abs(da[i + 1] - db[i + 1]) + Math.abs(da[i + 2] - db[i + 2]) > 12) n++;
+  return n;
+}, [a, b]);
+
+test("assembly steps: a part that is held names what has to go first, and the way out plays in the view", async (page) => {
+  const { fix, answer } = await openAssembly(page);
+  await page.click("#assembly-check");
+  assert((await page.textContent("#assembly-state")).includes("Choose the part"), "an empty field asks for a part");
+  assert((await lastSent(page, "removalRequest")) === null, "and nothing is posted");
+  await page.fill("#assembly-part", "Left bracket");
+  await page.fill("#assembly-allowance", "-1");
+  await page.click("#assembly-check");
+  assert((await page.textContent("#assembly-state")).includes("0 or more") && (await lastSent(page, "removalRequest")) === null, "an overlap below 0 is refused");
+  await page.fill("#assembly-allowance", "0,5");
+  await page.click("#assembly-check");
+  const ask = await lastSent(page, "removalRequest");
+  assert(ask.part === "Left bracket" && ask.allowance === 0.5, `the request names the part and the overlap to ignore (got ${JSON.stringify(ask)})`);
+  await post(page, { ...fix.removal, requestId: "stale" });
+  await sleep(100);
+  assert((await page.textContent("#assembly-answer")) === "", "an answer to an older question is not shown");
+  const before = await look(page);
+  await answer("removalRequest", fix.removal);
+  const text = await page.textContent("#assembly-answer");
+  assert(/Left bracket comes out along \+Y, after: Rod, Bolts/.test(text), `the answer names the parts in the way, in order (got ${JSON.stringify(text.slice(0, 200))})`);
+  assert(text.includes("What is in the way, and how far off"), "what blocks each direction can be opened");
+  await page.click(".assembly-show");
+  await sleep(300);
+  assert((await page.locator(".assembly-step").count()) === fix.removal.report.after.before.length + 1, "the steps are listed, the part itself last");
+  const apart = await changedPixels(page, before, await look(page));
+  assert(apart > 2000, `the parts move in the view (${apart} pixels)`);
+  assert((await lastSent(page, "explodedViewsChanged")) === null && (await lastSent(page, "editsChanged")) === null, "looking at it saves nothing and edits nothing");
+});
+
+test("assembly steps: a plan plays step by step, takes changes, and is saved as an exploded view", async (page) => {
+  const { fix, answer } = await openAssembly(page);
+  assert([...fix.geometry.edges, ...fix.geometry.points].every((e) => /^solid-\d+$/.test(e.solid)), "the host names the solid of every edge and point");
+  const start = await look(page);
+  await page.fill("#assembly-base", "Plate");
+  await page.click("#assembly-plan");
+  const ask = await answer("disassemblyRequest", fix.plan);
+  assert(ask.base === "Plate" && ask.allowance === undefined, `the request names the part that stays (got ${JSON.stringify(ask)})`);
+  const rows = () => page.evaluate(() => [...document.querySelectorAll(".assembly-step")].map((r) => [r.querySelector(".assembly-name").textContent, ...[...r.querySelectorAll("input")].map((i) => i.value)]));
+  const plan = await rows();
+  assert(plan.length === 4 && plan[0][0] === "Rod" && plan[3][0].startsWith("Left bracket"), `the rod goes first and the brackets last (got ${JSON.stringify(plan)})`);
+  const cut = await page.evaluate(() => [...document.querySelectorAll(".assembly-step input")].filter((i) => i.scrollWidth > i.clientWidth).map((i) => i.value));
+  assert(cut.length === 0, `directions and distances fit into their fields (cut: ${JSON.stringify(cut)})`);
+
+  const slide = async (v) => { await page.evaluate((v) => { const s = document.getElementById("assembly-slider"); s.value = String(v); s.dispatchEvent(new Event("input")); }, v); await sleep(250); return look(page); };
+  const all = await slide(4), two = await slide(2);
+  assert((await page.textContent("#assembly-progress")) === "Step 2 of 4" && (await changedPixels(page, all, two)) > 1000, "the slider goes back to the second step");
+  const home = await slide(0), left = await changedPixels(page, start, home);
+  assert((await page.textContent("#assembly-progress")) === "Assembled" && left < 200, `at 0 everything is back, with its edges and points (${left} pixels differ)`);
+
+  const dir = page.locator(".assembly-step").nth(0).locator("input").nth(0);
+  await dir.fill("sideways"); await dir.press("Enter");
+  assert((await dir.inputValue()) === "−X" && (await page.textContent("#assembly-state")) !== "", "a direction that does not read keeps the old one and says so");
+  const far = page.locator(".assembly-step").nth(0).locator("input").nth(1);
+  await far.fill("3000"); await far.press("Enter");
+  await page.locator(".assembly-step").nth(1).locator('.rule-tool[title^="Move"]').click();
+  const changed = await rows();
+  assert(eq(changed.map((r) => r[0]).slice(0, 2), [plan[1][0], plan[0][0]]) && changed[1][2] === "3000", `a step moves up, and a distance can be typed (got ${JSON.stringify(changed)})`);
+
+  await page.click("#assembly-save");
+  assert((await page.textContent("#assembly-state")).includes("name") && (await lastSent(page, "explodedViewsChanged")) === null, "a view needs a name");
+  await page.fill("#assembly-name", "Service");
+  await page.click("#assembly-save");
+  const { views } = await lastSent(page, "explodedViewsChanged");
+  assert(views.length === 1 && views[0].name === "Service" && views[0].steps.length === 4 && views[0].steps[1].distance === 3000, `the steps are saved as they are shown (got ${JSON.stringify(views[0]).slice(0, 200)})`);
+  assert(views[0].steps.every((s) => s.move.every((t) => t.partId)), "each step holds its Part by id, so that it follows a rename");
+  await post(page, { type: "explodedViews", views });
+  await sleep(100);
+  await page.locator(".assembly-step").nth(0).locator('.rule-tool[title^="Delete"]').click();
+  assert((await rows()).length === 3, "a step can be deleted from the list");
+  await page.click('.assembly-view[data-view="Service"] .rule-name');
+  await sleep(200);
+  assert((await rows()).length === 4 && (await page.inputValue("#assembly-name")) === "Service", "the saved view comes back");
+  await page.click('.assembly-view[data-view="Service"] .rule-tool');
+  assert(eq((await lastSent(page, "explodedViewsChanged")).views, []), "a saved view can be deleted");
+});
+
+test("assembly steps: a step by hand takes the selected part, and a failure is told", async (page) => {
+  const { fix, answer } = await openAssembly(page);
+  await page.click("#assembly-pick");
+  assert((await page.textContent("#assembly-state")).includes("Select a part"), "nothing selected asks for a selection");
+  await page.fill("#assembly-part", "Bolt");
+  await page.click("#assembly-add");
+  assert((await page.textContent("#assembly-state")).includes('no part "Bolt"') && (await page.locator(".assembly-step").count()) === 0, "a name that no part has is refused");
+  await page.fill("#assembly-part", "solid-11");
+  await page.click("#assembly-add");
+  assert((await page.locator(".assembly-step").count()) === 1, "a solid can move too");
+  await page.click("#assembly-plan");
+  await answer("disassemblyRequest", { type: "assemblyError", message: "All solids are in one Part, so nothing can be taken apart. Give the parts of the assembly a Part each." });
+  assert((await page.textContent("#assembly-state")).includes("All solids are in one Part") && (await page.getAttribute("#assembly-state", "class")).includes("error"), "a refusal is shown as such");
+  // A rebuilt model may number its solids differently, so steps that name them go.
+  await post(page, fix.geometry);
+  await sleep(500);
+  assert((await page.locator(".assembly-step").count()) === 0, "unsaved steps that name solids do not outlive the model");
 });
 
 test("design rules: the tolerance analysis draws the range and each dimension's share", async (page) => {
@@ -16006,6 +16143,15 @@ test("sheet form panel: real standalone webview markup applies templates, filter
   const set = { form: "chain", holes: ["face-7", "face-9"], from: [10, 20.5, 0], along: "row" };
   let dims = await exported();
   assert(JSON.stringify(dims) === JSON.stringify(set), `the selected faces, a point and a direction make one set (got ${JSON.stringify(dims)})`);
+  const pulled = async () => { await page.evaluate(() => document.getElementById("export").click()); return page.evaluate(() => { const s = window.__sent.filter((m) => m.type === "export").at(-1).settings; return [s.exploded, s.views]; }); };
+  await page.selectOption("#exploded", "Service");
+  let [exploded, drawn] = await pulled();
+  assert(eq(exploded, { "iso-ftr": "Service" }) && drawn.includes("iso-ftr"), `an exploded view goes to the isometric view, which is added to the sheet (got ${JSON.stringify([exploded, drawn])})`);
+  await page.fill("#explodedStep", "2");
+  await page.selectOption("#explodedIn", "front");
+  assert(eq((await pulled())[0], { front: { name: "Service", step: 2 } }), "it can stop at a step, and sit in another view");
+  await page.selectOption("#exploded", "");
+  assert((await pulled())[0] === undefined, "without one nothing is sent");
   const second = { form: "baseline", view: "top", from: "top-left" };
   await page.fill("#dimMore", JSON.stringify(second));
   dims = await exported();

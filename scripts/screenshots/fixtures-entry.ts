@@ -19,6 +19,8 @@ import { fileURLToPath } from "url";
 import { loadBRep, exportBRep } from "../../src/occtService";
 import { computeMassProperties } from "../../src/massProperties";
 import { checkBrepHealth } from "../../src/brepHealth";
+import { checkPartRemoval, planAssemblySteps } from "../../src/disassemblyHost";
+import { stepFromPlan, unitsOf } from "../../src/explodedViews";
 import { recognizePrimitives } from "../../src/primitiveReport";
 import { generateMesh, type MeshGenerationInput } from "../../src/gmshService";
 import { encodeBuffer, type Part } from "../../src/protocol";
@@ -74,6 +76,7 @@ async function main(): Promise<void> {
           { id: "layer-2", name: "Bolt holes" },
         ],
         selectedFaces: ["face-7", "face-9"],
+        explodedViews: [{ name: "Service", steps: 4 }],
       },
       "testnonce"
     ),
@@ -282,6 +285,7 @@ async function main(): Promise<void> {
   }
 
   if (!webview) await writeTutorialMesh(blockBytes, bracketOps);
+  await writeAssembly();
 
   // Real B-rep -> VRML export fixture (inch scale, block.stp is 3×4×5 mm), so
   // test:webview can load it through the viewer's VRMLLoader and assert the
@@ -295,6 +299,28 @@ async function main(): Promise<void> {
 
   writeJson("meta.json", { model: path.basename(MODEL), diagonal: diag, generatedAt: new Date().toISOString() });
   console.log("Fixtures ready.");
+}
+
+/** Two brackets bolted to a plate and a rod with nuts, with what the kernel answers about taking it apart. */
+async function writeAssembly(): Promise<void> {
+  const bytes = new Uint8Array(fs.readFileSync(path.join(ROOT, "examples", "STP", "as1_pe.stp"))), r = await loadBRep(ROOT, bytes, "step");
+  const solids: Record<string, number[]> = { Plate: [0], "Left bracket": [6], "Right bracket": [1], Bolts: [2, 3, 4, 7, 8, 9], "Rod nuts": [5, 10], Rod: [11] };
+  const colors = ["#4e79a7", "#f28e2b", "#59a14f", "#e15759", "#76b7b2", "#edc948"];
+  const parts: Part[] = Object.entries(solids).map(([name, ids], i) => ({ id: `p-${i}`, name, color: colors[i]!, volumes: ids.map((n) => `solid-${n}`), surfaces: [], lines: [], points: [] }));
+  const { steps, ...plan } = await planAssemblySteps(ROOT, bytes, "step", [], unitsOf(parts));
+  const { after, ...removal } = await checkPartRemoval(ROOT, bytes, "step", [], unitsOf(parts), "p-1");
+  writeJson("assembly.json", {
+    geometry: {
+      type: "geometry",
+      meshes: r.groups.flatMap((g) => g.faces.map((f) => ({ positions: encodeBuffer(f.buffers.positions), indices: encodeBuffer(f.buffers.indices), groupId: g.id, faceId: f.faceId }))),
+      edges: r.edges.map((e) => ({ positions: encodeBuffer(e.positions), edgeId: e.edgeId, smooth: e.smooth, detail: e.detail, solid: e.solid })),
+      points: r.points.map((p) => ({ position: encodeBuffer(new Float32Array(p.position)), pointId: p.pointId, solid: p.solid })),
+    },
+    tree: { type: "tree", root: r.tree },
+    parts: { type: "parts", parts },
+    plan: { type: "disassemblyResult", steps: steps.map((s) => stepFromPlan(s, parts)), report: plan },
+    removal: { type: "removalResult", part: "Left bracket", report: { ...removal, after: after && { before: after.before.map((s) => stepFromPlan(s, parts)), then: after.then && stepFromPlan(after.then, parts) } } },
+  });
 }
 
 async function writeTutorialMesh(blockBytes: Uint8Array, bracketOps: unknown[]): Promise<void> {

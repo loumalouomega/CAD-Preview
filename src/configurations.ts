@@ -400,6 +400,8 @@ export const CONFIGURATION_PARAM_TOOLS: readonly string[] = [
   "get_mass_properties",
   "check_design_rules",
   "analyze_tolerances",
+  "check_part_removal",
+  "plan_disassembly",
   "load_model",
   "select_entities",
   "render_snapshot",

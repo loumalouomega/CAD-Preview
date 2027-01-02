@@ -457,6 +457,37 @@ const SHOTS = [
     target: { sel: "#rules-panel" },
   },
   {
+    // Assembly steps: as1_pe.stp with the plan the kernel gives for it, two of its four steps done.
+    file: "assembly-steps.png",
+    setup: async (page) => {
+      const fix = fixture("assembly");
+      await post(page, fix.geometry);
+      await post(page, { type: "viewState", view: null });
+      await sleep(900);
+      await post(page, fix.tree);
+      await post(page, fix.parts);
+      await openAdvanced(page);
+      await page.click("#assembly-plan");
+      const requestId = await page.evaluate(() => window.__sent.filter((m) => m.type === "disassemblyRequest").at(-1).requestId);
+      await post(page, { ...fix.plan, requestId });
+      await page.fill("#assembly-name", "Service");
+      await page.click("#assembly-save");
+      await post(page, { type: "explodedViews", views: await page.evaluate(() => window.__sent.filter((m) => m.type === "explodedViewsChanged").at(-1).views) });
+      await page.evaluate(() => {
+        for (const id of ["tree-panel", "parts-panel", "layers-panel", "edits-panel", "meshing-panel", "mass-panel", "clash-panel", "rules-panel"]) {
+          const p = document.getElementById(id);
+          if (p && !p.classList.contains("collapsed")) p.querySelector(".panel-chevron")?.click();
+        }
+        document.getElementById("assembly-panel").style.maxHeight = "none";
+      });
+      await page.keyboard.press("f");
+      await sleep(300);
+      await page.evaluate(() => { const s = document.getElementById("assembly-slider"); s.value = "2"; s.dispatchEvent(new Event("input")); document.getElementById("assembly-panel").scrollIntoView(); });
+      await sleep(300);
+    },
+    target: { full: true },
+  },
+  {
     file: "brep-health.png",
     setup: async (page) => {
       await populate(page);

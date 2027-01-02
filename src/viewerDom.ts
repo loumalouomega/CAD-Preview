@@ -361,6 +361,45 @@ export function viewerBodyHtml(): string {
           <div id="clash-interfaces"></div>
         </div>
       </div>
+      <div id="assembly-panel" class="side-section" hidden>
+        <div id="assembly-header" class="panel-header">
+          <button class="panel-chevron" type="button" aria-expanded="true" title="Collapse section">${glyph("chevronDown")}</button>
+          <span class="panel-icon" aria-hidden="true">${glyph("takeOut")}</span>
+          <span id="assembly-title" class="panel-title">Assembly Steps</span>
+        </div>
+        <div id="assembly-body">
+          <div id="assembly-form">
+            <label>Part
+              <input id="assembly-part" type="text" list="assembly-parts" autocomplete="off" spellcheck="false" placeholder="Part, or solid-3" title="A Part, or the id of a solid that is in no Part" />
+            </label>
+            <button id="assembly-pick" type="button" title="Take the part selected in the view">From selection</button>
+            <button id="assembly-check" type="button" title="Try to pull this part out in straight lines, and show what it hits">Can it come out?</button>
+            <label>Stays in place
+              <input id="assembly-base" type="text" list="assembly-parts" autocomplete="off" spellcheck="false" placeholder="largest part" title="The part that the others are taken off" />
+            </label>
+            <label>Ignore overlap (mm)
+              <input id="assembly-allowance" type="text" inputmode="decimal" autocomplete="off" placeholder="0" title="For threads and press fits that are modelled as overlapping bodies" />
+            </label>
+            <button id="assembly-plan" type="button" title="Find the order in which the parts come off. The model is not changed.">Plan all steps</button>
+            <datalist id="assembly-parts"></datalist>
+          </div>
+          <div id="assembly-state" role="status" hidden></div>
+          <div id="assembly-answer"></div>
+          <div id="assembly-player" hidden>
+            <div id="assembly-slide">
+              <input id="assembly-slider" type="range" min="0" max="1" step="0.02" value="0" title="Play the steps" aria-label="Play the steps" />
+              <span id="assembly-progress"></span>
+            </div>
+            <div id="assembly-steps"></div>
+            <div id="assembly-keep">
+              <input id="assembly-name" type="text" autocomplete="off" spellcheck="false" maxlength="128" placeholder="Name of the view" aria-label="Name of the view" />
+              <button id="assembly-save" type="button" title="Save these steps with the model, for the view and for drawing sheets">Save view</button>
+            </div>
+          </div>
+          <button id="assembly-add" type="button" title="Add a step that moves the part named above">Add a step by hand</button>
+          <div id="assembly-views"></div>
+        </div>
+      </div>
       <div id="rules-panel" class="side-section" hidden>
         <div id="rules-header" class="panel-header">
           <button class="panel-chevron" type="button" aria-expanded="true" title="Collapse section">${glyph("chevronDown")}</button>

@@ -78,6 +78,7 @@ import { isoFitLimits } from "../isoFits";
 import { MeshingModel } from "./meshingModel";
 import { MeshingPanel } from "./meshingPanel";
 import { MassPropertiesPanel, type MassPropertiesDisplay } from "./massPropertiesPanel";
+import { AssemblyPanel } from "./assemblyPanel";
 import { RulesPanel } from "./rulesPanel";
 import { ClashPanel, type ClashPairDisplay, type InterfacePairDisplay } from "./clashPanel";
 import { MeshHealthPanel } from "./meshHealthPanel";
@@ -146,6 +147,7 @@ import { modelSpaceBounds, unionSelectionBounds } from "./selectionBounds";
 import { captureExplodeBase, applyExplodePreview, resetExplodePreview, type ExplodeBase } from "./explodePreview";
 import { capturePosePreview, applyPosePreview, resetPosePreview, type PosePreviewBase } from "./posePreview";
 import { resolveNamedPose, type NamedPose } from "../poseTransforms";
+import { explodedMoves, total, type ExplodedStep } from "../explodedViews";
 import { jointPoseAt, resolveJointPart, type Joint } from "../joints";
 import { applyTranslateDelta, applyRotateDelta, applyScaleDelta, quaternionToAxisAngle, snapTranslateDelta, nearestSnapPoint, gizmoDeltaToModelSpace, type TransformBase } from "./gizmoTransform";
 import { axisParamForRay, snapHandleLength, formatHandleValue, formatHandleBox, type NumericFieldBinding } from "./handleDrag";
@@ -335,6 +337,7 @@ const partsModel = new PartsModel(() => {
   hexCheck = null; // the rows are rebuilt, and may have moved
   meshingPanel.renderParts(partsModel.list());
   clashPanel.renderParts(partsModel.list().map((p) => p.name));
+  assemblyPanel.renderParts(partsModel.list());
   rulesPanel.renderParts(partsModel.list());
   refreshBomButton();
 });
@@ -1529,6 +1532,21 @@ function clearAssemblyPreview(): void {
   if (model) viewer.requestRender();
 }
 
+/** Shows an exploded view with `played` of its steps done. 0 puts every part back. */
+function previewExploded(steps: ExplodedStep[], played: number): void {
+  cancelExplodePreview();
+  clearAssemblyPreview();
+  const model = viewer.getModel();
+  if (!model || played <= 0) return;
+  posePreviewBases = capturePosePreview(model);
+  const { moves } = explodedMoves({ name: "", steps }, partsModel.list(), played);
+  for (const b of posePreviewBases) {
+    const by = moves.get(b.solidId);
+    if (by) b.object.position.add(new THREE.Vector3(...total(by)));
+  }
+  viewer.requestRender();
+}
+
 /** Applies a named pose from the picker, or `""` (Assembled) to restore. */
 function applyPoseByName(name: string): void {
   cancelExplodePreview();
@@ -1553,6 +1571,7 @@ function applyPoseByName(name: string): void {
   }
   if (!posePreviewBases) posePreviewBases = capturePosePreview(model);
   const result = applyPosePreview(posePreviewBases, parts, resolved.pose);
+  assemblyPanel.reset(false);
   activePoseName = name;
   activeJointName = null;
   activeJointValue = 0;
@@ -1597,6 +1616,7 @@ function applyJointPreview(name: string, parameter?: number): void {
   if (!posePreviewBases) posePreviewBases = capturePosePreview(model);
   const pose = jointPoseAt(joint, value);
   const result = applyPosePreview(posePreviewBases, parts, { [part.name]: pose });
+  assemblyPanel.reset(false);
   activeJointName = name;
   activeJointValue = value;
   activePoseName = null;
@@ -2506,6 +2526,7 @@ const editsPanel = new EditsPanel(document.getElementById("edits-panel")!, {
   onExplodePreview: (factor) => {
     const model = viewer.getModel();
     if (!model) return;
+    if (posePreviewBases) { clearAssemblyPreview(); assemblyPanel.reset(false); } // it starts from the assembled places
     if (!explodePreviewBases) explodePreviewBases = captureExplodeBase(model);
     applyExplodePreview(explodePreviewBases, factor);
     viewer.requestRender();
@@ -3259,6 +3280,38 @@ const massPropertiesPanel = new MassPropertiesPanel(document.getElementById("mas
     massPropertiesRequestId = requestId;
     massPropertiesPanel.renderMessage("Computing…");
     post({ type: "massPropertiesRequest", requestId, entityId: target ? target.entityId : null });
+  },
+});
+
+// ── Assembly steps: what stands in a part's way, and exploded views ───────
+let assemblyRequestId: string | null = null;
+const assemblyPanel = new AssemblyPanel(document.getElementById("assembly-panel")!, {
+  onRemoval: (part, allowance) => {
+    assemblyRequestId = `${Date.now()}-${Math.random()}`;
+    post({ type: "removalRequest", requestId: assemblyRequestId, part, ...(allowance === undefined ? {} : { allowance }) });
+  },
+  onPlan: (allowance, base) => {
+    assemblyRequestId = `${Date.now()}-${Math.random()}`;
+    post({ type: "disassemblyRequest", requestId: assemblyRequestId, ...(allowance === undefined ? {} : { allowance }), ...(base ? { base } : {}) });
+  },
+  onChange: (views) => {
+    // A step holds a Part by its id, so that it follows a rename.
+    partsModel.ensureIds();
+    const ids = new Map(partsModel.list().map((p) => [p.name, p.id]));
+    for (const t of views.flatMap((v) => v.steps.flatMap((s) => s.move))) if (t.part && !t.partId) t.partId = ids.get(t.part);
+    post({ type: "explodedViewsChanged", views });
+  },
+  onPreview: previewExploded,
+  picked: () => {
+    const entity = selection.list()[0], model = viewer.getModel();
+    if (!entity || !model) return undefined;
+    let solid = entity.entityType === "volume" ? entity.entityId : undefined;
+    if (!solid) model.traverse((o) => { if (o.userData.entityId === entity.entityId) solid = (o.userData.groupId ?? o.userData.solidId) as string | undefined; });
+    return partsModel.list().find((p) => solid !== undefined && p.volumes.includes(solid))?.name ?? solid;
+  },
+  reach: () => {
+    const model = viewer.getModel();
+    return model ? new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3()).length() / 4 : 10;
   },
 });
 
@@ -6160,6 +6213,7 @@ function rebuildMeshModel(opts?: { autoFit?: boolean }): void {
   activeJointValue = 0;
   renderPosePicker();
   renderJointPicker();
+  assemblyPanel.reset(true);
   gizmoTargets = null; // ditto — a fresh drag re-resolves targets from the new model
   viewer.detachTransformGizmo();
   hideInspectorCard(); // its facts describe the pre-edit shape, and ids may have been renumbered
@@ -7599,6 +7653,7 @@ async function toggleExplodeRecording(): Promise<void> {
   if (activeRecording) { setStatus("Stop the active recording first.", true); return; }
   const model = viewer.getModel();
   if (!model) { setStatus("Open a model before recording an exploded view.", true); return; }
+  if (posePreviewBases) { clearAssemblyPreview(); assemblyPanel.reset(false); }
   const bases = captureExplodeBase(model);
   if (bases.length === 0) { setStatus("Nothing to explode — the model has no solid groups.", true); return; }
   const active = startRecording("explode", () => {
@@ -9382,6 +9437,7 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
         activeJointValue = 0;
         renderPosePicker();
         renderJointPicker();
+        assemblyPanel.reset(true);
         gizmoTargets = null; // ditto — a fresh drag re-resolves targets from the new model
         lastRawMassProperties = null; // stale — refers to the just-replaced model
         lastMeasurement = null; // stale entity ids — refer to the just-replaced model
@@ -9449,6 +9505,7 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
         }
         meshingPanel.setMeshioOpsAvailable(false); // B-rep has exact geometry — no meshio mesh model
         clashPanel.setEligible(true); // exact booleans exist only for B-rep
+        assemblyPanel.setEligible(true);
         rulesPanel.setEligible(true);
         clearClashResults(); // re-tessellation may renumber the ids results name
         bomRequestId = null; holeTableRequestId = null; carryPartsRequestId = null; partsRevisionPanel.close(); // a new model supersedes any in-flight BOM request
@@ -9517,6 +9574,18 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
       if (storedJoints.length > 0) showSidebar();
       break;
 
+    case "explodedViews":
+      assemblyPanel.load(msg.views);
+      break;
+    case "removalResult":
+    case "disassemblyResult":
+    case "assemblyError":
+      if (msg.requestId !== assemblyRequestId) break;
+      assemblyRequestId = null;
+      if (msg.type === "removalResult") assemblyPanel.showRemoval(msg);
+      else if (msg.type === "disassemblyResult") assemblyPanel.showPlan(msg);
+      else assemblyPanel.say(msg.message, true);
+      break;
     case "designRules":
       rulesPanel.load(msg.rules);
       break;
@@ -9541,7 +9610,8 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
       break;
 
     case "parts":
-      if (activePoseName || activeJointName) clearAssemblyPreview();
+      if (posePreviewBases) clearAssemblyPreview();
+      assemblyPanel.reset(false);
       partsModel.load(msg.parts);
       simulation.parts(partsModel.list());
       visibilityState.onPartCountChanged(partsModel.size);
@@ -9549,6 +9619,7 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
       partsPanel.render(partsModel.list());
       meshingPanel.renderParts(partsModel.list());
       clashPanel.renderParts(partsModel.list().map((p) => p.name));
+      assemblyPanel.renderParts(partsModel.list());
       rulesPanel.renderParts(partsModel.list());
       refreshBomButton(); // part count may have changed (hydration, auto-create, external edit)
       showSidebar();
@@ -9640,6 +9711,7 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
       setMeshHealthEligibility(COMPARABLE_MESH_FORMATS.has(msg.format) ? (msg.format as MeshParseFormat) : null);
       meshingPanel.setMeshioOpsAvailable(false); // native mesh has no meshio++ mesh model
       clashPanel.setEligible(false); // no exact boolean geometry for a mesh
+      assemblyPanel.setEligible(false);
       rulesPanel.setEligible(false);
       clearClashResults();
       bomRequestId = null; holeTableRequestId = null; carryPartsRequestId = null; partsRevisionPanel.close(); // a new model supersedes any in-flight BOM request (eligibility refreshes in loadMeshObjectFromUrl once sourceKind settles)
@@ -9677,6 +9749,7 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
       remeshRequestId = null;
       bomRequestId = null; holeTableRequestId = null; carryPartsRequestId = null; partsRevisionPanel.close(); // same for an in-flight BOM request (eligibility refreshes in loadMeshObjectFromUrl once sourceKind settles)
       clashPanel.setEligible(false); // meshio boundary has no B-rep booleans
+      assemblyPanel.setEligible(false);
       rulesPanel.setEligible(false);
       setPrimitivesEligible(false); // meshio boundary has no analytic surfaces
       viewer.setFitSeedPickHandler(null);

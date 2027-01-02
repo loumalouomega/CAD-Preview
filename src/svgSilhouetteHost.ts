@@ -24,6 +24,7 @@
  * ReflectLines never could, and needs no WASM at all for those.
  */
 
+import { explodedMesh, trailsOf, visibleStretches, type ExplodedSheetView, type MovedMesh } from "./explodedDrawing";
 import { sheetPdf } from "./sheetPdf";
 import { getOcct, readShape, wrapOcctFault } from "./occtService";
 import { applyEditsBRep, collectFaces, faceSurfaceInfo } from "./occtOperations";
@@ -600,6 +601,8 @@ export interface DrawingSheetView {
   up?: Vec3;
   /** Cut this view in place instead of adding a separate section view. */
   sectionPlane?: SectionPlane;
+  /** Draw the parts of this view pulled apart, with trail lines. B-rep sources only. */
+  exploded?: ExplodedSheetView;
 }
 
 export interface SheetDetailSpec extends DetailCalloutSpec {
@@ -832,9 +835,19 @@ function sectionDirection({ normal: n, flip }: SectionPlane): Vec3 {
 export async function exportDrawingSheet(
   extensionPath: string,
   source: CompareSource,
-  options: DrawingSheetOptions
+  asked: DrawingSheetOptions
 ): Promise<DrawingSheetResult> {
   const warnings: string[] = [];
+  const options = { ...asked, views: asked.views.map((view): DrawingSheetView => {
+    if (!view.exploded) return view;
+    const { exploded, sectionPlane, ...plain } = view;
+    if (source.kind !== "brep") {
+      warnings.push(`View "${view.name}" is drawn assembled: an exploded view needs the solids of a B-rep source.`);
+      return { ...plain, ...(sectionPlane ? { sectionPlane } : {}) };
+    }
+    if (sectionPlane) warnings.push(`View "${view.name}" is exploded, so it is not cut.`);
+    return { ...plain, exploded };
+  }) };
   if (options.views.length === 0) throw new Error("A drawing sheet needs at least one view.");
   const quality = options.quality ?? "fine";
   const wantCallouts = options.holeCallouts === true;
@@ -921,7 +934,14 @@ export async function exportDrawingSheet(
   }
 
   const annotations = (options.annotations ?? []).filter((a) => !a.symbol);
-  const assignment = assignDimensionsToViews(annotations, options.views);
+  // Dimensions and symbols belong to the assembled model.
+  const assembled = options.views.flatMap((v, i) => (v.exploded ? [] : [i]));
+  const assignment: number[][] = options.views.map(() => []);
+  assignDimensionsToViews(annotations, assembled.map((i) => options.views[i])).forEach((list, k) => (assignment[assembled[k]] = list));
+  if (annotations.length > 0 && assembled.length === 0) warnings.push("Every view is exploded — the dimensions are left out.");
+  if (layerFilter.length > 0 && assembled.length < options.views.length) {
+    throw new Error("Exploded views and layer filters cannot be combined — omit layers to draw the exploded view, or omit it to draw filtered layers.");
+  }
   const modelDiag = diagonalOf(positions);
   const glyphScale = annotations.length > 0 ? modelDiag : 0;
   const hiddenLines = options.hiddenLines ?? true;
@@ -971,6 +991,10 @@ export async function exportDrawingSheet(
     const parentIndex = typeof spec.view === "string" ? matchParentIndex(spec.view) : -1;
     if (parentIndex < 0) {
       warnings.push(`Section "${id}" names view "${typeof spec.view === "string" ? spec.view : ""}" — valid: ${options.views.map((v) => v.name).join(", ")}. Skipped.`);
+      return;
+    }
+    if (options.views[parentIndex].exploded) {
+      warnings.push(`Section "${id}" is marked in view "${options.views[parentIndex].name}", which is exploded — choose a view of the assembled model. Skipped.`);
       return;
     }
     const finite = (p: unknown): p is Vec3 => Array.isArray(p) && p.length === 3 && p.every(Number.isFinite);
@@ -1195,7 +1219,7 @@ export async function exportDrawingSheet(
   };
   /** Triangle subset (indices + face ordinals) for one layer's members. */
   const subsets = new Map<LayerDrawSubset, { indices: Uint32Array; face: Uint32Array }>();
-  const subsetFor = (sub: LayerDrawSubset): { indices: Uint32Array; face: Uint32Array } => {
+  const subsetFor = (sub: LayerDrawSubset, of: Uint32Array = mesh.indices): { indices: Uint32Array; face: Uint32Array } => {
     const known = subsets.get(sub);
     if (known) return known;
     const faces = new Set(sub.faces);
@@ -1204,15 +1228,22 @@ export async function exportDrawingSheet(
     const keptFace: number[] = [];
     const ids = triangleFaceId ?? [];
     const groups = triangleGroupId ?? [];
-    for (let t = 0; t * 3 + 2 < mesh.indices.length; t++) {
+    for (let t = 0; t * 3 + 2 < of.length; t++) {
       if (faces.has(ids[t]) || volumes.has(groups[t])) {
-        kept.push(mesh.indices[t * 3], mesh.indices[t * 3 + 1], mesh.indices[t * 3 + 2]);
+        kept.push(of[t * 3], of[t * 3 + 1], of[t * 3 + 2]);
         keptFace.push(triangleFace?.[t] ?? 0);
       }
     }
     const subset = { indices: new Uint32Array(kept), face: new Uint32Array(keptFace) };
     subsets.set(sub, subset);
     return subset;
+  };
+  const pulledApart = new Map<DrawingSheetView, MovedMesh>();
+  /** The moved copy of the model that an exploded view draws. */
+  const movedFor = (view: DrawingSheetView): MovedMesh => {
+    let moved = pulledApart.get(view);
+    if (!moved) pulledApart.set(view, (moved = explodedMesh(positions, mesh.indices, triangleGroupId ?? [], view.exploded!)));
+    return moved;
   };
   const isValidPlane = (plane: { origin: Vec3; normal: Vec3 }): boolean =>
     Array.isArray(plane.origin) &&
@@ -1263,7 +1294,8 @@ export async function exportDrawingSheet(
           const { indices, face } = subsetFor(sub);
           add(positions, indices, face, basis);
         }
-      } else if (!view.sectionPlane) add(positions, mesh.indices, triangleFace, basis);
+      } else if (view.exploded) add(movedFor(view).positions, movedFor(view).indices, triangleFace, basis);
+      else if (!view.sectionPlane) add(positions, mesh.indices, triangleFace, basis);
       else if (isValidPlane(view.sectionPlane)) addCut(view.sectionPlane, basis);
     }
     for (const { cuts, direction } of builtSections) for (const { plane } of cuts) addCut(plane, viewBasis(direction));
@@ -1286,15 +1318,17 @@ export async function exportDrawingSheet(
 
   const partsList = options.partsList ?? [];
   const wantedView = options.balloonView;
-  const balloonIndex = wantedView ? matchParentIndex(wantedView) : options.views.findIndex((v) => !v.sectionPlane);
+  const explodedIndex = options.views.findIndex((v) => v.exploded);
+  const balloonIndex = wantedView ? matchParentIndex(wantedView) : explodedIndex >= 0 ? explodedIndex : options.views.findIndex((v) => !v.sectionPlane);
   if (partsList.length > 0 && balloonIndex < 0) {
     warnings.push(wantedView ? `No view named "${options.balloonView}" on this sheet — the parts list is drawn without balloons.` : "Every view is cut — the parts list is drawn without balloons.");
   }
   /** Where each listed Part's balloon starts in the view, naming those that cannot be seen there. */
   const balloonsFor = (view: (typeof options.views)[number], basis: ReturnType<typeof viewBasis>): Array<{ number: number; anchor: [number, number] }> =>
     partsList.flatMap((part, i) => {
-      const { indices } = subsetFor({ id: `part-${i}`, name: part.name, color: "", faces: part.surfaces, edges: [], volumes: part.volumes });
-      const at = indices.length > 0 ? visiblePoint(positions, mesh.indices, indices, view.direction) : undefined;
+      const own = { id: `part-${i}`, name: part.name, color: "", faces: part.surfaces, edges: [], volumes: part.volumes };
+      const shown = view.exploded ? movedFor(view) : { positions, indices: mesh.indices }, indices = subsetFor(own, shown.indices).indices;
+      const at = indices.length > 0 ? visiblePoint(shown.positions, shown.indices, indices, view.direction) : undefined;
       if (!at) {
         warnings.push(`Part "${part.name}" cannot be seen in view "${view.name}" — listed without a balloon.`);
         return [];
@@ -1309,7 +1343,7 @@ export async function exportDrawingSheet(
   /** Each symbol goes to one uncut view: for an edge where it reads longest and in front, for a face where it shows the most. */
   const symbolsIn = new Map<number, Array<{ on: SymbolOnModel; at: Vec3 }>>();
   const wantedSymbols = symbolsOnModel(options.annotations ?? [], { indices: mesh.indices, triangleFaceId, edgeLines }, warnings);
-  const uncut = options.views.map((_, i) => i).filter((i) => !options.views[i].sectionPlane);
+  const uncut = options.views.map((_, i) => i).filter((i) => !options.views[i].sectionPlane && !options.views[i].exploded);
   const ortho = uncut.filter((i) => isOrthographic(options.views[i].direction));
   for (const on of wantedSymbols) {
     let best: { view: number; score: number; at: Vec3 } | undefined;
@@ -1327,7 +1361,7 @@ export async function exportDrawingSheet(
       if (at && (!best || score > best.score + 1e-6)) best = { view: i, score, at };
     }
     if (best) symbolsIn.set(best.view, [...(symbolsIn.get(best.view) ?? []), { on, at: best.at }]);
-    else warnings.push(uncut.length === 0 ? `"${on.name}" is left off: every view is cut.` : `The face of "${on.name}" cannot be seen in any uncut view — left off.`);
+    else warnings.push(uncut.length === 0 ? `"${on.name}" is left off: every view is cut or exploded.` : `The face of "${on.name}" cannot be seen in any uncut view — left off.`);
   }
   const shownIn = new Map<BreakSpec, string[]>();
   const broken: Array<BrokenView | undefined> = [];
@@ -1391,6 +1425,22 @@ export async function exportDrawingSheet(
         layerGroups: groups.map((g) => ({ ...g, visible: by?.segments(g.visible) ?? g.visible, hidden: by?.segments(g.hidden) ?? g.hidden })),
         ...(by ? { breakLines: by.lines } : {}),
         ...pinsOf(i, view, basis, by),
+      });
+      return;
+    }
+    if (view.exploded) {
+      const moved = movedFor(view);
+      // An assembly drawing shows what can be seen: hidden lines of parts behind parts say nothing.
+      whole[i] = { visible: runsFor(moved.indices, triangleFace, basis, view.direction, [], moved.positions).visible, hidden: [] };
+      const { blocked } = lineOfSight(moved.positions, moved.indices, view.direction);
+      const trails = trailsOf(positions, mesh.indices, triangleGroupId ?? [], view.exploded).flatMap((t) => visibleStretches(t.points, blocked));
+      inputs.push({
+        name: view.name,
+        labelText: `${view.name} – ${view.exploded.label}`,
+        direction: view.direction,
+        ...whole[i],
+        trails: trails.map(([a, b]): Segment2 => [project3(a, basis), project3(b, basis)]),
+        ...(i === balloonIndex && partsList.length > 0 ? { balloons: balloonsFor(view, basis) } : {}),
       });
       return;
     }

@@ -40,6 +40,9 @@ export interface EdgeLine {
    * edges" toggle's display-only classification (roadmap "Optional small-detail
    * edge suppression", Phase 1). Computed host-side; never affects `edge-N`. */
   detail: boolean;
+  /** The solid it belongs to, in a model with several: its outline moves along
+   * when a preview moves the solid. */
+  solid?: string;
 }
 
 export interface SolidGroup {
@@ -484,6 +487,33 @@ export function classifyEdgeDetails(
   });
 }
 
+/** The solid of every edge or vertex in `found`. Empty for a model with fewer than two, where nothing moves on its own. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function solidsOf(oc: any, shape: any, kind: "TopAbs_EDGE" | "TopAbs_VERTEX", found: ReadonlyArray<any>, cleanup: Array<{ delete(): void }>): Array<string | undefined> {
+  const kinds = oc.TopAbs_ShapeEnum, out: Array<string | undefined> = [];
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const solids: any[] = [];
+  const each = new oc.TopExp_Explorer_2(shape, kinds.TopAbs_SOLID, kinds.TopAbs_SHAPE);
+  cleanup.push(each);
+  for (; each.More(); each.Next()) cleanup.push((solids[solids.length] = oc.TopoDS.Solid_1(each.Current())));
+  if (solids.length < 2) return out;
+  const byHash = new Map<number, number[]>();
+  found.forEach((sub, i) => {
+    const hash = sub.HashCode(HASH_UPPER), known = byHash.get(hash);
+    if (known) known.push(i);
+    else byHash.set(hash, [i]);
+  });
+  solids.forEach((solid, s) => {
+    const exp = new oc.TopExp_Explorer_2(solid, kinds[kind], kinds.TopAbs_SHAPE);
+    cleanup.push(exp);
+    for (; exp.More(); exp.Next()) {
+      const sub = exp.Current(), i = (byHash.get(sub.HashCode(HASH_UPPER)) ?? []).find((k) => found[k].IsSame(sub));
+      if (i !== undefined) out[i] ??= `solid-${s}`;
+    }
+  });
+  return out;
+}
+
 /**
  * Discretizes every unique edge of `shape` to a polyline, tagged `edge-N` by
  * position in `enumerateEdges`' deterministic order — a thin wrapper around
@@ -500,7 +530,8 @@ export function extractEdges(oc: any, shape: any, detailEdgeAreaRatio: number = 
     const adjacency = buildEdgeFaceAdjacency(oc, shape, cleanup);
     const smooth = classifyEdgeSmoothness(oc, shape, enumerated, cleanup, adjacency);
     const detail = classifyEdgeDetails(oc, shape, enumerated, cleanup, adjacency, detailEdgeAreaRatio);
-    return enumerated.map((e, i) => ({ edgeId: `edge-${i}`, positions: e.positions, smooth: smooth[i], detail: detail[i] }));
+    const solid = solidsOf(oc, shape, "TopAbs_EDGE", enumerated.map((e) => e.edge), cleanup);
+    return enumerated.map((e, i) => ({ edgeId: `edge-${i}`, positions: e.positions, smooth: smooth[i], detail: detail[i], ...(solid[i] ? { solid: solid[i] } : {}) }));
   } finally {
     for (let i = cleanup.length - 1; i >= 0; i--) {
       try { cleanup[i].delete(); } catch { /* ignore */ }
@@ -513,6 +544,8 @@ export interface PointEntity {
   pointId: string;
   /** A single xyz triple (not a polyline — a vertex is always one point). */
   position: [number, number, number];
+  /** The solid it belongs to, in a model with several. */
+  solid?: string;
 }
 
 /**
@@ -530,7 +563,7 @@ export interface PointEntity {
 export function extractVertices(oc: any, shape: any): PointEntity[] {
   const cleanup: Array<{ delete(): void }> = [];
   try {
-    const points: PointEntity[] = [];
+    const points: PointEntity[] = [], vertices: unknown[] = [];
     const seen = new Map<number, Array<{ IsSame(o: unknown): boolean }>>();
 
     const exp = new oc.TopExp_Explorer_2(
@@ -554,8 +587,10 @@ export function extractVertices(oc: any, shape: any): PointEntity[] {
 
       const pnt = oc.BRep_Tool.Pnt(vertex);
       points.push({ pointId: `point-${points.length}`, position: [pnt.X(), pnt.Y(), pnt.Z()] });
+      vertices.push(vertex);
       pnt.delete();
     }
+    solidsOf(oc, shape, "TopAbs_VERTEX", vertices, cleanup).forEach((solid, i) => { if (solid) points[i]!.solid = solid; });
     return points;
   } finally {
     for (let i = cleanup.length - 1; i >= 0; i--) {
