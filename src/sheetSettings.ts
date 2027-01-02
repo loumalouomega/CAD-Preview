@@ -125,9 +125,17 @@ export interface SheetSettingsInput {
   hatchPatterns?: HatchFileInput;
   /** A parts list with one balloon per Part (B-rep sources only). Absent = off. */
   partsList?: boolean;
-  /** The view that gets the balloons; absent = the first view that is not cut. */
+  /** The view that gets the balloons; absent = the exploded view, or the first view that is not cut. */
   balloonView?: string;
+  /**
+   * Draw a view pulled apart, keyed by view name: the name of an exploded view
+   * of the model, or that with the last step to play. Absent = assembled.
+   */
+  exploded?: Record<string, string | SheetExplodedInput>;
 }
+
+/** Which exploded view of the model a sheet view shows, and up to which step. */
+export interface SheetExplodedInput { name: string; step?: number }
 
 export interface ResolvedSheetSettings {
   views: Array<{ name: string; direction: Vec3; up?: Vec3 }>;
@@ -153,6 +161,8 @@ export interface ResolvedSheetSettings {
   balloonView: string | undefined;
   /** Validated in-place cuts, keyed by canonical view name. */
   viewSections: Array<{ view: string; origin: [number, number, number]; normal: [number, number, number]; flip: boolean }>;
+  /** Sheet views to draw pulled apart. The caller looks the names up in the model. */
+  exploded: Array<SheetExplodedInput & { view: string }>;
   /** Validated circular detail callouts; ones referencing missing views are skipped with a warning. */
   detailViews: SheetDetailViewInput[];
   warnings: string[];
@@ -256,7 +266,29 @@ export function resolveSheetSettings(
   const hatchPatterns = resolveHatchPatterns(pick("hatchPatterns"), warnings);
   const partsList = flag("partsList");
   const balloonView = pick("balloonView")?.trim() || undefined;
-  return { views, format, paper, projection, scale, title, fields, layers, sections, viewSections, breaks, detailViews, holeCallouts, holeDimensions, partHatching, hatchPatterns, partsList, balloonView, warnings };
+  return { views, format, paper, projection, scale, title, fields, layers, sections, viewSections, breaks, detailViews, holeCallouts, holeDimensions, partHatching, hatchPatterns, partsList, balloonView, exploded: resolveExploded(pick("exploded"), views, warnings), warnings };
+}
+
+function resolveExploded(raw: SheetSettingsInput["exploded"], views: ResolvedSheetSettings["views"], warnings: string[]): ResolvedSheetSettings["exploded"] {
+  if (raw === undefined || raw === null) return [];
+  if (typeof raw !== "object" || Array.isArray(raw)) {
+    warnings.push('exploded must name an exploded view per sheet view, e.g. { "iso": "Service" } — drawing every view assembled.');
+    return [];
+  }
+  return Object.entries(raw).flatMap(([asked, value]) => {
+    const view = resolveNamedView(asked)?.canonical, given = typeof value === "string" ? { name: value } : value;
+    if (!view || !views.some((v) => v.name === view)) {
+      warnings.push(`exploded names view "${asked}" — valid: ${views.map((v) => v.name).join(", ")}. Skipped.`);
+      return [];
+    }
+    if (typeof given?.name !== "string" || given.name.trim() === "") {
+      warnings.push(`exploded.${asked} needs the name of an exploded view — drawing it assembled.`);
+      return [];
+    }
+    const { step } = given as SheetExplodedInput, whole = Number.isInteger(step) && step! > 0;
+    if (step !== undefined && !whole) warnings.push(`exploded.${asked}.step must be a whole number from 1 — playing every step.`);
+    return [{ view, name: given.name.trim(), ...(whole ? { step } : {}) }];
+  });
 }
 
 function resolveHatchPatterns(raw: unknown, warnings: string[]): HatchFileInput | undefined {

@@ -100,9 +100,9 @@ import {
 import type { EditOp, EditOpKind } from "./editOps";
 import { validateEditOp } from "./editOps";
 import type { ParamVariable } from "./editVariables";
-import { carryRules } from "./designRules";
+import { carryStored } from "./explodedViews";
+import { AssemblyHost } from "./assemblyHost";
 import { RulesHost } from "./rulesHost";
-import type { PartsFile } from "./partsSidecar";
 import { resolvePlaneRefs } from "./planeRefs";
 import { readMeshOptions, readMeshOptionsWithNotes, writeMeshOptions, writeGeoScript, meshOptionsSidecarUri, geoScriptUri } from "./meshOptionsStore";
 import { readViewState, writeViewState, viewStateSidecarUri } from "./viewStateStore";
@@ -117,7 +117,7 @@ import { viewerBodyHtml } from "./viewerDom";
 import { normalizeViewerDefaults } from "./viewerDefaults";
 import { formatDisplayNumber, selectPlural } from "./localeFormat";
 import { buildPreprocessZip, readPreprocessZip } from "./preprocessArchive";
-import { parsePartsJson } from "./partsSidecar";
+import { emptyPartsFile, parsePartsJson, type PartsFile } from "./partsSidecar";
 import { parseLayersFile, layersWithDefault, resolveLayerDrawFilter, type LayerDrawSubset } from "./layersSidecar";
 import { parseAnnotationsJson } from "./annotationsSidecar";
 import { parsePlanesJson } from "./planesSidecar";
@@ -1141,6 +1141,20 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
           (progress, token) => task((done) => progress.report({ message: vscode.l10n.t("{0} models rebuilt", done) }), () => token.isCancellationRequested)
         ),
     });
+    /** What the questions about taking the assembly apart are asked of: the file and the edits on it. */
+    const assemblySource = async (): Promise<[string, Uint8Array, Extract<CadFormat, "step" | "iges" | "brep" | "csg">, EditOp[]]> => {
+      if (!route || route.strategy !== "occt") throw new Error("Only a model of solids can be taken apart.");
+      const src = await this.readOcctSource(document.uri, route.format, []);
+      return [this.context.extensionPath, src.bytes, src.format as Extract<CadFormat, "step" | "iges" | "brep" | "csg">, resolvePlaneRefs(replayTail(effectiveEdits(), currentBakedThrough), currentPlanes).ops];
+    };
+    /** Exploded views of this document, and what stands in a part's way ("Assembly Steps"). */
+    const assemblyHost = new AssemblyHost({
+      post: (m) => void post(m),
+      parts: () => currentParts,
+      check: async (...asked) => docPipeline.checkPartRemoval(...(await assemblySource()), ...asked),
+      plan: async (...asked) => docPipeline.planAssemblySteps(...(await assemblySource()), ...asked),
+      save: () => guardedAutosave("parts"),
+    });
     /** Resolves once the `ready` handshake's parts hydration (and selector heal) has run — see `autoCreateCsgColorParts`. */
     let partsHydration: Promise<unknown> = Promise.resolve();
     // Presentation/drawing layers (roadmap "Layers, distinct from Parts") —
@@ -1194,7 +1208,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
       if (viewSaveTimer) clearTimeout(viewSaveTimer);
       try {
         await Promise.all([
-          writeParts(document.uri, currentParts, undefined, undefined, rulesHost.rules),
+          writeParts(document.uri, currentParts, undefined, undefined, rulesHost.rules, assemblyHost.views),
           writeLayers(document.uri, currentLayers, currentLayersNextId),
           writeAnnotations(document.uri, currentAnnotations),
           writePlanes(document.uri, currentPlanes),
@@ -1485,7 +1499,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
         // rather than claiming verified highlights.
         try {
           const newBytes = await vscode.workspace.fs.readFile(document.uri);
-          const rules = rulesHost.rules, carried = carryRules(currentParts, rules);
+          const { rules } = rulesHost, { views } = assemblyHost, carried = carryStored(currentParts, rules, views);
           const rebindResult = await docPipeline.rebindPartsAcrossSave(
             this.context.extensionPath,
             src.bytes,
@@ -1500,11 +1514,11 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
             currentLayers
           );
           const moved = carried.back(rebindResult.parts);
-          const rulesMoved = rulesHost.moved(rules, moved.rules);
+          const rulesMoved = [rulesHost.moved(rules, moved.rules), assemblyHost.moved(views, moved.views)].includes(true);
           if (moved.parts !== currentParts || rulesMoved) {
             const partsMoved = moved.parts !== currentParts;
             currentParts = moved.parts;
-            await writeParts(document.uri, currentParts, undefined, undefined, rulesHost.rules);
+            await writeParts(document.uri, currentParts, undefined, undefined, rulesHost.rules, assemblyHost.views);
             if (partsMoved) post({ type: "parts", parts: currentParts });
           }
           if (rebindResult.annotations !== currentAnnotations) {
@@ -2012,8 +2026,8 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
      */
     const rebindPartsOnChange = async (previousOps: EditOp[], newOps: EditOp[]): Promise<void> => {
       if (!route || route.strategy !== "occt") return;
-      const rules = rulesHost.rules;
-      if (currentParts.length === 0 && currentAnnotations.length === 0 && currentLayers.length === 0 && rules.length === 0) return;
+      const { rules } = rulesHost, { views } = assemblyHost;
+      if (currentParts.length === 0 && currentAnnotations.length === 0 && currentLayers.length === 0 && rules.length === 0 && views.length === 0) return;
       if (JSON.stringify(previousOps) === JSON.stringify(newOps)) return;
       // Tier 0: both lists replay against the current (possibly baked) bytes,
       // so both are tailed identically — the diff stays meaningful.
@@ -2032,7 +2046,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
         // freshly added face would be read as an unknown pre-op id and dropped).
         // Selector warnings surface on the status line; the parts message below
         // carries the final ids.
-        const carried = carryRules(currentParts, rules);
+        const carried = carryStored(currentParts, rules, views);
         const result = await docPipeline.rebindPartsAcrossOps(
           this.context.extensionPath,
           bytes,
@@ -2044,7 +2058,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
           currentLayers
         );
         const moved = carried.back(result.parts);
-        const rulesMoved = rulesHost.moved(rules, moved.rules);
+        const rulesMoved = [rulesHost.moved(rules, moved.rules), assemblyHost.moved(views, moved.views)].includes(true);
         const selected = await docPipeline.resolvePartSelectors(
           this.context.extensionPath,
           bytes,
@@ -2055,10 +2069,10 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
         for (const warning of selected.warnings) post({ type: "status", text: warning });
         if (selected.parts !== currentParts) {
           currentParts = selected.parts;
-          await writeParts(document.uri, currentParts, undefined, undefined, rulesHost.rules);
+          await writeParts(document.uri, currentParts, undefined, undefined, rulesHost.rules, assemblyHost.views);
           post({ type: "parts", parts: currentParts });
         } else if (rulesMoved) {
-          await writeParts(document.uri, currentParts, undefined, undefined, rulesHost.rules);
+          await writeParts(document.uri, currentParts, undefined, undefined, rulesHost.rules, assemblyHost.views);
         }
         if (result.annotations !== currentAnnotations) {
           currentAnnotations = result.annotations;
@@ -2171,7 +2185,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
     /** Writes local state now, bypassing the conflict gate (an explicit overwrite). */
     const writeLocal = async (kind: SidecarKind): Promise<void> => {
       if (kind === "edits") await writeEdits(document.uri, currentEdits, currentVariables, currentBakedThrough, configState(), liveSketchConstraints());
-      else if (kind === "parts") await writeParts(document.uri, currentParts, undefined, undefined, rulesHost.rules);
+      else if (kind === "parts") await writeParts(document.uri, currentParts, undefined, undefined, rulesHost.rules, assemblyHost.views);
       else if (kind === "layers") await writeLayers(document.uri, currentLayers, currentLayersNextId);
       else if (kind === "planes") await writePlanes(document.uri, currentPlanes);
       else if (kind === "annotations") await writeAnnotations(document.uri, currentAnnotations);
@@ -2440,9 +2454,10 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
     });
 
     watchSidecar("parts", async () => {
-      const { parts, poses, joints, rules } = await readPartsFile(document.uri);
+      const { parts, poses, joints, rules, explodedViews } = await readPartsFile(document.uri);
       if (JSON.stringify(parts) === JSON.stringify(currentParts)) {
         rulesHost.adopt(rules);
+        assemblyHost.adopt(explodedViews);
         if (JSON.stringify(poses) !== JSON.stringify(currentNamedPoses)) {
           currentNamedPoses = poses;
           post({ type: "namedPoses", poses });
@@ -2463,6 +2478,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
           post({ type: "namedPoses", poses });
           post({ type: "joints", joints });
           rulesHost.adopt(rules);
+          assemblyHost.adopt(explodedViews);
           post({ type: "status", text: "Parts updated externally" });
         },
       };
@@ -2676,11 +2692,12 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
         // trip for that route instead (it may need to auto-create Parts from
         // region data first) — calling both would double-post "parts".
         if (!route || route.strategy !== "meshio") {
-          partsHydration = this.sendParts(document.uri, post).then(async ({ parts, poses, joints, rules }) => {
+          partsHydration = this.sendParts(document.uri, post).then(async ({ parts, poses, joints, rules, explodedViews }) => {
             currentParts = parts;
             currentNamedPoses = poses;
             currentJoints = joints;
             rulesHost.adopt(rules);
+            assemblyHost.adopt(explodedViews);
             // Heal a stale selector cache on open (a part whose query still
             // hits keeps its stored ids; anything else freezes with a status
             // line, same terms as the edit-driven path below). Gated inside
@@ -2788,6 +2805,18 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
       }
       if (msg.type === "toleranceRequest") {
         void rulesHost.analyse(msg);
+        return;
+      }
+      if (msg.type === "explodedViewsChanged") {
+        void assemblyHost.change(msg.views).catch((err) => post({ type: "error", message: `Could not save the exploded views: ${(err as Error).message}` }));
+        return;
+      }
+      if (msg.type === "removalRequest") {
+        void assemblyHost.removal(msg);
+        return;
+      }
+      if (msg.type === "disassemblyRequest") {
+        void assemblyHost.plan(msg);
         return;
       }
 
@@ -5296,10 +5325,12 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
           edgeId: e.edgeId,
           smooth: e.smooth,
           detail: e.detail,
+          ...(e.solid ? { solid: e.solid } : {}),
         })),
         points: points.map((p) => ({
           position: encodeBuffer(new Float32Array(p.position)),
           pointId: p.pointId,
+          ...(p.solid ? { solid: p.solid } : {}),
         })),
       });
       const text = effectiveFormat === "step" || effectiveFormat === "iges" ? Buffer.from(bytes).toString("latin1") : undefined;
@@ -5475,10 +5506,12 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
           edgeId: e.edgeId,
           smooth: e.smooth,
           detail: e.detail,
+          ...(e.solid ? { solid: e.solid } : {}),
         })),
         points: result.points.map((p) => ({
           position: encodeBuffer(new Float32Array(p.position)),
           pointId: p.pointId,
+          ...(p.solid ? { solid: p.solid } : {}),
         })),
         opOutcomes: result.opOutcomes,
         // Roadmap Tier 1 "Per-band operation-preview colouring": the draft
@@ -5632,16 +5665,16 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
     post: (msg: HostToWebview) => void
   ): Promise<PartsFile> {
     try {
-      const { parts, poses, joints, rules } = await readPartsFile(uri);
-      post({ type: "parts", parts });
-      post({ type: "namedPoses", poses });
-      post({ type: "joints", joints });
-      return { parts, poses, joints, rules };
+      const file = await readPartsFile(uri);
+      post({ type: "parts", parts: file.parts });
+      post({ type: "namedPoses", poses: file.poses });
+      post({ type: "joints", joints: file.joints });
+      return file;
     } catch {
       post({ type: "parts", parts: [] });
       post({ type: "namedPoses", poses: [] });
       post({ type: "joints", joints: [] });
-      return { parts: [], poses: [], joints: [], rules: [] };
+      return emptyPartsFile();
     }
   }
 
@@ -6946,6 +6979,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
       templates: mergedTemplates,
       layers: layers.map((l) => ({ id: l.id, name: l.name })),
       ...(route.strategy === "occt" && selectedFaces.length > 0 ? { selectedFaces } : {}),
+      ...(route.strategy === "occt" ? { explodedViews: (await readPartsFile(uri)).explodedViews.map((v) => ({ name: v.name, steps: v.steps.length })) } : {}),
       pickHatchFile: async () => {
         const [picked] = (await vscode.window.showOpenDialog({ canSelectMany: false, filters: { [vscode.l10n.t("Hatch patterns")]: ["pat", "PAT"] } })) ?? [];
         if (!picked) return undefined;
@@ -6996,7 +7030,8 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
       async () => {
         const source = await this.resolveDrawingCompareSource(uri, route, ops, bakedThrough, post);
         const hatchText = settings.hatchPatterns ? await readHatchFile(uri.fsPath, settings.hatchPatterns.file) : undefined;
-        const fromParts = sheetPartOptions(settings, needsParts(settings) ? await readParts(uri) : [], source.kind === "brep", hatchText);
+        const stored = needsParts(settings) ? await readPartsFile(uri) : undefined;
+        const fromParts = sheetPartOptions(settings, stored?.parts ?? [], source.kind === "brep", hatchText, stored?.explodedViews);
         for (const w of fromParts.warnings) post({ type: "status", text: w });
         const result = await this.docPipeline(uri).exportDrawingSheet(this.context.extensionPath, source, {
           ...sheetExportOptions(settings, fromParts, sheetLayerFilter),

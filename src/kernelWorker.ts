@@ -34,6 +34,7 @@ import { findSmallFeatures, measureEntitySizes } from "./smallFeatureHost";
 import { checkHexReadiness } from "./hexReadinessHost";
 import { findInterfaces } from "./interfaceDetection";
 import { measureRules } from "./ruleMeasure";
+import { checkPartRemoval, planAssemblySteps } from "./disassemblyHost";
 import { getEntityFacts, measureEntities, measureExact, checkInterference, checkInterferenceAll, checkInterferenceAllOverPoses, rebindPartsAcrossOps, rebindPartsAcrossSave, resolveBucketSelector, selectEntitiesBRep, synthesizeSelector, resolvePartSelectors } from "./entityFacts";
 import { renderSnapshot, isRenderAvailable } from "./renderService";
 import { searchStandardParts, downloadStandardPart } from "./stepPartsService";
@@ -186,6 +187,8 @@ const handlers: Record<keyof DocumentPipeline, Handler> = {
   measureEntities: measureEntities as Handler,
   measureExact: measureExact as Handler,
   measureRules: measureRules as Handler,
+  checkPartRemoval: checkPartRemoval as Handler,
+  planAssemblySteps: planAssemblySteps as Handler,
   checkInterference: checkInterference as Handler,
   checkInterferenceAll: checkInterferenceAll as Handler,
   checkInterferenceAllOverPoses: checkInterferenceAllOverPoses as Handler,

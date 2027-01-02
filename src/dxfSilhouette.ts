@@ -78,7 +78,7 @@ function dot(a: Vec3, b: Vec3): number {
  * name collides with one of these is written with a prefix (roadmap
  * "Layers, distinct from Parts") — silently merging it into `0` or `HIDDEN`
  * would misattribute the geometry. */
-const RESERVED_DXF_LAYERS = new Set(["0", "HIDDEN", "DIMENSIONS", "BORDER", "TITLE", "SECTION", "CENTER", "BALLOON", "BREAK", "SYMBOL"]);
+const RESERVED_DXF_LAYERS = new Set(["0", "HIDDEN", "DIMENSIONS", "BORDER", "TITLE", "SECTION", "CENTER", "BALLOON", "BREAK", "TRAIL", "SYMBOL"]);
 
 /**
  * Sanitizes a user layer name for DXF: characters DXF forbids in symbol names
@@ -474,6 +474,11 @@ export function sheetDxf(layout: SheetLayout, options: { title?: string; fitted?
     }
     if (view.breakLines) {
       const lines = w.segments("BREAK", view.breakLines);
+      chainCount += lines.chainCount;
+      lineCount += lines.lineCount;
+    }
+    if (view.trails) {
+      const lines = w.segments("TRAIL", view.trails);
       chainCount += lines.chainCount;
       lineCount += lines.lineCount;
     }

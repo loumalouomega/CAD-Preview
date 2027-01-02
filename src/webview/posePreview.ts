@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { outlinesOf } from "./explodePreview";
 import type { Part } from "../protocol";
 import type { PoseMap, PoseSpec, PoseRotation } from "../poseTransforms";
 
@@ -24,18 +25,15 @@ export interface PosePreviewResult {
   warnings: string[];
 }
 
-/** Snapshots the pristine transform of every top-level solid group (`userData.groupId`). */
+/** Snapshots the pristine transform of every top-level solid group (`userData.groupId`) and of its edges and points. */
 export function capturePosePreview(root: THREE.Object3D): PosePreviewBase[] {
   const bases: PosePreviewBase[] = [];
   for (const child of root.children) {
     const solidId = typeof child.userData?.groupId === "string" ? (child.userData.groupId as string) : null;
     if (!solidId) continue;
-    bases.push({
-      solidId,
-      object: child,
-      basePosition: child.position.clone(),
-      baseQuaternion: child.quaternion.clone(),
-    });
+    for (const object of [child, ...outlinesOf(root, solidId)]) {
+      bases.push({ solidId, object, basePosition: object.position.clone(), baseQuaternion: object.quaternion.clone() });
+    }
   }
   return bases;
 }
@@ -85,8 +83,6 @@ export function applyPosePreview(
   pose: PoseMap
 ): PosePreviewResult {
   resetPosePreview(bases);
-  const bySolid = new Map<string, PosePreviewBase>();
-  for (const base of bases) bySolid.set(base.solidId, base);
   const movedParts: string[] = [];
   const movedSolids = new Set<string>();
   const warnings: string[] = [];
@@ -103,12 +99,13 @@ export function applyPosePreview(
     const { quaternion, translation } = poseAffine(spec);
     let moved = false;
     for (const volume of part.volumes) {
-      const base = bySolid.get(volume);
-      if (!base) continue;
-      base.object.position.copy(base.basePosition).applyQuaternion(quaternion).add(translation);
-      base.object.quaternion.copy(quaternion).multiply(base.baseQuaternion);
-      movedSolids.add(volume);
-      moved = true;
+      for (const base of bases) {
+        if (base.solidId !== volume) continue;
+        base.object.position.copy(base.basePosition).applyQuaternion(quaternion).add(translation);
+        base.object.quaternion.copy(quaternion).multiply(base.baseQuaternion);
+        movedSolids.add(volume);
+        moved = true;
+      }
     }
     if (moved) movedParts.push(name);
     else warnings.push(`Pose: Part "${name}" matched no displayed solid (volumes: ${part.volumes.join(", ")}).`);

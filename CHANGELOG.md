@@ -8,6 +8,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 
 - **Design Rules** (Advanced ▸ Analysis) keep limits on a mass, volume, distance or gap with the model and say when an edit breaks one. Rules follow their faces through edits; one whose face is gone reads "cannot be checked". Also as `set_design_rule`, `delete_design_rule` and `check_design_rules`.
 - **Tolerances:** give a variable ±0.1, +0.2/-0.1 or an ISO 286 class such as H7, and see what it does to a gap: worst case, likely range, parts expected outside the limits and the share of each dimension. Also as `analyze_tolerances`.
+- **Assembly Steps** (Advanced ▸ Analysis) say whether a part can be pulled out in a straight line and what is in the way, and plan the order in which an assembly comes apart. The steps play in the view and are saved as an exploded view. Also as `check_part_removal`, `plan_disassembly`, `set_exploded_view` and `delete_exploded_view`.
+- Drawing sheets can show a saved exploded view with trail lines and balloons. The model itself is not moved.
+- The explode slider and the previews of poses and joints move the edges and points of a part with it. They stayed behind before.
 - `sweep_variables` also moves the variables computed from the swept one. They kept their old values, so the swept models were wrong.
 - Variable rows use two lines in a narrow sidebar, so the name and expression stay readable.
 - **Frame ▸ Export beams…** writes I and U profiles with their shape, dimensions and root radius (`radiusMm`), so the analysis counts the fillets and can check each member to EN 1993-1-1. Before, it only got the constants of a section with sharp corners.

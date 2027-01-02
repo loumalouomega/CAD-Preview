@@ -110,6 +110,8 @@ function buildEdgeLine(ee: EncodedEdge): THREE.Line {
   // between small faces; `Viewer.setDetailEdgesVisible()` reads this. Never
   // filtered out here or host-side (that would renumber `edge-N`).
   line.userData.detail = ee.detail === true;
+  // Previews that move the solid move its outline too.
+  if (ee.solid) line.userData.solidId = ee.solid;
   return line;
 }
 
@@ -132,6 +134,7 @@ function buildPointSprite(ep: EncodedPoint): THREE.Sprite {
   sprite.scale.setScalar(0.02);
   sprite.userData.entityType = "point";
   sprite.userData.entityId = ep.pointId;
+  if (ep.solid) sprite.userData.solidId = ep.solid;
   return sprite;
 }
 

@@ -45,7 +45,7 @@ interface EncodedEdge {
 }
 ```
 
-One per **unique edge** (B-rep), discretized to a polyline. Shared edges are de-duplicated host-side; `edgeId` is stable across reopen of an unchanged file. `smooth` (roadmap "Display-edge classification, as a flag", closed) flags a tangent continuation between two faces — e.g. a NURBS-patch seam on what's conceptually one curved surface — via a dihedral-angle test between the two adjacent faces' surface normals at the shared edge (`src/edgeEnumeration.ts`'s `classifyEdgeSmoothness`); it is pure display metadata, never a filter — dropping an edge server-side would renumber every later `edge-N` id. The webview's "Hide smooth edges" toggle (View ▾ menu) is the only consumer. `detail` is the matching opt-in classification for straight edges between two small faces (both adjacent face bbox diagonals ≤ 10 % of the model diagonal and `min(area) / modelDiag² < cadPreview.detailEdgeAreaRatio`, default 0.01; `src/detailEdges.ts` / `meshExtract.ts`'s `classifyEdgeDetails`) — also pure display metadata, never a filter; the webview's "Hide detail edges" toggle consumes it.
+One per **unique edge** (B-rep), discretized to a polyline. In a model with several solids `solid` names the one it outlines, and a point carries the same field, so that a preview that moves a solid moves them too. Shared edges are de-duplicated host-side; `edgeId` is stable across reopen of an unchanged file. `smooth` (roadmap "Display-edge classification, as a flag", closed) flags a tangent continuation between two faces — e.g. a NURBS-patch seam on what's conceptually one curved surface — via a dihedral-angle test between the two adjacent faces' surface normals at the shared edge (`src/edgeEnumeration.ts`'s `classifyEdgeSmoothness`); it is pure display metadata, never a filter — dropping an edge server-side would renumber every later `edge-N` id. The webview's "Hide smooth edges" toggle (View ▾ menu) is the only consumer. `detail` is the matching opt-in classification for straight edges between two small faces (both adjacent face bbox diagonals ≤ 10 % of the model diagonal and `min(area) / modelDiag² < cadPreview.detailEdgeAreaRatio`, default 0.01; `src/detailEdges.ts` / `meshExtract.ts`'s `classifyEdgeDetails`) — also pure display metadata, never a filter; the webview's "Hide detail edges" toggle consumes it.
 
 ### `EncodedPoint`
 
@@ -490,6 +490,10 @@ type HostToWebview =
   | { type: 'parts';    parts: Part[] }
   | { type: 'namedPoses'; poses: NamedPose[] }
   | { type: 'joints';   joints: Joint[] }
+  | { type: 'explodedViews'; views: ExplodedView[] }
+  | { type: 'removalResult'; requestId: string; part: string; report: RemovalReport }
+  | { type: 'disassemblyResult'; requestId: string; steps: ExplodedStep[]; report: PlanReport }
+  | { type: 'assemblyError'; requestId: string; message: string }
   | { type: 'designRules'; rules: DesignRule[] }
   | { type: 'designRulesOutdated'; checking: boolean }
   | { type: 'designRulesResult'; results: RuleResult[]; skipped: string[] }
@@ -745,6 +749,10 @@ Host → webview hydration for the Parts panel's two display-only motion preview
 The Design Rules panel. `designRules` is the full list, posted on hydration, after an edit moved the ids a rule names, after the panel changed it, and when `<model>.parts.json` changes externally. `designRulesResult` holds one `RuleResult` per rule in the same order, and in `skipped` the edits that did not apply. The host checks by itself after an edit while the last check took at most `QUICK_CHECK_MS` (1.5 s). It posts `designRulesOutdated` first, with `checking: false` on a slower model, which waits for `designRulesCheck`. A result for an older model or list is never posted.
 
 `toleranceRequest` carries the measurement as a rule; `limited` is false when it has no limits and its `max` only fills the field. The answer is `toleranceResult` or `toleranceError` with the same `requestId`, and the panel ignores any other.
+
+### `explodedViews` / `removalResult` / `disassemblyResult`
+
+The Assembly Steps panel. `explodedViews` is the full list, posted when `designRules` is, and also taken over by the drawing-sheet form. `removalRequest` names a Part or a solid and is answered by `removalResult`; `disassemblyRequest` is answered by `disassemblyResult`. Both carry their steps in the stored form of an exploded view, so the panel can play and save them as they are. A failure is `assemblyError` with the same `requestId`. `explodedViewsChanged` saves the whole list. Playing the steps happens in the webview alone: the edges and points of the `geometry` message name their `solid`, so they move with it.
 
 ### `annotations`
 
@@ -1264,6 +1272,9 @@ type WebviewToHost =
   | { type: 'log'; message: string }
   | { type: 'partsChanged'; parts: Part[] }
   | { type: 'designRulesChanged'; rules: DesignRule[] }
+  | { type: 'explodedViewsChanged'; views: ExplodedView[] }
+  | { type: 'removalRequest'; requestId: string; part: string; allowance?: number }
+  | { type: 'disassemblyRequest'; requestId: string; allowance?: number; base?: string }
   | { type: 'designRulesCheck' }
   | { type: 'toleranceRequest'; requestId: string; rule: DesignRule; limited: boolean }
   | { type: 'layersChanged'; layers: Layer[]; nextId: number }
