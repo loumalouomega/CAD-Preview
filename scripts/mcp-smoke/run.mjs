@@ -66,7 +66,18 @@ function assert(cond, message) {
 
 // --- minimal newline-delimited JSON-RPC stdio client ------------------------
 
-const child = spawn("node", [SERVER], { stdio: ["pipe", "pipe", "inherit"] });
+const child = spawn("node", [SERVER], { stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, CAD_PREVIEW_KERNEL_TRACE: "1" } });
+/** Kernel jobs that crashed and were done again. The caller never sees these, so the smoke counts them. */
+const kernelRetries = [];
+let errBuffer = "";
+child.stderr.on("data", (chunk) => {
+  const lines = (errBuffer + chunk.toString("utf8")).split("\n");
+  errBuffer = lines.pop();
+  for (const line of lines) {
+    if (line.includes("[kernel-retry]")) kernelRetries.push(line);
+    if (!line.includes("[kernel-trace")) console.error(line);
+  }
+});
 child.on("exit", (code) => {
   if (!shuttingDown) fail(`server exited early (code ${code})`);
 });
@@ -13262,6 +13273,19 @@ try {
       { op: "addCylinder", center: [100, 0, -5], axis: [0, 0, 1], radius: 10, height: 30, exprs: { radius: "Pin/2" } }] });
     const fit = await call("analyze_tolerances", { path: pin, quantity: "gap", a: "face-6", b: "face-13" });
     assert(near(fit.nominal, 0) && near(fit.worst.min, 0.007) && near(fit.worst.max, 0.041), `20 H7/g6 leaves 7 to 41 µm (got ${JSON.stringify(fit.worst)})`);
+  }
+
+  // --- STEP files with names and colours: read and written again and again without a crash in the kernel ---
+  {
+    const source = path.join(dir, "named-twice.brep"), retriesBefore = kernelRetries.length;
+    await call("export_brep", { path: FIXTURE, targetFormat: "brep", outputPath: source });
+    await call("set_part", { path: source, name: "Bull", color: "#ff0000", volumes: ["solid-0"] });
+    for (let i = 0; i < 8; i++) {
+      const out = path.join(dir, `named-${i}.step`);
+      await call("export_brep", { path: source, targetFormat: "step", outputPath: out });
+      await call("load_model", { path: out });
+    }
+    assert(kernelRetries.length === retriesBefore, `eight named exports and openings need no second try (got ${kernelRetries.slice(retriesBefore).join("; ")})`);
   }
 
   assert(Buffer.compare(fs.readFileSync(model), originalBytes) === 0, "CAD source file is byte-identical");

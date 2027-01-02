@@ -12,6 +12,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 - Variable rows use two lines in a narrow sidebar, so the name and expression stay readable.
 - **Frame ▸ Export beams…** writes I and U profiles with their shape, dimensions and root radius (`radiusMm`), so the analysis counts the fillets and can check each member to EN 1993-1-1. Before, it only got the constants of a section with sharp corners.
 
+- Opening STEP files and exporting named Parts to STEP damaged the memory of the CAD kernel, which then crashed and did the work again, in our tests on every sixth opening and every second export. At times the export failed.
 - Share the Rust mesh kernels with Mesh through KKSS-Common. Results and behaviour are unchanged.
 - Take the command bar, menu folding, panel navigation and navigation cube from KKSS-Common, which Mesh uses too. Nothing changes on screen.
 - CAD-Preview's own source is MIT licensed again. The packaged extension still ships GPL and LGPL modules, listed with their licenses and source links in the new `THIRD_PARTY_NOTICES.md`.

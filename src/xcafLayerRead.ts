@@ -10,6 +10,7 @@ import {
   type XcafSig,
   type XcafSolidFact,
 } from "./xcafLayerParts";
+import { newXcafDocument } from "./xcafDocument";
 
 /**
  * Kernel reader for STEP layers/materials → Parts facts (roadmap "Read PMI,
@@ -99,11 +100,7 @@ export function readStepLayerFacts(oc: any, tmpName: string): XcafLayerFactsRepo
       });
     });
 
-    const app = new oc.TDocStd_Application();
-    cleanup.push(app);
-    const docHandle = new oc.Handle_TDocStd_Document_1();
-    cleanup.push(docHandle);
-    app.NewDocument(new oc.TCollection_ExtendedString_2("XmlXCAF", true), docHandle);
+    const docHandle = newXcafDocument(oc, cleanup);
     const doc = docHandle.get();
     if (!doc) return null;
     const reader = new oc.STEPCAFControl_Reader_1();
