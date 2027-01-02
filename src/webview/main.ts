@@ -1010,7 +1010,11 @@ function syncEdits(): void {
   externalEditsFrom = null; // a local change ends the "added externally" marking
   const { ops, issues } = currentResolvedOps();
   const configState = configurationsModel.state;
-  post({ type: "editsChanged", ops, variables: variablesModel.list(), configurations: configState.configurations, activeConfiguration: configState.activeConfiguration });
+  const indexMap = editsModel.takeIndexMap();
+  post({
+    type: "editsChanged", ops, variables: variablesModel.list(),
+    configurations: configState.configurations, activeConfiguration: configState.activeConfiguration, ...(indexMap ? { indexMap } : {}),
+  });
   renderEditsUi();
   // Ops whose expressions can't resolve keep their last-good values — surface
   // the first problem without blocking the rest of the replay.

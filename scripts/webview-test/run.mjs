@@ -8860,6 +8860,24 @@ test("save point: clicking a baked row drops only to the save, never below it", 
   assert(/already saved into the file/i.test(guidance), `guidance names the save point (got ${JSON.stringify(guidance)})`);
 });
 
+test("edits: deleting a row tells the host where the other ops went, and undo does not", async (page) => {
+  await populate(page);
+  const sent = () => page.evaluate(() => (window.__sent ?? []).filter((m) => m.type === "editsChanged"));
+  await post(page, { type: "edits", ops: [...SAVE_POINT_OPS, { op: "translate", targets: ["solid-0"], vec: [0, 0, 1] }], variables: [] });
+  await sleep(300);
+  await page.evaluate(() => (window.__sent.length = 0));
+  await page.click("#edits-undo");
+  await sleep(300);
+  let posts = await sent();
+  assert(posts.length === 1 && posts[0].ops.length === 2 && !("indexMap" in posts[0]), `undo reports no index map (got ${JSON.stringify(posts.map((m) => m.indexMap))})`);
+  await page.evaluate(() => (window.__sent.length = 0));
+  await page.click("#edits-panel .edit-row:first-child .edit-remove");
+  await sleep(300);
+  posts = await sent();
+  assert(posts.length === 1 && posts[0].ops.length === 1, `one click removes the row (got ${posts.length} post(s))`);
+  assert(JSON.stringify(posts[0].indexMap) === "[-1,0]", `the deleted op is gone, the second one moved up (got ${JSON.stringify(posts[0].indexMap)})`);
+});
+
 test("save point: undo is disabled when only baked ops remain", async (page) => {
   await populate(page);
   await post(page, { type: "edits", ops: SAVE_POINT_OPS.slice(0, 1), variables: [], bakedThrough: 1 });

@@ -1,5 +1,6 @@
 import { MAX_OP_LABEL, type EditOp } from "../editOps";
 import { planOpMove, type OpMoveRefusal } from "../reorderOps";
+import { indicesWithout, sameIndices } from "../sketchConstraints";
 
 /**
  * In-webview op-stack for the replayable edit list. Pure data + operations (no
@@ -24,6 +25,7 @@ export class EditsModel {
   private ops: EditOp[] = [];
   private redoBuffer: EditOp[] = [];
   private bakedThrough = 0;
+  private indexMap: number[] | null = null;
 
   /** Called after every successful {@link push} (the command bar echoes panel-built ops through it). */
   onPush: ((op: EditOp) => void) | null = null;
@@ -34,6 +36,7 @@ export class EditsModel {
   load(ops: EditOp[], bakedThrough = 0): void {
     this.ops = ops.map(clone);
     this.redoBuffer = [];
+    this.indexMap = null;
     this.bakedThrough = Math.min(Math.max(Math.floor(bakedThrough) || 0, 0), this.ops.length);
   }
 
@@ -70,10 +73,28 @@ export class EditsModel {
     return this.redoBuffer.length > 0;
   }
 
+  /**
+   * Where the ops went in the change now being reported, for the lists kept by
+   * op index outside this model: `map[old]` is the new index, or -1, and an index
+   * past its end names an op that is gone for good. Null when nothing moved; an
+   * undone op is not gone, since {@link redo} brings it back. Read once per `onChange`.
+   */
+  takeIndexMap(): number[] | null {
+    const map = this.indexMap;
+    this.indexMap = null;
+    return map;
+  }
+
+  /** A change that abandons the undone ops: whatever was kept for them goes too. */
+  private dropRedo(): void {
+    if (this.redoBuffer.length > 0) this.indexMap ??= sameIndices(this.ops.length);
+    this.redoBuffer = [];
+  }
+
   /** Appends a new op; clears the redo buffer (a new branch). Always legal. */
   push(op: EditOp): boolean {
+    this.dropRedo();
     this.ops.push(clone(op));
-    this.redoBuffer = [];
     this.onChange();
     this.onPush?.(clone(op));
     return true;
@@ -89,8 +110,8 @@ export class EditsModel {
    */
   pushMany(ops: EditOp[]): boolean {
     if (ops.length === 0) return false;
+    this.dropRedo();
     for (const op of ops) this.ops.push(clone(op));
-    this.redoBuffer = [];
     this.onChange();
     return true;
   }
@@ -120,6 +141,7 @@ export class EditsModel {
     if (this.bakedThrough > 0) return false;
     this.ops = [];
     this.redoBuffer = [];
+    this.indexMap = [];
     this.onChange();
     return true;
   }
@@ -135,6 +157,7 @@ export class EditsModel {
    */
   remove(index: number): boolean {
     if (index < this.bakedThrough || index < 0 || index >= this.ops.length) return false;
+    this.indexMap = indicesWithout(this.ops.length, index);
     this.ops.splice(index, 1);
     this.redoBuffer = [];
     this.onChange();
@@ -149,7 +172,7 @@ export class EditsModel {
   replaceAt(index: number, op: EditOp): boolean {
     if (index < this.bakedThrough || index < 0 || index >= this.ops.length) return false;
     this.ops[index] = clone(op);
-    this.redoBuffer = [];
+    this.dropRedo();
     this.onChange();
     return true;
   }
@@ -171,7 +194,7 @@ export class EditsModel {
     }
     if (JSON.stringify(next) === JSON.stringify(this.ops[index])) return false;
     this.ops[index] = next;
-    this.redoBuffer = [];
+    this.dropRedo();
     this.onChange();
     return true;
   }
@@ -186,6 +209,7 @@ export class EditsModel {
   move(from: number, to: number, externalRefs: Iterable<number> = []): { ok: true; mapping: number[] } | OpMoveRefusal {
     const plan = planOpMove(this.ops, from, to, this.bakedThrough, externalRefs);
     if (!plan.ok) return plan;
+    this.indexMap = plan.mapping;
     this.ops = plan.ops.map(clone);
     this.redoBuffer = [];
     this.onChange();
@@ -213,7 +237,7 @@ export class EditsModel {
       }
     }
     if (!changed) return false;
-    this.redoBuffer = [];
+    this.dropRedo();
     this.onChange();
     return true;
   }
@@ -248,8 +272,7 @@ export class EditsModel {
     if (target === n) return false;
     if (target < this.bakedThrough) return false;
     if (target < n) {
-      const demoted = this.ops.splice(target);
-      this.redoBuffer = [...demoted.reverse(), ...this.redoBuffer];
+      this.redoBuffer.push(...this.ops.splice(target).reverse());
     } else {
       const restored = this.redoBuffer.splice(this.redoBuffer.length - (target - n)).reverse();
       this.ops.push(...restored);
