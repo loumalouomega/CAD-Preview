@@ -24,7 +24,7 @@ export type PanelOpId =
   // EDIT — features
   | "extrude" | "revolve" | "sweep" | "loft" | "rib" | "wrap" | "frameMembers"
   // EDIT — modify
-  | "shell" | "draft" | "defeature" | "unifySameDomain" | "midSurface" | "splitByPlane" | "splitFace" | "addFaceArea" | "section" | "drill"
+  | "shell" | "draft" | "defeature" | "unifySameDomain" | "deleteSolids" | "midSurface" | "splitByPlane" | "splitFace" | "addFaceArea" | "section" | "drill"
   // EDIT — assembly
   | "explode" | "mate" | "align" | "patternLinear" | "patternCircular" | "patternPoints" | "patternPath"
   // GEOMETRY 2D — wireframe
@@ -200,6 +200,7 @@ export const OP_CATALOG: {
         entry("draft", "Draft", ["draft"]),
         entry("defeature", "Defeature", ["defeature"]),
         entry("unifySameDomain", "Unify faces", ["unifySameDomain"]),
+        entry("deleteSolids", "Delete solids", ["deleteSolids"]),
         entry("midSurface", "Mid-surface", ["midSurface"]),
         entry("splitByPlane", "Split", ["splitByPlane"]),
         entry("splitFace", "Split face", ["splitFace"]),
@@ -321,6 +322,7 @@ function describeOpBase(op: EditOp): string {
     case "draft": return `⬔ Draft ${op.faces.length} ${op.angleDeg}°`;
     case "defeature": return `⬔ Defeature ${op.faces.length} faces`;
     case "unifySameDomain": return "⬔ Unify same-domain faces";
+    case "deleteSolids": return `✕ Delete ${op.targets.join(", ")}`;
     case "midSurface": return "▤ Mid-surface sheet";
     case "splitByPlane": return `⧄ Split ${op.targets.length} (${op.keep})`;
     case "splitFace": return `⧄ Split ${op.face}${op.edgeIds ? ` ×${op.edgeIds.length}` : " (2 pts)"}`;
@@ -393,6 +395,7 @@ export function referencedEntities(op: EditOp): string[] {
     case "rotate":
     case "scale":
     case "align":
+    case "deleteSolids":
     case "patternLinear":
     case "patternCircular":
     case "patternPoints":

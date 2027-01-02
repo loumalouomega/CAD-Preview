@@ -473,6 +473,8 @@ export interface Pipeline {
   measureRules: typeof import("./ruleMeasure").measureRules;
   checkPartRemoval: typeof import("./disassemblyHost").checkPartRemoval;
   planAssemblySteps: typeof import("./disassemblyHost").planAssemblySteps;
+  faceOutline: typeof import("./faceOutlineHost").faceOutline;
+  sketchCurveIds: typeof import("./faceOutlineHost").sketchCurveIds;
   checkInterference: typeof checkInterference;
   checkInterferenceAll: typeof checkInterferenceAll;
   checkInterferenceAllOverPoses: typeof checkInterferenceAllOverPoses;

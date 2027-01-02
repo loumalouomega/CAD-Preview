@@ -19,7 +19,7 @@ import { frameGroupCount, planFrameMembers, frameSectionPolygons, frameProfileBa
 import { faceAreaOutline, type FacePlane } from "./faceArea";
 import { pairMidFaces, type MidFaceFact } from "./midSurface";
 import { tessellationParamsFor } from "./tessellationQuality";
-import { signedArea2d, nestLoops } from "./loopNesting";
+import { nestLoops, startClearOfOthers } from "./loopNesting";
 
 /** Bucket capacity for `HashCode`-based shape de-dup (shared by face + vertex dedup; edge dedup has its own copy in `edgeEnumeration.ts`). */
 const HASH_UPPER = 1 << 30;
@@ -741,6 +741,8 @@ export function applyOneOp(oc: any, shape: any, op: EditOp, cleanup: Array<{ del
       return defeatureFaces(oc, shape, op, cleanup, fail);
     case "unifySameDomain":
       return unifySameDomainShape(oc, shape, cleanup, fail);
+    case "deleteSolids":
+      return deleteSolids(oc, shape, op.targets, cleanup, fail);
     case "splitByPlane":
       return splitSolidsByPlane(oc, shape, op as any, cleanup, fail);
     case "frameMembers":
@@ -1872,6 +1874,17 @@ function featureModel(oc: any, shape: any, op: EditOp, cleanup: Array<{ delete()
     const sketch = collectFaces(oc, shape, cleanup)[faceIndex(op.profile)];
     if (sketch) base = withoutFreeShape(oc, shape, sketch, cleanup);
   }
+  // A circle is drawn as a filled face. Where its edge served as one loop of
+  // several, that face would stay behind as a lid on the hole.
+  const loops = (op as { profileEdges?: string[] }).profileEdges;
+  if (loops) {
+    const edges = collectEdges(oc, shape, cleanup), used = loops.map((id) => edges[edgeIndex(id)]).filter(Boolean);
+    if (splitEdgesIntoComponents(oc, used, cleanup).length > 1) {
+      for (const face of splitSolidsAndDebris(oc, shape, cleanup).debris.filter((d) => d.ShapeType().value === oc.TopAbs_ShapeEnum.TopAbs_FACE.value)) {
+        if (collectEdges(oc, face, cleanup).every((e) => used.some((u) => u.IsSame(e)))) base = withoutFreeShape(oc, base, face, cleanup);
+      }
+    }
+  }
   const comp = new oc.TopoDS_Compound();
   cleanup.push(comp);
   const builder = new oc.BRep_Builder();
@@ -1980,6 +1993,23 @@ function taperedExtrude(oc: any, faces: any[], along: Vec3, forward: number, bac
 function extrudeBackLength(op: Extract<EditOp, { op: "extrude" }>): number {
   if (op.length === undefined) return 0;
   return op.symmetric ? op.length / 2 : (op.length2 ?? 0);
+}
+
+/** The model without the named solids. Sketches and loose faces stay. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function deleteSolids(oc: any, shape: any, targets: string[], cleanup: Array<{ delete(): void }>, fail?: OutcomeFail): any {
+  const solids = new Map(collectSolids(oc, shape, cleanup).map((s) => [s.id, s.solid])), gone = targets.filter((id) => !solids.has(id));
+  if (gone.length > 0) {
+    fail?.(`${gone.join(", ")} ${gone.length === 1 ? "is" : "are"} not in the model`, "look the solids up again: edits that change the shape renumber them");
+    return shape;
+  }
+  const { solids: all, debris } = splitSolidsAndDebris(oc, shape, cleanup), drop = targets.map((id) => solids.get(id));
+  const comp = new oc.TopoDS_Compound(), builder = new oc.BRep_Builder();
+  cleanup.push(comp, builder);
+  builder.MakeCompound(comp);
+  for (const s of all) if (!drop.some((d) => d.IsSame(s))) builder.Add(comp, s);
+  for (const s of debris) builder.Add(comp, s);
+  return comp;
 }
 
 /** `shape` without one free sub-shape. Only compounds are descended, so a face of a solid stays. */
@@ -2254,7 +2284,8 @@ interface ProfileSection {
  * the disconnected-set gate and which joins edges by shared vertices in
  * whatever order they were picked. It deliberately does NOT copy that
  * function's "at least 3 edges" rule: a closed loop needs three, but an open
- * profile is perfectly legitimate as one edge.
+ * profile is perfectly legitimate as one edge. Edges that form several closed
+ * loops are an outline with holes, and give a face like a `face-N` does.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function resolveProfileSection(oc: any, shape: any, faceId: string | undefined, edgeIds: string[] | undefined, cleanup: Array<{ delete(): void }>, fail?: OutcomeFail): ProfileSection | null {
@@ -2275,8 +2306,13 @@ function resolveProfileSection(oc: any, shape: any, faceId: string | undefined, 
     picked.push(edge);
   }
   if (picked.length === 0) { fail?.("the profile named no edges"); return null; }
+  const loops = splitEdgesIntoComponents(oc, picked, cleanup);
+  if (loops.length > 1) {
+    const face = faceOfLoops(oc, loops, cleanup, fail);
+    return face ? { face, wire: keep(oc.BRepTools.OuterWire(face)), closed: true, holed: true, label } : null;
+  }
   const mkWire = keep(new oc.BRepBuilderAPI_MakeWire_1());
-  for (const edge of picked) mkWire.Add_1(edge);
+  for (const edge of loops[0]) mkWire.Add_1(edge);
   if (!mkWire.IsDone()) { fail?.(`the profile edges (${label}) do not connect into a single wire`, "pick edges that meet end-to-end — a disconnected set has no profile"); return null; }
   const wire = keep(mkWire.Wire());
   return { face: null, wire, closed: wireIsClosed(oc, wire, cleanup), holed: false, label };
@@ -3180,7 +3216,7 @@ function wrapBoundaryLoop(oc: any, face: any, cleanup: Array<{ delete(): void }>
  * edge discretizes short. `wrapBoundaryLoop` is the face-form caller; the
  * loft rail fallback chains both the rail (open) and the sections (closed).
  */
-function chainWirePoints(oc: any, wire: any, cleanup: Array<{ delete(): void }>, closed: boolean): Vec3[] | null {
+function chainWirePoints(oc: any, wire: any, cleanup: Array<{ delete(): void }>, closed: boolean, deflection = EDGE_DEFLECTION, reach = 1e-9): Vec3[] | null {
   const keep = <T extends { delete(): void }>(h: T): T => { cleanup.push(h); return h; };
   try {
     const exp = keep(new oc.TopExp_Explorer_2(wire, oc.TopAbs_ShapeEnum.TopAbs_EDGE, oc.TopAbs_ShapeEnum.TopAbs_SHAPE));
@@ -3190,7 +3226,7 @@ function chainWirePoints(oc: any, wire: any, cleanup: Array<{ delete(): void }>,
     const polylines: Vec3[][] = [];
     for (const edge of edgeHandles) {
       const curve = keep(new oc.BRepAdaptor_Curve_2(edge));
-      const disc = keep(new oc.GCPnts_UniformDeflection_2(curve, EDGE_DEFLECTION, false));
+      const disc = keep(new oc.GCPnts_UniformDeflection_2(curve, deflection, false));
       if (!disc.IsDone() || disc.NbPoints() < 2) return null;
       polylines.push(polylineToVec3(disc));
     }
@@ -3204,7 +3240,7 @@ function chainWirePoints(oc: any, wire: any, cleanup: Array<{ delete(): void }>,
       const dz = a[2] - b[2];
       return dx * dx + dy * dy + dz * dz;
     };
-    const TOL2 = 1e-18; // (1e-9)^2 — exact coincidence, not approximate
+    const TOL2 = reach * reach; // by default exact coincidence, not approximate
     for (let k = 1; k < polylines.length; k++) {
       const end = ordered[ordered.length - 1];
       let found = -1;
@@ -4021,8 +4057,9 @@ function buildFeatureSolid(oc: any, shape: any, op: EditOp, cleanup: Array<{ del
             picked.push(e);
           }
           const mkRail = keep(new oc.BRepBuilderAPI_MakeWire_1());
-          for (const e of picked) mkRail.Add_1(e);
-          if (!mkRail.IsDone()) { fail?.(`the loft rail edges (${loftGuides.join(", ")}) do not connect into a single wire`, "pick rail edges that meet end-to-end — a disconnected set steers nothing"); return null; }
+          const rails = splitEdgesIntoComponents(oc, picked, cleanup);
+          for (const e of rails[0]) mkRail.Add_1(e);
+          if (rails.length > 1 || !mkRail.IsDone()) { fail?.(`the loft rail edges (${loftGuides.join(", ")}) do not connect into a single wire`, "pick rail edges that meet end-to-end — a disconnected set steers nothing"); return null; }
           const guided = resampledGuideWires(oc, sections[0], sections[1], keep(mkRail.Wire()), cleanup, fail);
           if (!guided) return null;
           return loftWires(guided, (op as Extract<EditOp, { op: "loft" }>).smoothing);
@@ -5244,57 +5281,59 @@ function addSurfaceFilling(oc: any, shape: any, op: Extract<EditOp, { op: "addSu
 }
 
 /**
- * Groups `edges` into connected components by shared vertices, using the
- * established `HashCode`-bucket + `IsSame` dedup technique (`wireIsClosed`,
- * `enumerateEdges`) to give each vertex a canonical id, then union-finding
- * edges that share one id. Needed because `addSurfaceFromLines`'s picked
- * edges may span several disjoint closed loops (a letter's outer boundary
- * and its counter), which a single `MakeWire` cannot represent — verified
- * live that a single `MakeWire` fed two disjoint closed loops' edges reports
- * `IsDone() === false`, never a silently-wrong single result.
+ * Groups `edges` into loops and open chains. Ends meet where they share a
+ * vertex or a position: curves drawn one after another share no vertex, and
+ * imported edges can share one that their curves only come near. Two loops that
+ * touch in a point, like a hole that reaches the outline, stay two. Each edge
+ * comes after one that it connects to, whatever order they were picked in.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function splitEdgesIntoComponents(oc: any, edges: any[], cleanup: Array<{ delete(): void }>): any[][] {
   const keep = <T extends { delete(): void }>(h: T): T => { cleanup.push(h); return h; };
-  const buckets = new Map<number, Array<{ vertex: any; id: number }>>();
-  let nextVertexId = 0;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const vertexIdOf = (vertex: any): number => {
-    const hash = vertex.HashCode(HASH_UPPER);
-    const bucket = buckets.get(hash);
-    const found = bucket?.find((v) => v.vertex.IsSame(vertex));
-    if (found) return found.id;
-    const id = nextVertexId++;
-    if (bucket) bucket.push({ vertex, id });
-    else buckets.set(hash, [{ vertex, id }]);
-    return id;
-  };
-  const edgesByVertex = new Map<number, number[]>();
-  edges.forEach((edge, i) => {
-    const verts = keep(new oc.TopExp_Explorer_2(edge, oc.TopAbs_ShapeEnum.TopAbs_VERTEX, oc.TopAbs_ShapeEnum.TopAbs_SHAPE));
-    for (; verts.More(); verts.Next()) {
-      const vId = vertexIdOf(keep(oc.TopoDS.Vertex_1(verts.Current())));
-      const list = edgesByVertex.get(vId);
-      if (list) list.push(i);
-      else edgesByVertex.set(vId, [i]);
+  const nodes: Array<{ vertex: any; at: Vec3 }> = [];
+  const ends = edges.map((edge): [number, number] => {
+    const found: number[] = [];
+    for (const v = keep(new oc.TopExp_Explorer_2(edge, oc.TopAbs_ShapeEnum.TopAbs_VERTEX, oc.TopAbs_ShapeEnum.TopAbs_SHAPE)); v.More(); v.Next()) {
+      const vertex = keep(oc.TopoDS.Vertex_1(keep(v.Current()))), p = keep(oc.BRep_Tool.Pnt(vertex)), at: Vec3 = [p.X(), p.Y(), p.Z()];
+      const i = nodes.findIndex((n) => n.vertex.IsSame(vertex) || Math.hypot(n.at[0] - at[0], n.at[1] - at[1], n.at[2] - at[2]) < 1e-6);
+      found.push(i < 0 ? nodes.push({ vertex, at }) - 1 : i);
     }
+    return [found[0] ?? -1, found[1] ?? found[0] ?? -1];
   });
-  const parent = edges.map((_, i) => i);
-  const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
-  const union = (a: number, b: number): void => {
-    const ra = find(a);
-    const rb = find(b);
-    if (ra !== rb) parent[ra] = rb;
-  };
-  for (const list of edgesByVertex.values()) for (let k = 1; k < list.length; k++) union(list[0], list[k]);
-  const groups = new Map<number, any[]>();
-  edges.forEach((edge, i) => {
-    const root = find(i);
-    const g = groups.get(root);
-    if (g) g.push(edge);
-    else groups.set(root, [edge]);
-  });
-  return [...groups.values()];
+  const left = new Set(edges.keys()), groups: number[][] = [];
+  for (const first of left) {
+    left.delete(first);
+    const group = [first];
+    for (const i of group) for (const j of left) if (ends[i].some((n) => ends[j].includes(n))) { left.delete(j); group.push(j); }
+    groups.push(...loopsThatTouch(group, ends));
+  }
+  return groups.map((g) => g.map((i) => edges[i]));
+}
+
+/** The closed loops of a connected group, told apart where more than two ends meet. Anything else stays whole. */
+function loopsThatTouch(group: number[], ends: ReadonlyArray<readonly [number, number]>): number[][] {
+  const meeting = new Map<number, number>();
+  for (const i of group) for (const n of ends[i]) meeting.set(n, (meeting.get(n) ?? 0) + 1);
+  const counts = [...meeting.values()];
+  if (counts.every((n) => n === 2) || counts.some((n) => n % 2)) return [group];
+  const left = new Set(group), loops: number[][] = [];
+  for (const first of group) {
+    if (!left.has(first)) continue;
+    // Walk on, and close a loop whenever the walk is back at a place it has passed.
+    const walk: number[] = [], passed = [ends[first][0]];
+    for (let next: number | undefined = first; next !== undefined; next = [...left].find((i) => ends[i].includes(passed[passed.length - 1]))) {
+      left.delete(next);
+      walk.push(next);
+      const [a, b] = ends[next], to = a === passed[passed.length - 1] ? b : a, back = passed.indexOf(to);
+      if (back < 0) passed.push(to);
+      else {
+        loops.push(walk.splice(back));
+        passed.length = back + 1;
+        if (walk.length === 0) break;
+      }
+    }
+  }
+  return loops;
 }
 
 /** Coplanarity tolerance for a multi-loop surface, relative to the combined
@@ -5320,39 +5359,44 @@ function buildSurfaceFromLines(oc: any, shape: any, op: Extract<EditOp, { op: "a
       return null;
     }
 
-    // Fast path: a single connected wire (open or closed) — byte-for-byte
-    // the original single-loop behavior.
-    const mkWire = keep(new oc.BRepBuilderAPI_MakeWire_1());
-    for (const e of picked) mkWire.Add_1(e);
-    if (mkWire.IsDone()) {
-      const wire = keep(mkWire.Wire());
-      const face = keep(new oc.BRepBuilderAPI_MakeFace_15(wire, true)).Face();
-      if (face.IsNull()) {
-        fail?.("the selected edges bound a wire but not a face", "the wire may be self-intersecting or open");
-        return null;
-      }
-      return keep(face);
-    }
-
-    // Multi-loop path: split into connected components, one wire per
-    // component. Every component must be closed — a disconnected set, or a
-    // component that doesn't loop back on itself, is refused rather than
-    // guessed at.
+    // `MakeWire` passes over an edge that does not connect yet, and still
+    // reports success when a later one does. So loops are told apart
+    // beforehand, and their edges come in an order in which each one connects.
     const components = splitEdgesIntoComponents(oc, picked, cleanup);
-    if (components.length < 2) {
-      fail?.(
-        "the selected edges did not form a buildable face",
-        "at least 3 edge-N ids that connect into a chain are required (a genuinely disconnected set is rejected)"
-      );
+    if (components.length > 1) return faceOfLoops(oc, components, cleanup, fail);
+    const mkWire = keep(new oc.BRepBuilderAPI_MakeWire_1());
+    for (const e of components[0]) mkWire.Add_1(e);
+    if (!mkWire.IsDone()) {
+      fail?.("the selected edges did not form a buildable face", "pick edges that meet end to end and close into a loop");
       return null;
     }
+    const wire = keep(mkWire.Wire());
+    const face = keep(new oc.BRepBuilderAPI_MakeFace_15(wire, true)).Face();
+    if (face.IsNull()) {
+      fail?.("the selected edges bound a wire but not a face", "the wire may be self-intersecting or open");
+      return null;
+    }
+    return keep(face);
+  } catch (err) {
+    fail?.(
+      `addSurfaceFromLines threw (${err instanceof Error ? err.message : String(err)})`.slice(0, 160),
+      "check that every loop is planar, closed, and non-self-intersecting"
+    );
+    return null;
+  }
+}
+
+/**
+ * One flat face from several closed loops: the outline and its holes. Used by
+ * `addSurfaceFromLines` and by the features that take `profileEdges`.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function faceOfLoops(oc: any, components: any[][], cleanup: Array<{ delete(): void }>, fail?: OutcomeFail): any {
+  const keep = <T extends { delete(): void }>(h: T): T => { cleanup.push(h); return h; };
+  try {
     const wires: any[] = [];
     const loops3d: Vec3[][] = [];
     for (const comp of components) {
-      if (comp.length < 3) {
-        fail?.("one of the selected loops has fewer than 3 edges", "every loop (outer boundary and each hole) needs at least 3 edges");
-        return null;
-      }
       const mk = keep(new oc.BRepBuilderAPI_MakeWire_1());
       for (const e of comp) mk.Add_1(e);
       if (!mk.IsDone()) {
@@ -5363,11 +5407,13 @@ function buildSurfaceFromLines(oc: any, shape: any, op: Extract<EditOp, { op: "a
       if (!wireIsClosed(oc, wire, cleanup)) {
         fail?.(
           "one of the selected loops is open",
-          "addSurfaceFromLines' multi-loop path needs every loop (outer boundary and each hole) closed — an open profile is a single-loop op instead"
+          "with several loops, the outline and every hole have to be closed"
         );
         return null;
       }
-      const loop = chainWirePoints(oc, wire, cleanup, true);
+      // Sampled finely for its size: on a small loop the usual step is a coarse one.
+      const box = bboxExtent(oc, wire, cleanup), long = Math.max(...[0, 1, 2].map((k) => box.max[k] - box.min[k]));
+      const loop = chainWirePoints(oc, wire, cleanup, true, Math.min(EDGE_DEFLECTION, long * 1e-3), 1e-6);
       if (!loop) {
         fail?.("could not walk one of the selected loops", "the loop's edges may not chain into a single ordered ring");
         return null;
@@ -5407,7 +5453,7 @@ function buildSurfaceFromLines(oc: any, shape: any, op: Extract<EditOp, { op: "a
     for (const loop of loops3d) for (const p of loop) {
       const dist = (p[0] - origin[0]) * normal[0] + (p[1] - origin[1]) * normal[1] + (p[2] - origin[2]) * normal[2];
       if (Math.abs(dist) > coplanarTol) {
-        fail?.("the selected edges do not all lie in one plane", "addSurfaceFromLines builds a single flat face — pick edges from one sketch plane");
+        fail?.("the selected edges do not all lie in one plane", "one profile is one flat face — pick edges from one sketch plane");
         return null;
       }
     }
@@ -5419,37 +5465,40 @@ function buildSurfaceFromLines(oc: any, shape: any, op: Extract<EditOp, { op: "a
       const dx = p[0] - origin[0], dy = p[1] - origin[1], dz = p[2] - origin[2];
       return [dx * u[0] + dy * u[1] + dz * u[2], dx * v[0] + dy * v[1] + dz * v[2]] as [number, number];
     }));
-    const regions = nestLoops(loops2d);
+    const regions = nestLoops(startClearOfOthers(loops2d));
     if (regions.length !== 1) {
       fail?.(
         `the selected edges form ${regions.length} separate region(s), not one outer loop plus its holes`,
-        "select edges for a single region (one outer boundary and its holes) per addSurfaceFromLines call"
+        "pick the edges of one region at a time: one outline and the holes in it"
       );
       return null;
     }
     const region = regions[0];
 
-    // Build the face: the outer wire, then each hole. Orientation is decided
-    // purely by comparing the hole's 2D winding sign against the outer's —
-    // `TopoDS.Orientation` is unbound in this build, so this sign comparison
-    // is the only available signal. Verified live both ways: an inner wire
-    // with the SAME winding sign as the outer, added as-is, becomes an
-    // ISLAND (adds area); the identical wire `.Reversed()` — or, equivalently,
-    // one independently authored with the OPPOSITE winding and added as-is —
-    // becomes a HOLE (subtracts area). Same-sign holes are therefore
-    // reversed before `.Add()`; opposite-sign holes are added unchanged.
+    // Build the face: the outer wire, then each hole. An inner wire that runs
+    // the same way as the outer one becomes an island (adds area), and its
+    // reverse a hole. `TopoDS.Orientation` is unbound in this build, and the
+    // order in which the points were walked does not tell: two half circles
+    // can be walked either way round. So each hole is tried on its own, and
+    // turned round when the area grows.
     const mkFace = keep(new oc.BRepBuilderAPI_MakeFace_15(wires[region.outer], true));
     if (!mkFace.IsDone()) {
       fail?.("the outer loop did not bound a face", "the loop may be self-intersecting");
       return null;
     }
-    const outerSign = Math.sign(signedArea2d(loops2d[region.outer]));
-    let expectedArea = Math.abs(signedArea2d(loops2d[region.outer]));
+    const areaOf = (face: any): number => {
+      const props = keep(new oc.GProp_GProps_1());
+      surfacePropertiesAdaptive(oc, face, props);
+      return Math.abs(props.Mass());
+    };
+    const filledOutline = areaOf(keep(mkFace.Face()));
+    let expectedArea = filledOutline;
     for (const holeIdx of region.holes) {
-      const holeSign = Math.sign(signedArea2d(loops2d[holeIdx]));
-      const holeWire = holeSign === outerSign ? keep(oc.TopoDS.Wire_1(wires[holeIdx].Reversed())) : wires[holeIdx];
-      mkFace.Add(holeWire);
-      expectedArea -= Math.abs(signedArea2d(loops2d[holeIdx]));
+      const alone = keep(new oc.BRepBuilderAPI_MakeFace_15(wires[region.outer], true));
+      alone.Add(wires[holeIdx]);
+      mkFace.Add(areaOf(keep(alone.Face())) > filledOutline ? keep(oc.TopoDS.Wire_1(wires[holeIdx].Reversed())) : wires[holeIdx]);
+      const filled = faceFromWire(oc, wires[holeIdx], cleanup);
+      expectedArea -= filled ? areaOf(filled) : NaN;
     }
     if (!mkFace.IsDone()) {
       fail?.("the holed face did not build", "a hole may not lie fully inside the outer boundary");
@@ -5462,14 +5511,11 @@ function buildSurfaceFromLines(oc: any, shape: any, op: Extract<EditOp, { op: "a
     }
 
     // Defensive integrity check, not a guess: confirm OCCT's own computed
-    // area matches the 2D shoelace expectation (outer minus holes) within a
-    // loose relative tolerance. A mismatch means the orientation rule above
-    // didn't hold for this geometry — refuse rather than ship a
-    // plausible-looking wrong face.
-    const props = keep(new oc.GProp_GProps_1());
-    surfacePropertiesAdaptive(oc, face, props);
-    const actualArea = props.Mass();
-    if (!(Math.abs(actualArea - expectedArea) < Math.max(1e-6, expectedArea * 1e-3))) {
+    // area is that of the filled outline minus the filled holes. A mismatch
+    // means the orientation rule above didn't hold for this geometry — refuse
+    // rather than ship a plausible-looking wrong face.
+    const actualArea = areaOf(face);
+    if (!(Math.abs(actualArea - expectedArea) < Math.max(1e-6, expectedArea * 1e-6))) {
       fail?.(
         `the holed face's area (${actualArea.toFixed(4)}) does not match the expected outer-minus-holes area (${expectedArea.toFixed(4)})`,
         "the loops may overlap, or a hole may not lie fully inside the outer boundary"
@@ -5479,7 +5525,7 @@ function buildSurfaceFromLines(oc: any, shape: any, op: Extract<EditOp, { op: "a
     return face;
   } catch (err) {
     fail?.(
-      `addSurfaceFromLines threw (${err instanceof Error ? err.message : String(err)})`.slice(0, 160),
+      `the face could not be built (${err instanceof Error ? err.message : String(err)})`.slice(0, 160),
       "check that every loop is planar, closed, and non-self-intersecting"
     );
     return null;

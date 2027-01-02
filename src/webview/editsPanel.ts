@@ -116,6 +116,7 @@ export type ModifyDraft = (
   | { kind: "draft"; angleDeg: number; planePoint?: Vec3; planeNormal?: Vec3; planeId?: string }
   | { kind: "defeature" }
   | { kind: "unifySameDomain" }
+  | { kind: "deleteSolids" }
   | { kind: "midSurface" }
   | { kind: "splitByPlane"; planePoint: Vec3; planeNormal: Vec3; planeId?: string; extendFace?: string; extrudeEdges?: { dir: Vec3 }; keep: "both" | "positive" | "negative" }
   | { kind: "splitFace"; p1: Vec3; p2: Vec3 }
@@ -1604,6 +1605,10 @@ export class EditsPanel {
       case "unifySameDomain":
         f.appendChild(this.hint("Merges adjacent faces and edges on the same underlying surface — e.g. the seam a union leaves — across the whole model. Face and edge ids are renumbered; Parts are rebound or dropped"));
         this.applyButtonDraft("Apply", "Unify same-domain faces", (): ModifyDraft => ({ kind: "unifySameDomain" }), (d) => this.cb.onApplyModify(d));
+        break;
+      case "deleteSolids":
+        f.appendChild(this.hint("Takes the selected solids (Vol mode) out of the model. Sketches and the other solids stay. Undo or delete the edit to get them back"));
+        this.applyButtonDraft("Apply", "Delete the selected solids", (): ModifyDraft => ({ kind: "deleteSolids" }), (d) => this.cb.onApplyModify(d));
         break;
       case "midSurface":
         f.appendChild(this.hint("Appends the mid-surface sheet of a thin-walled part beside the solids (one face per detected wall pair; the solids stay). A part with no thin-walled pairs is left unchanged. Face and edge ids are renumbered"));

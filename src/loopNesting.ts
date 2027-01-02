@@ -91,6 +91,30 @@ function classify(loops: readonly Loop2d[]) {
 }
 
 /**
+ * The same loops, each starting at the point that is farthest from all others.
+ * {@link loopDepths} asks where a loop's first point lies, and where a hole
+ * touches the outline that point can be on it, neither inside nor outside.
+ */
+export function startClearOfOthers(loops: readonly Loop2d[]): Loop2d[] {
+  const fromEdge = ([x, y]: readonly [number, number], [ax, ay]: readonly [number, number], [bx, by]: readonly [number, number]): number => {
+    const dx = bx - ax, dy = by - ay, l = dx * dx + dy * dy, t = l > 0 ? Math.min(1, Math.max(0, ((x - ax) * dx + (y - ay) * dy) / l)) : 0;
+    return Math.hypot(x - ax - t * dx, y - ay - t * dy);
+  };
+  return loops.map((loop, i) => {
+    let start = 0, clear = -1;
+    // Two dozen places round the loop are enough to get away from a touching point.
+    for (let k = 0; k < loop.length; k += Math.max(1, Math.floor(loop.length / 24))) {
+      let d = Infinity;
+      for (let j = 0; j < loops.length && d > clear; j++) {
+        if (j !== i) for (let m = 0, n = loops[j].length - 1; m < loops[j].length; n = m++) d = Math.min(d, fromEdge(loop[k], loops[j][n], loops[j][m]));
+      }
+      if (d > clear) { clear = d; start = k; }
+    }
+    return [...loop.slice(start), ...loop.slice(0, start)];
+  });
+}
+
+/**
  * Groups loops into regions: every even-depth loop is an outer, and every
  * odd-depth loop is a hole of its NEAREST container (the smallest-area
  * containing loop, which is necessarily one depth shallower). Regions come

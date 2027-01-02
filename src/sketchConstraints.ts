@@ -92,6 +92,10 @@ export function remapSketchConstraints(constraints: readonly SketchConstraint[],
   return out;
 }
 
+/** The ops that a constraint holds on to. */
+export const sketchConstraintOps = (c: SketchConstraint): number[] =>
+  Object.values(c).flatMap((ref: unknown) => (ref && typeof ref === "object" ? [(ref as SketchLineRef).op] : []));
+
 /** The index map of an unchanged list of `length` ops: constraints on anything past its end go. */
 export const sameIndices = (length: number): number[] => Array.from({ length }, (_, i) => i);
 
