@@ -3,7 +3,7 @@
   "scripts": {
     "king-post-truss": {
       "name": "king-post-truss",
-      "description": "Two triangular panels in the XZ plane with 40×40×3 mm square tubes. Set span and rise in mm. Run on a blank model. Review joints and supports before analysis. No releases are assigned.",
+      "description": "Two triangular panels in the XZ plane with 40×40×3 mm square tubes, cut to fit at the joints. Set span and rise in mm. Run on a blank model. Review joints and supports before analysis. No releases are assigned.",
       "script": {
         "variables": [
           { "name": "span", "expr": "8000" },
@@ -15,7 +15,7 @@
           { "op": { "op": "addLine", "start": [0, 0, 0], "end": [4000, 0, 3000], "exprs": { "end[0]": "span/2", "end[2]": "rise" } } },
           { "op": { "op": "addLine", "start": [8000, 0, 0], "end": [4000, 0, 3000], "exprs": { "start[0]": "span", "end[0]": "span/2", "end[2]": "rise" } } },
           { "op": { "op": "addLine", "start": [4000, 0, 0], "end": [4000, 0, 3000], "exprs": { "start[0]": "span/2", "end[0]": "span/2", "end[2]": "rise" } } },
-          { "op": { "op": "frameMembers", "edgeIds": ["edge-0", "edge-1", "edge-2", "edge-3", "edge-4"], "profile": { "section": "tube", "widthMm": 40, "heightMm": 40, "wallMm": 3 }, "corner": "butt" } }
+          { "op": { "op": "frameMembers", "edgeIds": ["edge-0", "edge-1", "edge-2", "edge-3", "edge-4"], "profile": { "section": "tube", "widthMm": 40, "heightMm": 40, "wallMm": 3 }, "corner": "butt", "fitEnds": true } }
         ]
       }
     },

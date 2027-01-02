@@ -1,4 +1,5 @@
 import { frameProfileBasis, frameProfileSectionProperties, frameVertexKey, type FramePlanRecord, type FrameProfile, type V3 } from "./frameMembers";
+import { looseHinges, MAX_STABILITY_JOINTS } from "./frameStability";
 import type { ManifestPart } from "./handoffManifest";
 
 // Kratos uses local axis 2 for height and local axis 3 for width.
@@ -38,8 +39,8 @@ export interface FrameRelease {
   axis: 2 | 3;
 }
 
-/** CrLinearBeamElement3D2N uses zero-based local DOFs. A fully connected
- * neighbour is a conservative prerequisite, not a global stability test. */
+/** CrLinearBeamElement3D2N uses zero-based local DOFs. Each joint keeps a member end
+ * without releases, or its rotation would be free. */
 function releaseData(parts: BeamPart[], releases: FrameRelease[]): string[] {
   if (!releases.length) return [];
   const byMember = new Map(parts.map(p => [p.member.opIndex + ":" + p.member.edgeId, p.member]));
@@ -79,14 +80,23 @@ function releaseData(parts: BeamPart[], releases: FrameRelease[]): string[] {
   return [...blocks.values()].flatMap(rows => ["Begin ElementalData CONDENSED_DOF_LIST", ...rows, "End ElementalData"]);
 }
 
+/** Releases for the hinges stored in the frame operations. */
+export function hingeReleases(records: readonly FramePlanRecord[]): FrameRelease[] {
+  return records.flatMap(({ opIndex, hingeAxis, plan }) => !plan.ok ? [] : plan.members.flatMap((m) =>
+    (m.hinges ?? []).flatMap((end) => (hingeAxis ? [hingeAxis] : [2, 3] as const).map((axis) => ({ opIndex, edgeId: m.edgeId, end, axis })))));
+}
+
 /** Mesh design lines, never the extended or inset manufacturing spines. */
-export function frameBeamMesh(records: FramePlanRecord[], divisions = 1, releases: FrameRelease[] = []) {
+export function frameBeamMesh(records: FramePlanRecord[], divisions = 1, extraReleases: FrameRelease[] = []) {
+  const same = (a: FrameRelease) => (b: FrameRelease): boolean => a.opIndex === b.opIndex && a.edgeId === b.edgeId && a.end === b.end && a.axis === b.axis;
+  const releases = [...hingeReleases(records).filter((h) => !extraReleases.some(same(h))), ...extraReleases];
   if (!Number.isInteger(divisions) || divisions < 1 || divisions > 1000) throw new Error("divisions must be an integer from 1 to 1000.");
   const nodes: V3[] = [];
   const endpoints = new Map<string, number>();
   const spans = new Set<string>();
   const elements: string[] = [], axes: string[] = [], groups: string[] = [];
   const parts: BeamPart[] = [];
+  const spanOf: { start: number; end: number; span: V3; axis2: V3 }[] = [];
   const notes = new Set(["Skeleton endpoints only. Check free ends, supports, material values and member releases before solving."]);
   function endpoint(p: V3) {
     const key = frameVertexKey(p);
@@ -118,6 +128,7 @@ export function frameBeamMesh(records: FramePlanRecord[], divisions = 1, release
       const a = nodes[start - 1], b = nodes[end - 1];
       const delta: V3 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
       const { e2 } = frameProfileBasis(delta, angleDeg);
+      spanOf.push({ start, end, span: delta, axis2: e2 });
       const tag = parts.length + 1;
       const name = `Member_${opIndex}_${edge.id.replace(/-/g, "_")}`;
       const nodeIds = [start], elementIds: number[] = [];
@@ -148,7 +159,18 @@ End SubModelPart`);
   }
   if (!parts.length) throw new Error("No replayable frame members to export.");
   const releaseBlock = releaseData(parts, releases);
-  if (releaseBlock.length) notes.add("Bending releases require CrLinearBeamElement3D2N and CONDENSED_DOF_LIST. Verify stability and preserve ElementalData.");
+  if (releaseBlock.length) notes.add("Bending releases require CrLinearBeamElement3D2N and CONDENSED_DOF_LIST. Preserve ElementalData.");
+  if (releaseBlock.length) {
+    // Subdivision nodes keep every condition between them, so the design joints decide.
+    const joints = [...new Set(spanOf.flatMap((s) => [s.start, s.end]))];
+    const number = new Map(joints.map((id, i) => [id, i]));
+    const loose = looseHinges(spanOf.map((s, i) => ({ ...s, start: number.get(s.start)!, end: number.get(s.end)!, releases: parts[i].member.releases ?? [] })), joints.length);
+    if (loose === null) notes.add(`The hinges were not checked for free motion, because the frame has more than ${MAX_STABILITY_JOINTS} joints.`);
+    else if (loose.length) {
+      const names = loose.slice(0, 5).map(({ member, end }) => `${parts[member].member.edgeId} ${end}`).join(", ");
+      notes.add(`Hinges that turn without resistance from the frame: ${names}${loose.length > 5 ? ` and ${loose.length - 5} more` : ""}. Supports must hold that motion, or the solve fails. Free only one bending axis, or remove a hinge, if they do not.`);
+    }
+  }
   const mdpa = [
     "Begin ModelPartData", "End ModelPartData",
     ...parts.map((_, i) => `Begin Properties ${i + 1}\nEnd Properties`),

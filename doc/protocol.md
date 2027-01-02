@@ -1243,6 +1243,7 @@ type WebviewToHost =
   | { type: 'planesChanged'; planes: ConstructionPlane[] }
   | { type: 'newBlank' }
   | { type: 'savePreprocessRequest' }
+  | { type: 'exportFrameBeams' }
   | { type: 'loadPreprocessRequest' }
   | { type: 'scadApplyOverrides'; overrides: Record<string, unknown> }
   | { type: 'editsChanged'; ops: EditOp[]; variables: ParamVariable[]; configurations?: Configuration[]; activeConfiguration?: string | null; indexMap?: number[] }

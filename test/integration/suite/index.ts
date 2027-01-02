@@ -1278,6 +1278,39 @@ test("Report Issue… drafts the failed op, redacted, and hands the prefilled UR
   }
 });
 
+test("Export beams… writes the saved frame with its hinges, and never over an existing file", async () => {
+  const api = await saveTestApi();
+  assert(!!api?.simulateWebviewMessage && !!api?.onDidPostMessage, "the webview seams are available");
+  const staged = stage(path.join(ROOT, "examples", "BREP", "blank.brep"));
+  const line = (start: number[], end: number[]) => ({ op: "addLine", start, end });
+  const ops = [
+    line([0, 0, 0], [0, 0, 1000]), line([0, 0, 1000], [1500, 0, 1000]), line([1500, 0, 1000], [1500, 0, 0]),
+    { op: "frameMembers", edgeIds: ["edge-0", "edge-1", "edge-2"], profile: { section: "tube", widthMm: 40, heightMm: 40, wallMm: 3 }, corner: "butt", fitEnds: true, hinges: ["point-1"], hingeAxis: 3 },
+  ];
+  fs.writeFileSync(`${staged}.edits.json`, JSON.stringify({ version: 1, source: path.basename(staged), ops }));
+  const seen: Array<{ type: string; text?: string; message?: string; ops?: unknown[] }> = [];
+  const sub = api!.onDidPostMessage!((m) => void seen.push(m as never));
+  try {
+    assert(await openDocument(staged), "the blank model opens with a frame");
+    assert(await waitFor(() => seen.some((m) => m.type === "edits" && m.ops?.length === ops.length), 30000), "the saved frame is loaded");
+    const out = path.join(path.dirname(staged), "portal.mdpa");
+    const exportTo = (answered: () => boolean) => withModals([save(out)], async () => {
+      await api!.simulateWebviewMessage!(vscode.Uri.file(staged), { type: "exportFrameBeams" });
+      assert(await waitFor(answered, 120000), `the host answers (saw ${JSON.stringify(seen.slice(-3))})`);
+    });
+    const record = await exportTo(() => seen.some((m) => m.type === "status" && /^Exported 3 beam/.test(m.text ?? "")));
+    assert((record.saveDialogs[0]?.defaultPath ?? "").endsWith("blank-beams.mdpa"), `the dialog defaults beside the source (got ${record.saveDialogs[0]?.defaultPath})`);
+    const mdpa = fs.readFileSync(out, "utf8");
+    assert(/CrLinearBeamElement3D2N/.test(mdpa) && /CONDENSED_DOF_LIST/.test(mdpa), "the mesh holds beams and the hinge");
+    assert(fs.existsSync(`${out}.handoff.json`), "the handoff manifest is written beside it");
+    await exportTo(() => seen.some((m) => m.type === "error" && /already exists/.test(m.message ?? "")));
+    assert(fs.readFileSync(out, "utf8") === mdpa, "an existing mesh is left as it was");
+  } finally {
+    sub.dispose();
+  }
+  await closeAll();
+});
+
 test("Copy BOM host half: a simulated bomRequest returns the Part rows; a mesh source is refused", async () => {
   const api = await saveTestApi();
   assert(!!api?.simulateWebviewMessage && !!api?.onDidPostMessage, "the webview seams are available");

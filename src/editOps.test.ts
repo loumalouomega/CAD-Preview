@@ -1245,3 +1245,21 @@ describe("patternPoints", () => {
     expect(validateEditOp({ ...op, targets: [] })).toBeNull();
   });
 });
+
+describe("frameMembers joints", () => {
+  const frame = { op: "frameMembers", edgeIds: ["edge-0", "edge-1"], profile: { section: "tube", widthMm: 40, heightMm: 40, wallMm: 3 }, corner: "butt" };
+
+  it("keeps fitted ends and hinges, and leaves older ops as they were", () => {
+    expect(validateEditOp({ ...frame, fitEnds: true, hinges: ["point-0", "point-3"], hingeAxis: 3 })).toEqual({ ...frame, fitEnds: true, hinges: ["point-0", "point-3"], hingeAxis: 3 });
+    expect(validateEditOp({ ...frame, fitEnds: false })).toEqual(frame);
+    expect(validateEditOp(frame)).toEqual(frame);
+  });
+
+  it("rejects fitted mitres and malformed hinges", () => {
+    for (const bad of [
+      { corner: "mitre", fitEnds: true }, { corner: undefined, fitEnds: true }, { fitEnds: "yes" },
+      { hinges: [] }, { hinges: ["edge-0"] }, { hinges: ["point-0", "point-0"] }, { hinges: "point-0" },
+      { hingeAxis: 3 }, { hinges: ["point-0"], hingeAxis: 1 },
+    ]) expect(validateEditOp({ ...frame, ...bad }), JSON.stringify(bad)).toBeNull();
+  });
+});

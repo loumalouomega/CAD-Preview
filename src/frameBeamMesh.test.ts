@@ -73,3 +73,24 @@ it("names unsupported and fully released joints and rejects stale or repeated re
   expect(() => frameBeamMesh([frame], 1, [release, release])).toThrow(/Duplicate release/);
   expect(() => frameBeamMesh([frame], 1, [{ ...release, opIndex: 3 }])).toThrow(/Invalid release/);
 });
+
+it("releases the hinges stored on the frame, adds explicit ones and warns about loose ones", () => {
+  const profile = STARTER_FRAME_PROFILES.find(p => p.name === "IPE100")!;
+  const corners = [[0, 0, 0], [3000, 0, 0], [3000, 0, 2000], [0, 0, 2000]] as [number, number, number][];
+  const skeleton = corners.map((start, i) => ({ id: `edge-${i}`, start, end: corners[(i + 1) % 4] }));
+  const hinged = (joints: number[], hingeAxis?: 2 | 3): FramePlanRecord => ({
+    opIndex: 1, profile, angleDeg: 0, skeleton, edgeIds: skeleton.map(e => e.id), corner: "butt", hingeAxis,
+    plan: planFrameMembers(skeleton, profile, { corner: "butt", hinges: joints.map(i => ({ id: `point-${i}`, point: corners[i] })) }),
+  });
+  const released = (data: ReturnType<typeof frameBeamMesh>): string[] =>
+    data.parts.flatMap(p => (p.member.releases ?? []).map(r => `${p.member.edgeId}:${r.end}:${r.axis}`)).sort();
+  const braced = frameBeamMesh([hinged([0, 1, 2], 3)]);
+  expect(released(braced)).toEqual(["edge-1:end:3", "edge-1:start:3", "edge-3:end:3"]);
+  expect(braced.notes.join(" ")).not.toContain("turn without resistance");
+  const loose = frameBeamMesh([hinged([0, 1, 2, 3], 3)], 3);
+  expect(loose.notes.join(" ")).toMatch(/Hinges that turn without resistance from the frame: edge-1 start, edge-1 end, edge-3 start, edge-3 end\./);
+  expect(released(frameBeamMesh([hinged([0])]))).toEqual(["edge-3:end:2", "edge-3:end:3"]);
+  // An explicit release that repeats a stored hinge counts once; another one adds to it.
+  const extra = [{ opIndex: 1, edgeId: "edge-3", end: "end", axis: 3 }, { opIndex: 1, edgeId: "edge-1", end: "start", axis: 3 }] as const;
+  expect(released(frameBeamMesh([hinged([0], 3)], 1, [...extra]))).toEqual(["edge-1:start:3", "edge-3:end:3"]);
+});
