@@ -7,7 +7,7 @@ runs:
       working-directory: ${{ github.workspace }}
       run: |
         git init ../problemtypes
-        git -C ../problemtypes fetch --depth 1 https://github.com/loumalouomega/KKSS-Problemtypes.git 4fe39cff08a32f7ef64dbd8aa1b321ba9c7b810d
+        git -C ../problemtypes fetch --depth 1 https://github.com/loumalouomega/KKSS-Problemtypes.git 16b08a7e15fb5f9ff37c948619728a9fa798809c
         git -C ../problemtypes checkout --detach FETCH_HEAD
         # Its case modules import kkss-common from their own node_modules.
         npm ci --prefix ../problemtypes --ignore-scripts --omit=dev
