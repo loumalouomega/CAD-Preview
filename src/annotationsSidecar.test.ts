@@ -96,6 +96,23 @@ describe("note annotations", () => {
   });
 });
 
+describe("drawing symbols", () => {
+  const weld = { ...BASE, id: "ann-s", tool: "weld" as const, text: "a5", linePoints: [], surfaces: [], points: [], lines: ["edge-3"], symbol: { type: "fillet" as const, allAround: true } };
+  const finish = { ...BASE, id: "ann-f", tool: "finish" as const, text: "", linePoints: [], points: [], symbol: { type: "machined" as const } };
+
+  it("keeps a symbol's anchor and text through save and reopen, an empty text included", () => {
+    expect(parseAnnotationsJson(serializeAnnotationsJson("a.step", [weld, finish]))).toEqual([weld, finish]);
+  });
+
+  it("takes no measured line or band, and drops a symbol of an unknown type", () => {
+    const parse = (a: object) => parseAnnotationsJson(JSON.stringify({ annotations: [a] }));
+    expect(parse({ ...weld, linePoints: BASE.linePoints, tolerance: { nominal: 1, plus: 1, minus: 1, measured: 1 } })).toEqual([weld]);
+    expect(parse({ ...weld, symbol: { type: "star" } })).toEqual([]);
+    expect(parse({ ...weld, symbol: undefined })).toEqual([]);
+    expect(parse({ ...BASE, symbol: { type: "fillet" } })).toEqual([BASE]);
+  });
+});
+
 describe("serializeAnnotationsJson", () => {
   it("round-trips through parse and stamps version + source", () => {
     const text = serializeAnnotationsJson("model.step", [BASE]);

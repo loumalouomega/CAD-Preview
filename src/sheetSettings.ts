@@ -9,7 +9,15 @@
  * over the defaults. Every invalid value falls back with a warning, never a
  * throw — except a sheet with no usable view at all.
  */
-import { DIMENSION_FORMS, type DimensionForm } from "./sheetHoleDimensions";
+import {
+  DIMENSION_CORNERS,
+  DIMENSION_DIRECTIONS,
+  DIMENSION_FORMS,
+  type DimensionCorner,
+  type DimensionDirection,
+  type DimensionForm,
+  type HoleDimensionSpec,
+} from "./sheetHoleDimensions";
 import {
   PAPER_SIZES,
   PROJECTION_METHODS,
@@ -19,19 +27,29 @@ import {
   type ProjectionMethod,
   type TitleBlockFields,
 } from "./drawingSheet";
+import type { HatchFileInput } from "./hatchFile";
+import { BREAK_AXES, type BreakSpec } from "./drawingBreak";
 import { NAMED_VIEW_NAMES, resolveNamedView } from "./viewDirections";
 
 type Vec3 = [number, number, number];
 
 export const DEFAULT_SHEET_VIEWS: readonly string[] = ["front", "top", "right", "iso"];
 
+/** The names a form's tick boxes carry. Defaults and templates may use an alias such as `iso`. */
+export function canonicalViewNames(names: readonly string[]): string[] {
+  return names.map((name) => resolveNamedView(name)?.canonical ?? name);
+}
+
 export interface SheetSectionInput {
   id: string;
   label?: string;
   view: string;
-  origin: [number, number, number];
-  normal: [number, number, number];
+  /** The cutting plane; a section has either a plane or `points`. */
+  origin?: [number, number, number];
+  normal?: [number, number, number];
   flip?: boolean;
+  /** A stepped cutting line: cutting segments joined by steps at right angles, as seen in `view`. */
+  points?: Array<[number, number, number]>;
 }
 
 export interface SheetViewSectionInput {
@@ -46,6 +64,24 @@ export interface SheetDetailViewInput {
   center: [number, number];
   radius: number;
   magnification: number;
+}
+
+/** One set of hole dimensions as a caller writes it; see `HoleDimensionSpec`. */
+export interface HoleDimensionInput {
+  form: string;
+  view?: string;
+  holes?: string[];
+  from?: string | number[];
+  along?: string;
+}
+
+/** One stretch of a long part to leave out, in model millimetres; see `drawingBreak.ts`. */
+export interface SheetBreakInput {
+  axis: string;
+  from: number;
+  to: number;
+  /** A sheet view or the id of a named section; absent = every one that shows the axis. */
+  view?: string;
 }
 
 export interface SheetSettingsInput {
@@ -71,14 +107,22 @@ export interface SheetSettingsInput {
    * half-space instead of gaining a separate section view.
    */
   viewSections?: Record<string, SheetViewSectionInput>;
+  /** Stretches of a long part to leave out. Absent = whole views. */
+  breaks?: SheetBreakInput[];
   /** Circular magnified detail callouts cropped from a parent view's projected 2D segments. */
   detailViews?: SheetDetailViewInput[];
   /** Centre marks + leader callouts for holes (B-rep sources only). Absent = off. */
   holeCallouts?: boolean;
-  /** Dimension the hole centres: chain, baseline or coordinate (B-rep sources only). Absent = off. */
-  holeDimensions?: string;
+  /**
+   * Dimension the hole centres (B-rep sources only): a form (chain, baseline
+   * or coordinate) for every hole, or sets that choose the view, the holes,
+   * the origin and the direction. Absent = off.
+   */
+  holeDimensions?: string | HoleDimensionInput | Array<string | HoleDimensionInput>;
   /** Hatch each cut Part differently (B-rep sources only). Absent = off. */
   partHatching?: boolean;
+  /** Patterns from a `.PAT` file for section cuts. Absent = the built-in hatches. */
+  hatchPatterns?: HatchFileInput;
   /** A parts list with one balloon per Part (B-rep sources only). Absent = off. */
   partsList?: boolean;
   /** The view that gets the balloons; absent = the first view that is not cut. */
@@ -97,9 +141,14 @@ export interface ResolvedSheetSettings {
   layers: string[] | undefined;
   /** Validated sections; a section whose parent view is absent is skipped with a warning. */
   sections: SheetSectionInput[];
+  /** Validated breaks; empty = none. */
+  breaks: BreakSpec[];
   holeCallouts: boolean;
-  holeDimensions: DimensionForm | undefined;
+  /** Validated sets of hole dimensions; empty = none. */
+  holeDimensions: HoleDimensionSpec[];
   partHatching: boolean;
+  /** Checked for its form only; the caller reads the file. */
+  hatchPatterns: HatchFileInput | undefined;
   partsList: boolean;
   balloonView: string | undefined;
   /** Validated in-place cuts, keyed by canonical view name. */
@@ -193,21 +242,117 @@ export function resolveSheetSettings(
   const sections = resolveSections(pick("sections"), views, warnings);
   const viewSections = resolveViewSections(pick("viewSections"), views, warnings);
   const detailViews = resolveDetailViews(pick("detailViews"), views, warnings);
+  const breaks = resolveBreaks(pick("breaks"), views, sections, warnings);
   const rawHoles = pick("holeCallouts");
   if (rawHoles !== undefined && typeof rawHoles !== "boolean") warnings.push("holeCallouts must be true or false — drawing no hole callouts.");
   const holeCallouts = rawHoles === true;
-  const rawForm = pick("holeDimensions");
-  const holeDimensions = (DIMENSION_FORMS as readonly string[]).includes(rawForm ?? "") ? (rawForm as DimensionForm) : undefined;
-  if (rawForm !== undefined && rawForm !== "" && !holeDimensions) warnings.push(`Unknown hole dimension form "${rawForm}" — valid: ${DIMENSION_FORMS.join(", ")}.`);
+  const holeDimensions = resolveHoleDimensions(pick("holeDimensions"), views, warnings);
   const flag = (k: "partHatching" | "partsList"): boolean => {
     const raw = pick(k);
     if (raw !== undefined && typeof raw !== "boolean") warnings.push(`${k} must be true or false — leaving it off.`);
     return raw === true;
   };
   const partHatching = flag("partHatching");
+  const hatchPatterns = resolveHatchPatterns(pick("hatchPatterns"), warnings);
   const partsList = flag("partsList");
   const balloonView = pick("balloonView")?.trim() || undefined;
-  return { views, format, paper, projection, scale, title, fields, layers, sections, viewSections, detailViews, holeCallouts, holeDimensions, partHatching, partsList, balloonView, warnings };
+  return { views, format, paper, projection, scale, title, fields, layers, sections, viewSections, breaks, detailViews, holeCallouts, holeDimensions, partHatching, hatchPatterns, partsList, balloonView, warnings };
+}
+
+function resolveHatchPatterns(raw: unknown, warnings: string[]): HatchFileInput | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  const r = raw as Partial<HatchFileInput>;
+  if (typeof raw !== "object" || typeof r.file !== "string" || r.file.trim() === "") {
+    warnings.push("hatchPatterns must be { file, scale?, use? } with the path of a .pat file — keeping the usual hatches.");
+    return undefined;
+  }
+  const out: HatchFileInput = { file: r.file.trim() };
+  if (r.scale !== undefined) {
+    if (Number.isFinite(r.scale) && r.scale > 0) out.scale = r.scale;
+    else warnings.push("hatchPatterns.scale must be a positive number — using 1.");
+  }
+  if (r.use !== undefined) {
+    const use = r.use && typeof r.use === "object" && !Array.isArray(r.use) ? Object.entries(r.use).filter((e): e is [string, string] => typeof e[1] === "string" && e[0].trim() !== "") : [];
+    if (use.length === 0) warnings.push('hatchPatterns.use must name patterns by Part or material, e.g. { "*": "ANSI31" } — using the first pattern of the file.');
+    else out.use = Object.fromEntries(use);
+  }
+  return out;
+}
+
+function resolveBreaks(
+  raw: SheetSettingsInput["breaks"],
+  views: ResolvedSheetSettings["views"],
+  sections: readonly SheetSectionInput[],
+  warnings: string[]
+): BreakSpec[] {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw)) {
+    warnings.push("breaks must be an array of { axis, from, to, view? } — drawing whole views.");
+    return [];
+  }
+  return raw.flatMap((entry: SheetBreakInput | undefined, i): BreakSpec[] => {
+    const axis = typeof entry?.axis === "string" ? entry.axis.toLowerCase() : "";
+    const ends = [entry?.from, entry?.to];
+    if (!(BREAK_AXES as readonly string[]).includes(axis) || !ends.every(Number.isFinite) || ends[0] === ends[1]) {
+      warnings.push(`breaks[${i}] needs an axis (${BREAK_AXES.join(", ")}) and two different numbers from and to — skipped.`);
+      return [];
+    }
+    const [from, to] = (ends as number[]).sort((a, b) => a - b);
+    const spec: BreakSpec = { axis: axis as BreakSpec["axis"], from, to };
+    if (entry!.view === undefined) return [spec];
+    const asked = String(entry!.view);
+    const named = sections.find((s) => s.id === asked)?.id ?? resolveNamedView(asked)?.canonical;
+    if (!named || !(sections.some((s) => s.id === named) || views.some((v) => v.name === named))) {
+      warnings.push(`breaks[${i}] names view "${asked}" — valid: ${[...views.map((v) => v.name), ...sections.map((s) => s.id)].join(", ")}. Skipped.`);
+      return [];
+    }
+    return [{ ...spec, view: named }];
+  });
+}
+
+function resolveHoleDimensions(
+  raw: SheetSettingsInput["holeDimensions"],
+  views: ResolvedSheetSettings["views"],
+  warnings: string[]
+): HoleDimensionSpec[] {
+  if (raw === undefined || raw === null || raw === "") return [];
+  return [raw].flat().flatMap((entry, i) => {
+    const where = Array.isArray(raw) ? `holeDimensions[${i}]` : "holeDimensions";
+    const given: HoleDimensionInput | undefined = typeof entry === "string" ? { form: entry } : entry && typeof entry === "object" ? entry : undefined;
+    if (!(DIMENSION_FORMS as readonly unknown[]).includes(given?.form)) {
+      warnings.push(`Unknown hole dimension form "${given?.form ?? String(entry)}"${Array.isArray(raw) ? ` in ${where}` : ""} — valid: ${DIMENSION_FORMS.join(", ")}.`);
+      return [];
+    }
+    const { form, view, holes, from, along } = given!;
+    const spec: HoleDimensionSpec = { form: form as DimensionForm };
+    if (view !== undefined) {
+      const canonical = typeof view === "string" ? resolveNamedView(view)?.canonical : undefined;
+      if (!canonical || !views.some((v) => v.name === canonical)) {
+        warnings.push(`${where} names view "${String(view)}" — valid: ${views.map((v) => v.name).join(", ")}. Skipped.`);
+        return [];
+      }
+      spec.view = canonical;
+    }
+    if (holes !== undefined) {
+      if (!Array.isArray(holes) || holes.length === 0 || !holes.every((h) => typeof h === "string" && /^face-\d+$/.test(h))) {
+        warnings.push(`${where}.holes must list hole faces such as "face-7" — skipped.`);
+        return [];
+      }
+      spec.holes = holes;
+    }
+    if (along !== undefined) {
+      if ((DIMENSION_DIRECTIONS as readonly unknown[]).includes(along)) spec.along = along as DimensionDirection;
+      else warnings.push(`${where}.along "${String(along)}" is unknown — valid: ${DIMENSION_DIRECTIONS.join(", ")}. Dimensioning both directions.`);
+    }
+    if (from !== undefined) {
+      const point = vec3(from);
+      const corner = (DIMENSION_CORNERS as readonly unknown[]).includes(from);
+      if (corner && spec.along === "row") warnings.push(`${where}.from: a row is read from one of its holes or a point, not from a corner — reading from its left end.`);
+      else if (point || corner || (typeof from === "string" && /^face-\d+$/.test(from))) spec.from = point ?? (from as DimensionCorner | string);
+      else warnings.push(`${where}.from must be ${DIMENSION_CORNERS.join(", ")}, a hole face such as "face-7" or a model point [x, y, z] — reading from the default origin.`);
+    }
+    return [spec];
+  });
 }
 
 function resolveSections(
@@ -217,7 +362,7 @@ function resolveSections(
 ): SheetSectionInput[] {
   if (raw === undefined) return [];
   if (!Array.isArray(raw)) {
-    warnings.push("sections must be an array of { id, view, origin, normal } — drawing no sections.");
+    warnings.push("sections must be an array of { id, view, origin, normal } or { id, view, points } — drawing no sections.");
     return [];
   }
   const seen = new Set<string>();
@@ -243,10 +388,27 @@ function resolveSections(
       warnings.push(`Section "${id}" names view "${typeof entry.view === "string" ? entry.view : ""}" — valid: ${views.map((v) => v.name).join(", ")}. Skipped.`);
       return;
     }
+    const common = {
+      id,
+      ...(typeof entry.label === "string" && entry.label.trim() !== "" ? { label: entry.label.trim().slice(0, 120) } : {}),
+      view: parent.name,
+      ...(entry.flip === true ? { flip: true } : {}),
+    };
+    if (entry.points !== undefined) {
+      const points = Array.isArray(entry.points) ? entry.points.map(vec3) : [];
+      if (points.length < 2 || !points.every((p) => p !== undefined)) {
+        warnings.push(`Section "${id}" needs at least two 3-number points — skipped.`);
+        return;
+      }
+      if (entry.origin !== undefined || entry.normal !== undefined) warnings.push(`Section "${id}" has points and a plane — drawn along its points.`);
+      seen.add(id);
+      out.push({ ...common, points });
+      return;
+    }
     const origin = vec3(entry.origin);
     const normal = vec3(entry.normal);
     if (!origin || !normal) {
-      warnings.push(`Section "${id}" needs a 3-number origin and normal — skipped.`);
+      warnings.push(`Section "${id}" needs a 3-number origin and normal, or points — skipped.`);
       return;
     }
     if (normal.every((v) => v === 0)) {
@@ -254,14 +416,7 @@ function resolveSections(
       return;
     }
     seen.add(id);
-    out.push({
-      id,
-      ...(typeof entry.label === "string" && entry.label.trim() !== "" ? { label: entry.label.trim().slice(0, 120) } : {}),
-      view: parent.name,
-      origin,
-      normal,
-      ...(entry.flip === true ? { flip: true } : {}),
-    });
+    out.push({ ...common, origin, normal });
   });
   return out;
 }

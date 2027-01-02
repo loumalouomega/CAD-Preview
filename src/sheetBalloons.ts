@@ -4,6 +4,8 @@
  * leaders cross, and where on each Part a leader may start.
  */
 
+import { nearestOnPolyline } from "./drawingSymbols";
+
 type Vec3 = readonly [number, number, number];
 
 export type Pt = [number, number];
@@ -71,9 +73,50 @@ const MAX_SAMPLES = 64;
 /**
  * A point of the Part that can be seen from the direction `toCamera`, or
  * undefined when every sampled triangle of it is behind something. The point
- * returned is the visible one nearest the middle of the visible samples.
+ * returned is the visible one nearest the middle of the visible samples, or
+ * nearest to `near` when that is given.
  */
-export function visiblePoint(positions: Float32Array, all: Uint32Array, part: Uint32Array, toCamera: Vec3): Vec3 | undefined {
+export function visiblePoint(positions: Float32Array, all: Uint32Array, part: Uint32Array, toCamera: Vec3, near?: Vec3): Vec3 | undefined {
+  const { dir, blocked } = lineOfSight(positions, all, toCamera);
+  const vertex = (i: number): Vec3 => [positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2]];
+  const facing: Vec3[] = [];
+  const closest: Vec3[] = [];
+  for (let t = 0; t + 2 < part.length; t += 3) {
+    const a = vertex(part[t]);
+    const b = vertex(part[t + 1]);
+    const c = vertex(part[t + 2]);
+    if (dot(cross(sub(b, a), sub(c, a)), dir) <= 0) continue;
+    facing.push([(a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3, (a[2] + b[2] + c[2]) / 3]);
+    if (near) closest.push(nearestInTriangle(near, a, b, c));
+  }
+  const step = Math.max(1, Math.ceil(facing.length / MAX_SAMPLES));
+  const seen = facing.filter((_, i) => i % step === 0).filter((p) => !blocked(p));
+  const from = (o: Vec3) => (p: Vec3) => Math.hypot(...sub(p, o));
+  const nearest = (list: Vec3[], o: Vec3): Vec3 => list.reduce((best, p) => (from(o)(p) < from(o)(best) ? p : best));
+  if (near && closest.length > 0) {
+    const wanted = nearest(closest, near);
+    if (!blocked(wanted)) return wanted;
+  }
+  if (seen.length === 0) return undefined;
+  const average = (d: 0 | 1 | 2) => seen.reduce((s, p) => s + p[d], 0) / seen.length;
+  return nearest(seen, near ?? [average(0), average(1), average(2)]);
+}
+
+/** The point of a triangle nearest to another point. */
+function nearestInTriangle(p: Vec3, a: Vec3, b: Vec3, c: Vec3): Vec3 {
+  const n = cross(sub(b, a), sub(c, a));
+  const n2 = dot(n, n);
+  if (n2 > 0) {
+    const d = dot(sub(p, a), n) / n2;
+    const q: Vec3 = [p[0] - n[0] * d, p[1] - n[1] * d, p[2] - n[2] * d];
+    const inside = [[a, b], [b, c], [c, a]].every(([s, e]) => dot(cross(sub(e, s), sub(q, s)), n) >= 0);
+    if (inside) return q;
+  }
+  return nearestOnPolyline([...a, ...b, ...c, ...a], [...p]);
+}
+
+/** Whether something of the model stands between a point and the viewer. */
+export function lineOfSight(positions: Float32Array, all: Uint32Array, toCamera: Vec3): { dir: Vec3; blocked(from: Vec3): boolean } {
   const vertex = (i: number): Vec3 => [positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2]];
   const length = Math.hypot(...toCamera) || 1;
   const dir: Vec3 = [toCamera[0] / length, toCamera[1] / length, toCamera[2] / length];
@@ -98,19 +141,5 @@ export function visiblePoint(positions: Float32Array, all: Uint32Array, part: Ui
     }
     return false;
   };
-  const facing: Vec3[] = [];
-  for (let t = 0; t + 2 < part.length; t += 3) {
-    const a = vertex(part[t]);
-    const b = vertex(part[t + 1]);
-    const c = vertex(part[t + 2]);
-    if (dot(cross(sub(b, a), sub(c, a)), dir) <= 0) continue;
-    facing.push([(a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3, (a[2] + b[2] + c[2]) / 3]);
-  }
-  const step = Math.max(1, Math.ceil(facing.length / MAX_SAMPLES));
-  const seen = facing.filter((_, i) => i % step === 0).filter((p) => !blocked(p));
-  if (seen.length === 0) return undefined;
-  const average = (d: 0 | 1 | 2) => seen.reduce((s, p) => s + p[d], 0) / seen.length;
-  const mid: Vec3 = [average(0), average(1), average(2)];
-  const distance = (p: Vec3) => Math.hypot(...sub(p, mid));
-  return seen.reduce((best, p) => (distance(p) < distance(best) ? p : best));
+  return { dir, blocked };
 }

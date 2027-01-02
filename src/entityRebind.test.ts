@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { rebindEntities, remapPartEntityIds, type EntitySignature, type EntityIdBag } from "./entityRebind";
+import { rebindEntities, remapAnnotationEntityIds, remapPartEntityIds, type EntitySignature, type EntityIdBag } from "./entityRebind";
 
 function sig(id: string, kind: EntitySignature["kind"], centre: [number, number, number], measure = 0): EntitySignature {
   return { id, kind, centre, measure };
@@ -65,6 +65,25 @@ describe("rebindEntities", () => {
 function part(overrides: Partial<EntityIdBag> = {}): EntityIdBag & { name: string } {
   return { name: "P", volumes: [], surfaces: [], lines: [], points: [], ...overrides };
 }
+
+describe("remapAnnotationEntityIds", () => {
+  it("lets a symbol follow only what stayed exactly in place, and a measurement what is near", () => {
+    const bag = { volumes: [], surfaces: [], points: [] };
+    const matches = [
+      { oldId: "edge-1", newId: "edge-4", centreDistance: 0 },
+      { oldId: "edge-2", newId: "edge-5", centreDistance: 0.05 },
+    ];
+    const near = new Map(matches.map((m) => [m.oldId, m.newId]));
+    const list = [
+      { ...bag, lines: ["edge-1"], symbol: { type: "v" } },
+      { ...bag, lines: ["edge-2"], symbol: { type: "v" } },
+      { ...bag, lines: ["edge-2"] },
+    ];
+    const r = remapAnnotationEntityIds(list, matches as never, near, 100);
+    expect(r.parts.map((a) => a.lines)).toEqual([["edge-4"], [], ["edge-5"]]);
+    expect([r.reboundCount, r.droppedCount]).toEqual([2, 1]);
+  });
+});
 
 describe("remapPartEntityIds", () => {
   it("rewrites ids through the map, counting only genuinely-changed ones as rebound", () => {

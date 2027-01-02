@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hiddenLineDrawing, type ScreenBasis, type Segment2 } from "./hiddenLineRemoval";
+import { dropRepeatedHidden, hiddenLineDrawing, type ScreenBasis, type Segment2 } from "./hiddenLineRemoval";
 import { weldTriangleSoup } from "./meshComponents";
 import { viewBasis } from "./svgSilhouette";
 
@@ -283,5 +283,54 @@ describe("hiddenLineDrawing — crease classification", () => {
       basisFor([1, 1, 1])
     );
     expect(byAngle.featureEdgeCount).toBeGreaterThan(byFace.featureEdgeCount);
+  });
+});
+
+describe("hiddenLineDrawing — smooth surfaces", () => {
+  /** A closed tube along Y: a 10 mm wall around a bore of radius 5 (or a solid bar). */
+  const tube = (bore: boolean): { positions: Float32Array; indices: Uint32Array; triangleFace: Uint32Array } => {
+    const sides = 72;
+    const positions: number[] = [];
+    const indices: number[] = [];
+    const triangleFace: number[] = [];
+    for (let i = 0; i < sides; i++) {
+      const a = (i * 2 * Math.PI) / sides;
+      for (const r of [10, bore ? 5 : 0]) for (const y of [0, 40]) positions.push(r * Math.cos(a), y, r * Math.sin(a));
+      const at = (k: number): [number, number] => [i * 4 + k, ((i + 1) % sides) * 4 + k];
+      const quad = (face: number, [a0, a1]: number[], [b0, b1]: number[]): void => {
+        indices.push(a0, b0, b1, a0, b1, a1);
+        triangleFace.push(face, face);
+      };
+      quad(0, at(0), at(1));
+      quad(1, at(1), at(3));
+      quad(2, at(2), at(0));
+      if (bore) quad(3, at(3), at(2));
+    }
+    return { positions: Float32Array.from(positions), indices: Uint32Array.from(indices), triangleFace: Uint32Array.from(triangleFace) };
+  };
+  const along = (list: Segment2[], x: number): number => list.filter((s) => len(s) > 39.9 && Math.abs(Math.abs(s[0][0]) - x) < 0.1).length;
+
+  it("draws the sides of a shaft, and the bore inside it as hidden", () => {
+    const r = hiddenLineDrawing(tube(true), basisFor([0, 0, 1]));
+    expect([along(r.visible, 10), along(r.hidden, 10)]).toEqual([2, 0]);
+    expect([along(r.visible, 5), along(r.hidden, 5)]).toEqual([0, 2]);
+  });
+
+  it("adds nothing along the axis of a hole", () => {
+    expect(hiddenLineDrawing(tube(true), basisFor([0, 1, 0], [0, 0, -1])).featureEdgeCount).toBe(4 * 72);
+  });
+});
+
+describe("dropRepeatedHidden", () => {
+  it("drops hidden runs that lie on a visible or an earlier hidden run", () => {
+    const visible: Segment2[] = [[[0, 0], [10, 0]]];
+    const hidden: Segment2[] = [
+      [[10, 0], [0, 1e-7]], // the visible run, backwards
+      [[0, 5], [10, 5]],
+      [[0, 5.000001], [10, 5]], // the run before it
+      [[0, 5], [9, 5]],
+    ];
+    expect(dropRepeatedHidden(visible, hidden)).toEqual([hidden[1], hidden[3]]);
+    expect(dropRepeatedHidden([], [])).toEqual([]);
   });
 });

@@ -79,5 +79,6 @@ function clone(a: Annotation): Annotation {
     // `a.tolerance` was therefore always undefined. Any field added to
     // `Annotation` must be copied here.
     tolerance: a.tolerance ? { ...a.tolerance } : undefined,
+    ...(a.symbol ? { symbol: { ...a.symbol } } : {}),
   };
 }

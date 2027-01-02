@@ -19,7 +19,7 @@ import { exportSimulation } from "../../problemtypes/cad/storage.js";
 import { frameBeamMesh, type FrameRelease } from "./frameBeamMesh";
 import { describeCollisions, frameCollisions, type FrameCollision } from "./frameCollisions";
 import { reviewFrameEnds } from "./frameJoinReview";
-import { sheetPartOptions } from "./sheetParts";
+import { needsParts, sheetExportOptions, sheetPartOptions } from "./sheetParts";
 import { checkSketch } from "./sketchCheck";
 import { pipeTeeParts, pipeTeePartsNote } from "./pipeTeeParts";
 import * as fs from "fs/promises";
@@ -191,6 +191,9 @@ import { scaleStlBytes } from "./stlParser";
 import { convertScadToCsg, csgWarningDiagnostic, resolveEffectiveSource, ScadUnavailableError, type ScadDiagnostic, type ScadDiagnosticCollector } from "./scadService";
 import { parseScadParameters, validateScadOverrides, type ScadParameter } from "./scadParams";
 import { validateSelectorQuery } from "./selectorQuery";
+import { isSymbolTool, readSymbol, symbolText, type DrawingSymbol } from "./drawingSymbols";
+import type { HatchFileInput } from "./hatchFile";
+import { readHatchFile } from "./hatchFileStore";
 import { clean, envelope } from "./untrustedText";
 import { parseMdpaConstraintLinks } from "./mdpaConstraints";
 import { MESH_EXPORT_FORMATS, meshExportFormat, companionSaveName, constraintExportWarning, type MeshExportFormat } from "./meshExportFormats";
@@ -285,7 +288,7 @@ import { fitConstructionPlane, fitOpForKind, fitStoreWarning, FIT_DERIVED_FROM }
 import { emitPrimitiveOps } from "./primitiveEmit";
 import type { buildPrimitivesFile } from "./primitiveWrite";
 import type { exportTessellatedStl } from "./tessellationExport";
-import { resolveSheetSettings, DEFAULT_SHEET_VIEWS } from "./sheetSettings";
+import { resolveSheetSettings, DEFAULT_SHEET_VIEWS, type SheetBreakInput, type SheetSectionInput, type SheetSettingsInput } from "./sheetSettings";
 export { DEFAULT_SHEET_VIEWS };
 import { mergeSheetTemplates, type SheetTemplate } from "./sheetTemplates";
 import type { TitleBlockFields } from "./drawingSheet";
@@ -8288,9 +8291,10 @@ export async function pinAnnotation(params: {
   points?: string[];
   tolerance?: { nominal: number; plus?: number; minus?: number; measured: number; fit?: string };
   label?: string;
+  symbol?: { type: string; side?: string; length?: string; allAround?: boolean; tail?: string };
 }) {
   const modelPath = params.path;
-  requireRoute(modelPath);
+  const route = requireRoute(modelPath);
   const annotations = await readAnnotations(modelPath);
   const warnings: string[] = [];
 
@@ -8307,11 +8311,18 @@ export async function pinAnnotation(params: {
     throw new Error(`tool must be one of ${ANNOTATION_TOOLS.join("/")}.`);
   }
   const tool = params.tool as AnnotationTool;
-  if (typeof params.text !== "string") throw new Error("text must be the frozen readout string (e.g. \"12.5 mm\"), or the note's text for tool \"note\".");
+  let symbol: DrawingSymbol | undefined;
+  if (isSymbolTool(tool)) {
+    if (route.strategy !== "occt") throw new Error(`A ${tool} symbol needs an edge or face of a B-rep model; ${path.basename(modelPath)} is a mesh.`);
+    const read = readSymbol(tool, params.symbol);
+    if ("problem" in read) throw new Error(`${read.problem} Pass it as symbol: { type }.`);
+    symbol = read;
+  } else if (params.symbol !== undefined) throw new Error("symbol belongs to tool \"weld\" or \"finish\".");
+  if (typeof params.text !== "string" && !(symbol && params.text === undefined)) throw new Error("text must be the frozen readout string (e.g. \"12.5 mm\"), or the note's text for tool \"note\".");
   // A note's text is caller-authored and read back verbatim by get_state and
   // the viewer, so it is cleaned (control/bidi characters stripped, one line,
   // capped) before it persists.
-  const text = tool === "note" ? clean(params.text, MAX_NOTE_LENGTH) : params.text;
+  const text = symbol ? symbolText(params.text) : tool === "note" ? clean(params.text!, MAX_NOTE_LENGTH) : params.text!;
   if (tool === "note" && !text) throw new Error("A note needs non-empty text.");
   const asVec = (v: unknown, label: string): [number, number, number] => {
     if (!Array.isArray(v) || v.length !== 3 || !v.every((n) => typeof n === "number" && Number.isFinite(n))) {
@@ -8327,10 +8338,10 @@ export async function pinAnnotation(params: {
   if ((tool === "distance" || tool === "angle") && linePoints.length !== 2) {
     throw new Error(`tool "${tool}" measures between two picks — linePoints must hold exactly 2 points.`);
   }
-  if ((tool === "edgeLength" || tool === "radius" || tool === "note") && linePoints.length !== 0) {
+  if ((tool === "edgeLength" || tool === "radius" || tool === "note" || symbol) && linePoints.length !== 0) {
     throw new Error(
-      tool === "note"
-        ? "A note is text at a point — linePoints must be empty."
+      tool === "note" || symbol
+        ? `A ${tool === "note" ? "note" : `${tool} symbol`} is text at a point — linePoints must be empty.`
         : `tool "${tool}" measures a single entity — linePoints must be empty.`
     );
   }
@@ -8354,9 +8365,15 @@ export async function pinAnnotation(params: {
   if (Object.values(anchors).every((ids) => ids.length === 0)) {
     throw new Error("A pin needs at least one anchor id — with none it would be detached on arrival.");
   }
+  if (symbol) {
+    const on = [...anchors.lines, ...anchors.surfaces];
+    if (on.length !== 1 || anchors.volumes.length + anchors.points.length > 0) {
+      throw new Error(`A ${tool} symbol stands for exactly one edge (lines: ["edge-3"]) or face (surfaces: ["face-7"]).`);
+    }
+  }
   let tolerance: Annotation["tolerance"];
-  if (params.tolerance !== undefined && tool === "note") {
-    throw new Error("A note carries no tolerance band — bands belong on measurements.");
+  if (params.tolerance !== undefined && (tool === "note" || symbol)) {
+    throw new Error(`A ${tool === "note" ? "note" : `${tool} symbol`} carries no tolerance band — bands belong on measurements.`);
   }
   if (params.tolerance !== undefined) {
     const t = params.tolerance;
@@ -8390,6 +8407,7 @@ export async function pinAnnotation(params: {
     linePoints,
     ...anchors,
     tolerance,
+    ...(symbol ? { symbol } : {}),
   };
   annotations.push(pinned);
   await writeAnnotations(modelPath, annotations);
@@ -11195,6 +11213,7 @@ async function resolveDrawingSource(
     linePoints: a.linePoints,
     text: a.text,
     ...(a.tolerance ? { tolerance: a.tolerance } : {}),
+    ...(a.symbol ? { symbol: a.symbol, lines: a.lines, surfaces: a.surfaces } : {}),
   }));
   const bytes = await readModelBytes(modelPath);
   const { ops } = await readEditsResolved(modelPath);
@@ -11239,10 +11258,11 @@ export async function exportDrawingSheetTool(
     tessellationQuality?: string;
     /** Centre marks + one leader callout per hole group in views looking down the hole axis. B-rep sources only. */
     holeCallouts?: boolean;
-    /** Dimension the hole centres: "chain", "baseline" or "coordinate". B-rep sources only. */
-    holeDimensions?: string;
+    /** Dimension the hole centres: "chain", "baseline" or "coordinate", or sets that choose the view, holes, origin and direction. B-rep sources only. */
+    holeDimensions?: SheetSettingsInput["holeDimensions"];
     /** Hatch each cut Part (and solid) differently, by material where a Part has one. B-rep sources only. */
     partHatching?: boolean;
+    hatchPatterns?: HatchFileInput;
     /** A numbered parts list with one balloon per Part. B-rep sources only. */
     partsList?: boolean;
     /** The view that gets the balloons; default the first view that is not cut. */
@@ -11257,15 +11277,18 @@ export async function exportDrawingSheetTool(
     /**
      * Named section views (roadmap "Section views on drawing sheets"): each is
      * drawn looking along its plane normal from the clipped half-space, with
-     * its cutting-plane mark in the parent `view`.
+     * its cutting-plane mark in the parent `view`. `points` give a stepped
+     * cutting line in place of the plane.
      */
-    sections?: Array<{ id: string; label?: string; view: string; origin: [number, number, number]; normal: [number, number, number]; flip?: boolean }>;
+    sections?: SheetSectionInput[];
     /**
      * In-place cuts keyed by view name: this view draws the clipped half-space
      * instead of gaining a separate section view.
      */
     viewSections?: Record<string, { origin: [number, number, number]; normal: [number, number, number]; flip?: boolean }>;
     /** Circular magnified detail callouts cropped from a parent view's projected 2D segments. */
+    /** Stretches of a long part to leave out, each along a model axis. */
+    breaks?: SheetBreakInput[];
     detailViews?: Array<{ label: string; view: string; center: [number, number]; radius: number; magnification: number }>;
     /** Title-block date, `YYYY-MM-DD`. Default: today, or none when `deterministic`. */
     date?: string;
@@ -11290,46 +11313,32 @@ export async function exportDrawingSheetTool(
   }
   // One resolver for this tool AND the extension's Export Drawing Sheet form.
   const settings = resolveSheetSettings(
-    { views: params.views, format: params.format, paper: params.paper, projection: params.projection, scale: params.scale, title: params.title, fields: params.fields, layers: params.layers, sections: params.sections, viewSections: params.viewSections, detailViews: params.detailViews, holeCallouts: params.holeCallouts, holeDimensions: params.holeDimensions, partHatching: params.partHatching, partsList: params.partsList, balloonView: params.balloonView },
+    { views: params.views, format: params.format, paper: params.paper, projection: params.projection, scale: params.scale, title: params.title, fields: params.fields, layers: params.layers, sections: params.sections, viewSections: params.viewSections, breaks: params.breaks, detailViews: params.detailViews, holeCallouts: params.holeCallouts, holeDimensions: params.holeDimensions, partHatching: params.partHatching, hatchPatterns: params.hatchPatterns, partsList: params.partsList, balloonView: params.balloonView },
     template,
     { title: path.basename(modelPath) }
   );
   warnings.push(...settings.warnings);
-  const { views, format, paper, projection, scale } = settings;
+  const { format } = settings;
 
   const { source, annotations } = await resolveDrawingSource(ctx, modelPath, warnings, "export_drawing_sheet");
   const layerFilter = await resolveLayerFilterParam(modelPath, route, settings.layers, warnings);
-  const fromParts = sheetPartOptions(settings, settings.partHatching || settings.partsList ? await readParts(modelPath) : [], source.kind === "brep");
+  const hatchText = settings.hatchPatterns ? await readHatchFile(modelPath, settings.hatchPatterns.file) : undefined;
+  const fromParts = sheetPartOptions(settings, needsParts(settings) ? await readParts(modelPath) : [], source.kind === "brep", hatchText);
   warnings.push(...fromParts.warnings);
-  const sheetViews = views.map((view) => {
-    const cut = settings.viewSections.find((s) => s.view === view.name);
-    return cut ? { ...view, sectionPlane: { origin: cut.origin, normal: cut.normal, flip: cut.flip } } : view;
-  });
   const result = await ctx.pipeline.exportDrawingSheet(ctx.extensionPath, source, {
-    views: sheetViews,
-    sections: settings.sections,
-    ...(settings.detailViews.length > 0 ? { detailViews: settings.detailViews } : {}),
+    ...sheetExportOptions(settings, fromParts, layerFilter),
     quality: normalizeTessellationQuality(params.tessellationQuality ?? "fine"),
-    format,
     annotations,
     hiddenLines: params.hiddenLines ?? true,
     creaseAngleDeg: params.creaseAngleDeg,
-    ...(layerFilter ? { layerFilter } : {}),
-    ...(settings.holeCallouts ? { holeCallouts: true } : {}),
-    ...(settings.holeDimensions ? { holeDimensions: settings.holeDimensions } : {}),
-    ...(fromParts.partHatches ? { partHatches: fromParts.partHatches } : {}),
-    ...(fromParts.partsList ? { partsList: fromParts.partsList } : {}),
-    ...(fromParts.balloonView ? { balloonView: fromParts.balloonView } : {}),
-    paper,
-    projection,
-    scale,
-    title: settings.title,
-    fields: settings.fields,
     date: params.date ?? (params.deterministic === true ? undefined : new Date().toISOString().slice(0, 10)),
   });
   await fs.writeFile(outputPath, result.content, "utf8");
 
   const drawnDimensions = result.views.reduce((n, v) => n + v.dimensionCount, 0);
+  const symbolCount = result.views.reduce((n, v) => n + (v.symbolCount ?? 0), 0);
+  // A symbol that is left off has a warning of its own.
+  const pins = annotations.filter((a) => !a.symbol).length;
   return {
     written: outputPath,
     bytes: Buffer.byteLength(result.content, "utf8"),
@@ -11340,15 +11349,17 @@ export async function exportDrawingSheetTool(
     scale: result.scaleLabel,
     views: result.views,
     sections: result.sections,
+    ...(result.breaks ? { breaks: result.breaks } : {}),
     ...(result.detailViews && result.detailViews.length > 0 ? { detailViews: result.detailViews } : {}),
     triangleCount: result.triangleCount,
-    ...(annotations.length > 0 ? { dimensionCount: drawnDimensions } : {}),
+    ...(pins > 0 ? { dimensionCount: drawnDimensions } : {}),
+    ...(pins < annotations.length ? { symbolCount } : {}),
     ...(settings.holeCallouts ? { holeMarkCount: result.views.reduce((n, v) => n + (v.holeMarkCount ?? 0), 0) } : {}),
     ...(layerFilter ? { layers: layerFilter.map((s) => ({ id: s.id, name: s.name })) } : {}),
     warnings: [
       ...warnings,
-      ...(annotations.length > 0 && drawnDimensions < annotations.length
-        ? [`${annotations.length - drawnDimensions} pinned annotation(s) could not be projected into any view and were skipped.`]
+      ...(drawnDimensions < pins
+        ? [`${pins - drawnDimensions} pinned annotation(s) could not be projected into any view and were skipped.`]
         : []),
       ...result.warnings,
     ],
@@ -11371,11 +11382,13 @@ export async function saveSheetTemplate(params: {
   title?: string;
   fields?: TitleBlockFields;
   layers?: string[];
-  sections?: Array<{ id: string; label?: string; view: string; origin: [number, number, number]; normal: [number, number, number]; flip?: boolean }>;
+  sections?: SheetSectionInput[];
   viewSections?: Record<string, { origin: [number, number, number]; normal: [number, number, number]; flip?: boolean }>;
+  breaks?: SheetBreakInput[];
   holeCallouts?: boolean;
-  holeDimensions?: string;
+  holeDimensions?: SheetSettingsInput["holeDimensions"];
   partHatching?: boolean;
+  hatchPatterns?: HatchFileInput;
   partsList?: boolean;
   balloonView?: string;
   overwrite?: boolean;
@@ -11512,8 +11525,8 @@ export async function exportSvgSilhouetteTool(
     unit,
     warnings: [
       ...warnings,
-      ...(annotations.length > 0 && !result.dimensionCount
-        ? [`${annotations.length} pinned annotation(s) could not be projected into this view (all anchors off-plane or degenerate) and were skipped.`]
+      ...(annotations.some((a) => !a.symbol) && !result.dimensionCount
+        ? [`${annotations.filter((a) => !a.symbol).length} pinned annotation(s) could not be projected into this view (all anchors off-plane or degenerate) and were skipped.`]
         : []),
       ...result.warnings,
     ],

@@ -73,6 +73,7 @@ async function main(): Promise<void> {
           { id: "layer-1", name: "Walls" },
           { id: "layer-2", name: "Bolt holes" },
         ],
+        selectedFaces: ["face-7", "face-9"],
       },
       "testnonce"
     ),

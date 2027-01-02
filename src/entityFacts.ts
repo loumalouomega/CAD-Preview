@@ -16,7 +16,7 @@ import { faceAreaOps, pairFaceAreas } from "./faceArea";
 import type { AddFaceAreaOp } from "./editOps";
 import { buildFaceAdjacency } from "./edgeEnumeration";
 import { findSimilarFaces, growFaceIds } from "./faceSimilarity";
-import { rebindEntities, remapPartEntityIds, type EntityRebindMatch, type EntitySignature } from "./entityRebind";
+import { rebindEntities, remapAnnotationEntityIds, remapPartEntityIds, type EntityRebindMatch, type EntitySignature } from "./entityRebind";
 import {
   bucketReferenceIds,
   isBindableSelector,
@@ -1420,7 +1420,8 @@ export async function rebindPartsAcrossOps(
       const shapeTo = applyEditsBRep(oc, readShape(oc, tmpName, format, cleanupTo), to, cleanupTo);
       const newSigs = collectAllEntitySignatures(oc, shapeTo, cleanupTo);
 
-      const toleranceAbs = Math.max(1e-3 * bboxDiagonal(oc, shapeTo, cleanupTo), 1e-6);
+      const size = bboxDiagonal(oc, shapeTo, cleanupTo);
+      const toleranceAbs = Math.max(1e-3 * size, 1e-6);
       // A load area follows its edit, whatever its size or place becomes. Kept
       // out of the matching by place, it is never taken for the face around it.
       const oldAreas = faceAreaOps(from), newAreas = faceAreaOps(to);
@@ -1431,7 +1432,8 @@ export async function rebindPartsAcrossOps(
       const oldIds = locate(oldAreas, shapeFrom, cleanupFrom), newIds = locate(newAreas, shapeTo, cleanupTo);
       const followed = pairFaceAreas(oldAreas, newAreas).map(([i, j]) => [oldIds[i]!, newIds[j]!] as [string, string]).filter(([a, b]) => a !== "face--1" && b !== "face--1");
       const others = (sigs: EntitySignature[], ids: string[]): EntitySignature[] => sigs.filter((s) => !ids.includes(s.id));
-      const idMap = new Map([...rebindEntities(others(oldSigs, oldIds), others(newSigs, newIds), toleranceAbs).map((m) => [m.oldId, m.newId] as [string, string]), ...followed]);
+      const matches = rebindEntities(others(oldSigs, oldIds), others(newSigs, newIds), toleranceAbs);
+      const idMap = new Map([...matches.map((m) => [m.oldId, m.newId] as [string, string]), ...followed]);
 
       // Skip an empty list entirely rather than calling remapPartEntityIds([],
       // idMap) — `[].map()` always returns a NEW array, which would flip the
@@ -1447,7 +1449,7 @@ export async function rebindPartsAcrossOps(
       stats.considered++;
 
       if (currentAnnotations.length > 0) {
-        const annResult = remapPartEntityIds(currentAnnotations, idMap);
+        const annResult = remapAnnotationEntityIds(currentAnnotations, matches, idMap, size);
         currentAnnotations = annResult.parts;
         annotationStats.rebound += annResult.reboundCount;
         annotationStats.dropped += annResult.droppedCount;
@@ -1586,8 +1588,10 @@ export async function rebindPartsAcrossSave(
       const shapeTo = applyEditsBRep(oc, readShape(oc, newTmpName, newFormat, cleanupTo), newOps, cleanupTo);
       const newSigs = collectAllEntitySignatures(oc, shapeTo, cleanupTo);
 
-      const toleranceAbs = Math.max(1e-3 * bboxDiagonal(oc, shapeTo, cleanupTo), 1e-6);
-      const idMap = new Map(rebindEntities(oldSigs, newSigs, toleranceAbs).map((m) => [m.oldId, m.newId]));
+      const size = bboxDiagonal(oc, shapeTo, cleanupTo);
+      const toleranceAbs = Math.max(1e-3 * size, 1e-6);
+      const matches = rebindEntities(oldSigs, newSigs, toleranceAbs);
+      const idMap = new Map(matches.map((m) => [m.oldId, m.newId]));
 
       // Same reference-identity no-op contract as `diffAndRemap`: skip an
       // empty list entirely so a no-op never flips to "changed".
@@ -1600,7 +1604,7 @@ export async function rebindPartsAcrossSave(
       stats.considered++;
 
       if (currentAnnotations.length > 0) {
-        const annResult = remapPartEntityIds(currentAnnotations, idMap);
+        const annResult = remapAnnotationEntityIds(currentAnnotations, matches, idMap, size);
         currentAnnotations = annResult.parts;
         annotationStats.rebound += annResult.reboundCount;
         annotationStats.dropped += annResult.droppedCount;

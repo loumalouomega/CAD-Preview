@@ -928,6 +928,11 @@ replaces the rows with an inline text field (webviews block `prompt()`): Enter p
 measurement takes — and Escape closes the menu without writing anything. `renderAnnotationsList()`
 shows notes as `Note: <text>`.
 
+**Pin weld or finish symbol…** follows it on an edge or face of a B-rep source. `symbolForm()` replaces
+the rows with the symbol's fields (`#ctx-symbol-type`, `-text`, `-side`, `-length`, `-tail`, `-around`),
+checks them with the same `readSymbol` as `pin_annotation` (`src/drawingSymbols.ts`) and pushes a
+`tool: "weld"` or `"finish"` `Annotation` with its `symbol`. The Saved list names it with `symbolLabel()`.
+
 ## `src/webview/palette.ts`
 
 The 3D scene's colour palette, so the scene tracks VS Code's active theme instead of being

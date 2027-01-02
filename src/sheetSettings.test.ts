@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
-import { parseScale, resolveSheetSettings, STANDARD_SCALE_LABELS } from "./sheetSettings";
+import { canonicalViewNames, parseScale, resolveSheetSettings, STANDARD_SCALE_LABELS, type SheetSettingsInput } from "./sheetSettings";
 import { mergeSheetTemplates, parseSheetTemplatesJson, serializeSheetTemplatesJson, type SheetTemplateLibrary } from "./sheetTemplates";
+import { drawingSheetFormHtml } from "./drawingSheetFormHtml";
 import { layoutSheet, titleBlockExtraRows, SHEET } from "./drawingSheet";
 
 describe("parseScale", () => {
@@ -92,6 +93,33 @@ describe("resolveSheetSettings", () => {
     expect(s.detailViews).toEqual([{ label: "B", view: "front", center: [1, 2], radius: 5, magnification: 2 }]);
     expect(s.warnings.join(" ")).toMatch(/repeated.*names view "right".*non-empty label.*radius must be positive.*magnification must be positive/s);
   });
+  it("takes a stepped cutting line in place of a plane", () => {
+    const points: Array<[number, number, number]> = [[0, 0, 0], [5, 0, 0], [5, 0, 3], [9, 0, 3]];
+    const s = resolveSheetSettings(
+      {
+        views: ["front"],
+        sections: [
+          { id: "A-A", view: "front", points, flip: true },
+          { id: "B-B", view: "front", points, origin: [0, 0, 0] },
+          { id: "C-C", view: "front", points: [[0, 0, 0]] },
+          { id: "D-D", view: "front" },
+        ],
+      },
+      undefined,
+      { title: "x" }
+    );
+    expect(s.sections).toEqual([{ id: "A-A", view: "front", flip: true, points }, { id: "B-B", view: "front", points }]);
+    expect(s.warnings.join(" ")).toMatch(/"B-B" has points and a plane.*"C-C" needs at least two.*"D-D" needs a 3-number origin and normal, or points/s);
+  });
+});
+
+describe("the form's tick boxes", () => {
+  const ticked = (html: string) => [...html.matchAll(/class="view" value="([^"]+)" checked/g)].map((m) => m[1]);
+  it("ticks the iso view for the defaults and for a template that says iso", () => {
+    expect(ticked(drawingSheetFormHtml({ defaultTitle: "part" }, "n"))).toEqual(["front", "top", "right", "iso-ftr"]);
+    expect(ticked(drawingSheetFormHtml({ defaultTitle: "part", initial: { views: ["iso", "back"] } }, "n"))).toEqual(["back", "iso-ftr"]);
+    expect(canonicalViewNames(["ISO", "top", "sideways"])).toEqual(["iso-ftr", "top", "sideways"]);
+  });
 });
 
 describe("sheet templates", () => {
@@ -103,7 +131,10 @@ describe("sheet templates", () => {
         paper: "A3",
         scale: "1:5",
         fields: { author: "X" },
-        sections: [{ id: "A-A", view: "front", origin: [0, 0, 0], normal: [0, 1, 0] }],
+        sections: [
+          { id: "A-A", view: "front", origin: [0, 0, 0], normal: [0, 1, 0] },
+          { id: "B-B", view: "front", points: [[0, 0, 0], [5, 0, 0]] },
+        ],
         viewSections: { top: { origin: [0, 0, 0], normal: [0, 0, 1] } },
       },
     };
@@ -133,5 +164,88 @@ describe("title-block fields", () => {
     const texts = withFields.titleBlock.texts.map((t) => t.text);
     expect(texts).toContain("Drawn Ann");
     expect(texts).toContain("Material Al");
+  });
+});
+
+describe("hole dimension settings", () => {
+  const resolve = (holeDimensions: SheetSettingsInput["holeDimensions"]) => resolveSheetSettings({ views: ["front", "top"], holeDimensions }, undefined, { title: "t" });
+
+  it("takes a form alone, one set or a list", () => {
+    expect(resolve("chain").holeDimensions).toEqual([{ form: "chain" }]);
+    expect(resolve("").holeDimensions).toEqual([]);
+    expect(resolve({ form: "baseline", view: "TOP", holes: ["face-7"], from: [1, 2, 3], along: "horizontal" }).holeDimensions).toEqual([
+      { form: "baseline", view: "top", holes: ["face-7"], from: [1, 2, 3], along: "horizontal" },
+    ]);
+    const list = resolve(["coordinate", { form: "chain", from: "face-2", along: "row" }]);
+    expect(list.holeDimensions).toEqual([{ form: "coordinate" }, { form: "chain", from: "face-2", along: "row" }]);
+    expect(list.warnings).toEqual([]);
+  });
+
+  it("names what it cannot use", () => {
+    expect(resolve("radial")).toMatchObject({ holeDimensions: [], warnings: [expect.stringMatching(/"radial" — valid: chain, baseline, coordinate/)] });
+    expect(resolve([{ form: "chain", view: "left" }])).toMatchObject({ holeDimensions: [], warnings: [expect.stringMatching(/\[0\] names view "left" — valid: front, top/)] });
+    expect(resolve({ form: "chain", holes: ["edge-2"] })).toMatchObject({ holeDimensions: [], warnings: [expect.stringMatching(/must list hole faces/)] });
+    expect(resolve({ form: "chain", from: "middle", along: "diagonal" })).toMatchObject({ holeDimensions: [{ form: "chain" }], warnings: [expect.stringMatching(/along "diagonal"/), expect.stringMatching(/from must be bottom-left/)] });
+    expect(resolve({ form: "chain", from: "top-left", along: "row" })).toMatchObject({ holeDimensions: [{ form: "chain", along: "row" }], warnings: [expect.stringMatching(/not from a corner/)] });
+  });
+
+  it("keeps sets in a template and drops entries without a form", () => {
+    const sets = ["chain", { form: "baseline", from: "face-3" }];
+    const parsed = parseSheetTemplatesJson(JSON.stringify({ version: 1, templates: { a: { name: "a", holeDimensions: [...sets, 7, { from: "face-1" }] }, b: { name: "b", holeDimensions: "chain" }, c: { name: "c", holeDimensions: 3 } } }));
+    expect(parsed.a.holeDimensions).toEqual(sets);
+    expect(parsed.b.holeDimensions).toBe("chain");
+    expect(parsed.c.holeDimensions).toBeUndefined();
+    expect(parseSheetTemplatesJson(serializeSheetTemplatesJson(parsed))).toEqual(parsed);
+  });
+});
+
+describe("breaks", () => {
+  const resolve = (breaks: unknown) =>
+    resolveSheetSettings({ views: ["front", "top"], sections: [{ id: "A-A", view: "front", origin: [0, 0, 0], normal: [1, 0, 0] }], breaks: breaks as SheetSettingsInput["breaks"] }, undefined, { title: "t" });
+
+  it("takes breaks for all views, one view or a section", () => {
+    expect(resolve(undefined).breaks).toEqual([]);
+    expect(resolve([{ axis: "X", from: 5500, to: 500 }, { axis: "y", from: 1, to: 2, view: "TOP" }, { axis: "z", from: 1, to: 2, view: "A-A" }])).toMatchObject({
+      breaks: [{ axis: "x", from: 500, to: 5500 }, { axis: "y", from: 1, to: 2, view: "top" }, { axis: "z", from: 1, to: 2, view: "A-A" }],
+      warnings: [],
+    });
+  });
+
+  it("names what is wrong with a break it skips", () => {
+    expect(resolve({ axis: "x" })).toMatchObject({ breaks: [], warnings: [expect.stringMatching(/must be an array/)] });
+    expect(resolve([{ axis: "q", from: 1, to: 2 }, { axis: "x", from: 2, to: 2 }, null])).toMatchObject({
+      breaks: [],
+      warnings: [0, 1, 2].map((i) => expect.stringMatching(new RegExp(`breaks\\[${i}\\] needs an axis`))),
+    });
+    expect(resolve([{ axis: "x", from: 1, to: 2, view: "left" }])).toMatchObject({ breaks: [], warnings: [expect.stringMatching(/names view "left" — valid: front, top, A-A/)] });
+  });
+
+  it("keeps breaks in a template", () => {
+    const breaks = [{ axis: "x", from: 500, to: 5500 }];
+    const parsed = parseSheetTemplatesJson(JSON.stringify({ version: 1, templates: { a: { name: "a", breaks: [...breaks, 7] }, b: { name: "b", breaks: "x" } } }));
+    expect(parsed.a.breaks).toEqual(breaks);
+    expect(parsed.b.breaks).toBeUndefined();
+    expect(resolveSheetSettings({}, parsed.a, { title: "t" }).breaks).toEqual(breaks);
+  });
+});
+
+describe("hatch patterns", () => {
+  const resolve = (hatchPatterns: unknown) => resolveSheetSettings({ hatchPatterns: hatchPatterns as SheetSettingsInput["hatchPatterns"] }, undefined, { title: "t" });
+
+  it("takes a file, a scale and names, and says what is wrong with them", () => {
+    expect(resolve(undefined).hatchPatterns).toBeUndefined();
+    expect(resolve({ file: " a.pat ", scale: 25.4, use: { "*": "ANSI31", Bush: "ANSI33" } })).toMatchObject({ hatchPatterns: { file: "a.pat", scale: 25.4, use: { "*": "ANSI31", Bush: "ANSI33" } }, warnings: [] });
+    expect(resolve({ scale: 2 })).toMatchObject({ hatchPatterns: undefined, warnings: [expect.stringMatching(/path of a .pat file/)] });
+    const odd = resolve({ file: "a.pat", scale: 0, use: { Bush: 3 } });
+    expect(odd.hatchPatterns).toEqual({ file: "a.pat" });
+    expect(odd.warnings).toEqual([expect.stringMatching(/scale must be a positive number/), expect.stringMatching(/use must name patterns/)]);
+  });
+
+  it("keeps them in a template", () => {
+    const hatchPatterns = { file: "a.pat", use: { "*": "ANSI31" } };
+    const parsed = parseSheetTemplatesJson(JSON.stringify({ version: 1, templates: { a: { name: "a", hatchPatterns }, b: { name: "b", hatchPatterns: { scale: 2 } } } }));
+    expect(parsed.a.hatchPatterns).toEqual(hatchPatterns);
+    expect(parsed.b.hatchPatterns).toBeUndefined();
+    expect(parseSheetTemplatesJson(serializeSheetTemplatesJson(parsed))).toEqual(parsed);
   });
 });

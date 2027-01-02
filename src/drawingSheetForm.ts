@@ -17,11 +17,13 @@
 import * as vscode from "vscode";
 import { getNonce } from "./nonce";
 import { drawingSheetFormHtml, type DrawingSheetFormHtmlOptions } from "./drawingSheetFormHtml";
-import type { SheetSettingsInput } from "./sheetSettings";
+import { canonicalViewNames, type SheetSettingsInput } from "./sheetSettings";
 import type { SheetTemplate } from "./sheetTemplates";
 
 export interface SheetFormOptions extends DrawingSheetFormHtmlOptions {
   templates: () => Promise<Array<SheetTemplate & { readOnly: boolean }>>;
+  /** Lets the user choose a `.pat` file and reads the names of its patterns. */
+  pickHatchFile: () => Promise<{ file: string; names: string[]; skipped: string[] } | undefined>;
   /** Persist a template from the current form values; returns its saved name or undefined. */
   saveTemplate: (settings: SheetSettingsInput) => Promise<string | undefined>;
 }
@@ -48,13 +50,18 @@ export async function showDrawingSheetForm(opts: SheetFormOptions): Promise<Shee
       resolve(v);
       panel.dispose();
     };
-    const sendTemplates = async () => void panel.webview.postMessage({ type: "templates", templates: await opts.templates() });
+    const sendTemplates = async () => void panel.webview.postMessage({
+      type: "templates", templates: (await opts.templates()).map((t) => (t.views ? { ...t, views: canonicalViewNames(t.views) } : t)),
+    });
     panel.onDidDispose(() => finish(undefined));
     panel.webview.onDidReceiveMessage(async (msg: { type: string; settings?: SheetSettingsInput }) => {
       if (msg.type === "ready") await sendTemplates();
       else if (msg.type === "export") finish(msg.settings);
       else if (msg.type === "cancel") finish(undefined);
-      else if (msg.type === "saveTemplate" && msg.settings) {
+      else if (msg.type === "pickHatchFile") {
+        const picked = await opts.pickHatchFile().catch((err: unknown) => ({ problem: err instanceof Error ? err.message : String(err) }));
+        if (picked) void panel.webview.postMessage({ type: "hatchFile", ...picked });
+      } else if (msg.type === "saveTemplate" && msg.settings) {
         const name = await opts.saveTemplate(msg.settings);
         if (name) {
           await sendTemplates();

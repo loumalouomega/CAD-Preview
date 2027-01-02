@@ -103,6 +103,21 @@ export interface EntityIdBag {
 }
 
 /**
+ * `remapPartEntityIds` for annotations. A drawing symbol follows its edge or
+ * face only when that stayed exactly in place: `near` also pairs entities a
+ * little apart, which would put the symbol of a removed edge on its neighbour.
+ */
+export function remapAnnotationEntityIds<T extends EntityIdBag & { symbol?: unknown }>(annotations: T[], matches: readonly EntityRebindMatch[], near: Map<string, string>, modelSize: number): RemapResult<T> {
+  const exact = new Map(matches.filter((m) => m.centreDistance <= modelSize * 1e-6).map((m) => [m.oldId, m.newId]));
+  const results = annotations.map((a) => remapPartEntityIds([a], a.symbol ? exact : near));
+  return {
+    parts: results.flatMap((r) => r.parts),
+    reboundCount: results.reduce((n, r) => n + r.reboundCount, 0),
+    droppedCount: results.reduce((n, r) => n + r.droppedCount, 0),
+  };
+}
+
+/**
  * Rewrites every part's `volumes`/`surfaces`/`lines`/`points` id through
  * `idMap` (built from `rebindEntities`' matches: `oldId -> newId`). An id
  * with no entry in `idMap` (no confident geometric match found) is dropped —

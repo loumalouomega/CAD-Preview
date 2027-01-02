@@ -11,7 +11,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 wasm-bindgen = "=0.2.130"
-kkss-common = { git = "https://github.com/loumalouomega/KKSS-Common", rev = "2d96882f000db3912f711882245c61ceacb79671", features = ["formats"] }
+kkss-common = { git = "https://github.com/loumalouomega/KKSS-Common", rev = "d4935176a59a45cd6d27964797a7271794c76f26", features = ["formats"] }
 
 [profile.release]
 opt-level = 3

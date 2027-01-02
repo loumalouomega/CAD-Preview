@@ -14,6 +14,10 @@ export interface HatchLayer {
   angleDeg: number;
   /** Sheet millimetres between parallel hatch lines. */
   spacing: number;
+  /** Where the lines start and how they are dashed, for patterns from a file (`HatchOptions`). */
+  from?: [number, number];
+  shift?: number;
+  dashes?: number[];
 }
 
 export interface HatchPattern {
@@ -130,6 +134,41 @@ export function selectSectionHatchPattern(options: {
 
   const clamped = clampSpacing(baseLayers, minSpacing);
   return { name, layers: clamped.layers, widened: clamped.widened, ...(clamped.requestedSpacing !== undefined ? { requestedSpacing: clamped.requestedSpacing } : {}) };
+}
+
+/** A pattern turned for the nth Part that uses it, so that neighbours differ. */
+export function turnedHatch(pattern: HatchPattern, nth: number): HatchPattern {
+  if (nth === 0) return pattern;
+  const turn = NEIGHBOUR_ANGLES[nth % NEIGHBOUR_ANGLES.length] - 45;
+  const [cos, sin] = [Math.cos((turn * Math.PI) / 180), Math.sin((turn * Math.PI) / 180)];
+  return { ...pattern, layers: pattern.layers.map((l) => ({ ...l, angleDeg: l.angleDeg + turn, ...(l.from ? { from: [l.from[0] * cos - l.from[1] * sin, l.from[0] * sin + l.from[1] * cos] as [number, number] } : {}) })) };
+}
+
+const MAX_PATTERN_STROKES = 20_000;
+
+/**
+ * Hatches with a pattern from a file, drawn twice as large until it takes no
+ * more strokes than a drawing can carry. `enlarged` says how many times.
+ */
+export function hatchLoopsFromFile(loops: ReadonlyArray<ReadonlyArray<Pt2>>, pattern: HatchPattern): { segments: Segment2[]; enlarged: number } {
+  for (let enlarged = 1; ; enlarged *= 2) {
+    const larger: HatchPattern = {
+      ...pattern,
+      layers: pattern.layers.map((l) => ({
+        ...l,
+        spacing: l.spacing * enlarged,
+        ...(l.from ? { from: [l.from[0] * enlarged, l.from[1] * enlarged] as [number, number] } : {}),
+        ...(l.shift ? { shift: l.shift * enlarged } : {}),
+        ...(l.dashes ? { dashes: l.dashes.map((d) => d * enlarged) } : {}),
+      })),
+    };
+    const segments: Segment2[] = [];
+    for (const layer of larger.layers) {
+      for (const s of hatchLoops(loops, { ...layer, maxLines: MAX_PATTERN_STROKES + 1 })) segments.push(s);
+      if (segments.length > MAX_PATTERN_STROKES) break;
+    }
+    if (segments.length <= MAX_PATTERN_STROKES || enlarged >= 1024) return { segments, enlarged };
+  }
 }
 
 /** Applies a {@link HatchPattern} (one or more layers) to closed 2D cut loops. */

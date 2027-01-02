@@ -254,6 +254,19 @@ describe("sheet sections", () => {
     expect(layout.views.find((x) => x.name === "top")!.section).toBeUndefined();
   });
 
+  it("draws break lines at a gap, on a layer of their own, and counts them in the view's size", () => {
+    const views = sectioned();
+    const plain = layoutSheet(views, { paper: "fit", scale: 1 });
+    views[0].breakLines = [[[120, -240], [120, 40]], [[125, -240], [125, 40]]];
+    const layout = layoutSheet(views, { paper: "fit", scale: 1 });
+    expect(layout.views.find((v) => v.name === "front")!.breakLines).toHaveLength(2);
+    expect(layout.height).toBeGreaterThan(plain.height);
+    expect(sheetSvg(layout)).toMatch(/<path class="BREAK" id="break-front"[^>]* d="M [^"]+"/);
+    const layers = new Set(parseDxfRawEntities(sheetDxf(layout).dxf).map((e) => e.pairs.find(([code]) => code === 8)?.[1]));
+    expect(layers.has("BREAK")).toBe(true);
+    expect(sheetSvg(plain)).not.toContain("BREAK");
+  });
+
   it("sheetSvg draws a SECTION group and the mark; sheetDxf uses a SECTION layer", () => {
     const layout = layoutSheet(sectioned(), { paper: "A4", title: "box.step" });
     const svg = sheetSvg(layout);
@@ -265,6 +278,44 @@ describe("sheet sections", () => {
     const entities = parseDxfRawEntities(dxf);
     const layers = new Set(entities.map((e) => e.pairs.find(([code]) => code === 8)?.[1]));
     expect(layers.has("SECTION")).toBe(true);
+  });
+});
+
+describe("sheet symbols", () => {
+  const symbols = [
+    { symbol: { type: "fillet" as const, side: "both" as const, tail: "135" }, text: "a5", anchor: [130, -205] as [number, number], end: "arrow" as const },
+    { symbol: { type: "machined" as const }, text: "Ra 3.2", anchor: [104, -218] as [number, number], end: "dot" as const },
+    { symbol: { type: "square" as const }, text: "", anchor: [100, -212] as [number, number], end: "arrow" as const },
+  ];
+  const views = boxViews().slice(0, 3).map((v) => (v.name === "front" ? { ...v, symbols } : v));
+  const layout = layoutSheet(views, { paper: "A4", projection: "third" });
+  const front = layout.views.find((v) => v.name === "front")!;
+
+  it("stacks them beside their own view, clear of the others, each leader on its anchor", () => {
+    const drawn = front.symbols!;
+    expect(drawn.count).toBe(3);
+    expect(layout.views.filter((v) => v.symbols).map((v) => v.name)).toEqual(["front"]);
+    const right = layout.views.find((v) => v.name === "right")!;
+    const edge = front.centre[0] + 15 * layout.scale;
+    const xs = drawn.texts.map((t) => t.x);
+    expect(Math.min(...xs)).toBeGreaterThan(edge);
+    expect(Math.max(...drawn.lines.flat().map((p) => p[0]))).toBeLessThan(right.centre[0] - 5 * layout.scale);
+    for (const s of symbols) {
+      const at = [front.centre[0] + (s.anchor[0] - 115) * layout.scale, front.centre[1] + (s.anchor[1] + 210) * layout.scale];
+      expect(drawn.lines.some(([p]) => Math.hypot(p[0] - at[0], p[1] - at[1]) < 1e-6)).toBe(true);
+    }
+  });
+
+  it("writes them on a layer of their own in SVG and DXF, and nothing without them", () => {
+    const svg = sheetSvg(layout);
+    expect(svg).toContain('<g class="SYMBOL" id="symbols-front" data-symbols="3">');
+    expect(svg).toContain(">Ra 3.2</text>");
+    const { dxf } = sheetDxf(layout);
+    for (const t of ["a5", "135", "Ra 3.2"]) expect(dxf).toContain(`\n${t}\n`);
+    expect(dxf.split("\nTEXT\n").filter((e) => e.startsWith("8\nSYMBOL\n"))).toHaveLength(front.symbols!.texts.length);
+    const without = layoutSheet(boxViews(), { paper: "A4" });
+    expect(sheetSvg(without)).not.toContain("SYMBOL");
+    expect(sheetDxf(without).dxf).not.toContain("SYMBOL");
   });
 });
 

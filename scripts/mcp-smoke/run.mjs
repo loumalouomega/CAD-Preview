@@ -7227,6 +7227,49 @@ try {
       );
     }
 
+    // Hole dimensions (roadmap "Chain, baseline and coordinate dimensions"):
+    // a 200 x 120 plate, five holes, three of them 50 mm apart along 3-4-5.
+    {
+      const plateModel = path.join(dir, "sheet-dims.brep");
+      fs.copyFileSync(path.join(ROOT, "examples", "BREP", "blank.brep"), plateModel);
+      const at = [[40, 20], [80, 50], [120, 80], [160, 20], [40, 90]];
+      const drilled = await call("apply_edit_ops", {
+        path: plateModel,
+        ops: [
+          { op: "addBox", center: [100, 60, 5], size: [200, 120, 10] },
+          ...at.map(([x, y], i) => ({ op: "addHole", targets: ["solid-0"], position: [x, y, 10], axis: [0, 0, -1], radius: 3 + i, depth: 10 })),
+        ],
+      });
+      assert(drilled.applied === 6, `the plate for hole dimensions builds (got ${JSON.stringify(drilled.warnings)})`);
+      // Every bore has its own radius, so the hole table tells them apart.
+      const bores = (await call("generate_hole_table", { path: plateModel })).rows;
+      const faceOf = (i) => bores.find((r) => Math.abs(r.radius - 3 - i) < 1e-6)?.faceIds[0];
+      const values = async (holeDimensions, format = "svg") => {
+        const outputPath = path.join(dir, `sheet-dims.${format}`);
+        const res = await call("export_drawing_sheet", { path: plateModel, outputPath, views: ["front", "top"], format, holeDimensions });
+        const text = fs.readFileSync(outputPath, "utf8");
+        assert(!/NaN|Infinity/.test(text), "no non-finite coordinates in a dimensioned sheet");
+        const found = format === "svg" ? [...(/class="DIMENSIONS"[^>]*>([\s\S]*?)<\/g>/.exec(text)?.[1] ?? "").matchAll(/>([^<>]+)<\/text>/g)].map((m) => m[1]) : text;
+        return { found, warnings: res.warnings };
+      };
+      const plain = await values("coordinate");
+      assert(plain.found.join(" ") === "0 40 80 120 160 200 0 20 50 80 90 120", `a form alone reads every hole from the left and bottom edges (got ${plain.found.join(" ")})`);
+      const row = { form: "chain", holes: [faceOf(0), faceOf(1), faceOf(2)], along: "row" };
+      const angled = await values(row);
+      assert(angled.found.join(" ") === "50 50 (100)" && angled.warnings.length === 0, `a row at an angle is dimensioned along itself (got ${angled.found.join(" ")}, ${JSON.stringify(angled.warnings)})`);
+      const fromHole = await values({ form: "baseline", from: faceOf(0), holes: [faceOf(0), faceOf(1), faceOf(3)] });
+      assert(fromHole.found.join(" ") === "40 120 30", `values are read from a chosen hole (got ${fromHole.found.join(" ")})`);
+      const sets = await values([{ form: "coordinate", from: "top-right", along: "horizontal" }, row]);
+      assert(sets.found.join(" ") === "200 160 120 80 40 0 50 50 (100)", `two sets, one read from the right edge (got ${sets.found.join(" ")})`);
+      const dxf = await values(row, "dxf");
+      assert(dxf.found.includes("\n(100)\n"), "DXF carries the row's overall length");
+      const refused = await values([{ form: "chain", along: "row" }, { form: "chain", holes: ["face-999"] }]);
+      assert(
+        refused.found.length === 0 && refused.warnings.some((w) => /5 holes .*do not lie on one line/.test(w)) && refused.warnings.some((w) => /face-999 is not a face of a hole/.test(w)),
+        `holes off one line and an unknown face are named (got ${JSON.stringify(refused.warnings)})`
+      );
+    }
+
     // A4 picks a standard ISO 5455 scale and reports the real sheet size.
     const a4 = await call("export_drawing_sheet", { path: sheetModel, outputPath: path.join(dir, "sheet-a4.svg"), paper: "A4" });
     assert(a4.paper === "A4" && a4.sheetSize[0] === 297 && a4.sheetSize[1] === 210, `A4 sheet reports its real size (got ${JSON.stringify(a4.sheetSize)})`);
@@ -7342,6 +7385,169 @@ try {
       sections: [{ id: "Z-Z", view: "front", origin: [100, 0, 0], normal: [1, 0, 0] }],
     });
     assert(missed.error && /Section "Z-Z" misses the model/i.test(missed.error), `a missing plane is refused by name (got ${JSON.stringify(missed)})`);
+
+    // A stepped section (roadmap "Stepped section views"): a 100 x 30 x 60 block
+    // with holes of 16 and 10 mm on two centre lines and a blind hole behind the cut.
+    const stepModel = path.join(dir, "sheet-stepped.brep");
+    fs.copyFileSync(path.join(ROOT, "examples", "BREP", "blank.brep"), stepModel);
+    await call("apply_edit_ops", {
+      path: stepModel,
+      ops: [
+        { op: "addBox", center: [50, 15, 30], size: [100, 30, 60] },
+        { op: "addHole", targets: ["solid-0"], position: [25, 30, 15], axis: [0, -1, 0], radius: 8, depth: 30 },
+        { op: "addHole", targets: ["solid-0"], position: [75, 30, 40], axis: [0, -1, 0], radius: 5, depth: 30 },
+        { op: "addHole", targets: ["solid-0"], position: [50, 15, 0], axis: [0, 0, 1], radius: 4, depth: 8 },
+      ],
+    });
+    const stepLine = [[0, 0, 15], [50, 0, 15], [50, 0, 40], [100, 0, 40]];
+    const stepSheet = async (name, sections, extra = {}) => {
+      const r = await callTolerant("export_drawing_sheet", { path: stepModel, outputPath: path.join(dir, name), views: ["top"], sections, ...extra });
+      return r.value ?? r;
+    };
+    const stepped = await stepSheet("sheet-stepped.svg", [{ id: "A-A", view: "top", points: stepLine }], { partHatching: true });
+    assert(stepped.sections?.[0].hatchLineCount > 0, `the stepped section is hatched (got ${JSON.stringify(stepped)})`);
+    const stepSvg = fs.readFileSync(path.join(dir, "sheet-stepped.svg"), "utf8");
+    const stepView = stepSvg.slice(stepSvg.indexOf('id="view-section-A-A"'));
+    const linesOf = (d = "") => [...d.matchAll(/M ([-\d.]+) ([-\d.]+) L ([-\d.]+) ([-\d.]+)/g)].map((m) => m.slice(1).map(Number));
+    const cutLines = linesOf(stepView.match(/stroke-width="0.5"[^>]* d="([^"]+)"/)?.[1]);
+    const upright = cutLines.filter(([x0, y0, x1, y1]) => Math.abs(x0 - x1) < 1e-3 && Math.abs(y0 - y1) > 1).map(([x]) => x);
+    const places = [...new Set(upright.map((x) => Math.round((x - Math.min(...upright)) * 10) / 10))].sort((a, b) => a - b);
+    assert(
+      JSON.stringify(places) === JSON.stringify([0, 17, 33, 70, 80, 100]),
+      `both holes are cut at full diameter and the step at 50 draws no edge (got ${JSON.stringify(places)})`
+    );
+    assert(/stroke-dasharray/.test(stepView), "the blind hole behind the cut is drawn hidden");
+    const seenLines = linesOf(stepView.match(/<path[^>]* stroke-width="0.35"[^>]* d="([^"]+)"/)?.[1]);
+    const slanted = seenLines.filter(([x0, y0, x1, y1]) => Math.abs(x0 - x1) > 1e-2 && Math.abs(y0 - y1) > 1e-2);
+    assert(seenLines.length > 0 && slanted.length === 0, `nothing of the blind hole's circle stays visible (got ${slanted.length} of ${seenLines.length} lines)`);
+    assert(/class="SECTION-MARK"[^>]*><path[^>]* d="(M [^M]+){3}"/.test(stepSvg), "the parent view marks the cutting line with its step");
+    const steppedDxf = await stepSheet("sheet-stepped.dxf", [{ id: "A-A", view: "top", points: stepLine, flip: true }], { format: "dxf" });
+    assert(steppedDxf.sections?.[0].loopCount > 0, `DXF carries the stepped section from the other side (got ${JSON.stringify(steppedDxf)})`);
+    const bent = await stepSheet("sheet-bent.svg", [{ id: "B-B", view: "top", points: [[0, 0, 15], [50, 0, 15], [100, 0, 40]] }]);
+    assert(/Section "B-B" cannot follow its cutting line: segment 2 turns by 27°/.test(bent.error ?? ""), `an angled line is refused (got ${JSON.stringify(bent)})`);
+    const beside = await stepSheet("sheet-beside.svg", [{ id: "C-C", view: "top", points: [[0, 0, 90], [50, 0, 90], [50, 0, 99], [100, 0, 99]] }]);
+    assert(/Section "C-C" misses the model/.test(beside.error ?? ""), `a stepped line beside the part is refused (got ${JSON.stringify(beside)})`);
+
+    // Broken views (roadmap "Broken views for long parts"): a 6 m beam, 200 x 100,
+    // with holes near its ends and one of 40 mm in the middle.
+    const beamModel = path.join(dir, "sheet-beam.brep");
+    fs.copyFileSync(path.join(ROOT, "examples", "BREP", "blank.brep"), beamModel);
+    const beamHole = (x, radius) => ({ op: "addHole", targets: ["solid-0"], position: [x, 100, 100], axis: [0, 0, -1], radius, depth: 100 });
+    await call("apply_edit_ops", { path: beamModel, ops: [{ op: "addBox", center: [3000, 100, 50], size: [6000, 200, 100] }, beamHole(100, 11), beamHole(5900, 11), beamHole(3000, 20)] });
+    await call("pin_annotation", { path: beamModel, tool: "distance", text: "6000 mm", anchorPoint: [3000, 0, 100], linePoints: [[0, 0, 100], [6000, 0, 100]], surfaces: ["face-0"] });
+    const beamSheet = async (name, breaks, extra = {}) => {
+      const r = await callTolerant("export_drawing_sheet", { path: beamModel, outputPath: path.join(dir, name), views: ["front", "top"], paper: "fit", scale: "1:10", holeCallouts: true, holeDimensions: "baseline", breaks, ...extra });
+      return { ...(r.value ?? r), text: r.error ? "" : fs.readFileSync(path.join(dir, name), "utf8") };
+    };
+    const beamWhole = await beamSheet("sheet-beam.svg");
+    const beamOne = await beamSheet("sheet-beam-1.svg", [{ axis: "x", from: 500, to: 5500 }], { sections: [{ id: "A-A", view: "top", origin: [0, 100, 0], normal: [0, 1, 0] }] });
+    assert(beamWhole.breaks === undefined && beamWhole.sheetSize[0] > 600, `the whole beam needs a wide sheet (got ${beamWhole.sheetSize})`);
+    assert(beamOne.sheetSize[0] < 420, `the broken beam fits a narrow one (got ${beamOne.sheetSize})`);
+    assert(JSON.stringify(beamOne.breaks?.[0].views) === JSON.stringify(["front", "top", "A-A"]), `every view along the beam is broken (got ${JSON.stringify(beamOne.breaks)})`);
+    assert([">6000<", ">5900<", ">6000 mm<"].every((t) => beamOne.text.includes(t)) && !beamOne.text.includes(">3000<"), "dimensions across the break print true lengths, and the hole left out has none");
+    assert((beamOne.text.match(/class="BREAK"/g) ?? []).length === 3, "every broken view draws its break lines");
+    assert(beamOne.sections?.[0].hatchLineCount > 0 && beamOne.sections[0].loopCount === 4, `the section is hatched on both sides of the break (got ${JSON.stringify(beamOne.sections)})`);
+    assert(beamOne.warnings.some((w) => /^Break x 500 to 5500 cuts or leaves out hole Ø40 \(face-\d+\)\.$/.test(w)), `the hole in the break is named (got ${JSON.stringify(beamOne.warnings)})`);
+    const beamTwo = await beamSheet("sheet-beam-2.dxf", [{ axis: "x", from: 500, to: 2700 }, { axis: "x", from: 3300, to: 5500 }], { format: "dxf" });
+    assert(beamTwo.warnings.length === 0, `two breaks beside the hole meet nothing (got ${JSON.stringify(beamTwo.warnings)})`);
+    const dxfTexts = [...beamTwo.text.matchAll(/^\s*1\r?\n(.*)$/gm)].map((m) => m[1].trim());
+    assert(["3000", "5900", "6000", "6000 mm"].every((t) => dxfTexts.includes(t)), `DXF prints true lengths across two breaks (got ${JSON.stringify(dxfTexts)})`);
+    assert(/\n\s*8\r?\nBREAK\r?\n/.test(beamTwo.text), "DXF keeps the break lines on their own layer");
+    for (const [breaks, why] of [
+      [[{ axis: "x", from: 500, to: 3000 }, { axis: "x", from: 2900, to: 5500 }], /Breaks x 500 to 3000 and x 2900 to 5500 overlap/],
+      [[{ axis: "x", from: 500, to: 6000 }], /reaches past the end of view "front"/],
+      [[{ axis: "x", from: -1, to: 6001 }], /would leave nothing of view "front"/],
+    ]) {
+      const refused = await beamSheet("sheet-beam-no.svg", breaks);
+      assert(why.test(refused.error ?? ""), `the break is refused with its reason (got ${JSON.stringify(refused)})`);
+    }
+
+    // Hatch patterns from a .pat file (roadmap "Section hatching by material and
+    // Part") on a cut through three solids that touch.
+    const hatchModel = path.join(dir, "sheet-hatch.brep");
+    fs.copyFileSync(path.join(ROOT, "examples", "BREP", "blank.brep"), hatchModel);
+    await call("apply_edit_ops", { path: hatchModel, ops: [0, 1, 2].map((i) => ({ op: "addBox", center: [40 * i + 20, 10, 25], size: [40, 20, 50] })) });
+    await call("set_part", { path: hatchModel, name: "Bolt", volumes: ["solid-0"] });
+    await call("set_part", { path: hatchModel, name: "Bush", volumes: ["solid-1"], material: "brass" });
+    fs.writeFileSync(path.join(dir, "shop.pat"), "; inches\n*LINES, level lines\n0, 0,0, 0,.25\n*UPRIGHT\n90, 0,0, 0,.2\n*DASHED, short strokes\n0, 0,0, .1,.25, .2,-.1\n*WRONG\n0, 0,0, 0,0\n");
+    const hatchSheet = async (name, extra) => {
+      const r = await callTolerant("export_drawing_sheet", { path: hatchModel, outputPath: path.join(dir, name), views: ["front"], scale: "1:1", sections: [{ id: "A-A", view: "front", origin: [0, 10, 0], normal: [0, 1, 0] }], ...extra });
+      if (r.error) return r;
+      const svg = fs.readFileSync(path.join(dir, name), "utf8");
+      const lines = linesOf(svg.match(/<path[^>]* clip-path="[^"]*"[^>]* d="([^"]+)"/)?.[1] ?? svg.match(/<path[^>]* d="([^"]+)"[^>]* clip-path=/)?.[1]);
+      // Strokes in each 40 mm wide solid, from left to right on the sheet, each as [width, height].
+      const left = Math.min(...lines.flatMap(([x0, , x1]) => [x0, x1]));
+      const bySolid = [0, 1, 2].map((i) => lines.filter(([x0, , x1]) => Math.floor(((x0 + x1) / 2 - left) / 40) === i).map(([x0, y0, x1, y1]) => [Math.abs(x1 - x0), Math.abs(y1 - y0)]));
+      return { ...r.value, bySolid };
+    };
+    const touching = await hatchSheet("sheet-hatch-0.svg", {});
+    assert(touching.sections[0].loopCount === 3, `solids that touch keep an outline each in a cut (got ${JSON.stringify(touching.sections)})`);
+    const shop = { file: "shop.pat", scale: 25.4 };
+    const hatched = await hatchSheet("sheet-hatch-1.svg", { hatchPatterns: { ...shop, use: { Bolt: "LINES", Brass: "upright", "*": "DASHED" } } });
+    const kinds = hatched.bySolid?.map((s) => (s.length === 0 ? "none" : s.every(([w, h]) => h < 1e-6 && Math.abs(w - 40) < 1e-3) ? "lines" : s.every(([w]) => w < 1e-6) ? "upright" : s.every(([w, h]) => h < 1e-6 && w < 5.09) ? "dashed" : "other"));
+    assert(JSON.stringify([...(kinds ?? [])].sort()) === JSON.stringify(["dashed", "lines", "upright"]) && kinds[1] === "upright", `each cut gets the pattern of its Part, its material or the rest (got ${JSON.stringify(kinds)}, ${JSON.stringify(hatched.error ?? hatched.warnings)})`);
+    const turned = await hatchSheet("sheet-hatch-2.svg", { hatchPatterns: { ...shop, use: { "*": "LINES" } }, partHatching: true });
+    const slopes = turned.bySolid?.map((s) => Math.round((Math.atan2(s[1]?.[1], s[1]?.[0]) * 180) / Math.PI));
+    assert(new Set(slopes).size === 3, `with partHatching a shared pattern is turned from Part to Part (got ${JSON.stringify(slopes)})`);
+    const askedFor = await hatchSheet("sheet-hatch-3.svg", { hatchPatterns: { file: "shop.pat", use: { "*": "WRONG", Nut: "LINES", Bolt: "LINES" } } });
+    for (const why of [/"WRONG": line 9 has a spacing of zero/, /called "Nut"/, /0.25 mm apart, too dense to read/]) assert(askedFor.warnings.some((w) => why.test(w)), `the warnings say ${why} (got ${JSON.stringify(askedFor.warnings)})`);
+    fs.writeFileSync(path.join(dir, "empty.pat"), "; nothing\n");
+    for (const [file, why] of [["none.pat", /was not found/], ["sheet-hatch.brep", /is not one/], ["empty.pat", /has no hatch pattern that can be drawn/]]) {
+      const refused = await hatchSheet("sheet-hatch-no.svg", { hatchPatterns: { file } });
+      assert(why.test(refused.error ?? ""), `${file} is refused with its reason (got ${JSON.stringify(refused)})`);
+    }
+
+    // Weld and surface-finish symbols (roadmap "Weld and surface-finish symbols"):
+    // a plate with a rib on it, a weld on the rib's foot and a finish on the plate's front.
+    const symbolModel = path.join(dir, "sheet-symbols.brep");
+    fs.copyFileSync(path.join(ROOT, "examples", "BREP", "blank.brep"), symbolModel);
+    await call("apply_edit_ops", { path: symbolModel, ops: [{ op: "addBox", center: [60, 40, 5], size: [120, 80, 10] }, { op: "addBox", center: [60, 40, 35], size: [8, 80, 50] }] });
+    const pinSymbol = async (pin) => {
+      const r = await callTolerant("pin_annotation", { path: symbolModel, ...pin });
+      return r.value ?? r;
+    };
+    const foot = await pinSymbol({ tool: "weld", text: "a5", symbol: { type: "fillet", side: "both", length: "3x20(30)", tail: "135" }, anchorPoint: [70, 20, 10], lines: ["edge-19"] });
+    assert(foot.error === undefined, `a weld symbol pins to an edge (got ${JSON.stringify(foot)})`);
+    await pinSymbol({ tool: "finish", text: "Ra 3.2", symbol: { type: "machined" }, anchorPoint: [20, 0, 5], surfaces: ["face-2"] });
+    for (const [pin, why] of [
+      [{ tool: "weld", anchorPoint: [0, 0, 0], lines: ["edge-1"] }, /needs a type: fillet, square, v/],
+      [{ tool: "finish", symbol: { type: "fillet" }, anchorPoint: [0, 0, 0], lines: ["edge-1"] }, /needs a type: basic, machined, as-is/],
+      [{ tool: "weld", symbol: { type: "v" }, anchorPoint: [0, 0, 0], lines: ["edge-1", "edge-2"] }, /exactly one edge/],
+      [{ tool: "note", text: "x", symbol: { type: "v" }, anchorPoint: [0, 0, 0], lines: ["edge-1"] }, /symbol belongs to tool/],
+    ]) {
+      const refused = await pinSymbol(pin);
+      assert(why.test(refused.error ?? ""), `the symbol is refused with its reason (got ${JSON.stringify(refused)})`);
+    }
+    const symbolSheet = async (name, extra = {}) => {
+      const r = await call("export_drawing_sheet", { path: symbolModel, outputPath: path.join(dir, name), views: ["front", "bottom", "right"], paper: "A3", ...extra });
+      return { ...r, warnings: r.warnings ?? [], text: fs.readFileSync(path.join(dir, name), "utf8") };
+    };
+    const symbolTexts = (svg) => Object.fromEntries([...svg.matchAll(/id="symbols-([\w-]+)".*?<\/g>/gs)].map((m) => [m[1], [...m[0].matchAll(/>([^<]+)<\/text>/g)].map((t) => t[1])]));
+    const marked = await symbolSheet("sheet-symbols.svg");
+    assert(
+      JSON.stringify(symbolTexts(marked.text)) === JSON.stringify({ front: ["a5", "3x20(30)", "a5", "3x20(30)", "135"], bottom: ["Ra 3.2"] }),
+      `each symbol is drawn once, in the view that shows its edge or face (got ${JSON.stringify(symbolTexts(marked.text))}, ${JSON.stringify(marked.warnings)})`
+    );
+    assert(marked.symbolCount === 2 && marked.warnings.length === 0, `both are counted and nothing is reported as skipped (got ${marked.symbolCount}, ${JSON.stringify(marked.warnings)})`);
+    const markedDxf = await symbolSheet("sheet-symbols.dxf", { format: "dxf" });
+    assert(["a5", "3x20(30)", "135", "Ra 3.2"].every((t) => markedDxf.text.includes(`\n${t}\n`)) && /\n\s*8\r?\nSYMBOL\r?\n/.test(markedDxf.text), "DXF keeps the symbols on their own layer");
+    await call("export_technical_drawing", { path: symbolModel, view: "front", outputPath: path.join(dir, "symbols-one.svg") });
+    assert(fs.readFileSync(path.join(dir, "symbols-one.svg"), "utf8").includes(">135</text>"), "a single view draws the weld too");
+    await call("pin_annotation", { path: symbolModel, tool: "distance", text: "120 mm", anchorPoint: [60, 0, 10], linePoints: [[0, 0, 10], [120, 0, 10]], surfaces: ["face-2"] });
+    const widthIn = async (unit) => {
+      const out = path.join(dir, `symbols-${unit}.svg`);
+      await call("export_svg_silhouette", { path: symbolModel, view: "front", outputPath: out, unit });
+      return Number(fs.readFileSync(out, "utf8").match(/viewBox="\S+ \S+ (\S+)/)[1]);
+    };
+    const unitRatio = (await widthIn("mm")) / (await widthIn("in"));
+    assert(Math.abs(unitRatio - 25.4) < 0.05, `pins follow the drawing into inches (got a ratio of ${unitRatio})`);
+    const hidden = await symbolSheet("sheet-symbols-front.svg", { views: ["front"] });
+    assert(hidden.warnings.some((w) => /"Machined finish Ra 3.2" cannot be seen/.test(w)), `a face that no view shows is named (got ${JSON.stringify(hidden.warnings)})`);
+    // A small fillet takes the weld's edge: the new edges beside it must not take the symbol.
+    await call("apply_edit_ops", { path: symbolModel, ops: [{ op: "fillet", edges: ["edge-19"], radius: 0.1 }] });
+    const gone = await symbolSheet("sheet-symbols-gone.svg");
+    assert(JSON.stringify(symbolTexts(gone.text)) === JSON.stringify({ bottom: ["Ra 3.2"] }), `only the finish is left (got ${JSON.stringify(symbolTexts(gone.text))})`);
+    assert(gone.warnings.some((w) => /"Fillet weld a5 3x20\(30\), both sides, 135" is detached and left off/.test(w)), `the detached weld is named (got ${JSON.stringify(gone.warnings)})`);
 
     // A sheet with no sections still writes byte-identical output.
     await call("export_drawing_sheet", { path: sheetModel, outputPath: path.join(dir, "sheet-plain-a.svg"), deterministic: true });

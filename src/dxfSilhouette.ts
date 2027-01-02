@@ -22,6 +22,7 @@
 
 import { fitArcsInChains, countArcs } from "./dxfArcFit";
 import { segmentsToPolylines, viewBasis, dimensionDrawings, type Vec3, type ViewSpec, type DimensionSource, type DimensionDrawing } from "./svgSilhouette";
+import { SECTION_LABEL_HEIGHT } from "./drawingSection";
 import type { SheetLayout } from "./drawingSheet";
 
 export interface DxfOptions {
@@ -77,7 +78,7 @@ function dot(a: Vec3, b: Vec3): number {
  * name collides with one of these is written with a prefix (roadmap
  * "Layers, distinct from Parts") — silently merging it into `0` or `HIDDEN`
  * would misattribute the geometry. */
-const RESERVED_DXF_LAYERS = new Set(["0", "HIDDEN", "DIMENSIONS", "BORDER", "TITLE", "SECTION", "CENTER", "BALLOON"]);
+const RESERVED_DXF_LAYERS = new Set(["0", "HIDDEN", "DIMENSIONS", "BORDER", "TITLE", "SECTION", "CENTER", "BALLOON", "BREAK", "SYMBOL"]);
 
 /**
  * Sanitizes a user layer name for DXF: characters DXF forbids in symbol names
@@ -325,7 +326,7 @@ class DxfEntityWriter {
     this.push(1, text);
     if (anchor === "middle") {
       this.push(72, "1"); // horizontal: center
-      this.push(73, "2"); // vertical: middle
+      this.push(73, "0"); // vertical: on the baseline, as in SVG
       this.xy(x, y, 11, 21); // alignment point (used because 72/73 are set)
       this.push(31, "0");
     }
@@ -459,7 +460,7 @@ export function sheetDxf(layout: SheetLayout, options: { title?: string; fitted?
       for (const loop of view.section.loops) {
         for (let i = 0; i < loop.length; i++) loops.push([loop[i], loop[(i + 1) % loop.length]]);
       }
-      const cut = w.segments("SECTION", loops);
+      const cut = w.segments("SECTION", view.section.outline ?? loops);
       const hatch = w.segments("SECTION", view.section.hatch);
       chainCount += cut.chainCount + hatch.chainCount;
       lineCount += cut.lineCount + hatch.lineCount;
@@ -469,7 +470,12 @@ export function sheetDxf(layout: SheetLayout, options: { title?: string; fitted?
       const arrows = w.segments("SECTION", mark.arrows);
       chainCount += line.chainCount + arrows.chainCount;
       lineCount += line.lineCount + arrows.lineCount;
-      w.text("SECTION", mark.labelAt[0], mark.labelAt[1], 3.5, mark.label, "middle");
+      w.text("SECTION", mark.labelAt[0], mark.labelAt[1], SECTION_LABEL_HEIGHT, mark.label, "middle");
+    }
+    if (view.breakLines) {
+      const lines = w.segments("BREAK", view.breakLines);
+      chainCount += lines.chainCount;
+      lineCount += lines.lineCount;
     }
     if (view.holeMarks) {
       const crosses = w.segments("CENTER", view.holeMarks.crosses);
@@ -485,6 +491,13 @@ export function sheetDxf(layout: SheetLayout, options: { title?: string; fitted?
       w.lines("DIMENSIONS", view.holeDimensions.lines);
       lineCount += view.holeDimensions.lines.length;
       for (const t of view.holeDimensions.texts) w.text("DIMENSIONS", t.x, t.y, t.height, t.text, t.anchor);
+    }
+    if (view.symbols) {
+      const lines = w.segments("SYMBOL", view.symbols.lines);
+      chainCount += lines.chainCount;
+      lineCount += lines.lineCount;
+      w.chains("SYMBOL", view.symbols.triangles.map((points) => ({ points, closed: true })));
+      for (const t of view.symbols.texts) w.text("SYMBOL", t.x, t.y, t.height, t.text, t.anchor);
     }
     if (view.balloons) {
       const balloons = w.segments("BALLOON", view.balloons.lines);
