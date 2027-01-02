@@ -168,7 +168,7 @@ Read the public [SALOME](https://github.com/SalomePlatform) modules for geometry
 | GEOM `creating_pipetshape.doc` | Parts and thinner ends for the pipe tee: shipped |
 | SHAPER macro `pipeNetwork`: a text file of nodes, connections and bends | [Pipe network from a table](#pipe-network) (2.27) |
 | GEOM `transfer_data.doc`: names and materials copied to matching sub-shapes | Parts carried to a revised file: shipped |
-| SHAPER `sketchDrawer.rst` | [Editable sketch from a flat face](#sketch-from-face) (2.29) |
+| SHAPER `sketchDrawer.rst` | shipped (**From face** in the Sketch panel) |
 | GEOM `archimede.doc` | Waterline and displaced volume (shipped) |
 | SHAPER `FiltersPlugin`: `RelativeToSolid`, `OppositeToEdge` | [Select by solid and by opposite edge](#select-by-solid) (2.31) |
 | GEOM `src/XAO`, SHAPER's XAO import and export | Opening and exporting XAO: shipped |
@@ -262,7 +262,6 @@ These are outcome groupings, not release numbers. Independent small items can sh
 | 2.16 | [Use model edges in a sketch](#sketch-model-edges) | Geometry | M | Shipped sketch constraints; 3.2 improves it |
 | 2.20 | [Aligned section views](#aligned-sections) | Drawings | M | Shipped stepped sections |
 | 2.27 | [Pipe network from a table](#pipe-network) | Geometry | M | 2.15 for runs with several legs |
-| 2.29 | [Editable sketch from a flat face](#sketch-from-face) | Geometry | M | Shipped sketch constraints |
 | 2.31 | [Select by solid and by opposite edge](#select-by-solid) | Interface | S–M | Shipped selector rules |
 | 2.34 | [A design rule for the thinnest wall](#wall-thickness-rule) | Interface, MCP | S | Shipped design rules |
 | 2.38 | [Structured quads on stepped and ring-shaped faces](#stepped-structured-faces) | Meshing | M | Shipped hex-readiness check |
@@ -344,19 +343,6 @@ These are outcome groupings, not release numbers. Independent small items can sh
 - **Failure case:** an unknown node name, a relative node that refers to itself in a loop, or a bend radius too large for its two legs is reported with the line number, and nothing is created.
 - **Parity:** the table expands into ordinary edit operations, so an agent can produce the same result.
 - **Done when:** a branched network with bends opens as one valid solid, and editing one node in the table updates it.
-
-#### 2.29 Editable sketch from a flat face {#sketch-from-face}
-
-*Area: Geometry. Effort: M.*
-
-- **Outcome:** redraw an imported part parametrically, starting from its own outline.
-- **Evidence today:** sketches are solved from constraints, but always start empty. SHAPER's Sketch Drawer copies the straight and circular edges lying in a chosen plane into a new sketch, adds lengths, radii, horizontal, vertical and coincidence constraints, and keeps no link to the source.
-- **First increment:** **Sketch from face** on one planar face, with lines, arcs and circles, and the constraints that already hold on it. Dimensions are optional.
-- **First test:** a plate with two holes gives a closed outline and two circles. Extruding the sketch by the plate's thickness reproduces its volume.
-- **Failure case:** edges of other kinds are listed and left out, and the sketch is marked open where they were. A constraint that would conflict with the others is left out and named.
-- **Parity:** the result is an ordinary sketch operation, so MCP and scripts read it as such.
-- **Not the same as [model edges in a sketch](#sketch-model-edges) (2.16):** that keeps a live reference to the model, this deliberately keeps none.
-- **Done when:** the source file can be removed and the sketch still rebuilds and accepts a changed dimension.
 
 #### 2.31 Select by solid and by opposite edge {#select-by-solid}
 

@@ -488,6 +488,34 @@ const SHOTS = [
     target: { full: true },
   },
   {
+    // From face: the upright leg of angle1.stp as a sketch, its curves selected.
+    file: "sketch-from-face.png",
+    setup: async (page) => {
+      const fix = fixture("face-sketch");
+      await post(page, fix.edits);
+      await post(page, fix.result);
+      await post(page, fix.geometry);
+      await post(page, { type: "viewState", view: null });
+      await sleep(900);
+      await post(page, fix.tree);
+      await post(page, fix.state);
+      await post(page, fix.status);
+      await openAdvanced(page);
+      await page.evaluate(() => {
+        for (const id of ["tree-panel", "parts-panel", "layers-panel", "meshing-panel", "mass-panel", "clash-panel", "rules-panel", "assembly-panel", "edits-panel"]) {
+          const p = document.getElementById(id);
+          if (p && !p.classList.contains("collapsed")) p.querySelector(".panel-chevron")?.click();
+        }
+        document.getElementById("sketch-panel").style.maxHeight = "none";
+      });
+      await page.keyboard.press("f");
+      await sleep(300);
+      await page.evaluate(() => document.getElementById("sketch-panel").scrollIntoView());
+      await sleep(300);
+    },
+    target: { full: true },
+  },
+  {
     file: "brep-health.png",
     setup: async (page) => {
       await populate(page);

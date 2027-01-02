@@ -386,6 +386,8 @@ export interface AddSurfaceFillingOp { op: "addSurfaceFilling"; edges: string[];
 export interface FilletProfileOp { op: "filletProfile"; edges: [string, string]; radius?: number; chamfer?: number; chamfer2?: number; }
 /** Build a standalone flat face from the wire formed by the selected edges — they must connect into a closed loop. */
 export interface AddSurfaceFromLinesOp { op: "addSurfaceFromLines"; edges: string[]; }
+/** Take the solids in `targets` out of the model. Everything else stays, sketches included. */
+export interface DeleteSolidsOp { op: "deleteSolids"; targets: string[]; }
 /**
  * Cut the picked regions of a profile (a `face-N`, or a closed `edge-N` wire)
  * through the target solids — a region prism subtracted per region, fused
@@ -418,7 +420,7 @@ export type EditOp = (
   | BooleanOp | FilletOp | ChamferOp
   | ExtrudeOp | RevolveOp | SweepOp | LoftOp
   | ExplodeOp | MateOp
-   | ShellOp | DraftOp | DefeatureOp | UnifySameDomainOp | MidSurfaceOp | SplitByPlaneOp | SplitFaceOp | AddFaceAreaOp | SectionOp | RibOp | WrapOp | FrameMembersOp
+   | ShellOp | DraftOp | DefeatureOp | UnifySameDomainOp | DeleteSolidsOp | MidSurfaceOp | SplitByPlaneOp | SplitFaceOp | AddFaceAreaOp | SectionOp | RibOp | WrapOp | FrameMembersOp
   | AddBoxOp | AddSphereOp | AddCylinderOp | AddConeOp | AddPipeTeeOp
   | AddTorusOp | AddPrismOp
   | AddWedgeOp | AddHoleOp | AddCounterboreHoleOp | AddCountersinkHoleOp
@@ -562,7 +564,7 @@ export const QUERYABLE_OPERAND_FIELDS: Record<EditOpKind, readonly string[]> = {
   extrude: ["profile", "profileEdges", "upToFace"], revolve: ["profile", "profileEdges"],
   sweep: ["profile", "profileEdges", "path"], loft: ["profiles", "profileEdgeSets", "guides"],
   explode: [], mate: ["faceA", "faceB"],
-  shell: ["openingFaces"], draft: ["faces"], defeature: ["faces"], unifySameDomain: [], midSurface: [], splitByPlane: ["targets"], splitFace: ["face", "edgeIds"], addFaceArea: ["face"], section: ["targets"],
+  shell: ["openingFaces"], draft: ["faces"], defeature: ["faces"], unifySameDomain: [], deleteSolids: ["targets"], midSurface: [], splitByPlane: ["targets"], splitFace: ["face", "edgeIds"], addFaceArea: ["face"], section: ["targets"],
   rib: ["spineEdges", "upTo"],
   wrap: ["profile", "targets"],
   frameMembers: ["edgeIds"],
@@ -635,7 +637,7 @@ export type OutcomeFail = ((diagnostic: string, hint?: string) => void) & {
 /** Ops that change topology and therefore reassign `face-N`/`edge-N` ids on reload. */
 export const TOPOLOGY_CHANGING_OPS: ReadonlySet<EditOpKind> = new Set([
   "boolean", "fillet", "chamfer", "extrude", "revolve", "sweep", "loft",
-  "shell", "draft", "defeature", "unifySameDomain", "midSurface", "splitByPlane", "splitFace", "addFaceArea", "section", "rib", "wrap", "frameMembers",
+  "shell", "draft", "defeature", "unifySameDomain", "deleteSolids", "midSurface", "splitByPlane", "splitFace", "addFaceArea", "section", "rib", "wrap", "frameMembers",
   "addBox", "addSphere", "addCylinder", "addCone", "addTorus", "addPrism",
   "addWedge", "addPipeTee", "addHole", "addCounterboreHole", "addCountersinkHole",
   "addCircleProfile", "addRectangleProfile", "addPolygonProfile",
@@ -650,7 +652,7 @@ export const TOPOLOGY_CHANGING_OPS: ReadonlySet<EditOpKind> = new Set([
  * The hole family is deliberately NOT here — the mesh engine cuts holes via CSG. */
 export const BREP_ONLY_OPS: ReadonlySet<EditOpKind> = new Set([
   "fillet", "chamfer", "extrude", "revolve", "sweep", "loft", "mate", "patternPath",
-  "shell", "draft", "defeature", "unifySameDomain", "midSurface", "splitByPlane", "splitFace", "addFaceArea", "section", "rib", "wrap", "frameMembers",
+  "shell", "draft", "defeature", "unifySameDomain", "deleteSolids", "midSurface", "splitByPlane", "splitFace", "addFaceArea", "section", "rib", "wrap", "frameMembers",
   "addWedge", "addPipeTee",
   "addCircleProfile", "addRectangleProfile", "addPolygonProfile",
   "addEllipseProfile", "addRoundedRectangleProfile", "addSlotProfile", "addTrapezoidProfile",
@@ -1344,6 +1346,10 @@ function validateEditOpCore(raw: unknown): EditOp | null {
     }
     case "unifySameDomain":
       return { op: "unifySameDomain" };
+    case "deleteSolids": {
+      const targets = asIdArray(o.targets);
+      return targets ? { op: "deleteSolids", targets } : null;
+    }
     case "midSurface":
       return { op: "midSurface" };
     case "filletProfile": {

@@ -249,6 +249,8 @@ describe("validateEditOp", () => {
     expect(validateEditOp({
       op: "mirror", targets: ["solid-0"], planePoint: [0, 0, 5], planeNormal: [0, 0, 0],
     })).toBeNull();
+    expect(validateEditOp({ op: "deleteSolids", targets: ["solid-1"], junk: 1 })).toEqual({ op: "deleteSolids", targets: ["solid-1"] });
+    expect(validateEditOp({ op: "deleteSolids", targets: [] })).toBeNull();
     // unifySameDomain takes no operands; stray keys are dropped
     expect(validateEditOp({ op: "unifySameDomain", junk: 1 })).toEqual({ op: "unifySameDomain" });
     // defeature: empty/missing face list
@@ -266,7 +268,7 @@ describe("validateEditOp", () => {
   });
 
   it("modify ops are topology-changing, B-rep only", () => {
-    for (const kind of ["shell", "defeature", "unifySameDomain", "splitByPlane", "splitFace", "section", "rib", "wrap"] as const) {
+    for (const kind of ["shell", "defeature", "unifySameDomain", "deleteSolids", "splitByPlane", "splitFace", "section", "rib", "wrap"] as const) {
       expect(TOPOLOGY_CHANGING_OPS.has(kind)).toBe(true);
       expect(BREP_ONLY_OPS.has(kind)).toBe(true);
     }

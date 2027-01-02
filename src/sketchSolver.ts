@@ -1,6 +1,6 @@
 import type { EditOp, Vec3 } from "./editOps";
 import type { SketchConstraint, SketchPointRef } from "./sketchConstraints";
-import { pointSlotOf } from "./sketchConstraints";
+import { pointSlotOf, sketchConstraintOps } from "./sketchConstraints";
 import { importRuntimePackage } from "./runtimePackage";
 import { evalExpr } from "./paramExpr";
 
@@ -292,13 +292,63 @@ const emptyReport = (status: number, solveMs = 0): SketchSolveReport => ({
   status, dof: null, fullyConstrained: false, conflicts: [], redundant: [], partiallyRedundant: [], solveMs,
 });
 
-export async function solveSketch(input: {
+export interface SketchSolveInput {
   ops: readonly EditOp[];
   constraints: readonly SketchConstraint[];
   drag?: SketchDragRequest;
   /** Document variable values used to resolve constraint `expr` bindings (a failing expression skips that constraint, never crashes). */
   values?: Record<string, number>;
-}): Promise<SketchSolveResult> {
+  /** Steps before the solver gives up. Fewer make an answer of "no" quick. */
+  maxIterations?: number;
+}
+
+/** The constraints in sets that share no curve. */
+function separateSketches(constraints: readonly SketchConstraint[]): number[][] {
+  const sets: Array<{ ops: Set<number>; list: number[] }> = [];
+  constraints.forEach((c, i) => {
+    const ops = sketchConstraintOps(c), joined = sets.filter((s) => ops.some((op) => s.ops.has(op)));
+    const one = { ops: new Set([...ops, ...joined.flatMap((s) => [...s.ops])]), list: [...joined.flatMap((s) => s.list), i] };
+    sets.splice(0, sets.length, ...sets.filter((s) => !joined.includes(s)), one);
+  });
+  return sets.map((s) => s.list.sort((a, b) => a - b)).sort((a, b) => a[0]! - b[0]!);
+}
+
+/**
+ * Solves the sketches of a document. They are solved together when they lie in
+ * one plane; otherwise each set of connected curves is solved in its own plane.
+ * A set that has no plane leaves its constraints in `skipped`.
+ */
+export async function solveSketch(input: SketchSolveInput): Promise<SketchSolveResult> {
+  const together = await solveOneSketch(input);
+  if (together.supported) return together;
+  const sets = separateSketches(input.constraints);
+  if (sets.length < 2) return together;
+  const results: Array<{ list: number[]; r: SketchSolveResult }> = [], dragged = input.drag?.at.op;
+  let ops = input.ops;
+  for (const list of sets) {
+    const constraints = list.map((i) => input.constraints[i]!), { drag, ...rest } = input;
+    const holdsDrag = dragged !== undefined && constraints.some((c) => sketchConstraintOps(c).includes(dragged));
+    const r = await solveOneSketch({ ...rest, ops, constraints, ...(holdsDrag ? { drag } : {}) });
+    if (r.supported) ops = r.ops;
+    results.push({ list, r });
+  }
+  const done = results.filter((x) => x.r.supported);
+  if (!done.length) return together;
+  const all = (of: (r: SketchSolveReport) => number[]): number[] => done.flatMap((x) => of(x.r.report).map((i) => x.list[i]!)).sort((a, b) => a - b);
+  const dof = done.reduce<number | null>((n, x) => (n === null || x.r.report.dof === null ? null : n + x.r.report.dof), 0);
+  return {
+    supported: true,
+    ops: ops as EditOp[],
+    report: {
+      status: Math.max(...done.map((x) => x.r.report.status)), dof, fullyConstrained: dof === 0,
+      conflicts: all((r) => r.conflicts), redundant: all((r) => r.redundant), partiallyRedundant: all((r) => r.partiallyRedundant),
+      solveMs: done.reduce((n, x) => n + x.r.report.solveMs, 0),
+    },
+    skipped: results.flatMap(({ list, r }) => (r.supported ? r.skipped.map((s) => ({ ...s, index: list[s.index]! })) : list.map((index) => ({ index, reason: r.reason ?? "its plane could not be found" })))).sort((a, b) => a.index - b.index),
+  };
+}
+
+async function solveOneSketch(input: SketchSolveInput): Promise<SketchSolveResult> {
   const { ops, constraints, drag, values } = input;
   const skipMap = new Map<number, string>();
   const skip = (index: number, reason: string): void => {
@@ -885,6 +935,32 @@ export async function solveSketch(input: {
     return null;
   };
 
+  // Two curves that meet at a shared end are held tangent by their directions
+  // there. The distance form (`tangent_aa` and its kin) says nothing new to
+  // first order once the ends meet, so the solver calls it redundant.
+  const isEnd = (r: SketchPointRef): boolean => r.at === "start" || r.at === "end";
+  const sharedEnd = (a: number, b: number): SketchPointRef[] | null => {
+    for (const c of prepared) {
+      if (c.kind !== "coincident" || !isEnd(c.a) || !isEnd(c.b)) continue;
+      if (c.a.op === a && c.b.op === b) return [c.a, c.b];
+      if (c.b.op === a && c.a.op === b) return [c.b, c.a];
+    }
+    return null;
+  };
+  const smoothPrim = (id: string, ca: ResolvedCurve, cb: ResolvedCurve): AnyObj | null => {
+    const at = sharedEnd(ca.op, cb.op);
+    if (!at || [ca, cb].some((c) => c.kind !== "line" && c.kind !== "arc")) return null;
+    const along = (c: ResolvedCurve, ref: SketchPointRef): [number, number] => {
+      const line = lines.get(c.op), arc = arcs.get(c.op);
+      const local = (key: string): [number, number] => { const p = localPoint(points.get(key)!); return [p.x, p.y]; };
+      if (line) { const p = local(line.a), q = local(line.b); return [q[0] - p[0], q[1] - p[1]]; }
+      const m = local(arc!.centerKey), p = local(ref.at === "start" ? arc!.startKey : arc!.endKey);
+      return [m[1] - p[1], p[0] - m[0]];
+    };
+    const u = along(ca, at[0]), v = along(cb, at[1]);
+    return { id, type: "angle_via_point", crv1_id: `${ca.kind === "line" ? "l" : "a"}${ca.op}`, crv2_id: `${cb.kind === "line" ? "l" : "a"}${cb.op}`, p_id: pid(`${at[0].op}:${at[0].at}`), angle: u[0] * v[0] + u[1] * v[1] >= 0 ? 0 : Math.PI };
+  };
+
   prepared.forEach((c, i) => {
     if (c.kind === "fixed") return;
     const r = resolved[i];
@@ -946,7 +1022,7 @@ export async function solveSketch(input: {
         break;
       case "tangent":
         if (r.curveA && r.curveB) {
-          prim = tangentPrim(id, r.curveA, r.curveB);
+          prim = smoothPrim(id, r.curveA, r.curveB) ?? tangentPrim(id, r.curveA, r.curveB);
           if (!prim) skip(i, "tangent needs at least one arc or circle");
         }
         break;
@@ -1015,7 +1091,14 @@ export async function solveSketch(input: {
   wrapper.clear_data();
   wrapper.push_primitives_and_params(prims);
   const t0 = Date.now();
-  const status: number = wrapper.solve();
+  wrapper.set_max_iterations(input.maxIterations ?? 100);
+  let status: number = wrapper.solve();
+  // The default method (DogLeg, 2) stalls on some sketches that do have a solution, such as an outline of near-tangent
+  // arcs. BFGS (0) needs more steps but gets there, so it has a go before the answer is "no".
+  if (status === 2 && input.maxIterations === undefined && !wrapper.has_gcs_conflicting_constraints()) {
+    wrapper.set_max_iterations(1000);
+    if (wrapper.solve(0) === 0) status = 0;
+  }
   const solveMs = Date.now() - t0;
   const solvedPrims = wrapper.sketch_index.get_primitives() as AnyObj[];
   const solvedById = new Map<string, AnyObj>(solvedPrims.filter((p) => p.type === "point").map((p) => [p.id, p]));

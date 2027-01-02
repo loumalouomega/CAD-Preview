@@ -79,5 +79,9 @@ run("wasm-bindgen", ["--target", "web", "--out-dir", WEB_OUT_DIR, "--out-name", 
 fs.rmSync(path.join(WEB_OUT_DIR, "cad_core_bg.wasm"), { force: true });
 
 const wasmOut = path.join(OUT_DIR, "cad_core_bg.wasm");
+// Both builds of the CLI print the same version, so only the output tells them apart.
+if (!/wasm-bindgen.\d+\.\d+\.\d+ \([0-9a-f]+\)/s.test(fs.readFileSync(wasmOut, "latin1"))) {
+  throw new Error("this wasm-bindgen was installed with cargo and writes other bytes than CI; put the official release binary first on PATH and build again");
+}
 const sizeKb = (fs.statSync(wasmOut).size / 1024).toFixed(1);
 console.log(`[cad-core] built ${path.relative(REPO_ROOT, wasmOut)} (${sizeKb} KB) in ${((performance.now() - t0) / 1000).toFixed(1)}s`);

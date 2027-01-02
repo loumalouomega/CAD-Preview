@@ -2062,6 +2062,7 @@ body:not(:has(#side.visible)) #status {
   border-color: var(--vscode-focusBorder, #007fd4);
 }
 #sketch-draw-row,
+#sketch-face-row,
 #sketch-underlay-row {
   display: flex;
   flex-wrap: wrap;
@@ -2072,6 +2073,7 @@ body:not(:has(#side.visible)) #status {
 #sketch-dim-row[hidden],
 #sketch-corner-row[hidden],
 #sketch-draw-row[hidden],
+#sketch-face-row[hidden],
 #sketch-underlay-row[hidden],
 #sketch-underlay-status[hidden] {
   display: none;

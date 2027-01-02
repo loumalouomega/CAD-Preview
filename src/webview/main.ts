@@ -4341,10 +4341,28 @@ function clearSketchUnderlay(): void {
   sketchPanel.setUnderlayState({ loaded: false });
 }
 
+/** Ops that From face added: their edges are selected once the geometry with them is here, so Extrude can follow. */
+let selectSketchOps: number[] = [];
+function selectNewSketch(): void {
+  const edges = lastSketchEntities.filter((s) => selectSketchOps.includes(s.op)).flatMap((s) => s.edgeIds);
+  if (!edges.length) return;
+  selectSketchOps = [];
+  selection.clear();
+  for (const entityId of edges) selection.add({ entityType: "line", entityId });
+  renderHighlight();
+}
+
 const sketchPanel = new SketchPanel(document.getElementById("sketch-panel")!, {
   onSolve: () => {
     sketchPanel.setBusy(true);
     post({ type: "sketchSolveRequest" });
+  },
+  onFromFace: (dimensions) => {
+    const picked = selection.list();
+    if (picked.length !== 1 || picked[0]!.entityType !== "surface") { setStatus("Select one flat face first.", true); return; }
+    sketchPanel.setBusy(true);
+    setStatus("Redrawing the face…");
+    post({ type: "sketchFromFaceRequest", face: picked[0]!.entityId, dimensions });
   },
   onTrim: (end) => requestSketchTrimExtend("trim", end),
   onExtend: (end) => requestSketchTrimExtend("extend", end),
@@ -4966,6 +4984,7 @@ function tintForPanelOp(id: PanelOpId, wrapVariant?: "emboss" | "engrave" | "sta
     case "drill":
     case "shell":
     case "defeature":
+    case "deleteSolids":
     case "splitByPlane":
       return "cut";
     case "splitFace":
@@ -5809,6 +5828,9 @@ function buildOpForPanelCore(id: PanelOpId, rawDraft: Record<string, unknown>): 
     }
     case "unifySameDomain":
       return { op: { op: "unifySameDomain" } };
+    case "deleteSolids":
+      if (selVolumes.length === 0) return { error: "Select one or more volumes (Vol mode) to delete." };
+      return { op: { op: "deleteSolids", targets: selVolumes } };
     case "midSurface":
       return { op: { op: "midSurface" } };
     case "splitByPlane": {
@@ -9534,6 +9556,7 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
         applyInitialViewIfNeeded();
         showSidebar();
         setStatus("");
+        selectNewSketch();
         runPendingNacaHook(msg.edges.length); // one-shot NACA select/Parts hook (sets its own status)
       } catch (err) {
         setStatus(`Failed to build geometry: ${(err as Error).message}`, true);
@@ -10714,6 +10737,9 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
       break;
     case "sketchState":
       sketchPanel.setState(msg.constraints, msg.report, msg.skipped, msg.message, msg.curves ?? [], msg.canDraw ?? false);
+      break;
+    case "sketchFromFaceResult":
+      selectSketchOps = msg.ops;
       break;
     case "sketchUnderlayResult": {
       if (msg.requestId !== sketchUnderlayRequestId) break;

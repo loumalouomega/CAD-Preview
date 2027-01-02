@@ -395,7 +395,7 @@ try {
   assert(capsText.length > 100, "resources/read cad-preview://capabilities returns JSON text");
 
   const tools = (await request("tools/list", {})).tools.map((t) => t.name);
-  assert(tools.length === 163, `tools/list exposes 163 tools (got ${tools.length}: ${tools.join(", ")})`);
+  assert(tools.length === 164, `tools/list exposes 164 tools (got ${tools.length}: ${tools.join(", ")})`);
   for (const t of ["select_entities", "check_draft", "check_printability", "list_workspace_models", "check_interference_all", "set_design_rule", "delete_design_rule", "check_design_rules", "analyze_tolerances", "check_part_removal", "plan_disassembly", "set_exploded_view", "delete_exploded_view", "check_pose_sweep", "recommended_mesh_size", "find_interfaces", "generate_bom", "export_frame_mesh", "frame_join_review", "frame_cut_list", "generate_hole_table", "find_small_features", "add_text", "render_ops_prefix", "check_tolerance", "inspect_meshio_fields", "pin_annotation", "import_svg", "import_dxf", "save_mesh_preset", "list_frame_profiles", "list_mesh_presets", "apply_mesh_preset", "compare_mesh_refinement", "export_tessellated_stl", "estimate_mesh_budget", "analyze_passages", "measure_mesh_deviation", "save_sheet_template", "list_sheet_templates", "batch_export", "check_handoff_manifest", "generate_prep_report", "job_status", "job_cancel", "check_brep_health", "list_scad_parameters", "convert_scad", "list_layers", "set_layer", "assign_layer", "segment_mesh_surface", "fit_mesh_to_cad", "mesh_cad_surface", "check_mesh_conformity", "find_mesh_intersections", "measure_mesh_thickness", "select_mesh_region", "analyze_surface_geometry", "mesh_adjacency", "register_meshes", "measure_mesh", "analyze_deviation", "register_landmarks", "find_symmetry_plane", "auto_align_scan", "mesh_sections", "mesh_silhouette", "fit_mesh_curves", "clip_mesh", "offset_mesh_surface", "flip_mesh_normals", "remove_mesh_islands", "shrinkwrap_mesh", "constrain_primitives", "write_step_elements", "profile_to_solid", "fit_cad_iterate", "project_to_cad", "grow_prism_layers", "iga_sample", "iga_refine", "iga_evaluate", "check_mesh_quality", "set_configuration", "naca_section", "wing_from_sections", "create_wake_region", "inspect_step_pmi", "inspect_fem_setup", "extract_flow_volume", "check_curvature", "unfold_sheet_metal", "find_symmetry", "cut_to_symmetry_half", "solve_sketch", "sketch_dimension", "set_named_pose", "delete_named_pose", "set_joint", "delete_joint", "trim_extend_sketch", "rebuild_brep_from_surface", "show_preview"]) {
     assert(tools.includes(t), `tools/list exposes ${t}`);
   }
@@ -13352,6 +13352,69 @@ try {
       await call("load_model", { path: out });
     }
     assert(kernelRetries.length === retriesBefore, `eight named exports and openings need no second try (got ${kernelRetries.slice(retriesBefore).join("; ")})`);
+  }
+
+  // --- sketch from face: a plate redrawn from its top face, without the plate it came from ---
+  {
+    const near = (a, b, tol = 1e-3) => Math.abs(a - b) <= tol;
+    const plate = path.join(dir, "face-plate.csg");
+    fs.writeFileSync(plate, "cube([1, 1, 1]);\n");
+    await call("apply_edit_ops", { path: plate, ops: [
+      { op: "deleteSolids", targets: ["solid-0"] },
+      { op: "addBox", center: [50, 30, 5], size: [100, 60, 10] },
+      ...[20, 70].map((x) => ({ op: "addHole", targets: ["solid-0"], position: [x, 30, 10], axis: [0, 0, -1], radius: 6, depth: 10 })),
+    ] });
+    /** The first face of this kind, with this normal. */
+    const faceOf = async (kind, normal) => {
+      for (let i = 0; i < 20; i++) {
+        const f = await call("inspect", { path: plate, entityId: `face-${i}` });
+        if (f.surfaceType === kind && (!normal || f.normal.every((x, k) => near(x, normal[k])))) return `face-${i}`;
+      }
+    };
+    const volume = async () => (await call("get_mass_properties", { path: plate })).volume, whole = await volume();
+    assert(near(whole, 60000 - 2 * Math.PI * 36 * 10), `deleteSolids leaves only the plate (got ${whole})`);
+    const top = await faceOf("plane", [0, 0, 1]);
+    const dry = await call("sketch_from_face", { path: plate, face: top, dryRun: true });
+    assert(!dry.applied && JSON.parse(fs.readFileSync(`${plate}.edits.json`, "utf8")).ops.length === 4, "dryRun saves nothing");
+    const drawn = await call("sketch_from_face", { path: plate, face: top });
+    assert(drawn.applied && drawn.freedom === 0 && drawn.addedOps === 6 && drawn.profiles.map((p) => p.role).join() === "outline,hole,hole" && drawn.profiles.every((p) => p.closed), `a plate with two holes gives an outline and two holes with nothing left to move (got ${drawn.summary}, freedom ${drawn.freedom})`);
+    const sizes = Object.fromEntries(drawn.dimensions.map((d) => [d.variable, d.value]));
+    assert(near(sizes.length_1 + sizes.length_2, 160, 1e-9) && sizes.diameter_1 === 12, `the dimensions read as round numbers (got ${JSON.stringify(sizes)})`);
+    const edges = drawn.profiles.flatMap((p) => p.edges);
+    assert(edges.length === 6, `every curve has its edge (got ${edges})`);
+    await call("apply_edit_ops", { path: plate, ops: [{ op: "extrude", profileEdges: edges, dir: [0, 0, -1], length: 10 }] });
+    await call("apply_edit_ops", { path: plate, ops: [{ op: "deleteSolids", targets: ["solid-0"] }] });
+    const facts = await call("get_mass_properties", { path: plate });
+    assert(near(facts.volume, whole), `the extruded sketch has the volume of the plate after the plate is gone (got ${facts.volume} of ${whole})`);
+    // A wider hole: the variable, then the solver.
+    await call("set_variables", { path: plate, variables: [...drawn.dimensions.map((d) => ({ name: d.variable, expr: d.variable === "diameter_1" ? "20" : String(d.value) }))] });
+    const solved = await call("solve_sketch", { path: plate });
+    assert(solved.applied && near(await volume(), 60000 - 2 * Math.PI * 100 * 10), `a changed diameter changes both holes (got ${JSON.stringify(solved.report)})`);
+    const side = await faceOf("cylinder");
+    assert(/is not flat \(cylinder\)/.test((await callTolerant("sketch_from_face", { path: plate, face: side })).error ?? ""), "a round face is refused");
+    assert(/face-99 is not in the model/.test((await callTolerant("sketch_from_face", { path: plate, face: "face-99" })).error ?? ""), "so is a face that is not there");
+
+    // Two sketches in different planes are both solved.
+    const wall = await faceOf("plane", [1, 0, 0]);
+    const second = await call("sketch_from_face", { path: plate, face: wall });
+    assert(second.freedom === 0 && second.dimensions.every((d) => !(d.variable in sizes)), `a second sketch gets names of its own (got ${second.dimensions.map((d) => d.variable)})`);
+    const both = await call("solve_sketch", { path: plate, dryRun: true });
+    assert(both.supported && both.report.dof === 0 && both.skipped.length === 0, `sketches on two faces are solved together (got ${JSON.stringify([both.reason, both.report])})`);
+
+    // A face made again from its own edges, by the area it had: a hole that touches the outline, holes of two half
+    // circles, and edges picked in an order in which one does not connect yet. Each of them gave a wrong face before.
+    for (const [file, face, edges] of [
+      ["angle1.stp", "face-1", [5, 6, 7, 8, 9, 10, 4, 0]],
+      ["angle1.stp", "face-2", [11, 12, 13, 14, 3, 2, 15, 16]],
+      ["bracket1-part.stp", "face-3", [35, 36, 37, 38, 7, 8]],
+    ]) {
+      const own = path.join(dir, `loops-${face}.stp`);
+      fs.copyFileSync(path.join(ROOT, "examples", "STP", file), own);
+      const count = (await call("load_model", { path: own })).solids.reduce((n, x) => n + x.faceIds.length, 0), was = (await call("inspect", { path: own, entityId: face })).area;
+      await call("apply_edit_ops", { path: own, ops: [{ op: "addSurfaceFromLines", edges: edges.map((n) => `edge-${n}`) }] });
+      const now = (await call("inspect", { path: own, entityId: `face-${count}` })).area;
+      assert(near(now, was, was * 1e-6), `${file} ${face} made from its own edges has its area (got ${now} of ${was})`);
+    }
   }
 
   assert(Buffer.compare(fs.readFileSync(model), originalBytes) === 0, "CAD source file is byte-identical");

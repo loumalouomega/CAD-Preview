@@ -2877,5 +2877,16 @@
   "{0} and {1} more": "{0} y {1} más",
   "{0} comes out along {1}, after: {2}.": "{0} sale en dirección {1}, después de: {2}.",
   "{0} comes out along {1}. It is clear after {2}.": "{0} sale en dirección {1}. Queda libre tras {2}.",
-  "{0} has no straight way out.": "{0} no tiene una salida recta."
+  "{0} has no straight way out.": "{0} no tiene una salida recta.",
+  "Add the lengths, radii and positions as variables. Without them the curves keep only how they join and line up.": "Añade las longitudes, los radios y las posiciones como variables. Sin ellas, las curvas solo conservan cómo se unen y se alinean.",
+  "Delete solids": "Eliminar sólidos",
+  "Delete the selected solids": "Eliminar los sólidos seleccionados",
+  "From face": "Desde cara",
+  "Redraw the selected flat face as lines, arcs and circles that you can change": "Vuelve a dibujar la cara plana seleccionada con líneas, arcos y círculos que puedes cambiar",
+  "Redrawing the face…": "Dibujando la cara…",
+  "Select one flat face first.": "Seleccione primero una cara plana.",
+  "Select one or more volumes (Vol mode) to delete.": "Seleccione uno o más volúmenes (modo Vol) para eliminar.",
+  "Takes the selected solids (Vol mode) out of the model. Sketches and the other solids stay. Undo or delete the edit to get them back": "Quita del modelo los sólidos seleccionados (modo Vol). Los croquis y los demás sólidos se quedan. Deshaga o elimine la edición para recuperarlos",
+  "With dimensions": "Con cotas",
+  "✕ Delete {0}": "✕ Eliminar {0}"
 }

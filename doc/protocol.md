@@ -243,6 +243,7 @@ type EditOp =
   | { op: 'draft'; faces: string[]; angleDeg: number; planePoint?: Vec3; planeNormal?: Vec3; planeId?: string }  // 0<angle<90; omit the plane = each face's own plane
   | { op: 'defeature'; faces: string[] }   // removes faces as recognized features; solid heals behind them
   | { op: 'unifySameDomain' }   // parameter-free, whole model: merges same-surface faces/edges
+  | { op: 'deleteSolids'; targets: string[] }   // takes the solids out of the model; sketches and the rest stay
   | { op: 'addEdgeSlot'; edge: string; width: number }               // stadium slot face around an existing edge
   | { op: 'addSurfaceFilling'; edges: string[] }                      // smooth, generally non-planar face filling a closed edge loop
   | { op: 'filletProfile'; edges: [string, string]; radius?: number; chamfer?: number; chamfer2?: number }
@@ -1360,6 +1361,7 @@ type WebviewToHost =
   | { type: 'meshioOpsRequest'; requestId: string; ops: MeshioOpSpec[] }
   | { type: 'remeshRequest'; requestId: string; source: 'file' | 'generated'; options: object; meshOptions: MeshOptions; stl?: string }
   | { type: 'opPreviewRequest'; requestId: string; op: EditOp }
+  | { type: 'sketchFromFaceRequest'; face: string; dimensions: boolean }
   | { type: 'sketchTrimExtendRequest'; action: 'trim' | 'extend'; targetOp: number; cutterOps: number[]; end: 'start' | 'end' }
   | { type: 'sketchDimensionRequest'; request: SketchDimensionRequest }
 ```
@@ -1829,13 +1831,15 @@ Sent from the Draft panel (roadmap "Draft and undercut analysis") — the intera
 { "type": "draftRequest", "requestId": "1234-0.56", "pull": "+Z", "minDraftDeg": 2, "twoSided": false }
 ```
 
-### `sketchState` / `sketchSolveRequest` / `sketchCreateRequest` / `sketchUnderlayRequest` / `sketchTrimExtendRequest` / `sketchDimensionRequest`
+### `sketchState` / `sketchSolveRequest` / `sketchCreateRequest` / `sketchFromFaceRequest` / `sketchUnderlayRequest` / `sketchTrimExtendRequest` / `sketchDimensionRequest`
 
 The Sketch panel (roadmap "Constrained 2D sketches", Phase 1 + Phase 2 slices) — the interactive half of `solve_sketch` and `trim_extend_sketch`. `sketchState` is host → webview, posted with every edits post, after an edit-op change and after a solve: `constraints` is the edits sidecar's constraint list described by name (`{index, description}`), `report` the last PlaneGCS solve (`status`, `dof`, `fullyConstrained`, `planeMode` (`"xy"` for shared-Z sketches or `"plane"` for a derived plane-local frame on a tilted coplanar sketch), `conflicts`/`redundant`/`partiallyRedundant` constraint indices, `solveMs`; `null` until a solve runs — and cleared host-side when the ops change), `skipped` the constraints whose op/slot is unsupported (e.g. non-coplanar or collinear referenced points), `curves` the `{op, kind}` sketch curve ops (`addLine`/`addArc`/`addCircleProfile`) eligible for trim/extend, `canDraw` true for B-rep sources (reveals the **Tool**/**Plane** click-to-place and drag rows plus the reference-image underlay row), and optional `message` an error line. The panel is hidden only when `canDraw` is false and both `constraints` and `curves` are empty; with curves but no constraints it shows the trim/extend hint and disables Solve, and with constraints it lists rows plus **Solve**.
 
 `sketchSolveRequest` (webview → host) asks the host to solve the current ops + constraints in the kernel worker; the optional `drag: {at: {op, at}, target: [x,y,z]}` is the viewer-level drag commit — it temporarily fixes that point at the target projected onto the sketch plane for this solve only and is refused for fixed/expression-bound points. A clean solve writes the numbers back into the ops (on a tilted plane along the derived frame: u = world +X projected onto the plane, v = n × u with the normal sign chosen so v points toward +Z where possible), persists the sidecar and replays (B-rep) — a conflicted solve changes nothing and names the conflicting constraints in `report.conflicts` (also posted as a status line).
 
 `sketchCreateRequest` (webview → host) carries `{request: {tool: "point"|"line"|"circle"|"rectangle", points: [x,y,z][], plane: {origin, normal}, tolerance?}}` from the click-to-place tool. The host validates it, runs the pure `createSketchEntities` (`src/sketchCreate.ts`) to append the ops and inferred constraints (`coincident`, `horizontal`/`vertical`, `pointOnLine`, `pointOnCircle`), solves the updated constraint list, persists the edits sidecar and replays; refusals return through `sketchState.message` + status. Neither the tool nor this message is a headless MCP tool: the same document state is reachable headlessly with `apply_edit_ops` + `solve_sketch`.
+
+`sketchFromFaceRequest` (webview → host) asks for a flat face to be redrawn. The host reads its edges in the kernel worker (`faceOutline`), plans the curves, constraints and, with `dimensions`, the variables (`src/sketchFromFace.ts`), saves the three together and replays. `sketchFromFaceResult {ops}` comes before the new `geometry`, and names the new ops so that the webview can select their edges once they are there. A refusal (a face that is not flat, or has no straight or round edge) comes back through `sketchState.message` and the status line, and nothing is saved.
 
 `sketchUnderlayRequest` (webview → host) carries `{requestId}`: the host opens an image picker (PNG/JPEG/WebP/SVG, 10 MB cap) and replies `sketchUnderlayResult {requestId, name, mime, dataBase64}` or `sketchUnderlayError {requestId, message}` (cancellation included). The webview decodes it into a scene-sibling, display-only underlay quad on the selected sketch plane; it is session-only and never persisted, so it has no headless counterpart.
 
@@ -1846,6 +1850,7 @@ The Sketch panel (roadmap "Constrained 2D sketches", Phase 1 + Phase 2 slices) �
 ```json
 { "type": "sketchSolveRequest", "drag": { "at": { "op": 0, "at": "start" }, "target": [10, 2, 0] } }
 { "type": "sketchCreateRequest", "request": { "tool": "rectangle", "points": [[0,0,0], [10,5,0]], "plane": { "origin": [0,0,0], "normal": [0,0,1] }, "tolerance": 0.2 } }
+{ "type": "sketchFromFaceRequest", "face": "face-4", "dimensions": true }
 { "type": "sketchUnderlayRequest", "requestId": "1234-0.56" }
 { "type": "sketchTrimExtendRequest", "action": "trim", "targetOp": 0, "cutterOps": [1], "end": "start" }
 { "type": "sketchDimensionRequest", "request": { "kind": "distance", "a": { "op": 0, "at": "start" }, "b": { "op": 0, "at": "end" }, "value": "2*L", "variable": "Len" } }

@@ -20,6 +20,10 @@ import { loadBRep, exportBRep } from "../../src/occtService";
 import { computeMassProperties } from "../../src/massProperties";
 import { checkBrepHealth } from "../../src/brepHealth";
 import { checkPartRemoval, planAssemblySteps } from "../../src/disassemblyHost";
+import { faceOutline } from "../../src/faceOutlineHost";
+import { describeSketchConstraint } from "../../src/sketchConstraints";
+import { describeFaceSketch, planFaceSketch } from "../../src/sketchFromFace";
+import { solveSketch } from "../../src/sketchSolver";
 import { stepFromPlan, unitsOf } from "../../src/explodedViews";
 import { recognizePrimitives } from "../../src/primitiveReport";
 import { generateMesh, type MeshGenerationInput } from "../../src/gmshService";
@@ -286,6 +290,7 @@ async function main(): Promise<void> {
 
   if (!webview) await writeTutorialMesh(blockBytes, bracketOps);
   await writeAssembly();
+  await writeFaceSketch();
 
   // Real B-rep -> VRML export fixture (inch scale, block.stp is 3×4×5 mm), so
   // test:webview can load it through the viewer's VRMLLoader and assert the
@@ -320,6 +325,31 @@ async function writeAssembly(): Promise<void> {
     parts: { type: "parts", parts },
     plan: { type: "disassemblyResult", steps: steps.map((s) => stepFromPlan(s, parts)), report: plan },
     removal: { type: "removalResult", part: "Left bracket", report: { ...removal, after: after && { before: after.before.map((s) => stepFromPlan(s, parts)), then: after.then && stepFromPlan(after.then, parts) } } },
+  });
+}
+
+/** An angle bracket with the sketch that From face makes of its upright leg. */
+async function writeFaceSketch(): Promise<void> {
+  const bytes = new Uint8Array(fs.readFileSync(path.join(ROOT, "examples", "STP", "angle1.stp")));
+  const plan = await planFaceSketch({ ops: [], constraints: [], variables: [] }, await faceOutline(ROOT, bytes, "step", [], "face-1"), { dimensions: true }, solveSketch);
+  const r = await loadBRep(ROOT, bytes, "step", plan.ops);
+  writeJson("face-sketch.json", {
+    geometry: {
+      type: "geometry",
+      meshes: r.groups.flatMap((g) => g.faces.map((f) => ({ positions: encodeBuffer(f.buffers.positions), indices: encodeBuffer(f.buffers.indices), groupId: g.id, faceId: f.faceId }))),
+      edges: r.edges.map((e) => ({ positions: encodeBuffer(e.positions), edgeId: e.edgeId, smooth: e.smooth, detail: e.detail, solid: e.solid })),
+      points: [],
+      sketchEntities: r.sketchEntities,
+    },
+    tree: { type: "tree", root: r.tree },
+    edits: { type: "edits", ops: plan.ops, variables: plan.variables, bakedThrough: 0 },
+    result: { type: "sketchFromFaceResult", ops: plan.loops.flatMap((l) => l.ops) },
+    status: { type: "status", text: `Sketch from face-1: ${describeFaceSketch(plan)}.` },
+    state: {
+      type: "sketchState", canDraw: true, report: null, skipped: [],
+      constraints: plan.constraints.map((c, index) => ({ index, description: describeSketchConstraint(c) })),
+      curves: plan.ops.map((o, op) => ({ op, kind: o.op })),
+    },
   });
 }
 

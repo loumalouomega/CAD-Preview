@@ -1161,6 +1161,8 @@ export type HostToWebview =
       canDraw?: boolean;
       message?: string;
     }
+  /** The ops that From face added. Their edges are selected once the geometry with them arrives, so Extrude can follow. */
+  | { type: "sketchFromFaceResult"; ops: number[] }
   /** Reference-image underlay chooser result (session-only, display-only). */
   | { type: "sketchUnderlayResult"; requestId: string; name: string; mime: string; dataBase64: string }
   | { type: "sketchUnderlayError"; requestId: string; message: string }
@@ -1602,6 +1604,8 @@ export type WebviewToHost =
   /** Sketch panel click-to-place: append ops + inferred constraints host-side
    * (pure sketchCreate), solve and persist/replay on creation. */
   | { type: "sketchCreateRequest"; request: SketchCreateRequest }
+  /** Sketch panel From face: redraw this flat face as sketch ops with their constraints and, with `dimensions`, variables. */
+  | { type: "sketchFromFaceRequest"; face: string; dimensions: boolean }
   /** Sketch panel reference image: host opens an image picker and returns a
    * data URL payload (display-only, never persisted). */
   | { type: "sketchUnderlayRequest"; requestId: string }
