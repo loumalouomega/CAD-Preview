@@ -4620,8 +4620,8 @@ describe("set_variables", () => {
       ],
     });
     expect(result.variables).toEqual([
-      { name: "L", expr: "20", value: 20, comment: "", favourite: false, error: null },
-      { name: "W", expr: "L/2", value: 10, comment: "", favourite: false, error: null },
+      { name: "L", expr: "20", value: 20, comment: "", favourite: false, tolerance: "", error: null },
+      { name: "W", expr: "L/2", value: 10, comment: "", favourite: false, tolerance: "", error: null },
     ]);
     const { ops } = await readEdits(stpModel);
     expect((ops[0] as { size: number[] }).size[0]).toBe(20);

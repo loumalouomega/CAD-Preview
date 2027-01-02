@@ -100,6 +100,9 @@ import {
 import type { EditOp, EditOpKind } from "./editOps";
 import { validateEditOp } from "./editOps";
 import type { ParamVariable } from "./editVariables";
+import { carryRules } from "./designRules";
+import { RulesHost } from "./rulesHost";
+import type { PartsFile } from "./partsSidecar";
 import { resolvePlaneRefs } from "./planeRefs";
 import { readMeshOptions, readMeshOptionsWithNotes, writeMeshOptions, writeGeoScript, meshOptionsSidecarUri, geoScriptUri } from "./meshOptionsStore";
 import { readViewState, writeViewState, viewStateSidecarUri } from "./viewStateStore";
@@ -1116,6 +1119,28 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
     let currentNamedPoses: import("./poseTransforms").NamedPose[] = [];
     /** Checking-only kinematic joints currently advertised to the viewer picker (mirrors the parts sidecar). */
     let currentJoints: import("./joints").Joint[] = [];
+    /** Design rules of this document, and the tolerance analysis ("Will it still fit?"). */
+    const rulesHost = new RulesHost({
+      post: (m) => void post(m),
+      measure: async (rules, overrides) => {
+        if (!route || route.strategy !== "occt") throw new Error("Design rules need a model of exact surfaces. A mesh has no faces to measure between.");
+        const src = await this.readOcctSource(document.uri, route.format, []);
+        const ops = overrides
+          ? resolveEditOps(currentEdits, evaluateVariables(effectiveVariables(currentVariables, configState()).variables.map((v) => (v.name in overrides ? { ...v, expr: String(overrides[v.name]) } : v))).values).ops
+          : currentEdits;
+        return docPipeline.measureRules(
+          this.context.extensionPath, src.bytes, src.format as Extract<CadFormat, "step" | "iges" | "brep" | "csg">,
+          resolvePlaneRefs(replayTail(applySuppression(ops, findConfiguration(configState(), currentActiveConfiguration)), currentBakedThrough), currentPlanes).ops, rules, currentParts
+        );
+      },
+      variables: () => effectiveVariables(currentVariables, configState()).variables,
+      save: () => guardedAutosave("parts"),
+      progress: (task) =>
+        vscode.window.withProgress(
+          { location: vscode.ProgressLocation.Notification, title: vscode.l10n.t("Analysing tolerances…"), cancellable: true },
+          (progress, token) => task((done) => progress.report({ message: vscode.l10n.t("{0} models rebuilt", done) }), () => token.isCancellationRequested)
+        ),
+    });
     /** Resolves once the `ready` handshake's parts hydration (and selector heal) has run — see `autoCreateCsgColorParts`. */
     let partsHydration: Promise<unknown> = Promise.resolve();
     // Presentation/drawing layers (roadmap "Layers, distinct from Parts") —
@@ -1169,7 +1194,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
       if (viewSaveTimer) clearTimeout(viewSaveTimer);
       try {
         await Promise.all([
-          writeParts(document.uri, currentParts),
+          writeParts(document.uri, currentParts, undefined, undefined, rulesHost.rules),
           writeLayers(document.uri, currentLayers, currentLayersNextId),
           writeAnnotations(document.uri, currentAnnotations),
           writePlanes(document.uri, currentPlanes),
@@ -1460,6 +1485,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
         // rather than claiming verified highlights.
         try {
           const newBytes = await vscode.workspace.fs.readFile(document.uri);
+          const rules = rulesHost.rules, carried = carryRules(currentParts, rules);
           const rebindResult = await docPipeline.rebindPartsAcrossSave(
             this.context.extensionPath,
             src.bytes,
@@ -1469,14 +1495,17 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
             newBytes,
             route.format as Extract<CadFormat, "step" | "iges" | "brep">,
             replayTail(effectiveEdits(), currentBakedThrough),
-            currentParts,
+            carried.parts,
             currentAnnotations,
             currentLayers
           );
-          if (rebindResult.parts !== currentParts) {
-            currentParts = rebindResult.parts;
-            await writeParts(document.uri, currentParts);
-            post({ type: "parts", parts: currentParts });
+          const moved = carried.back(rebindResult.parts);
+          const rulesMoved = rulesHost.moved(rules, moved.rules);
+          if (moved.parts !== currentParts || rulesMoved) {
+            const partsMoved = moved.parts !== currentParts;
+            currentParts = moved.parts;
+            await writeParts(document.uri, currentParts, undefined, undefined, rulesHost.rules);
+            if (partsMoved) post({ type: "parts", parts: currentParts });
           }
           if (rebindResult.annotations !== currentAnnotations) {
             currentAnnotations = rebindResult.annotations;
@@ -1983,7 +2012,8 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
      */
     const rebindPartsOnChange = async (previousOps: EditOp[], newOps: EditOp[]): Promise<void> => {
       if (!route || route.strategy !== "occt") return;
-      if (currentParts.length === 0 && currentAnnotations.length === 0 && currentLayers.length === 0) return;
+      const rules = rulesHost.rules;
+      if (currentParts.length === 0 && currentAnnotations.length === 0 && currentLayers.length === 0 && rules.length === 0) return;
       if (JSON.stringify(previousOps) === JSON.stringify(newOps)) return;
       // Tier 0: both lists replay against the current (possibly baked) bytes,
       // so both are tailed identically — the diff stays meaningful.
@@ -2002,28 +2032,33 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
         // freshly added face would be read as an unknown pre-op id and dropped).
         // Selector warnings surface on the status line; the parts message below
         // carries the final ids.
+        const carried = carryRules(currentParts, rules);
         const result = await docPipeline.rebindPartsAcrossOps(
           this.context.extensionPath,
           bytes,
           format as Extract<CadFormat, "step" | "iges" | "brep" | "csg">,
           previousTail,
           newTail,
-          currentParts,
+          carried.parts,
           currentAnnotations,
           currentLayers
         );
+        const moved = carried.back(result.parts);
+        const rulesMoved = rulesHost.moved(rules, moved.rules);
         const selected = await docPipeline.resolvePartSelectors(
           this.context.extensionPath,
           bytes,
           format as Extract<CadFormat, "step" | "iges" | "brep" | "csg">,
           newTail,
-          result.parts
+          moved.parts
         );
         for (const warning of selected.warnings) post({ type: "status", text: warning });
         if (selected.parts !== currentParts) {
           currentParts = selected.parts;
-          await writeParts(document.uri, currentParts);
+          await writeParts(document.uri, currentParts, undefined, undefined, rulesHost.rules);
           post({ type: "parts", parts: currentParts });
+        } else if (rulesMoved) {
+          await writeParts(document.uri, currentParts, undefined, undefined, rulesHost.rules);
         }
         if (result.annotations !== currentAnnotations) {
           currentAnnotations = result.annotations;
@@ -2037,6 +2072,8 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
         }
       } catch (err) {
         post({ type: "error", message: `Could not rebind entity ids: ${(err as Error).message}` });
+      } finally {
+        rulesHost.edited();
       }
     };
 
@@ -2134,7 +2171,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
     /** Writes local state now, bypassing the conflict gate (an explicit overwrite). */
     const writeLocal = async (kind: SidecarKind): Promise<void> => {
       if (kind === "edits") await writeEdits(document.uri, currentEdits, currentVariables, currentBakedThrough, configState(), liveSketchConstraints());
-      else if (kind === "parts") await writeParts(document.uri, currentParts);
+      else if (kind === "parts") await writeParts(document.uri, currentParts, undefined, undefined, rulesHost.rules);
       else if (kind === "layers") await writeLayers(document.uri, currentLayers, currentLayersNextId);
       else if (kind === "planes") await writePlanes(document.uri, currentPlanes);
       else if (kind === "annotations") await writeAnnotations(document.uri, currentAnnotations);
@@ -2269,6 +2306,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
     const reloadAfterInputChange = (what: string, replaced: string, holder: string): void => {
       if (!isDocumentDirty()) {
         post({ type: "status", text: `${what} changed on disk — reloading…` });
+        rulesHost.edited();
         // A `.scad` source change can add, remove or rename Customizer
         // parameters — re-parse and re-post them alongside the reload so the
         // panel never shows a stale form.
@@ -2294,6 +2332,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
         );
         if (choice === reload) {
           post({ type: "status", text: `${what} changed on disk — reloading…` });
+          rulesHost.edited();
           loadModel(true);
         } else {
           post({ type: "status", text: `${what} changed on disk — still showing the previous version; reopen to load it` });
@@ -2401,8 +2440,9 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
     });
 
     watchSidecar("parts", async () => {
-      const { parts, poses, joints } = await readPartsFile(document.uri);
+      const { parts, poses, joints, rules } = await readPartsFile(document.uri);
       if (JSON.stringify(parts) === JSON.stringify(currentParts)) {
+        rulesHost.adopt(rules);
         if (JSON.stringify(poses) !== JSON.stringify(currentNamedPoses)) {
           currentNamedPoses = poses;
           post({ type: "namedPoses", poses });
@@ -2422,6 +2462,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
           post({ type: "parts", parts: currentParts });
           post({ type: "namedPoses", poses });
           post({ type: "joints", joints });
+          rulesHost.adopt(rules);
           post({ type: "status", text: "Parts updated externally" });
         },
       };
@@ -2635,10 +2676,11 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
         // trip for that route instead (it may need to auto-create Parts from
         // region data first) — calling both would double-post "parts".
         if (!route || route.strategy !== "meshio") {
-          partsHydration = this.sendParts(document.uri, post).then(async ({ parts, poses, joints }) => {
+          partsHydration = this.sendParts(document.uri, post).then(async ({ parts, poses, joints, rules }) => {
             currentParts = parts;
             currentNamedPoses = poses;
             currentJoints = joints;
+            rulesHost.adopt(rules);
             // Heal a stale selector cache on open (a part whose query still
             // hits keeps its stored ids; anything else freezes with a status
             // line, same terms as the edit-driven path below). Gated inside
@@ -2722,7 +2764,9 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
       if (msg.type === "partsChanged") {
         // Debounced autosave; the CAD file itself is never written, only the sidecar.
         const parts: Part[] = msg.parts;
+        const before = currentParts;
         currentParts = parts;
+        rulesHost.partsEdited(before, parts);
         if (partsSaveTimer) clearTimeout(partsSaveTimer);
         revisions.markLocalPending("parts");
         partsSaveTimer = setTimeout(() => {
@@ -2731,6 +2775,19 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
             (err) => post({ type: "error", message: `Could not save parts: ${(err as Error).message}` })
           );
         }, PARTS_SAVE_DEBOUNCE_MS);
+        return;
+      }
+
+      if (msg.type === "designRulesChanged") {
+        void rulesHost.change(msg.rules).catch((err) => post({ type: "error", message: `Could not save the design rules: ${(err as Error).message}` }));
+        return;
+      }
+      if (msg.type === "designRulesCheck") {
+        void rulesHost.check();
+        return;
+      }
+      if (msg.type === "toleranceRequest") {
+        void rulesHost.analyse(msg);
         return;
       }
 
@@ -2810,6 +2867,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
                 text: "Customizer overrides changed the base shape — Part and annotation ids may have shifted; check highlights before meshing.",
               });
             }
+            rulesHost.edited();
             loadModel(true);
           } catch (err) {
             post({ type: "error", message: `Could not apply Customizer overrides: ${(err as Error).message}` });
@@ -5572,18 +5630,18 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
   private async sendParts(
     uri: vscode.Uri,
     post: (msg: HostToWebview) => void
-  ): Promise<{ parts: Part[]; poses: import("./poseTransforms").NamedPose[]; joints: import("./joints").Joint[] }> {
+  ): Promise<PartsFile> {
     try {
-      const { parts, poses, joints } = await readPartsFile(uri);
+      const { parts, poses, joints, rules } = await readPartsFile(uri);
       post({ type: "parts", parts });
       post({ type: "namedPoses", poses });
       post({ type: "joints", joints });
-      return { parts, poses, joints };
+      return { parts, poses, joints, rules };
     } catch {
       post({ type: "parts", parts: [] });
       post({ type: "namedPoses", poses: [] });
       post({ type: "joints", joints: [] });
-      return { parts: [], poses: [], joints: [] };
+      return { parts: [], poses: [], joints: [], rules: [] };
     }
   }
 

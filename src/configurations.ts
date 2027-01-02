@@ -398,6 +398,8 @@ export const CONFIGURATION_PARAM_TOOLS: readonly string[] = [
   "export_technical_drawing",
   "export_drawing_sheet",
   "get_mass_properties",
+  "check_design_rules",
+  "analyze_tolerances",
   "load_model",
   "select_entities",
   "render_snapshot",

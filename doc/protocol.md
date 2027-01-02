@@ -490,6 +490,12 @@ type HostToWebview =
   | { type: 'parts';    parts: Part[] }
   | { type: 'namedPoses'; poses: NamedPose[] }
   | { type: 'joints';   joints: Joint[] }
+  | { type: 'designRules'; rules: DesignRule[] }
+  | { type: 'designRulesOutdated'; checking: boolean }
+  | { type: 'designRulesResult'; results: RuleResult[]; skipped: string[] }
+  | { type: 'designRulesError'; message: string }
+  | { type: 'toleranceResult'; requestId: string; quantity: RuleQuantity; report: ToleranceReport }
+  | { type: 'toleranceError'; requestId: string; message: string }
   | { type: 'layers';   layers: Layer[]; nextId: number }
   | { type: 'annotations'; annotations: Annotation[] }
   | { type: 'edits';    ops: EditOp[]; variables: ParamVariable[]; bakedThrough?: number; externalFrom?: number }
@@ -733,6 +739,12 @@ Host → webview hydration for the Parts panel's two display-only motion preview
 { "type": "namedPoses", "poses": [ { "name": "Lifted", "pose": { "Body": { "translate": [120, 0, 0] } } } ] }
 { "type": "joints", "joints": [ { "name": "Hinge", "type": "revolute", "part": "Lid", "partId": "p-2", "axisPoint": [0, 0, 0], "axisDir": [0, 0, 1], "min": 0, "max": 90 } ] }
 ```
+
+### `designRules` / `designRulesResult` / `toleranceResult`
+
+The Design Rules panel. `designRules` is the full list, posted on hydration, after an edit moved the ids a rule names, after the panel changed it, and when `<model>.parts.json` changes externally. `designRulesResult` holds one `RuleResult` per rule in the same order, and in `skipped` the edits that did not apply. The host checks by itself after an edit while the last check took at most `QUICK_CHECK_MS` (1.5 s). It posts `designRulesOutdated` first, with `checking: false` on a slower model, which waits for `designRulesCheck`. A result for an older model or list is never posted.
+
+`toleranceRequest` carries the measurement as a rule; `limited` is false when it has no limits and its `max` only fills the field. The answer is `toleranceResult` or `toleranceError` with the same `requestId`, and the panel ignores any other.
 
 ### `annotations`
 
@@ -1251,6 +1263,9 @@ type WebviewToHost =
   | { type: 'ready' }
   | { type: 'log'; message: string }
   | { type: 'partsChanged'; parts: Part[] }
+  | { type: 'designRulesChanged'; rules: DesignRule[] }
+  | { type: 'designRulesCheck' }
+  | { type: 'toleranceRequest'; requestId: string; rule: DesignRule; limited: boolean }
   | { type: 'layersChanged'; layers: Layer[]; nextId: number }
   | { type: 'annotationsChanged'; annotations: Annotation[] }
   | { type: 'planesChanged'; planes: ConstructionPlane[] }

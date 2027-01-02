@@ -25,6 +25,7 @@ import {
   type ExprDim,
   type FieldPath,
 } from "./paramExpr";
+import { validateTolerance, type VariableTolerance } from "./toleranceStack";
 
 export interface ParamVariable {
   name: string;
@@ -36,6 +37,8 @@ export interface ParamVariable {
   comment?: string;
   /** Pinned to the top of the table VIEW; the array order (= evaluation order) is unaffected. Absent when false. */
   favourite?: true;
+  /** How far the made dimension may be off: ± limits, or an ISO 286 class. */
+  tol?: VariableTolerance;
 }
 
 const MAX_VARIABLES = 256;
@@ -63,6 +66,8 @@ export function validateVariables(raw: unknown): ParamVariable[] {
     const entry: ParamVariable = { name: v.name, expr: v.expr, value };
     if (typeof v.comment === "string" && v.comment.trim() !== "") entry.comment = v.comment.slice(0, MAX_COMMENT_LENGTH);
     if (v.favourite === true) entry.favourite = true;
+    const tol = validateTolerance(v.tol);
+    if (tol) entry.tol = tol;
     out.push(entry);
   }
   return out;

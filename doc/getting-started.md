@@ -157,7 +157,7 @@ Every section header reads chevron · icon · title, so a collapsed sidebar is s
 
 | Advanced ▸ | Sections |
 | --- | --- |
-| **Analysis** | Mass Properties, Clash, B-rep Health, Small features, Feature sizes, Mesh Health, Surface Tools, Region fit, Primitives, Passages, Printability, Draft, Curvature, Sketch, Sheet metal, Symmetry |
+| **Analysis** | Mass Properties, Clash, Design Rules, B-rep Health, Small features, Feature sizes, Mesh Health, Surface Tools, Region fit, Primitives, Passages, Printability, Draft, Curvature, Sketch, Sheet metal, Symmetry |
 | **Library** | Macros, Standard Parts |
 
 Advanced starts collapsed. Its header carries a badge counting how many of its sections apply to the current file (the B-rep source fixture shows `14 of 17`; source-gated sections are left out of the count), so you can tell whether opening it is worth the click without opening it. Each section inside keeps its own chevron and collapses independently, exactly as before — the group simply adds one more level.
@@ -168,7 +168,7 @@ Every sidebar section — and the Advanced group itself — has a chevron at the
 
 The collapsed/expanded layout is remembered **per document**, in the same `<model>.view.json` sidecar that already stores the camera, display mode and clip plane, so reopening a file restores the sidebar exactly as you left it. Merely opening a document never creates that file — only an actual change does.
 
-Sections that don't apply to the current file (Clash, B-rep Health, Small features, Feature sizes, Primitives and Passages are shown only for a STEP/IGES/BREP source, Surface Tools only for a STEP/IGES source, Printability for any source with host-measurable triangles (not 3MF); Mesh Health and Region fit only for a host-parseable mesh source (STL/OBJ/PLY/glTF/Collada/AMF/USD/VRML/FBX)) are hidden entirely rather than collapsed, independently of this — the Advanced badge is what tells you how many were left out.
+Sections that don't apply to the current file (Clash, Design Rules, B-rep Health, Small features, Feature sizes, Primitives and Passages are shown only for a STEP/IGES/BREP source, Surface Tools only for a STEP/IGES source, Printability for any source with host-measurable triangles (not 3MF); Mesh Health and Region fit only for a host-parseable mesh source (STL/OBJ/PLY/glTF/Collada/AMF/USD/VRML/FBX)) are hidden entirely rather than collapsed, independently of this — the Advanced badge is what tells you how many were left out.
 
 ### Resizing the Sidebar
 
@@ -240,7 +240,7 @@ The bar shows the everyday commands of each section. **Click a section's name (t
 | --- | --- | --- |
 | **View** | Fit, Zoom to selection; Shaded, Wire, X-Ray; Grid, Edges; 1×1, 1×2, 2×2; Markup, Screenshot | Reset, Tree, saved views, the other display modes, edge and snapping options, 2×1, drawing tools and colour, recording |
 | **Model** | Box, Cylinder, Sphere; Line, Rectangle, Circle; Extrude, Revolve, Hole; Fillet, Chamfer, Shell; Unite, Subtract, Intersect; Move, Rotate, Linear Pattern | Every other Edits-panel operation, under the headings the panel uses, plus **NACA Section**, **Wing**, Import SVG and Import DXF |
-| **Inspect** | Measure, Distance, Angle; Mass Properties, Clash, B-rep Health | Radius, edge length, clear and pinned measurements; Draft, Curvature, Sheet metal, Symmetry, Printability, Passages, Primitives |
+| **Inspect** | Measure, Distance, Angle; Mass Properties, Clash, Design Rules, B-rep Health | Radius, edge length, clear and pinned measurements; Draft, Curvature, Sheet metal, Symmetry, Printability, Passages, Primitives |
 | **Mesh** | Repair Mesh; FE Mesh, Mesh settings; Mesh Health; Surface Tools | Region fit |
 | **Export** | Save, Save As, Export; Drawing sheet; FE mesh export | SVG and DXF outline, Drawing; Save and Load preprocess |
 
@@ -955,6 +955,37 @@ The **Clash** panel (below Mass Properties, B-rep sources only) checks Parts aga
 4. The **Interfaces** row (tolerance in mm, default 0.5) and **Find interfaces** button classify face contacts between every Part with assigned solids — `coincident-area` (with exact contact area when computable), `line`, `point-graze` and `near` — over the exact edited B-rep; non-opposing face pairs are counted and ignored, and hitting the face-pair budget marks the result partial. Each row names the two Parts/faces, gap, kind and area, and **Create Parts** adds two Parts on the two faces with `contact-primary` / `contact-secondary` roles, ready for contact authoring. This is the interactive counterpart of `find_interfaces`.
 
 Results are session-only and clear on every model rebuild, since re-tessellation may renumber the ids they name.
+
+### Design Rules {#design-rules}
+
+The **Design Rules** panel (Advanced ▸ Analysis, B-rep sources only) keeps what the part must satisfy and says when an edit breaks it. It also shows whether parts still fit once their dimensions vary.
+
+![The Design Rules panel: a gap that is met, a mass that is too high, and the tolerance analysis of the gap with its range and the share of each dimension.](/screenshots/design-rules.png)
+
+**Save a rule.** Choose what to measure, select one or two entities in the view and click **From selection** (or type the name of a Part, or an id such as `face-3`). Give a lowest value, a highest value or both, then click **Save rule**. Saving under an existing name replaces that rule. Lengths are in mm, volumes in mm³ and masses in g, whatever the **Units** dropdown says.
+
+| Measure | Of |
+| --- | --- |
+| Mass, volume | One Part or solid, or the whole model when **First** is empty. Mass needs a density on every Part it counts. |
+| Distance | The shortest distance between two entities or Parts. |
+| Gap | The room between two things. It is negative when they overlap, which a distance cannot show. |
+
+A gap can be read in both directions between two parallel flat faces, and between a hole and its shaft, where it is the difference of the diameters less twice the offset of their axes. For other pairs the gap is their distance. Once such a pair touches, the amount of overlap is unknown, so a rule that depends on it reads "cannot be checked".
+
+**Results.** ✓ is met, ✗ is broken and ? cannot be checked. A rule follows its faces through edits, and a Part through a rename. If an edit removes its face, the rule names the face and is never counted as met. Rules are checked after every edit. On a model that takes longer than about 1.5 s to measure they are marked **Out of date** instead, until you click **Check**.
+
+**Tolerances.** Give a variable a tolerance in the **±** field of its row: `±0.1`, `+0.2/-0.1`, or an ISO 286 class such as `H7`, whose limits follow the value of the variable. Then click **±** beside a rule, or fill in the form and click **Analyse tolerances**. Limits are optional there.
+
+| Result | Meaning |
+| --- | --- |
+| Worst case | The smallest and largest values when every dimension is at the limit that hurts most. |
+| Likely range | Holds 99.7% of the parts if each dimension is normally distributed about the middle of its tolerance and the tolerance spans ±3 standard deviations. Real production can differ. |
+| Expected outside the limits | The share of parts that would break the rule under the same assumption. |
+| Share of each dimension | How much of the likely spread comes from it. Tighten the largest first. |
+
+The model is rebuilt twice per variable and once at each worst corner. If the corners differ from the sum of the single effects, the panel says so and the worst case covers both. At most 12 variables can have a tolerance. The analysis stops with the name of the variable if a rebuild fails or gives the model other faces.
+
+The tools `set_design_rule`, `delete_design_rule`, `check_design_rules` and `analyze_tolerances` do the same through MCP.
 
 ### Sketch
 

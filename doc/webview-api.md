@@ -41,6 +41,7 @@ The webview runs in a Chromium browser context. These modules are bundled into `
 | `src/webview/annotationsModel.ts` | Persisted, topology-anchored annotations (pinned measurements) data model, DOM-free (unit-tested) |
 | `src/webview/massPropertiesPanel.ts` | Mass Properties panel DOM — label/value readout, error/status messages |
 | `src/webview/clashPanel.ts` | Clash panel DOM — Part-vs-Part/check-all interference readout plus the classified Interfaces table (Find interfaces, per-kind counts/rows, Create Parts) |
+| `src/webview/rulesPanel.ts` | Design Rules panel DOM: the list of rules with their results, the form for a rule or a measurement, and the tolerance analysis (range strip, share of each dimension). Posts `designRulesChanged`, `designRulesCheck` and `toleranceRequest`; the host side is `src/rulesHost.ts` |
 | `src/webview/smallFeaturesPanel.ts` | Small features panel DOM — requested-size input, Find, ranked small-feature rows with hover highlight; pure size parser `parseSmallFeatureSizeInput` |
 | `src/webview/featureSizesPanel.ts` | Feature sizes panel DOM: entity choice, log-scale bar chart with the mesh size marked, highlight and Save as Part; pure `fullAxis`/`binIndex` |
 | `src/webview/brepHealthPanel.ts` | B-rep Health panel DOM — Check button, **Rebuild valid solid…** button (posts `rebuildBrepButtonClicked`; host owns save dialog/refit), OCCT verdict summary, per-solid shell/open-boundary rows, and one row per flagged subshape with its named statuses; hovering a face/edge/solid row highlights it through `renderSelection` without touching the working selection (roadmap "B-rep validity report" + "B-rep repair by refit") |
@@ -1948,5 +1949,5 @@ function redrawAll(canvas: HTMLCanvasElement, strokes: readonly MarkupStroke[], 
 `src/webview/embedderEvents.ts` provides `summarizeSelectionForEmbedder()`, and `CommandPalette` exposes `getCatalogue()` / `runCommandById()`.
 
 Stable `panelId` values emitted by `panelFocused` (from `COLLAPSIBLE_PANELS` in `src/webview/collapsiblePanels.ts`):
-`tree-panel`, `parts-panel`, `layers-panel`, `edits-panel`, `scad-panel`, `meshing-panel`, `advanced-group`, `mass-panel`, `clash-panel`, `brep-health-panel`, `mesh-health-panel`, `surface-tools-panel`, `region-fit-panel`, `primitives-panel`, `passages-panel`, `printability-panel`, `draft-panel`, `macros-panel`, `standard-parts-panel`.
+`tree-panel`, `parts-panel`, `layers-panel`, `edits-panel`, `scad-panel`, `meshing-panel`, `advanced-group`, `mass-panel`, `clash-panel`, `rules-panel`, `brep-health-panel`, `mesh-health-panel`, `surface-tools-panel`, `region-fit-panel`, `primitives-panel`, `passages-panel`, `printability-panel`, `draft-panel`, `macros-panel`, `standard-parts-panel`.
 

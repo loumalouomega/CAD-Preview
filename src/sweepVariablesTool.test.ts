@@ -90,6 +90,15 @@ describe("sweepVariablesTool", () => {
     expect(fs.readFileSync(model + ".edits.json", "utf8")).toBe(sidecarBefore);
   });
 
+  it("moves the variables computed from the swept one", async () => {
+    const model = path.join(dir, "box.stp");
+    const sidecar = JSON.parse(fs.readFileSync(model + ".edits.json", "utf8"));
+    sidecar.variables = [{ name: "H", expr: "10" }, { name: "L", expr: "2*H" }];
+    fs.writeFileSync(model + ".edits.json", JSON.stringify(sidecar));
+    const res = await sweepVariablesTool(ctx, { path: model, axes: [{ name: "H", values: [10, 20] }], metrics: ["volume"] });
+    expect(res.rows.map((r) => r.volume)).toEqual([2000, 4000]);
+  });
+
   it("refuses unknown variables and grids exceeding 32 points", async () => {
     const model = path.join(dir, "box.stp");
     await expect(

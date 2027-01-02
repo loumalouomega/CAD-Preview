@@ -147,9 +147,9 @@ describe("joints in mcpSidecars", () => {
     const poses = [{ name: "open", pose: { Lid: { translate: [0, 0, 10] as [number, number, number] } } }];
     const joints = [{ name: "hinge", type: "revolute" as const, part: "Lid", axisPoint: [0, 0, 0] as [number, number, number], axisDir: [0, 1, 0] as [number, number, number], min: 0, max: 90 }];
     await writeParts(model, parts, poses, joints);
-    expect(await readPartsFile(model)).toEqual({ parts, poses, joints });
+    expect(await readPartsFile(model)).toEqual({ parts, poses, joints, rules: [] });
     await writeParts(model, parts);
-    expect(await readPartsFile(model)).toEqual({ parts, poses, joints });
+    expect(await readPartsFile(model)).toEqual({ parts, poses, joints, rules: [] });
     await writeParts(model, parts, poses, []);
     expect((await readPartsFile(model)).joints).toEqual([]);
     await writeParts(model, parts, [], joints);

@@ -78,6 +78,7 @@ import { isoFitLimits } from "../isoFits";
 import { MeshingModel } from "./meshingModel";
 import { MeshingPanel } from "./meshingPanel";
 import { MassPropertiesPanel, type MassPropertiesDisplay } from "./massPropertiesPanel";
+import { RulesPanel } from "./rulesPanel";
 import { ClashPanel, type ClashPairDisplay, type InterfacePairDisplay } from "./clashPanel";
 import { MeshHealthPanel } from "./meshHealthPanel";
 import { RepairPanel } from "./repairPanel";
@@ -334,6 +335,7 @@ const partsModel = new PartsModel(() => {
   hexCheck = null; // the rows are rebuilt, and may have moved
   meshingPanel.renderParts(partsModel.list());
   clashPanel.renderParts(partsModel.list().map((p) => p.name));
+  rulesPanel.renderParts(partsModel.list());
   refreshBomButton();
 });
 
@@ -1242,6 +1244,7 @@ const variablesPanel = new VariablesPanel(document.getElementById("variables-sec
   onSetExpr: (index, expr) => variablesModel.setExpr(index, expr),
   onRemove: (index) => variablesModel.remove(index),
   onSetComment: (index, comment) => variablesModel.setComment(index, comment),
+  onSetTolerance: (index, text) => variablesModel.setTolerance(index, text),
   onToggleFavourite: (index) => variablesModel.toggleFavourite(index),
   onSelectOp: (opIndex) => editsPanel.revealRow(opIndex),
   onRefresh: () => renderEditsUi(),
@@ -3256,6 +3259,33 @@ const massPropertiesPanel = new MassPropertiesPanel(document.getElementById("mas
     massPropertiesRequestId = requestId;
     massPropertiesPanel.renderMessage("Computing…");
     post({ type: "massPropertiesRequest", requestId, entityId: target ? target.entityId : null });
+  },
+});
+
+// ── Design rules and tolerance analysis ("Will it still fit?") ────────────
+let toleranceRequestId: string | null = null;
+const rulesPanel = new RulesPanel(document.getElementById("rules-panel")!, {
+  onChange: (rules) => {
+    // A rule holds a Part by its id, so that it follows a rename.
+    partsModel.ensureIds();
+    const ids = new Map(partsModel.list().map((p) => [p.name, p.id]));
+    for (const t of rules.flatMap((r) => [r.a, r.b])) if (t?.part && !t.partId) t.partId = ids.get(t.part);
+    post({ type: "designRulesChanged", rules });
+  },
+  onCheck: () => {
+    rulesPanel.outdated(true);
+    post({ type: "designRulesCheck" });
+  },
+  onAnalyse: (rule, limited) => {
+    const requestId = `${Date.now()}-${Math.random()}`;
+    toleranceRequestId = requestId;
+    post({ type: "toleranceRequest", requestId, rule, limited });
+  },
+  selection: () => selection.list().map((e) => e.entityId),
+  onShow: (ids) => {
+    const kinds: Record<string, EntityType> = { solid: "volume", face: "surface", edge: "line", point: "point" };
+    if (ids.length) viewer.renderSelection(ids.map((entityId) => ({ entityType: kinds[entityId.split("-")[0]!]!, entityId })));
+    else renderHighlight();
   },
 });
 
@@ -9419,6 +9449,7 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
         }
         meshingPanel.setMeshioOpsAvailable(false); // B-rep has exact geometry — no meshio mesh model
         clashPanel.setEligible(true); // exact booleans exist only for B-rep
+        rulesPanel.setEligible(true);
         clearClashResults(); // re-tessellation may renumber the ids results name
         bomRequestId = null; holeTableRequestId = null; carryPartsRequestId = null; partsRevisionPanel.close(); // a new model supersedes any in-flight BOM request
         setPrimitivesEligible(true); // exact analytic surfaces exist only for B-rep
@@ -9486,6 +9517,29 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
       if (storedJoints.length > 0) showSidebar();
       break;
 
+    case "designRules":
+      rulesPanel.load(msg.rules);
+      break;
+    case "designRulesOutdated":
+      rulesPanel.outdated(msg.checking);
+      break;
+    case "designRulesResult":
+      for (const r of rulesPanel.setResults(msg.results, msg.skipped).slice(0, 1)) setStatus(`Design rule "${r.name}" is broken. See Design Rules.`, true);
+      break;
+    case "designRulesError":
+      rulesPanel.fail(msg.message);
+      break;
+    case "toleranceResult":
+      if (msg.requestId !== toleranceRequestId) break;
+      toleranceRequestId = null;
+      rulesPanel.renderAnalysis(msg.quantity, msg.report);
+      break;
+    case "toleranceError":
+      if (msg.requestId !== toleranceRequestId) break;
+      toleranceRequestId = null;
+      rulesPanel.message(msg.message, true);
+      break;
+
     case "parts":
       if (activePoseName || activeJointName) clearAssemblyPreview();
       partsModel.load(msg.parts);
@@ -9495,6 +9549,7 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
       partsPanel.render(partsModel.list());
       meshingPanel.renderParts(partsModel.list());
       clashPanel.renderParts(partsModel.list().map((p) => p.name));
+      rulesPanel.renderParts(partsModel.list());
       refreshBomButton(); // part count may have changed (hydration, auto-create, external edit)
       showSidebar();
       break;
@@ -9585,6 +9640,7 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
       setMeshHealthEligibility(COMPARABLE_MESH_FORMATS.has(msg.format) ? (msg.format as MeshParseFormat) : null);
       meshingPanel.setMeshioOpsAvailable(false); // native mesh has no meshio++ mesh model
       clashPanel.setEligible(false); // no exact boolean geometry for a mesh
+      rulesPanel.setEligible(false);
       clearClashResults();
       bomRequestId = null; holeTableRequestId = null; carryPartsRequestId = null; partsRevisionPanel.close(); // a new model supersedes any in-flight BOM request (eligibility refreshes in loadMeshObjectFromUrl once sourceKind settles)
       setPrimitivesEligible(false); // a mesh has no analytic surfaces to classify
@@ -9621,6 +9677,7 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
       remeshRequestId = null;
       bomRequestId = null; holeTableRequestId = null; carryPartsRequestId = null; partsRevisionPanel.close(); // same for an in-flight BOM request (eligibility refreshes in loadMeshObjectFromUrl once sourceKind settles)
       clashPanel.setEligible(false); // meshio boundary has no B-rep booleans
+      rulesPanel.setEligible(false);
       setPrimitivesEligible(false); // meshio boundary has no analytic surfaces
       viewer.setFitSeedPickHandler(null);
       lastRegionFit = null;

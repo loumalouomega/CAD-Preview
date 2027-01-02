@@ -395,8 +395,8 @@ try {
   assert(capsText.length > 100, "resources/read cad-preview://capabilities returns JSON text");
 
   const tools = (await request("tools/list", {})).tools.map((t) => t.name);
-  assert(tools.length === 155, `tools/list exposes 155 tools (got ${tools.length}: ${tools.join(", ")})`);
-  for (const t of ["select_entities", "check_draft", "check_printability", "list_workspace_models", "check_interference_all", "check_pose_sweep", "recommended_mesh_size", "find_interfaces", "generate_bom", "export_frame_mesh", "frame_join_review", "frame_cut_list", "generate_hole_table", "find_small_features", "add_text", "render_ops_prefix", "check_tolerance", "inspect_meshio_fields", "pin_annotation", "import_svg", "import_dxf", "save_mesh_preset", "list_frame_profiles", "list_mesh_presets", "apply_mesh_preset", "compare_mesh_refinement", "export_tessellated_stl", "estimate_mesh_budget", "analyze_passages", "measure_mesh_deviation", "save_sheet_template", "list_sheet_templates", "batch_export", "check_handoff_manifest", "generate_prep_report", "job_status", "job_cancel", "check_brep_health", "list_scad_parameters", "convert_scad", "list_layers", "set_layer", "assign_layer", "segment_mesh_surface", "fit_mesh_to_cad", "mesh_cad_surface", "check_mesh_conformity", "find_mesh_intersections", "measure_mesh_thickness", "select_mesh_region", "analyze_surface_geometry", "mesh_adjacency", "register_meshes", "measure_mesh", "analyze_deviation", "register_landmarks", "find_symmetry_plane", "auto_align_scan", "mesh_sections", "mesh_silhouette", "fit_mesh_curves", "clip_mesh", "offset_mesh_surface", "flip_mesh_normals", "remove_mesh_islands", "shrinkwrap_mesh", "constrain_primitives", "write_step_elements", "profile_to_solid", "fit_cad_iterate", "project_to_cad", "grow_prism_layers", "iga_sample", "iga_refine", "iga_evaluate", "check_mesh_quality", "set_configuration", "naca_section", "wing_from_sections", "create_wake_region", "inspect_step_pmi", "inspect_fem_setup", "extract_flow_volume", "check_curvature", "unfold_sheet_metal", "find_symmetry", "cut_to_symmetry_half", "solve_sketch", "sketch_dimension", "set_named_pose", "delete_named_pose", "set_joint", "delete_joint", "trim_extend_sketch", "rebuild_brep_from_surface", "show_preview"]) {
+  assert(tools.length === 159, `tools/list exposes 159 tools (got ${tools.length}: ${tools.join(", ")})`);
+  for (const t of ["select_entities", "check_draft", "check_printability", "list_workspace_models", "check_interference_all", "set_design_rule", "delete_design_rule", "check_design_rules", "analyze_tolerances", "check_pose_sweep", "recommended_mesh_size", "find_interfaces", "generate_bom", "export_frame_mesh", "frame_join_review", "frame_cut_list", "generate_hole_table", "find_small_features", "add_text", "render_ops_prefix", "check_tolerance", "inspect_meshio_fields", "pin_annotation", "import_svg", "import_dxf", "save_mesh_preset", "list_frame_profiles", "list_mesh_presets", "apply_mesh_preset", "compare_mesh_refinement", "export_tessellated_stl", "estimate_mesh_budget", "analyze_passages", "measure_mesh_deviation", "save_sheet_template", "list_sheet_templates", "batch_export", "check_handoff_manifest", "generate_prep_report", "job_status", "job_cancel", "check_brep_health", "list_scad_parameters", "convert_scad", "list_layers", "set_layer", "assign_layer", "segment_mesh_surface", "fit_mesh_to_cad", "mesh_cad_surface", "check_mesh_conformity", "find_mesh_intersections", "measure_mesh_thickness", "select_mesh_region", "analyze_surface_geometry", "mesh_adjacency", "register_meshes", "measure_mesh", "analyze_deviation", "register_landmarks", "find_symmetry_plane", "auto_align_scan", "mesh_sections", "mesh_silhouette", "fit_mesh_curves", "clip_mesh", "offset_mesh_surface", "flip_mesh_normals", "remove_mesh_islands", "shrinkwrap_mesh", "constrain_primitives", "write_step_elements", "profile_to_solid", "fit_cad_iterate", "project_to_cad", "grow_prism_layers", "iga_sample", "iga_refine", "iga_evaluate", "check_mesh_quality", "set_configuration", "naca_section", "wing_from_sections", "create_wake_region", "inspect_step_pmi", "inspect_fem_setup", "extract_flow_volume", "check_curvature", "unfold_sheet_metal", "find_symmetry", "cut_to_symmetry_half", "solve_sketch", "sketch_dimension", "set_named_pose", "delete_named_pose", "set_joint", "delete_joint", "trim_extend_sketch", "rebuild_brep_from_surface", "show_preview"]) {
     assert(tools.includes(t), `tools/list exposes ${t}`);
   }
 
@@ -13202,6 +13202,77 @@ try {
     assert(nested.value === 2.5 && nested.rule === "wavelength" && nested.source === "case" && nested.unitConverted === false, `recommended_mesh_size reads nested recommendedSize (got ${JSON.stringify(nested)})`);
     const badRec = await callTolerant("recommended_mesh_size", { path: path.join(dir, "missing-recommended.handoff.json") });
     assert(badRec.error, "recommended_mesh_size throws for a missing manifest");
+  }
+
+  // --- tolerances and design rules ("Will it still fit?") ---
+  {
+    // Three blocks stacked in a housing 30.2 high: gap = D - A - B - C.
+    const stack = path.join(dir, "fit-stack.csg");
+    fs.writeFileSync(stack, "cube([40, 40, 5]);\n");
+    await call("set_variables", { path: stack, variables: [
+      { name: "A", expr: "10", tolerance: "±0.05" }, { name: "B", expr: "1.2[cm]", tolerance: "0.05" }, { name: "C", expr: "8", tolerance: "+0.05/-0.05" }, { name: "D", expr: "30.2", tolerance: "0.1" }] });
+    const block = (height, from) => ({ op: "addBox", center: [20, 20, 1], size: [40, 40, 1], exprs: { "size[2]": height, "center[2]": `5 + ${from} + (${height})/2` } });
+    await call("apply_edit_ops", { path: stack, ops: [block("A", "0"), block("B", "A"), block("C", "A + B"), block("5", "D")] });
+    for (const [i, name] of ["Base", "First", "Second", "Third", "Lid"].entries()) await call("set_part", { path: stack, name, color: "#8899aa", volumes: [`solid-${i}`] });
+    const topOf = (n) => `face-${6 * n + 5}`, bottomOf = (n) => `face-${6 * n + 4}`;
+    const made = await call("set_design_rule", { path: stack, name: "room", quantity: "gap", a: topOf(3), b: bottomOf(4), min: 0.1 });
+    assert(made.created === true && made.means === "gap between face-23 and face-28: at least 0.1 mm", `set_design_rule says what it limits (got ${JSON.stringify(made.means)})`);
+    const near = (a, b) => Math.abs(a - b) < 1e-6;
+    const met = await call("check_design_rules", { path: stack });
+    assert(met.met === 1 && met.broken === 0 && near(met.results[0].value, 0.2), `the gap of the stack is 0.2 (got ${JSON.stringify(met.results)})`);
+    const sidecars = () => fs.readdirSync(dir).filter((f) => f.startsWith("fit-stack")).map((f) => fs.readFileSync(path.join(dir, f), "utf8")).join("\n");
+    const untouched = sidecars();
+    const tol = await call("analyze_tolerances", { path: stack, rule: "room" });
+    const spread = Math.sqrt(0.1 ** 2 + 3 * 0.05 ** 2);
+    assert(near(tol.nominal, 0.2) && near(tol.worst.min, -0.05) && near(tol.worst.max, 0.45) && near(tol.rebuilt.min, -0.05), `the worst case adds up as by hand: 0.2 ± 0.25 (got ${JSON.stringify(tol.worst)})`);
+    assert(near(tol.likely.min, 0.2 - spread) && near(tol.likely.max, 0.2 + spread) && tol.coupled === undefined, `the likely range is 0.2 ± ${spread.toFixed(4)} (got ${JSON.stringify(tol.likely)})`);
+    assert(tol.shares[0].name === "D" && near(tol.shares[0].share, 0.01 / 0.0175) && near(tol.shares[3].share, 0.0025 / 0.0175), `each dimension has its share (got ${JSON.stringify(tol.shares)})`);
+    // (0.2 - 0.1) is 2.268 standard deviations of 0.0441: 1.17% by the normal table.
+    assert(Math.abs(tol.outside - 0.01167) < 2e-4 && tol.rebuilds === 11, `about 1.2% of the parts miss the limit (got ${tol.outside}, ${tol.rebuilds} rebuilds)`);
+    assert(sidecars() === untouched, "the analysis writes nothing");
+    const byPart = await callTolerant("analyze_tolerances", { path: stack, quantity: "mass", a: "First" });
+    assert(/density/.test(byPart.error ?? ""), `a part without a density cannot be weighed (got ${JSON.stringify(byPart).slice(0, 200)})`);
+
+    // The rule's faces follow the model: a box cut away below renumbers them.
+    await call("apply_edit_ops", { path: stack, ops: [{ op: "addHole", targets: ["solid-0"], position: [20, 20, 0], axis: [0, 0, 1], radius: 3, depth: 5 }] });
+    const after = await call("check_design_rules", { path: stack });
+    assert(after.met === 1 && near(after.results[0].value, 0.2) && after.results[0].means !== met.results[0].means, `a renumbering edit keeps the rule on its faces (got ${JSON.stringify(after.results)})`);
+    await call("apply_edit_ops", { path: stack, ops: [{ op: "translate", targets: ["solid-0"], vec: [0, 0, 1] }] });
+    assert((await call("check_design_rules", { path: stack })).met === 1, "moving another part leaves the rule alone");
+    await call("remove_edit_op", { path: stack, index: 3 });
+    const lost = await call("check_design_rules", { path: stack });
+    assert(lost.unchecked === 1 && /^face-\d+ was removed by an edit/.test(lost.results[0].reason), `a rule whose face is gone cannot be checked and names it (got ${JSON.stringify(lost.results)})`);
+
+    // A steel bar that gets too heavy when lengthened, and recovers.
+    const bar = path.join(dir, "fit-bar.csg");
+    fs.writeFileSync(bar, "cube([1, 1, 1]);\n");
+    await call("set_variables", { path: bar, variables: [{ name: "L", expr: "60" }, { name: "H", expr: "L/6" }] });
+    await call("apply_edit_ops", { path: bar, ops: [{ op: "addBox", center: [0, 0, 50], size: [60, 10, 10], exprs: { "size[0]": "L", "size[1]": "H" } }] });
+    await call("set_part", { path: bar, name: "Bar", color: "#aabbcc", volumes: ["solid-1"], density: 7.85 });
+    await call("set_design_rule", { path: bar, name: "light", quantity: "mass", a: "Bar", max: 50 });
+    const light = await call("check_design_rules", { path: bar });
+    assert(light.results[0].status === "met" && near(light.results[0].value, 47.1), `60 x 10 x 10 mm of steel weighs 47.1 g (got ${JSON.stringify(light.results)})`);
+    await call("set_variables", { path: bar, variables: [{ name: "L", expr: "66" }, { name: "H", expr: "10" }] });
+    const heavy = await call("check_design_rules", { path: bar });
+    assert(heavy.results[0].status === "broken" && near(heavy.results[0].value, 51.81), `lengthened to 66 it breaks the rule at 51.81 g (got ${JSON.stringify(heavy.results)})`);
+    await call("set_variables", { path: bar, variables: [{ name: "L", expr: "60", tolerance: "0.5" }, { name: "H", expr: "L/6" }] });
+    assert((await call("check_design_rules", { path: bar })).results[0].status === "met", "back at 60 the rule is met again");
+    // H follows L, so the mass goes with its square: 47.1 * (60.5/60)^2.
+    const square = await call("analyze_tolerances", { path: bar, rule: "light" });
+    assert(near(square.worst.max, 47.1 * (60.5 / 60) ** 2), `a variable computed from a toleranced one moves with it (got ${JSON.stringify(square.worst)})`);
+    await call("set_part", { path: bar, name: "Bar", newName: "Beam" });
+    assert((await call("check_design_rules", { path: bar })).results[0].means === "mass of Beam: at most 50 g", "a rule follows its renamed part");
+
+    // A 20 H7 hole with a 20 g6 pin: clearance 7 to 41 µm.
+    const pin = path.join(dir, "fit-pin.csg");
+    fs.writeFileSync(pin, "cube([1, 1, 1]);\n");
+    await call("set_variables", { path: pin, variables: [{ name: "Hole", expr: "20", tolerance: "H7" }, { name: "Pin", expr: "20", tolerance: "g6" }] });
+    await call("apply_edit_ops", { path: pin, ops: [
+      { op: "addBox", center: [100, 0, 5], size: [40, 40, 10] },
+      { op: "addHole", targets: ["solid-1"], position: [100, 0, 10], axis: [0, 0, -1], radius: 10, depth: 10, exprs: { radius: "Hole/2" } },
+      { op: "addCylinder", center: [100, 0, -5], axis: [0, 0, 1], radius: 10, height: 30, exprs: { radius: "Pin/2" } }] });
+    const fit = await call("analyze_tolerances", { path: pin, quantity: "gap", a: "face-6", b: "face-13" });
+    assert(near(fit.nominal, 0) && near(fit.worst.min, 0.007) && near(fit.worst.max, 0.041), `20 H7/g6 leaves 7 to 41 µm (got ${JSON.stringify(fit.worst)})`);
   }
 
   // --- STEP files with names and colours: read and written again and again without a crash in the kernel ---

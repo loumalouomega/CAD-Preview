@@ -265,6 +265,7 @@ test("panels: every documented panel id exists and is populated", async (page) =
     "edits-panel", "variables-section",
     "meshing-panel", "standard-parts-panel",
     "clash-panel", "clash-body",
+    "rules-panel", "rules-body",
   ];
   const missing = await page.evaluate((list) => list.filter((id) => !document.getElementById(id)), ids);
   assert(missing.length === 0, `all ${ids.length} panel ids present (missing: ${JSON.stringify(missing)})`);
@@ -5837,7 +5838,7 @@ test("collapse: every sidebar section has a working chevron", async (page) => {
     "tree-panel", "parts-panel", "simulation-panel", "edits-panel", "scad-panel", "meshing-panel",
     "advanced-group",
     "mass-panel",
-    "clash-panel", "brep-health-panel", "small-features-panel", "feature-sizes-panel", "surface-tools-panel",
+    "clash-panel", "rules-panel", "brep-health-panel", "small-features-panel", "feature-sizes-panel", "surface-tools-panel",
     "mesh-health-panel", "region-fit-panel", "primitives-panel", "macros-panel", "standard-parts-panel",
   ];
   const missing = await page.evaluate(
@@ -5914,7 +5915,7 @@ test("advanced: the group ships collapsed, hides its eleven children, and opens 
   // hold only the four sections that EDIT the document.
   const shut = await page.evaluate(() => {
     const ids = [
-      "mass-panel", "clash-panel", "brep-health-panel", "small-features-panel", "feature-sizes-panel", "mesh-health-panel", "surface-tools-panel", "region-fit-panel",
+      "mass-panel", "clash-panel", "rules-panel", "brep-health-panel", "small-features-panel", "feature-sizes-panel", "mesh-health-panel", "surface-tools-panel", "region-fit-panel",
       "primitives-panel", "passages-panel", "printability-panel", "draft-panel", "curvature-panel", "sheet-panel", "symmetry-panel", "macros-panel", "standard-parts-panel",
     ];
     return {
@@ -5937,7 +5938,7 @@ test("advanced: the group ships collapsed, hides its eleven children, and opens 
   // The badge must report availability, not the raw child count: on this
   // B-rep fixture Mesh Health and Region fit gate themselves out (Surface Tools shows for STEP).
   const badge = await page.evaluate(() => document.getElementById("advanced-count").textContent.trim());
-  assert(badge === "15 of 18", `the badge counts only the available children (got ${JSON.stringify(badge)})`);
+  assert(badge === "16 of 19", `the badge counts only the available children (got ${JSON.stringify(badge)})`);
 
   await openAdvanced(page);
   const open = await page.evaluate(() => ({
@@ -6328,6 +6329,107 @@ test("gated panels: Mesh Health and Region fit stay hidden for a B-rep source", 
   assert(shown.hiddenAttr, "the host marked #mesh-health-panel hidden for a B-rep source");
   assert(shown.meshHealth === 0, `#mesh-health-panel renders nothing (got ${shown.meshHealth}px)`);
   assert(shown.regionFit === 0, `#region-fit-panel renders nothing (got ${shown.regionFit}px)`);
+});
+
+// ── Design rules and tolerances ("Will it still fit?") ────────────────────
+//
+// The measurements and the rebuilt stack run against live OCCT in
+// `npm run mcp:smoke`. Here: what the panel posts, and what it draws.
+
+test("design rules: a rule is saved with the picked faces, shows its result, and says when it breaks", async (page) => {
+  await populate(page);
+  await openAdvanced(page);
+  await page.click("#rules-pick");
+  assert((await page.textContent("#rules-analysis")).includes("Select one or two"), "picking nothing asks for a selection");
+  await page.fill("#rules-a", "face-3");
+  await page.fill("#rules-b", "Body");
+  await page.click("#rules-save");
+  assert((await page.textContent("#rules-analysis")).includes("a lowest value"), "a rule without a limit is refused with the reason");
+  assert((await lastSent(page, "designRulesChanged")) === null, "and nothing is posted");
+  await page.fill("#rules-min", "0,1");
+  await page.fill("#rules-name", "room");
+  await page.click("#rules-save");
+  const { rules } = await lastSent(page, "designRulesChanged");
+  const body = await page.evaluate(() => window.__sent.filter((m) => m.type === "partsChanged").at(-1)?.parts?.find((p) => p.name === "Body")?.id);
+  assert(rules.length === 1 && rules[0].quantity === "gap" && rules[0].a.id === "face-3" && rules[0].min === 0.1, `the rule holds both sides and the limit (got ${JSON.stringify(rules)})`);
+  assert(rules[0].b.part === "Body" && body !== undefined && rules[0].b.partId === body, `the rule holds the part by an id that is saved with the part (got ${body})`);
+  assert((await page.inputValue("#rules-name")) === "", "the form is empty for the next rule");
+
+  const light = { name: "light", quantity: "mass", max: 50 }, gone = { name: "wall", quantity: "distance", a: { lost: "face-9" }, b: { id: "face-3" }, min: 2 };
+  const all = [rules[0], light, gone];
+  const show = (value, status) => page.evaluate(([all, value, status]) => {
+    window.postMessage({ type: "designRules", rules: all }, "*");
+    window.postMessage({ type: "designRulesResult", skipped: [], results: [
+      { name: "room", quantity: "gap", min: 0.1, value: 0.2, status: "met", note: "between facing planes" },
+      { name: "light", quantity: "mass", max: 50, value, status },
+      { name: "wall", quantity: "distance", min: 2, status: "unchecked", reason: "face-9 was removed by an edit. Choose what the rule measures again." },
+    ] }, "*");
+  }, [all, value, status]);
+  await show(47.1, "met");
+  await sleep(150);
+  const rows = () => page.evaluate(() => [...document.querySelectorAll(".rule-row")].map((r) => ({ status: r.dataset.status, text: r.textContent })));
+  const before = await rows();
+  assert(eq(before.map((r) => r.status), ["met", "met", "unchecked"]), `each row has its status (got ${JSON.stringify(before)})`);
+  assert(before[0].text.includes("0.2 mm") && before[0].text.includes("≥ 0.1 mm"), "a row shows the value and the limit");
+  assert(before[2].text.includes("face-9 was removed"), "a rule that cannot be checked names what is missing");
+  await show(51.81, "broken");
+  await sleep(150);
+  assert((await rows())[1].status === "broken", "the lengthened bar breaks the rule");
+  const status = await page.evaluate(() => document.getElementById("status")?.textContent ?? "");
+  assert(status.includes('"light"'), `the status line names the rule that broke (got ${JSON.stringify(status)})`);
+
+  await page.evaluate(() => window.postMessage({ type: "designRulesOutdated", checking: false }, "*"));
+  await sleep(100);
+  assert((await page.textContent("#rules-state")).includes("Out of date"), "a slow model is marked as out of date");
+  await page.click("#rules-check");
+  assert((await lastSent(page, "designRulesCheck")) !== null, "Check asks the host to measure again");
+  await page.click('.rule-row[data-rule="light"] .rule-tool[title^="Delete"]');
+  assert(eq((await lastSent(page, "designRulesChanged")).rules.map((r) => r.name), ["room", "wall"]), "a deleted rule leaves the others");
+});
+
+test("design rules: the tolerance analysis draws the range and each dimension's share", async (page) => {
+  await populate(page);
+  await openAdvanced(page);
+  await page.fill("#rules-a", "face-3");
+  await page.fill("#rules-b", "face-7");
+  await page.fill("#rules-min", "0");
+  await page.click("#rules-analyse");
+  const req = await lastSent(page, "toleranceRequest");
+  assert(req.limited === true && req.rule.a.id === "face-3" && req.rule.min === 0, `the request carries the measurement (got ${JSON.stringify(req)})`);
+  const report = {
+    nominal: 0.2, worst: { min: -0.05, max: 0.45 }, likely: { min: 0.0677, max: 0.3323 }, rebuilt: { min: -0.05, max: 0.45 }, rebuilds: 11, outside: 0.0000057,
+    shares: [{ name: "D", atLower: -0.1, atUpper: 0.1, share: 4 / 7 }, ...["A", "B", "C"].map((name) => ({ name, atLower: 0.05, atUpper: -0.05, share: 1 / 7 }))],
+    dimensions: [{ name: "D", nominal: 30.2, tolerance: "±0.1", lower: -0.1, upper: 0.1 }, ...["A", "B", "C"].map((name) => ({ name, nominal: 10, tolerance: "±0.05", lower: -0.05, upper: 0.05 }))],
+    corners: { min: {}, max: {} },
+  };
+  const reply = (requestId) => page.evaluate(([requestId, report]) => window.postMessage({ type: "toleranceResult", requestId, quantity: "gap", report }, "*"), [requestId, report]);
+  await reply("stale");
+  await sleep(100);
+  assert((await page.locator(".fit-share").count()) === 0, "a reply to an older request is ignored");
+  await reply(req.requestId);
+  await sleep(150);
+  const text = await page.textContent("#rules-analysis");
+  assert(text.includes("-0.05 … 0.45 mm") && text.includes("0.0677 … 0.3323 mm") && text.includes("57.1%") && text.includes("0.00057%"), `worst case, likely range, share and misses are written out (got ${JSON.stringify(text)})`);
+  const x = await page.evaluate(() => Object.fromEntries(["worst", "likely", "nominal", "limit"].map((c) => { const r = document.querySelector(`.fit-${c}`).getBoundingClientRect(); return [c, { left: r.left, right: r.right }]; })));
+  assert(x.worst.left < x.likely.left && x.likely.right < x.worst.right && x.nominal.left > x.likely.left && x.limit.left < x.likely.left && x.limit.left > x.worst.left, `the likely band lies inside the worst case, and the limit at 0 cuts it (got ${JSON.stringify(x)})`);
+  assert((await page.locator(".fit-share").count()) === 4, "each dimension has a row");
+});
+
+test("design rules: a variable takes a tolerance as typed, and keeps the old one when it does not read", async (page) => {
+  await populate(page);
+  await page.evaluate(() => window.postMessage({ type: "edits", ops: [], variables: [{ name: "L", expr: "20", value: 20 }], configurations: [], activeConfiguration: null }, "*"));
+  await sleep(200);
+  const fits = await page.evaluate(() => { const row = document.querySelector(".variable-row").getBoundingClientRect(), tol = document.querySelector(".variable-tol").getBoundingClientRect(); return tol.bottom <= row.bottom && tol.top >= row.top; });
+  assert(fits, "the tolerance lies within its row");
+  const width = await page.evaluate(() => Math.min(...["name", "expr"].map((c) => document.querySelector(`.variable-${c}`).getBoundingClientRect().width)));
+  assert(width >= 40, `the name and the expression stay readable beside it (got ${width}px)`);
+  const type = async (text) => { await page.fill(".variable-tol", text); await page.press(".variable-tol", "Enter"); await sleep(100); };
+  await type("h7");
+  assert(eq((await lastSent(page, "editsChanged"))?.variables?.[0]?.tol, { fit: "h7" }), "an ISO class is stored with the variable");
+  await type("about 1");
+  assert((await page.inputValue(".variable-tol")) === "h7", "text that is no tolerance leaves the old one in the field");
+  await type("");
+  assert((await lastSent(page, "editsChanged")).variables[0].tol === undefined, "an empty field removes the tolerance");
 });
 
 // ── Clash panel (roadmap Tier 1 "Clash panel") ────────────────────────────

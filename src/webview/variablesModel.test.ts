@@ -98,6 +98,19 @@ describe("VariablesModel parameters-table operations", () => {
     expect(onChange).toHaveBeenCalledTimes(4);
   });
 
+  it("takes a tolerance as typed, says what is wrong with one, and fires only on a change", () => {
+    const { m, onChange } = seed();
+    expect(m.setTolerance(0, "+0.2/-0.1")).toBeNull();
+    expect(m.list()[0].tol).toEqual({ plus: 0.2, minus: 0.1 });
+    expect(m.setTolerance(0, "+0.20 / -0.1")).toBeNull();
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(m.setTolerance(0, "about 1")).toContain("about 1");
+    expect(m.list()[0].tol).toEqual({ plus: 0.2, minus: 0.1 });
+    expect(m.setTolerance(0, "")).toBeNull();
+    expect(m.list()[0]).toEqual({ name: "L", expr: "10", value: 10 });
+    expect(onChange).toHaveBeenCalledTimes(2);
+  });
+
   it("move refuses across a dependency and does not fire", () => {
     const { m, onChange } = seed();
     expect(m.move(1, -1)).toContain('"W"');
