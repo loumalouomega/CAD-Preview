@@ -52,6 +52,16 @@ describe("normalizeStepForDeterminism", () => {
     expect(normalizeStepForDeterminism(text)).toBe(text);
   });
 
+  it("gives a spline one knot label, whichever OCCT picked and however it wrapped", () => {
+    // Measured: two exports printed the same knots with different labels.
+    const plain = (label: string, wrap = "") => `#9 = B_SPLINE_CURVE_WITH_KNOTS('',7,(#10,#11,#12),.UNSPECIFIED.,.F.,.F.,(4,4),(\n    1.499396493759,1.570796326795),${wrap}.${label}.);\n`;
+    expect(normalizeStepForDeterminism(plain("QUASI_UNIFORM_KNOTS", "\n  "))).toBe(plain("UNSPECIFIED"));
+    expect(normalizeStepForDeterminism(plain("UNSPECIFIED"))).toBe(plain("UNSPECIFIED"));
+    // A rational spline is one of several entities in a statement, wrapped without an indent.
+    const rational = (label: string, wrap = "") => `#5 = ( BOUNDED_CURVE() B_SPLINE_CURVE(2,(#6,#7),\n.UNSPECIFIED.,.F.,.F.) B_SPLINE_CURVE_WITH_KNOTS((3,3),(0.,\n1.),.${label}.) CURVE() RATIONAL_B_SPLINE_CURVE((1.,${wrap}0.9)) );\n`;
+    expect(normalizeStepForDeterminism(rational("PIECEWISE_BEZIER_KNOTS", "\n"))).toBe(rational("UNSPECIFIED"));
+  });
+
   it("is idempotent", () => {
     const once = normalizeStepForDeterminism(header("2026-10-13T19:00:49") + assembly(9, 17));
     expect(normalizeStepForDeterminism(once)).toBe(once);

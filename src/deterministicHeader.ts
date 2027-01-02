@@ -21,6 +21,11 @@
  *     emits them in pointer-hash order); their entity ids are only referenced
  *     inside those blocks, so the normaliser sorts the blocks canonically and
  *     renumbers the contiguous style id range.
+ *     A spline's `knot_spec` can move too. OCCT compares the knots bit by bit to
+ *     pick `.QUASI_UNIFORM_KNOTS.` or `.UNSPECIFIED.`, so two exports that print
+ *     the same knots can carry different labels (seen in two of five runs of the
+ *     smoke test). ISO 10303-42 keeps the label for information only, and OCCT
+ *     ignores it when reading.
  *   - **IGES and BREP** — byte-identical across the two exports. The roadmap
  *     assumed IGES carries a date field that moves; in this build it does not.
  *     Nothing is normalised for them.
@@ -169,10 +174,19 @@ function canonicalizeXcafStyleBlocks(text: string): string {
   return text.slice(0, spanStart) + outLines.join("\n") + text.slice(spanEnd);
 }
 
+// The knot label is the only `.WORD.` that closes a parenthesis after the entity's name.
+const KNOT_LABEL =
+  /(B_SPLINE_(?:CURVE|SURFACE)_WITH_KNOTS\((?:'[^']*'|[^';])*?)\s*\.(?:(?:QUASI_)?UNIFORM_KNOTS|PIECEWISE_BEZIER_KNOTS|UNSPECIFIED)\.\s*\)([^;]*;)/g;
+
+/** Writes `.UNSPECIFIED.` for every knot label. What follows it is unwrapped, because the label's length moves the wrapping. */
+function fixKnotLabels(text: string): string {
+  return text.replace(KNOT_LABEL, (_m, head: string, rest: string) => `${head}.UNSPECIFIED.)${rest.replace(/\r?\n\s*/g, "")}`);
+}
+
 /** Rewrites the moving fields of a STEP file written by this extension's OCCT build. */
 export function normalizeStepForDeterminism(text: string): string {
   let n = 0;
-  const normalized = unwrapMovingStatements(text)
+  const normalized = unwrapMovingStatements(fixKnotLabels(text))
     .replace(FILE_NAME_TIMESTAMP, `$1${DETERMINISTIC_STEP_TIMESTAMP}$2`)
     .replace(TRANSLATOR_COUNTER, "$11")
     // The occurrence ids are free-form labels that nothing else references;

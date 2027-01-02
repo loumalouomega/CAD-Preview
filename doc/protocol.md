@@ -563,6 +563,8 @@ type HostToWebview =
   | { type: 'smallFeaturesError'; requestId: string; message: string }
   | { type: 'featureSizesResult'; requestId: string; entity: 'edge' | 'face' | 'solid'; histogram: SizeHistogram }
   | { type: 'featureSizesError'; requestId: string; message: string }
+  | { type: 'hexReadinessResult'; requestId: string; report: HexReadiness }
+  | { type: 'hexReadinessError'; requestId: string; message: string }
   | { type: 'printabilityResult'; requestId: string; report: PrintabilityReport; up: Axis; positions: string; values: string }
   | { type: 'printabilityError'; requestId: string; message: string }
   | { type: 'wallFitResult'; requestId: string; fit?: WallLayerFit; error?: string; positions?: string; values?: string }
@@ -1300,6 +1302,7 @@ type WebviewToHost =
   | { type: 'passagesRequest'; requestId: string; targetCells: number }
   | { type: 'smallFeaturesRequest'; requestId: string; sizeMax?: number }
   | { type: 'featureSizesRequest'; requestId: string; entity: 'edge' | 'face' | 'solid' }
+  | { type: 'hexReadinessRequest'; requestId: string }
   | { type: 'printabilityRequest'; requestId: string; process?: string; plate?: string; up: Axis; overhangLimitDeg?: number; stl?: string }
   | { type: 'wallFitRequest'; requestId: string; totalHeight: number; stl?: string }
   | { type: 'meshDeviationRequest'; requestId: string; tolerance: number; options: MeshOptions; stl?: string }
@@ -1748,6 +1751,14 @@ Sent from the Advanced ▸ **Feature sizes** panel (the interactive half of `fea
 
 ```json
 { "type": "featureSizesRequest", "requestId": "1234-0.56", "entity": "edge" }
+```
+
+### `hexReadinessRequest` / `hexReadinessResult` / `hexReadinessError`
+
+Sent by **Check** in a Part's Struct row (FE Mesh ▸ Part sizes), the interactive half of `check_hex_readiness`, B-rep sources only. The host checks the edited model and answers with the `HexReadiness` report: per solid `block`, `reasons`, `faultFaces`, `neighbours` and `sweep`, plus the model's `edgeGroups`. The webview keeps the Part's own solids (all of them when the Part lists none) and selects their `faultFaces`. Correlated by `requestId`; a stale reply is ignored, and an edit clears the verdict.
+
+```json
+{ "type": "hexReadinessRequest", "requestId": "1234-0.56" }
 ```
 
 ### `smallFeaturesRequest` / `smallFeaturesResult` / `smallFeaturesError`

@@ -10,6 +10,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 - Take the command bar, menu folding, panel navigation and navigation cube from KKSS-Common, which Mesh uses too. Nothing changes on screen.
 - CAD-Preview's own source is MIT licensed again. The packaged extension still ships GPL and LGPL modules, listed with their licenses and source links in the new `THIRD_PARTY_NOTICES.md`.
 
+- **Check** beside a Part's structured divisions (FE Mesh ▸ Part sizes ▸ **Struct**) says which of its solids take structured or swept hexahedra and selects the faces at fault. `check_hex_readiness` reports the swept check too.
+- **Divided** circles and cylinders, as blocks that take structured hexahedra: 5 with a square core or 9 with a hexagonal one (`divided` and `core` on `addCylinder` and `addCircleProfile`). Put the blocks in one Part and set **Struct**.
+- **Swept** hexahedra run through a stack of solids, such as a layered plate, a pin in its hole or a pile through soil. Each Part keeps its own number of layers, one Part can hold several solids, and they share every node where they meet. Before, two touching swept solids failed or kept duplicate nodes. A neighbour that covers only part of a face is refused with both faces named.
+- Swept Parts use their own mesh size and grading, which were ignored before.
+- Swept hexahedra no longer depend on which faces a solid lists first. A box drilled along Y or Z was refused although the same box drilled along X was accepted.
+
 - Speed up surface creation from SVGs with many separate outlines by skipping containment tests outside each outline’s bounds.
 
 - Export optional local bending releases on shared beam joints. Name the node when a release would leave no fully connected member.
@@ -28,6 +34,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 - A constraint added by an agent while the file was open did not show in the Sketch panel when nothing else had changed.
 - Restoring a pre-process archive lost the sketch constraints.
 - Redo brought edits back in the wrong order after you clicked back in the history twice, or once after an undo.
+- Two reproducible STEP exports of the same model could still differ in the label that describes a spline's knots. It now has one fixed value, which the STEP standard allows and readers ignore.
+- A structured Part with several touching solids failed with "Incompatible surface". The faces between its solids are now divided too.
+- Tetrahedra beside structured or swept hexahedra could overlap their neighbours without a warning, because Gmsh turned a few inside out. They are now found and repaired before the mesh is optimized.
 - A `.brep` file written by a current CAD program opened as an empty model, without a message. OCCT 7.6 and later write topology version 3 by default; it is now converted when read. A file with no readable shape now says so.
 - After very long sessions the CAD kernel could stop with "Maximum call stack size exceeded", and nothing worked until a restart. It is now replaced and the operation tried once more, as for other kernel faults.
 - A single face the CAD kernel cannot process no longer stops a model from opening. The face is left out of the view and named, and the rest works. The CAD kernel also survives operations it refuses, such as a fillet too large for its edge.
