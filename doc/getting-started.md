@@ -736,7 +736,7 @@ Pick **IPE100**, **HEA100**, **UPN100** or **CHS48.3x3.2** in **Frame**. To add 
 
 For I and U profiles, `wallMm` is web thickness and `flangeMm` is required. U rows give web span first, then flange span. The channel opens toward positive local X. A three-dimension U row uses equal web and flange thickness. For round tubes both outside dimensions equal the diameter. Circular solids and their section properties use analytic cylinders and annuli.
 
-I and U profiles have sharp corners and parallel flanges. UPN taper and root fillets are omitted. Compare IPE 100 against nominal [section properties](https://eurocodeapplied.com/design/en1993/ipe-hea-heb-hem-design-properties) before using these values for design.
+I and U solids have sharp corners and parallel flanges. UPN taper and root fillets are omitted, so the solids and the cut list are lighter than rolled steel. Compare IPE 100 against nominal [section properties](https://eurocodeapplied.com/design/en1993/ipe-hea-heb-hem-design-properties) before using these values for design. `radiusMm` in a JSON library is the root radius. **Export beams…** writes it with the other dimensions, and the KKSS analysis counts the fillets and checks the members as rolled sections. IPE100 and HEA100 have theirs; CSV rows do not.
 
 | IPE 100 | Sharp corners | Rolled reference | Reduction |
 | --- | ---: | ---: | ---: |

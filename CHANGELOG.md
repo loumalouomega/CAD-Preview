@@ -10,6 +10,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 - **Tolerances:** give a variable ±0.1, +0.2/-0.1 or an ISO 286 class such as H7, and see what it does to a gap: worst case, likely range, parts expected outside the limits and the share of each dimension. Also as `analyze_tolerances`.
 - `sweep_variables` also moves the variables computed from the swept one. They kept their old values, so the swept models were wrong.
 - Variable rows use two lines in a narrow sidebar, so the name and expression stay readable.
+- **Frame ▸ Export beams…** writes I and U profiles with their shape, dimensions and root radius (`radiusMm`), so the analysis counts the fillets and can check each member to EN 1993-1-1. Before, it only got the constants of a section with sharp corners.
 
 - Opening STEP files and exporting named Parts to STEP damaged the memory of the CAD kernel, which then crashed and did the work again, in our tests on every sixth opening and every second export. At times the export failed.
 - Share the Rust mesh kernels with Mesh through KKSS-Common. Results and behaviour are unchanged.

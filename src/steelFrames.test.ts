@@ -1,12 +1,20 @@
 import { describe, expect, it } from "vitest";
 import { validateEditOp } from "./editOps";
-import { type FrameEdgeInput, planFrameMembers, frameDimensions, frameProfileSectionArea, frameProfileSectionProperties, frameSectionTableFromOps, mergeFrameProfileLibraries, STARTER_FRAME_PROFILES } from "./frameMembers";
+import { type FrameEdgeInput, planFrameMembers, frameDimensions, frameProfileSectionArea, frameProfileSectionProperties, frameSectionTableFromOps, mergeFrameProfileLibraries, parseFrameProfilesJson, STARTER_FRAME_PROFILES } from "./frameMembers";
 import { reviewFrameEnds } from "./frameJoinReview";
 
 const starter = (name: string) => STARTER_FRAME_PROFILES.find(p => p.name === name)!;
 const op = (name: string) => ({ op: "frameMembers", edgeIds: ["edge-0"], profile: frameDimensions(starter(name)) });
 
 describe("steel frame sections", () => {
+  it("keeps a root radius that fits the profile", () => {
+    const ipe = starter("IPE100"), json = (extra: object) => parseFrameProfilesJson(JSON.stringify([{ ...ipe, ...extra }]));
+    expect(frameDimensions(ipe)).toMatchObject({ flangeMm: 5.7, radiusMm: 7 });
+    expect(json({})[0].radiusMm).toBe(7);
+    expect(json({ radiusMm: 0 })[0]).not.toHaveProperty("radiusMm");
+    for (const radiusMm of [-1, 30, "7"]) expect(json({ radiusMm })).toEqual([]);
+    expect(parseFrameProfilesJson(JSON.stringify([{ ...starter("tube-20x20x2"), radiusMm: 2 }]))).toEqual([]);
+  });
   it("quantifies the missing IPE 100 root fillets against nominal section tables", () => {
     const p = frameProfileSectionProperties(starter("IPE100"));
     expect(p.areaMm2).toBeCloseTo(990.26, 6);
@@ -47,7 +55,11 @@ describe("steel frame sections", () => {
     const text = ["# mm", "IPE,custom,H,55,100,4.1,5.7", "UPE,UPE100,U,100,55,4.5,7.5",
       "CHS,small,C,21.3,2.6", "Other,tee,T,1,2,3", "Bad,wrong,H,40,40,4", "Other,custom,R,10,10"].join("\r\n");
     const { profiles, warnings } = mergeFrameProfileLibraries([{ path: "library.CSV", text }]);
-    expect(profiles.find(p => p.name === "custom")).toMatchObject(frameDimensions(starter("IPE100")));
+    // The file has no column for the root radius.
+    const { radiusMm, ...ipe } = frameDimensions(starter("IPE100"));
+    expect(radiusMm).toBe(7);
+    const custom = profiles.find(p => p.name === "custom")!;
+    expect(frameDimensions(custom)).toEqual(ipe);
     expect(profiles.find(p => p.name === "UPE100")).toMatchObject({ section: "u", widthMm: 55, heightMm: 100, flangeMm: 7.5 });
     expect(profiles.find(p => p.name === "small")).toMatchObject({ section: "round-tube", heightMm: 21.3 });
     expect(warnings.join("\n")).toMatch(/rows 5 .*unsupported class T.*\n.*rows 6 .*invalid.*\n.*rows 7 .*duplicate/);
