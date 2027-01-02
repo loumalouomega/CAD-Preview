@@ -166,7 +166,7 @@ Read the public [SALOME](https://github.com/SalomePlatform) modules for geometry
 | GEOM `check_compound_of_blocks.doc`, `propagate_operation.doc` | Hex-readiness check: shipped |
 | GEOM `creating_divideddisk.doc`, `creating_dividedcylinder.doc`: square and hexagonal patterns | Disks and cylinders divided for hexahedra: shipped |
 | GEOM `creating_pipetshape.doc` | Parts and thinner ends for the pipe tee: shipped |
-| SHAPER macro `pipeNetwork`: a text file of nodes, connections and bends | Pipe network from a table: shipped. Reducers, where a pipe changes its size along the way, are left out |
+| SHAPER macro `pipeNetwork`: a text file of nodes, connections and bends | Pipe network from a table: shipped. Reducers, where a pipe changes its size along the way, are left out. Blocks for hexahedra: shipped for joints of equal pipes in one plane; narrower branches and joints out of plane are left out |
 | GEOM `transfer_data.doc`: names and materials copied to matching sub-shapes | Parts carried to a revised file: shipped |
 | SHAPER `sketchDrawer.rst` | shipped (**From face** in the Sketch panel) |
 | GEOM `archimede.doc` | Waterline and displaced volume (shipped) |
@@ -535,10 +535,10 @@ Probes are grouped by area. Each group has its own order table. The order is the
 *Area: Meshing.*
 
 - **Hypothesis:** the number of divisions on every edge of a part can be chosen together by a small integer problem, close to the size the user asked for.
-- **Evidence today:** a structured Part has one number of divisions for all its edges, so a long thin block gets either stretched or far too many elements. Opposite edges must match, and on stepped faces one side equals the sum of two others. PrePoMax solves this for the whole part with HiGHS (MIT).
+- **Evidence today:** **Follow mesh size** gives each group of opposite edges the count of its middle length, so long and short edges differ already. What is missing are stepped faces, where one side equals the sum of two others, and a choice that weighs all groups together. PrePoMax solves this for the whole part with HiGHS (MIT).
 - **Probe (S):** write the rules for six parts, from a plain block to a stepped flange. Solve them with a WebAssembly build of HiGHS, and with a small solver of our own for comparison. Then mesh with the result.
 - **Gate:** every part meshes without a mismatch, no edge is more than a third away from the requested size unless a rule forces it, and solving takes under a second.
-- **If admitted (M):** offer **Match divisions to size** for structured Parts, and use it for [stepped and ring-shaped faces](#stepped-structured-faces) (2.38).
+- **If admitted (M):** use it behind **Follow mesh size**, and for [stepped and ring-shaped faces](#stepped-structured-faces) (2.38).
 - **Failure case:** when the user fixes counts that cannot agree, name the edges in conflict and change nothing.
 - **Out of scope:** cutting the part into blocks.
 

@@ -6040,7 +6040,7 @@ function buildOpForPanelCore(id: PanelOpId, rawDraft: Record<string, unknown>): 
       if (!Number.isInteger(d.sides) || d.sides < 3) return { error: "Sides must be an integer ≥ 3." };
       return { op: withExprs({ op: id, center: d.center, axis: d.axis, radius: d.radius, sides: d.sides, height: d.height }) };
     case "pipeNetwork": {
-      const read = readPipeTable(d.table, { diameter: d.diameter, thickness: d.thickness, create: d.create }, evaluateEffective(variablesModel.list(), configurationsModel.state).values);
+      const read = readPipeTable(d.table, { diameter: d.diameter, thickness: d.thickness, create: d.create, ...divisionOf(d as Division) }, evaluateEffective(variablesModel.list(), configurationsModel.state).values);
       if ("errors" in read) return { error: read.errors.slice(0, 3).map(pipeTableErrorText).join(" ") };
       const exprs = { ...read.op.exprs, ...d.exprs };
       return { op: { ...read.op, ...(Object.keys(exprs).length > 0 ? { exprs } : {}) } };

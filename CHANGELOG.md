@@ -15,6 +15,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 - Sketches follow their variables. Change a variable and every sketch dimension that uses it is solved again, also in sweeps, tolerances, design rules and configurations. Before, the sketch stayed as it was until you pressed **Solve**.
 - **Sketch ▸ Use edge** adds straight and round edges of the model to a sketch. A hole dimensioned 10 mm from an edge stays 10 mm from it when the part changes. An edge that is gone keeps its last position and is reported. Also as `sketch_use_edge`.
 - **Pipe network** (Edits ▸ GEOMETRY ▸ 3D) builds pipes with bends, corners and branches from a table of nodes and runs, as the pipe, the fluid inside or both. Branches may be as wide as the run and leave at any angle. Type the table or load a CSV or SHAPER file; faults are named with their line. **Edit table** in the history changes it later. The walls and open ends become Parts. Also as `add_pipe_network`.
+- **Hexahedra in pipe networks:** **Mesh ▸ Hexahedra** divides pipes and the fluid inside into blocks that share their faces, also at tees, crosses and angled branches of equal pipes. Their Parts are ready for structured hexahedra. Where a joint does not allow it, its node is named.
+- **Struct ▸ Follow mesh size** divides the edges of a structured Part by the mesh size instead of one fixed number.
 - **Dimension** in the Sketch panel takes a line and a circle or arc together, for the distance from the centre to the line.
 - The variable sweep and **Find range** in the editor leave out the edits that the active configuration suppresses. They counted them before.
 - **Delete solids** (`deleteSolids`) takes solids out of the model. Sketches and the other solids stay.

@@ -27,6 +27,8 @@ run,26.9,2.3,B,T
 `;
 
 type PipeNetworkOp = Extract<EditOp, { op: "pipeNetwork" }>;
+/** What a form gives beside the table. */
+export type PipeSizes = Pick<PipeNetworkOp, "diameter" | "thickness" | "create" | "divided" | "core">;
 type Row = { name: string; from: string; at: Vec3; bend: number; line: number; bendLine: number };
 type Run = { nodes: string[]; diameter: number; thickness: number; line: number };
 
@@ -134,7 +136,7 @@ function readCsv(lines: string[], separator: string, read: Reader): void {
 }
 
 /** The network that `text` describes, or what is wrong on which line. Line 0 stands for the network as a whole. */
-export function readPipeTable(text: string, sizes: Pick<PipeNetworkOp, "diameter" | "thickness" | "create">, values: Record<string, number> = {}): { op: PipeNetworkOp } | { errors: PipeTableError[] } {
+export function readPipeTable(text: string, sizes: PipeSizes, values: Record<string, number> = {}): { op: PipeNetworkOp } | { errors: PipeTableError[] } {
   const lines = text.replace(/^\uFEFF/, "").split(/\r\n|\r|\n/), useful = lines.filter((l) => !l.trim().startsWith("#"));
   const separator = [";", "\t"].find((s) => useful.some((l) => l.includes(s))) ?? ",";
   const shaper = useful.some((l) => KEYWORDS.test(l.trim())), read = new Reader(values, separator !== ",");

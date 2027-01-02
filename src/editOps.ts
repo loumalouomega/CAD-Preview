@@ -279,6 +279,8 @@ export interface PipeNetworkOp {
   diameters?: number[]; thicknesses?: number[];
   /** The hollow pipe, what flows inside, or both as touching solids. */
   create: "pipe" | "fluid" | "both";
+  /** Six-sided blocks that share their faces, for structured hexahedra. Only "square", and only where equal pipes meet in one plane. */
+  divided?: Division["divided"]; core?: number;
 }
 export interface AddTorusOp { op: "addTorus"; center: Vec3; axis: Vec3; majorRadius: number; minorRadius: number; }
 /** Add a regular `sides`-gon prism of circumradius `radius`/`height` with base at `center` along `axis`. When `circumscribed` is true, `radius` is the apothem (distance to each flat side). */
@@ -1674,11 +1676,12 @@ function validateEditOpCore(raw: unknown): EditOp | null {
       if (runs.length === 0 || runs.length > MAX_PIPES || !runs.every((r) => Array.isArray(r) && r.length >= 2 && r.every((n) => known.has(n)))) return null;
       const from = o.from as unknown, sizes = (v: unknown, count: number): boolean => v === undefined || (Array.isArray(v) && v.length === count && v.every((n) => isFiniteNumber(n) && n >= 0));
       if (from !== undefined && !(Array.isArray(from) && from.length === names.length && from.every((n) => n === "" || known.has(n)))) return null;
-      if (!sizes(o.bends, names.length) || !sizes(o.diameters, runs.length) || !sizes(o.thicknesses, runs.length)) return null;
+      const division = asDivision(o);
+      if (!division || !sizes(o.bends, names.length) || !sizes(o.diameters, runs.length) || !sizes(o.thicknesses, runs.length)) return null;
       return {
         op: "pipeNetwork", names: names as string[], positions: positions as Vec3[], ...(from ? { from: [...(from as string[])] } : {}), ...(o.bends ? { bends: [...(o.bends as number[])] } : {}),
         runs: (runs as string[][]).map((r) => [...r]), diameter: o.diameter, thickness: o.thickness,
-        ...(o.diameters ? { diameters: [...(o.diameters as number[])] } : {}), ...(o.thicknesses ? { thicknesses: [...(o.thicknesses as number[])] } : {}), create,
+        ...(o.diameters ? { diameters: [...(o.diameters as number[])] } : {}), ...(o.thicknesses ? { thicknesses: [...(o.thicknesses as number[])] } : {}), create, ...division,
       };
     }
     case "addTorus": {

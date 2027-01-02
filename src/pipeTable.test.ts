@@ -27,6 +27,12 @@ describe("pipe table, CSV", () => {
     expect(pipeTableText(op)).toContain("node,B,A,L,0,0,R\n");
   });
 
+  it("names the line of a joint that cannot be divided into blocks", () => {
+    const tee = "node,A,,-50,0,0\nnode,O,,0,0,0\nnode,B,,50,0,0\nnode,T,,0,60,0\nrun,,,A,O,B\nrun,12,1,O,T", sizes = { ...SIZES, divided: "square" } as const, r = readPipeTable(tee, sizes);
+    expect("errors" in r && r.errors.map(pipeTableErrorText)).toEqual(["Line 2: the pipes at O differ in size, and blocks for hexahedra need equal ones there."]);
+    expect(readPipeTable(tee.replace("run,12,1", "run,,"), sizes)).toMatchObject({ op: { divided: "square", names: ["A", "O", "B", "T"] } });
+  });
+
   it("names the line of every fault and returns no network", () => {
     expect(bad("node,A,,0,0,0\nnode,B,Q,100,0,0\nnode,A,,1,1,1\nrun,,,A,Z\npipe,A,B\nnode,C,,1,x y,0")).toEqual([
       "Line 2: node B starts from Q, which is not in the table.", "Line 3: node A is in the table already, on line 1.", "Line 4: there is no node Z.",

@@ -511,16 +511,19 @@ async function loadGeometryAndApplyOptions(
     // layers, so a structured division on the same Part is left out.
     swept = await planSweptParts(extensionPath, gmsh, input.stepBytes, parts, options, warnings);
     const partsForCorrelation = parts.map((p) => (p.meshSwept != null ? { ...p, meshStructured: undefined } : p));
-    const growthParam = (() => {
-      if (!(options.growthRate && options.growthRate > 1)) return null;
+    const wholeSize = (() => {
+      if (options.sizeMax !== SIZE_MAX_SENTINEL && options.sizeMax > 0) return options.sizeMax;
       const num = (v: unknown): number => (typeof v === "number" ? v : (v as { value: number }).value);
       const bb = gmsh.model.getBoundingBox(-1, -1) as { xmin: unknown; ymin: unknown; zmin: unknown; xmax: unknown; ymax: unknown; zmax: unknown };
-      const diag = Math.hypot(num(bb.xmax) - num(bb.xmin), num(bb.ymax) - num(bb.ymin), num(bb.zmax) - num(bb.zmin));
-      const cap = options.sizeMax !== SIZE_MAX_SENTINEL && options.sizeMax > 0 ? options.sizeMax : diag / 20;
+      return Math.hypot(num(bb.xmax) - num(bb.xmin), num(bb.ymax) - num(bb.ymin), num(bb.zmax) - num(bb.zmin)) / 20;
+    })();
+    const growthParam = (() => {
+      if (!(options.growthRate && options.growthRate > 1)) return null;
+      const cap = wholeSize;
       const h0 = options.sizeMin > 0 ? Math.min(options.sizeMin, cap) : cap / 4;
       return { rate: options.growthRate, h0, cap };
     })();
-    const applied = await applyPartsToGmshModel(extensionPath, gmsh, input.stepBytes, partsForCorrelation, warnings, options.periodic, options.dimension, options.sizeField ?? [], options.refinementRegions ?? [], growthParam, options.narrowRegionCells ?? null);
+    const applied = await applyPartsToGmshModel(extensionPath, gmsh, input.stepBytes, partsForCorrelation, warnings, options.periodic, options.dimension, options.sizeField ?? [], options.refinementRegions ?? [], growthParam, options.narrowRegionCells ?? null, wholeSize);
     groupMaps = applied.maps;
     viewTag = applied.viewTag;
   } else {

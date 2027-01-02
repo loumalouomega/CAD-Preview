@@ -59,6 +59,13 @@ describe("balanceEdgeCounts", () => {
     expect(out.reason).toMatch(/pinned to different counts/);
   });
 
+  it("follows a mesh size only where nobody asked for a count, without reporting it", () => {
+    const sized = new Map([["a", [5]], ["b", [9]], ["c", [7]], ["d", [4]]]);
+    const r = balanceEdgeCounts({ requests: new Map([["d", [12]]]), sized, equalities: [["a", "b"], ["b", "c"], ["d", "e"]] });
+    expect(r.ok && Object.fromEntries(r.counts)).toEqual({ a: 7, b: 7, c: 7, d: 12, e: 12 });
+    expect(r.ok && r.changed).toEqual([]);
+  });
+
   it("never below 2 nodes", () => {
     const out = balanceEdgeCounts({
       requests: new Map([["a", [1]]]),

@@ -4,6 +4,7 @@
  * other solids in the model are left alone.
  */
 import type { EditOp } from "./editOps";
+import type { MeshStructured } from "./meshOptions";
 import { planPipeTee } from "./pipeTee";
 
 type Vec3 = [number, number, number];
@@ -17,6 +18,9 @@ export interface TeeFace {
 export interface TeePartSpec {
   name: string;
   surfaces: string[];
+  /** The blocks of a divided network, ready for structured hexahedra. */
+  volumes?: string[];
+  meshStructured?: MeshStructured;
 }
 
 export const TEE_PART_NAMES = ["Tee wall", "Tee end 1", "Tee end 2", "Tee branch end", "Tee bore"] as const;

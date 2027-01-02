@@ -2913,5 +2913,12 @@
   "Table": "Tabla",
   "{0} more.": "{0} más.",
   "{0} separate networks": "{0} redes separadas",
-  "Pipe ⌀{0} × {1}, length {2}": "Tubería ⌀{0} × {1}, longitud {2}"
+  "Pipe ⌀{0} × {1}, length {2}": "Tubería ⌀{0} × {1}, longitud {2}",
+  "Creates Parts for the blocks. FE Mesh fills them with hexahedra of the mesh size set there.": "Crea Piezas para los bloques. Malla FE los llena de hexaedros con el tamaño de malla fijado allí.",
+  "Divide every edge by the mesh size. Divisions is then the least for short edges.": "Divide cada arista según el tamaño de malla. Las divisiones son entonces el mínimo para aristas cortas.",
+  "Follow mesh size": "Seguir el tamaño de malla",
+  "Hexahedra": "Hexaedros",
+  "Hexahedra divides the pipes into blocks. It needs pipes of one size in one plane at every joint.": "Hexaedros divide las tuberías en bloques. Necesita tuberías de un mismo tamaño y en un mismo plano en cada unión.",
+  "Tetrahedra": "Tetraedros",
+  "{0} blocks for hexahedra": "{0} bloques para hexaedros"
 }

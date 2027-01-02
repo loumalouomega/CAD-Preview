@@ -8,6 +8,7 @@ import { enumerateEdges } from "./edgeEnumeration";
 import { surfacePropertiesAdaptive, volumePropertiesAdaptive } from "./brepGProp";
 import { addBoundaryLayerField, addConstantField, addDistanceThresholdField, addGrowthField, addPostViewField, addRegionField, setBackgroundMin } from "./gmshSizingFields";
 import { addFreeEntitiesToGmshModel, type FreeEntitySpec } from "./gmshEmbed";
+import { lengthOf } from "./entityFacts";
 import { balanceEdgeCounts } from "./structuredBalance";
 import { analyzePassages } from "./passageAnalysisHost";
 import type { PassageFinding } from "./passageAnalysis";
@@ -85,7 +86,9 @@ export async function applyPartsToGmshModel(
   sizeField: readonly SizeFieldSample[] = [],
   refinementRegions: readonly RefinementRegion[] = [],
   growth?: { rate: number; h0: number; cap: number } | null,
-  narrowRegionCells?: number | null
+  narrowRegionCells?: number | null,
+  /** The mesh size of everything without its own, for structured Parts that follow it. */
+  meshSize = 0
 ): Promise<{ maps: PartGroupMaps | null; viewTag: number | null }> {
   if (parts.length === 0 && sizeField.length === 0 && refinementRegions.length === 0 && !growth && !narrowRegionCells) {
     if (periodic.length > 0) warnings?.push("Periodic pairs ignored: they are declared between Parts and the model has none.");
@@ -276,14 +279,15 @@ export async function applyPartsToGmshModel(
           if (arr) arr.push(`edge-${i}`);
           else keyToEdgeIds.set(k, [`edge-${i}`]);
         });
-        const requests = new Map<string, number[]>();
+        const requests = new Map<string, number[]>(), sized = new Map<string, number[]>(), lengths = new Map<string, number>();
         const equalities: Array<[string, string]> = [];
-        const addRequest = (k: string, divisions: number): void => {
-          const arr = requests.get(k);
-          if (arr) arr.push(divisions);
-          else requests.set(k, [divisions]);
+        const addRequest = (part: Part, k: string, edge: unknown): void => {
+          const { divisions, bySize } = part.meshStructured!, size = part.meshSize ?? meshSize;
+          if (!lengths.has(k)) lengths.set(k, lengthOf(oc, edge, cleanup));
+          const [into, count] = bySize && size > 0 ? [sized, Math.max(divisions, Math.round(lengths.get(k)! / size) + 1)] as const : [requests, divisions] as const;
+          into.set(k, [...(into.get(k) ?? []), count]);
         };
-        const faceKeys = (face: unknown): string[] => {
+        const faceKeys = (part: Part, face: unknown): string[] => {
           const wireExp = new oc.TopExp_Explorer_2(face, oc.TopAbs_ShapeEnum.TopAbs_WIRE, oc.TopAbs_ShapeEnum.TopAbs_WIRE);
           cleanup.push(wireExp);
           if (!wireExp.More()) return [];
@@ -296,12 +300,12 @@ export async function applyPartsToGmshModel(
             const e = edgeExp.Current();
             cleanup.push(e);
             keys.push(keyOfEdge(e));
+            addRequest(part, keys[keys.length - 1], e);
             edgeExp.Next();
           }
           return keys;
         };
         for (const part of structuredParts) {
-          const divisions = part.meshStructured!.divisions;
           const partFaces: unknown[] = [];
           for (const id of part.surfaces) {
             const idx = Number(/^face-(\d+)$/.exec(id)?.[1]);
@@ -313,8 +317,7 @@ export async function applyPartsToGmshModel(
             if (solid) partFaces.push(...collectFaces(oc, solid, cleanup));
           }
           for (const f of partFaces) {
-            const keys = faceKeys(f);
-            for (const k of keys) addRequest(k, divisions);
+            const keys = faceKeys(part, f);
             if (keys.length === 4) {
               equalities.push([keys[0], keys[2]]);
               equalities.push([keys[1], keys[3]]);
@@ -323,10 +326,10 @@ export async function applyPartsToGmshModel(
           for (const id of part.lines) {
             const idx = Number(/^edge-(\d+)$/.exec(id)?.[1]);
             const en = enumerated[idx];
-            if (en) addRequest(keyOfEdge(en.edge), divisions);
+            if (en) addRequest(part, keyOfEdge(en.edge), en.edge);
           }
         }
-        const outcome = balanceEdgeCounts({ requests, equalities });
+        const outcome = balanceEdgeCounts({ requests, sized, equalities });
         if (!outcome.ok) {
           const named = outcome.edges.flatMap((k) => keyToEdgeIds.get(k) ?? [k]).join(", ");
           throw new Error(`Structured edge counts cannot be balanced: ${outcome.reason} — edges: ${named}.`);

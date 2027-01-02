@@ -21,7 +21,7 @@ import { describeCollisions, frameCollisions, type FrameCollision } from "./fram
 import { reviewFrameEnds } from "./frameJoinReview";
 import { needsParts, sheetExportOptions, sheetPartOptions } from "./sheetParts";
 import { checkSketch } from "./sketchCheck";
-import { pipeParts, pipePartsNote } from "./pipeNetworkParts";
+import { pipePart, pipeParts, pipePartsNote } from "./pipeNetworkParts";
 import * as fs from "fs/promises";
 import * as fsSync from "fs";
 import * as path from "path";
@@ -1067,7 +1067,7 @@ async function maybeAutoCreatePipeParts(modelPath: string, lastOp: EditOp | unde
   try {
     const specs = pipeParts(lastOp, groups) ?? [];
     if (specs.length === 0 || (await readParts(modelPath)).length > 0) return [];
-    await writeParts(modelPath, specs.map((s, i) => ({ id: randomUUID(), name: s.name, color: PART_COLORS[i % PART_COLORS.length], volumes: [], surfaces: s.surfaces, lines: [], points: [] })));
+    await writeParts(modelPath, specs.map((s, i) => ({ id: randomUUID(), color: PART_COLORS[i % PART_COLORS.length], ...pipePart(s) })));
     return specs.map((s) => s.name);
   } catch {
     return [];

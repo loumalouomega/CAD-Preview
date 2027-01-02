@@ -779,6 +779,12 @@ export interface MeshStructured {
    * means uniform divisions, so existing sidecars stay byte-identical.
    */
   grading?: number;
+  /**
+   * Divide each edge by the mesh size of the Part (or of the whole mesh), and
+   * use `divisions` as the least. Opposite edges of a block still agree, so a
+   * group of them follows its middle length.
+   */
+  bySize?: true;
 }
 
 /**
@@ -793,9 +799,10 @@ export function validateMeshStructured(raw: unknown): MeshStructured | undefined
   const o = raw as Record<string, unknown>;
   const divisions = o.divisions;
   if (typeof divisions !== "number" || !Number.isInteger(divisions) || divisions < 2) return undefined;
-  if (o.grading === undefined) return { divisions };
+  const bySize = o.bySize === true ? { bySize: true as const } : {};
+  if (o.grading === undefined) return { divisions, ...bySize };
   if (typeof o.grading !== "number" || !Number.isFinite(o.grading) || o.grading <= 0 || Math.abs(o.grading - 1) < 1e-12) return undefined;
-  return { divisions, grading: o.grading };
+  return { divisions, grading: o.grading, ...bySize };
 }
 
 /**

@@ -195,6 +195,9 @@ describe("curvatureElements and structured grading validation", () => {
   it("validates optional structured grading, dropping the whole struct when it is malformed", () => {
     expect(validateMeshStructured({ divisions: 6 })).toEqual({ divisions: 6 });
     expect(validateMeshStructured({ divisions: 6, grading: 1.5 })).toEqual({ divisions: 6, grading: 1.5 });
+    expect(validateMeshStructured({ divisions: 3, bySize: true })).toEqual({ divisions: 3, bySize: true });
+    expect(validateMeshStructured({ divisions: 3, grading: 1.5, bySize: true })).toEqual({ divisions: 3, grading: 1.5, bySize: true });
+    expect(validateMeshStructured({ divisions: 3, bySize: "yes" })).toEqual({ divisions: 3 });
     expect(validateMeshStructured({ divisions: 6, grading: 0 })).toBeUndefined();
     expect(validateMeshStructured({ divisions: 6, grading: -1 })).toBeUndefined();
     expect(validateMeshStructured({ divisions: 6, grading: 1 })).toBeUndefined();
