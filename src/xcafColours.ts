@@ -3,6 +3,7 @@ import { bboxCenter, collectFaces } from "./occtOperations";
 import { surfacePropertiesAdaptive } from "./brepGProp";
 import { getOcct, readShape, wrapOcctFault } from "./occtService";
 import { walkXcafPlacement } from "./xcafPlacement";
+import { newXcafDocument } from "./xcafDocument";
 
 /**
  * STEP per-face colours (roadmap "Read PMI, layers, materials and colours from STEP", colours increment) — display-only.
@@ -155,11 +156,7 @@ export function readStepFaceColours(oc: any, tmpName: string): FaceColourReport 
     cleanup.push(mx);
     const diagonal = Math.max(Math.hypot(mx.X() - mn.X(), mx.Y() - mn.Y(), mx.Z() - mn.Z()), 1e-6);
 
-    const app = new oc.TDocStd_Application();
-    cleanup.push(app);
-    const docHandle = new oc.Handle_TDocStd_Document_1();
-    cleanup.push(docHandle);
-    app.NewDocument(new oc.TCollection_ExtendedString_2("XmlXCAF", true), docHandle);
+    const docHandle = newXcafDocument(oc, cleanup);
     const doc = docHandle.get();
     if (!doc) return null;
     const reader = new oc.STEPCAFControl_Reader_1();

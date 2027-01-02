@@ -1,5 +1,6 @@
 import { getOcct, wrapOcctFault } from "./occtService";
 import type { PmiDimensionFact, XcafPmiReport } from "./xcafPmi";
+import { newXcafDocument } from "./xcafDocument";
 
 /**
  * Kernel reader for STEP PMI facts (roadmap "Read PMI, layers, materials and
@@ -25,11 +26,7 @@ const MAX_WALKED_LABELS = 20000;
 export function readStepPmiFacts(oc: any, tmpName: string): XcafPmiReport | null {
   const cleanup: Cleanup = [];
   try {
-    const app = new oc.TDocStd_Application();
-    cleanup.push(app);
-    const docHandle = new oc.Handle_TDocStd_Document_1();
-    cleanup.push(docHandle);
-    app.NewDocument(new oc.TCollection_ExtendedString_2("XmlXCAF", true), docHandle);
+    const docHandle = newXcafDocument(oc, cleanup);
     const doc = docHandle.get();
     if (!doc) return null;
     const reader = new oc.STEPCAFControl_Reader_1();
