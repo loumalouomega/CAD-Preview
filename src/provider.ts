@@ -3,7 +3,7 @@ import * as vscode from "vscode";
 import { sizeHistogram } from "./featureSizes";
 import { probedModel, variableRangeOf } from "./variableRange";
 import { answerBlendSize } from "./blendSizeRequest";
-import { pipeParts, pipePartsNote } from "./pipeNetworkParts";
+import { pipePart, pipeParts, pipePartsNote } from "./pipeNetworkParts";
 import type { TeePartSpec } from "./pipeTeeParts";
 import { effectiveOrigins, originRecordPath, serializeOriginRecord } from "./partOrigins";
 import { modelOrigins } from "./partOriginsFile";
@@ -1928,7 +1928,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
       try {
         await partsHydration;
         if (currentParts.length > 0 || (await readParts(document.uri)).length > 0) return;
-        const parts: Part[] = specs.map((s, i) => ({ id: randomUUID(), name: s.name, color: PALETTE[i % PALETTE.length], volumes: [], surfaces: s.surfaces, lines: [], points: [] }));
+        const parts: Part[] = specs.map((s, i) => ({ id: randomUUID(), color: PALETTE[i % PALETTE.length], ...pipePart(s) }));
         currentParts = parts;
         await writeParts(document.uri, parts);
         revisions.noteSynced("parts", await diskFingerprint("parts"));

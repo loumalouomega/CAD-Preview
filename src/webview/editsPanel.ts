@@ -1,6 +1,6 @@
 import type { EditOp, EditOpKind, ExprMap, Vec3, OpOutcome, PointRef, PointRefs, FrameProfileSpec } from "../editOps";
 import { GUIDE_KINDS, pointRefSpec } from "../editOps";
-import { CORE_DEFAULT, CORE_MAX, CORE_MIN, type DividedPattern, type Division } from "../dividedDisk";
+import { CORE_DEFAULT, CORE_MAX, CORE_MIN, divisionOf, type DividedPattern, type Division } from "../dividedDisk";
 import type { ConstructionPlane } from "../protocol";
 import type { OpBucket } from "../opBuckets";
 import { bucketSummary } from "../opBuckets";
@@ -10,7 +10,8 @@ import { inspectNumericField, type NumericFieldBinding } from "./handleDrag";
 import { profilePlacementFromPlane } from "../planeFrame";
 import { OP_CATALOG, describeOp, type CatalogCategory, type PanelOpId } from "./opCatalog";
 import { PIPE_TABLE_EXAMPLE, pipeTableText } from "../pipeTable";
-import { pipeTableField, type PipeSizes } from "./pipeNetworkForm";
+import type { PipeSizes } from "../pipeTable";
+import { pipeTableField } from "./pipeNetworkForm";
 import { QUERYABLE_PANEL_FORMS, catalogLocation, allCatalogEntries } from "./opCatalog";
 import { OP_ICONS } from "./opIcons";
 import { allHoleSizes, depthPresetsFor, findHoleSize } from "../holeStandards";
@@ -2127,7 +2128,7 @@ export class EditsPanel {
         break;
       case "pipeNetwork": {
         const old = this.networkEdit?.op;
-        const sizes = (): PipeSizes => ({ diameter: this.readNum("diameter"), thickness: this.readNum("thickness"), create: this.readEnum("create", "pipe") as PipeSizes["create"] });
+        const sizes = (): PipeSizes => ({ diameter: this.readNum("diameter"), thickness: this.readNum("thickness"), create: this.readEnum("create", "pipe") as PipeSizes["create"], ...(this.readEnum("divided", "") ? divisionOf({ divided: "square", core: old?.core }) : {}) });
         const table = pipeTableField(old ? pipeTableText(old) : PIPE_TABLE_EXAMPLE, () => this.peek(sizes), () => this.variableValues);
         f.appendChild(this.hint(old ? "Replace puts the changed network in the place of the old one. Comments in the table are not kept." : "Nodes, and runs that list the nodes they pass. Runs that share a node are joined there, at any angle. A bend radius rounds the corner."));
         f.appendChild(table.element);
@@ -2135,6 +2136,7 @@ export class EditsPanel {
         f.appendChild(this.numField("thickness", "Wall", old?.thickness ?? 2.6));
         for (const name of ["diameter", "thickness"]) if (old?.exprs?.[name]) f.querySelector<HTMLInputElement>(`input[data-name="${name}"]`)!.value = old.exprs[name];
         f.appendChild(this.enumField("create", "Make", [["pipe", "Pipe"], ["fluid", "Fluid inside"], ["both", "Pipe and fluid"]], old?.create ?? "pipe"));
+        f.append(...this.networkDivision(old));
         table.refresh();
         this.refreshTable = table.refresh;
         const replaces = this.networkEdit?.index;
@@ -2773,6 +2775,17 @@ export class EditsPanel {
   private readDivision(): Division {
     const divided = this.readEnum("divided", "");
     return divided ? { divided: divided as DividedPattern, core: this.readNum("core") } : {};
+  }
+
+  /** A pipe network has one pattern, and sets up its own Parts. */
+  private networkDivision(old: Division | undefined): HTMLElement[] {
+    const choice = this.enumField("divided", "Mesh", [["", "Tetrahedra"], ["square", "Hexahedra"]], old?.divided ?? "");
+    choice.title = "Hexahedra divides the pipes into blocks. It needs pipes of one size in one plane at every joint.";
+    const hint = this.hint("Creates Parts for the blocks. FE Mesh fills them with hexahedra of the mesh size set there."), select = choice.querySelector("select")!;
+    const sync = (): void => { hint.hidden = select.value === ""; };
+    select.addEventListener("change", sync);
+    sync();
+    return [choice, hint];
   }
 
   private choiceField(name: string, label: string, options: [value: string, text: string][]): HTMLElement {

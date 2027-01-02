@@ -2925,6 +2925,9 @@ input[type="range"].meshing-slider:focus {
 .meshing-part-grading-field input {
   width: 56px;
 }
+.meshing-part-grading-field input[type="checkbox"] {
+  width: auto;
+}
 
 .meshing-part-layer-plan {
   flex-basis: 100%;

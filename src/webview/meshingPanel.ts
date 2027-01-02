@@ -3312,6 +3312,17 @@ export class MeshingPanel {
     gradeWrap.appendChild(gradeInp);
     row.appendChild(gradeWrap);
 
+    const sizeWrap = document.createElement("label");
+    sizeWrap.className = "meshing-part-grading-field meshing-part-structured-size";
+    const sizeInp = document.createElement("input");
+    sizeInp.type = "checkbox";
+    sizeInp.checked = initial?.bySize === true;
+    sizeWrap.title = "Divide every edge by the mesh size. Divisions is then the least for short edges.";
+    const sizeSpan = document.createElement("span");
+    sizeSpan.textContent = "Follow mesh size";
+    sizeWrap.append(sizeInp, sizeSpan);
+    row.appendChild(sizeWrap);
+
     const error = document.createElement("span");
     error.className = "meshing-part-grading-error";
     row.appendChild(error);
@@ -3321,6 +3332,7 @@ export class MeshingPanel {
       const gradeRaw = gradeInp.value.trim();
       if (raw === "" && gradeRaw === "") {
         error.textContent = "";
+        sizeInp.checked = false;
         this.cb.onPartMeshStructured(index, undefined);
         return;
       }
@@ -3330,6 +3342,7 @@ export class MeshingPanel {
       }
       const candidate: Record<string, unknown> = { divisions: Number(raw) };
       if (gradeRaw !== "") candidate.grading = Number(gradeRaw);
+      if (sizeInp.checked) candidate.bySize = true;
       const valid = validateMeshStructured(candidate);
       if (!valid) {
         error.textContent = gradeRaw === "" ? "Needs an integer divisions ≥ 2." : "Needs integer divisions ≥ 2 and a grading coefficient > 0 (not 1).";
@@ -3340,6 +3353,10 @@ export class MeshingPanel {
     };
     inp.addEventListener("change", commit);
     gradeInp.addEventListener("change", commit);
+    sizeInp.addEventListener("change", () => {
+      if (sizeInp.checked && inp.value.trim() === "") inp.value = "2";
+      commit();
+    });
 
     const check = document.createElement("button");
     check.type = "button";

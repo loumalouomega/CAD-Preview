@@ -13579,6 +13579,53 @@ N6 radius=2.
     assert(/Op 0 is deleteSolids, not a pipe network/.test((await callTolerant("add_pipe_network", { path: angled, table: bendTable, diameter: 20, thickness: 2, replace: 0 })).error ?? ""), "replace refuses an op of another kind");
   }
 
+  // Divided pipe networks: a tee of equal pipes becomes six-sided blocks that
+  // share their faces, and its Part fills with hexahedra of about the mesh size.
+  {
+    const TEE = "node,A,,-40,0,0\nnode,M,,0,0,0\nnode,B,,40,0,0\nnode,C,,0,40,0\nrun,,,A,M,B\nrun,,,M,C\n";
+    const start = (name) => {
+      const model = path.join(dir, `${name}.csg`);
+      fs.writeFileSync(model, "cube([1,1,1]);\n");
+      return model;
+    };
+    const model = start("tee-blocks");
+    await call("apply_edit_ops", { path: model, ops: [{ op: "deleteSolids", targets: ["solid-0"] }] });
+    const tee = await call("add_pipe_network", { path: model, table: TEE, diameter: 24, thickness: 2, create: "both", divided: "square" });
+    assert(tee.applied === true && tee.blocks === 42 && tee.model.solids.length === 42, `a tee of pipe and fluid is 42 blocks (got ${JSON.stringify([tee.applied, tee.blocks, tee.diagnostic])})`);
+    const ready = await call("check_hex_readiness", { path: model });
+    assert(ready.blocks === 42, `each of them six-sided (got ${ready.blocks})`);
+    const exact = (r) => Math.PI * r * r * 120 - (8 * r ** 3) / 3, volume = (await call("get_mass_properties", { path: model })).volume;
+    assert(Math.abs(volume / exact(12) - 1) < 1e-9, `they add up to the tee (got ${volume / exact(12) - 1})`);
+    const parts = JSON.parse(fs.readFileSync(`${model}.parts.json`, "utf8")).parts;
+    assert(parts.map((p) => p.name).join() === "Pipe,Fluid,Pipe wall,Pipe bore,Pipe end A,Pipe end B,Pipe end C,Fluid wall,Fluid end A,Fluid end B,Fluid end C" && parts[0].volumes.length === 18 && parts[1].volumes.length === 24, `Parts name the blocks, the walls and the ends (got ${JSON.stringify(parts.map((p) => [p.name, p.volumes.length, p.surfaces.length]))})`);
+    const mesh = async (sizeMax) => {
+      const outputPath = model.replace(/\.csg$/, `-${sizeMax}.msh`);
+      const done = await call("export_mesh", { path: model, format: "msh", outputPath, options: { dimension: 3, sizeMax } });
+      return { ...mshCellVolumes(fs.readFileSync(outputPath, "utf8")), warnings: done.warnings };
+    };
+    const [coarse, fine] = [await mesh(4), await mesh(2)];
+    for (const cells of [coarse, fine]) assert(cells.hex > 0 && cells.tet + cells.pyramid === 0 && cells.nonPositive === 0, `the mesh holds only sound hexahedra (got ${JSON.stringify(cells)})`);
+    assert(fine.hex > 4 * coarse.hex && fine.hex < 8 * coarse.hex, `half the mesh size gives many more, apart from the two through the wall (got ${coarse.hex} and ${fine.hex})`);
+    assert(!coarse.warnings?.some((w) => /balanced/.test(w)), `and matching edges say nothing about it (got ${JSON.stringify(coarse.warnings)})`);
+
+    // A bend, and two branches a quarter turn apart.
+    const long = start("bend-blocks");
+    await call("apply_edit_ops", { path: long, ops: [{ op: "deleteSolids", targets: ["solid-0"] }] });
+    const net = await call("add_pipe_network", { path: long, table: "node,A,,-60,0,0\nnode,M,,0,0,0\nnode,B,,80,0,0,30\nnode,C,,0,50,0\nnode,N,,80,0,90\nnode,P,,80,0,140\nnode,Q,,130,0,90\nrun,,,A,M,B,N,P\nrun,,,M,C\nrun,,,N,Q\n", diameter: 20, thickness: 2, create: "fluid", divided: "square" });
+    assert(net.applied === true && net.blocks === (await call("check_hex_readiness", { path: long })).blocks, `bends are blocks too (got ${JSON.stringify([net.blocks, net.diagnostic])})`);
+
+    // What cannot be divided is refused by line.
+    for (const [what, table, expected] of [
+      ["pipes of two sizes at a branch", TEE.replace("run,,,M,C", "run,16,,M,C"), /^the pipes at M differ in size/],
+      ["a corner of three pipes", TEE.replace("B,,40,0,0", "B,,0,0,40"), /^the pipes at M do not lie in one plane/],
+      ["a turn between two branches", "node,A,,-100,0,0\nnode,M,,0,0,0\nnode,B,,100,0,0\nnode,C,,0,80,0\nnode,P,,200,0,0\nnode,Q,,100,60,80\nrun,,,A,M,B,P\nrun,,,M,C\nrun,,,B,Q\n", /^between M and B the pipe turns by 53\.1° about its own axis/],
+    ]) {
+      const refused = await call("add_pipe_network", { path: model, table, diameter: 24, thickness: 2, create: "fluid", divided: "square" });
+      assert(refused.applied === false && refused.errors?.length === 1 && refused.errors[0].line > 0 && expected.test(refused.errors[0].message), `${what} is refused (got ${JSON.stringify(refused.errors ?? refused)})`);
+    }
+    assert(JSON.parse(fs.readFileSync(`${model}.edits.json`, "utf8")).ops.length === 2, "and nothing was added");
+  }
+
   assert(Buffer.compare(fs.readFileSync(model), originalBytes) === 0, "CAD source file is byte-identical");
 
   console.log("\nMCP smoke test passed.");

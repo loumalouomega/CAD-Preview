@@ -2982,6 +2982,7 @@ server.registerTool(
       meshStructured: z
         .object({
           divisions: z.number().describe("Nodes per meshed edge of this part's entities (integer >= 2)"),
+          bySize: z.literal(true).optional().describe("Divide every edge by the part's meshSize (or sizeMax) instead; divisions is then the least. Opposite edges of a block still get the same count"),
           grading: z.number().optional().describe("Optional non-uniform edge grading: Gmsh Progression coefficient (> 0, not 1; omitted = uniform)"),
         })
         .nullable()
@@ -3025,7 +3026,7 @@ server.registerTool(
       axes?: string | null;
       thicknessMm?: number | null;
       meshGrading?: { sizeAtWall: number; sizeFar: number; distNear: number; distFar: number } | null;
-      meshStructured?: { divisions: number; grading?: number } | null;
+      meshStructured?: { divisions: number; bySize?: true; grading?: number } | null;
       meshBoundaryLayer?: { wallSize: number; growthRatio: number; thickness: number; quads?: boolean } | null;
       selector?: unknown;
     }) => setPart(args)
@@ -3533,7 +3534,7 @@ server.registerTool(
   "add_pipe_network",
   {
     description:
-      "Build a network of pipes from a table of nodes and runs, as one `pipeNetwork` op. Table rows (comma, semicolon or tab; # starts a comment): `node,name,from,x,y,z,bend` and `run,diameter,wall,node,node,…`. `from` names the node that the position starts from (empty: the origin); `bend` is the bend radius on the axis, allowed where exactly two pipes meet (empty: a sharp corner); `diameter` (outer) and `wall` of a run replace the ones given here. Runs that share a node are joined there, at any angle and also with equal diameters; the widest pipe of a branch must run on past the node. Numbers can be expressions over the document's variables. SHAPER's pipe network text files (nodes, connectivity and fillets section) are read too. `create`: pipe (default), fluid (the volume inside) or both (two touching bodies). Faults come back in `errors` with their line and nothing is saved: unknown or repeated nodes, start nodes that depend on each other, a bend too tight for its leg, a pipe too short for its joint. Answers with the axis lengths per size (bends included), the open ends (node, point, outward direction, diameter, bore), and the new model. Into a model without Parts it adds one for the wall, the bore and every open end (`Pipe end A`). `replace` puts the network in the place of an earlier one. CAD units. B-rep sources only. Supports expectedRevision.",
+      "Build a network of pipes from a table of nodes and runs, as one `pipeNetwork` op. Table rows (comma, semicolon or tab; # starts a comment): `node,name,from,x,y,z,bend` and `run,diameter,wall,node,node,…`. `from` names the node that the position starts from (empty: the origin); `bend` is the bend radius on the axis, allowed where exactly two pipes meet (empty: a sharp corner); `diameter` (outer) and `wall` of a run replace the ones given here. Runs that share a node are joined there, at any angle and also with equal diameters; the widest pipe of a branch must run on past the node. Numbers can be expressions over the document's variables. SHAPER's pipe network text files (nodes, connectivity and fillets section) are read too. `create`: pipe (default), fluid (the volume inside) or both (two touching bodies). Faults come back in `errors` with their line and nothing is saved: unknown or repeated nodes, start nodes that depend on each other, a bend too tight for its leg, a pipe too short for its joint. Answers with the axis lengths per size (bends included), the open ends (node, point, outward direction, diameter, bore), and the new model. Into a model without Parts it adds one for the wall, the bore and every open end (`Pipe end A`). `divided` makes six-sided blocks that share their faces instead, for a mesh of hexahedra only: every joint then needs pipes of one size in one plane, and joints that follow each other in a pipe need planes that agree or are square to each other. The blocks become a Part `Pipe` or `Fluid` with meshStructured set, so export_mesh fills them with hexahedra of about `sizeMax`. `replace` puts the network in the place of an earlier one. CAD units. B-rep sources only. Supports expectedRevision.",
     inputSchema: {
       path: modelPath,
       table: z.string().optional().describe("The table, e.g. \"node,A,,0,0,0\\nnode,B,A,100,0,0,30\\nnode,C,B,0,80,0\\nrun,,,A,B,C\""),
@@ -3541,6 +3542,8 @@ server.registerTool(
       diameter: z.union([z.number(), z.string()]).describe("Outer diameter of the runs that do not give one (number or expression)"),
       thickness: z.union([z.number(), z.string()]).describe("Wall of the runs that do not give one (number or expression)"),
       create: z.enum(["pipe", "fluid", "both"]).optional().describe("Default pipe"),
+      divided: z.enum(["square"]).optional().describe("Blocks for structured hexahedra, around a square core"),
+      core: z.number().optional().describe("With divided: distance of the core's corners from the axis, as a share of the bore radius (0.2 to 0.8, default 0.45)"),
       replace: z.number().int().min(0).optional().describe("Index of a pipeNetwork op to replace; the default appends"),
       dryRun: z.boolean().optional().describe("Check the table and report without saving anything"),
     },

@@ -7528,6 +7528,37 @@ test("pipe network form: a table with its faults by line, and Edit table replace
   assert(await page.evaluate(() => document.querySelector(".pipe-table") === null), "and closes the form");
 });
 
+test("pipe network form: hexahedra divides the network into blocks, and Edit table keeps them", async (page) => {
+  await populate(page);
+  await page.evaluate(() => [...document.querySelectorAll(".op-btn")].find((b) => b.querySelector(".op-name")?.textContent === "Pipe network")?.click());
+  await sleep(500);
+  const report = () => page.evaluate(() => ({ wrong: document.querySelector(".pipe-table-report").classList.contains("pipe-table-wrong"), lines: [...document.querySelectorAll(".pipe-table-report div")].map((d) => d.textContent) }));
+  const press = (name) => page.evaluate((n) => [...document.querySelectorAll("#edits-params .compose-apply")].find((b) => b.textContent === n)?.click(), name);
+  const sent = (type) => page.evaluate((t) => (window.__sent ?? []).filter((m) => m.type === t), type);
+  const hinted = () => page.evaluate(() => [...document.querySelectorAll("#edits-params .compose-hint")].some((h) => !h.hidden && h.textContent.startsWith("Creates Parts for the blocks")));
+  assert(!(await hinted()), "tetrahedra need no blocks, so nothing is said about them");
+  await page.selectOption('#edits-params select[data-name="divided"]', "square");
+  await sleep(100);
+  let r = await report();
+  assert(r.wrong && r.lines[0].includes("blocks for hexahedra need equal ones there"), `a narrower branch is refused with its node (got ${JSON.stringify(r)})`);
+  await page.fill(".pipe-table-text", "node,A,,-50,0,0\nnode,O,,0,0,0\nnode,B,,50,0,0\nnode,T,,0,60,0\nrun,24,2,A,O,B\nrun,24,2,O,T");
+  r = await report();
+  assert(!r.wrong && r.lines.includes("18 blocks for hexahedra") && (await hinted()), `a tee of equal pipes is counted in blocks (got ${JSON.stringify(r)})`);
+  await press("Add");
+  await sleep(300);
+  const first = (await sent("editsChanged")).at(-1)?.ops.at(-1);
+  assert(first?.op === "pipeNetwork" && first.divided === "square" && !("core" in first), `Add posts the divided network (got ${JSON.stringify(first)})`);
+
+  await page.evaluate(() => document.querySelector(".edit-table").click());
+  await sleep(500);
+  assert((await page.inputValue('#edits-params select[data-name="divided"]')) === "square", "Edit table opens with hexahedra chosen");
+  await page.selectOption('#edits-params select[data-name="divided"]', "");
+  await press("Replace");
+  await sleep(300);
+  const second = (await sent("editsChanged")).at(-1)?.ops.at(-1);
+  assert(second?.op === "pipeNetwork" && !("divided" in second), `and Tetrahedra takes the blocks away (got ${JSON.stringify(second)})`);
+});
+
 test("frame form: picked edges post a frameMembers op with the chosen profile snapshot", async (page) => {
   await populate(page);
   const st = await runModeFilter(page, "line", "longestN", "4");
@@ -12843,6 +12874,18 @@ test("FE Mesh Part sizes: Struct toggle expands, commits divisions, rejects, and
     return parts.find((p) => p.name === firstName)?.meshStructured ?? null;
   });
   assert(graded?.divisions === 6 && graded?.grading === 1.5, `Grading commits with divisions (got ${JSON.stringify(graded)})`);
+  const followSize = async (on) => {
+    await page.evaluate((v) => {
+      window.__sent.length = 0;
+      const row = document.querySelector("#meshing-part-sizes .meshing-part-row").nextElementSibling.nextElementSibling, box = row.querySelector(".meshing-part-structured-size input");
+      box.checked = v;
+      box.dispatchEvent(new Event("change", { bubbles: true }));
+    }, on);
+    await sleep(150);
+    return page.evaluate(() => (window.__sent || []).findLast((x) => x.type === "partsChanged")?.parts.find((p) => p.name === document.querySelector("#meshing-part-sizes .meshing-part-name").textContent)?.meshStructured ?? null);
+  };
+  const following = await followSize(true), fixedAgain = await followSize(false);
+  assert(following?.bySize === true && following.divisions === 6 && !("bySize" in fixedAgain), `Follow mesh size is stored beside the divisions, and leaves no trace when it is off (got ${JSON.stringify([following, fixedAgain])})`);
   await page.evaluate(() => (window.__sent.length = 0));
   await setStruct("", "1.5");
   await sleep(150);
