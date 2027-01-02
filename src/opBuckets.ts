@@ -84,6 +84,7 @@ export const PRODUCED_ROLE: Record<string, string> = {
   addCone: "body",
   addTorus: "body",
   addPipeTee: "body",
+  pipeNetwork: "body",
   addPrism: "body",
   addWedge: "body",
   addCircleProfile: "body",

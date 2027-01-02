@@ -7482,6 +7482,52 @@ test("splitByPlane sources: Extended face captures the terminator face and posts
     `Apply posts extendFace with the captured face (got ${JSON.stringify(op)})`);
 });
 
+test("pipe network form: a table with its faults by line, and Edit table replaces the network", async (page) => {
+  await populate(page);
+  await page.evaluate(() => [...document.querySelectorAll(".op-btn")].find((b) => b.querySelector(".op-name")?.textContent === "Pipe network")?.click());
+  await sleep(500);
+  const report = () => page.evaluate(() => ({ wrong: document.querySelector(".pipe-table-report").classList.contains("pipe-table-wrong"), lines: [...document.querySelectorAll(".pipe-table-report div")].map((d) => d.textContent) }));
+  const press = (name) => page.evaluate((n) => [...document.querySelectorAll("#edits-params .compose-apply")].find((b) => b.textContent === n)?.click(), name);
+  const sent = (type) => page.evaluate((t) => (window.__sent ?? []).filter((m) => m.type === t), type);
+  let r = await report();
+  assert(!r.wrong && /runs?, \d+ nodes/.test(r.lines[0]) && r.lines.some((l) => l.startsWith("Open ends: ")), `the form opens with an example that can be built (got ${JSON.stringify(r)})`);
+  assert((await sent("opPreviewRequest")).at(-1)?.op.op === "pipeNetwork", "and it is previewed");
+
+  await page.fill(".pipe-table-text", "node,A,,0,0,0\nnode,B,,25,0,0,30\nnode,C,,25,80,0\nrun,,,A,B,C");
+  r = await report();
+  assert(r.wrong && r.lines[0] === "Line 2: the pipe A–B is 25 long, but its bend needs 30 at B.", `a bend too tight for its leg is named with its line (got ${JSON.stringify(r)})`);
+  await page.evaluate(() => (window.__sent.length = 0));
+  await press("Add");
+  await sleep(200);
+  assert((await sent("editsChanged")).length === 0, "and Add adds nothing");
+
+  await page.setInputFiles('.pipe-table input[type="file"]', { name: "net.csv", mimeType: "text/csv", buffer: Buffer.from("node;A;;0;0;0\nnode;B;;100,5;0;0;30\nnode;C;B;0;80;0\nrun;;;A;B;C\n") });
+  await page.waitForFunction(() => document.querySelector(".pipe-table-text").value.startsWith("node;A"));
+  r = await report();
+  assert(!r.wrong && r.lines[0] === "1 run, 3 nodes, 1 bend" && r.lines.includes("Open ends: A, C"), `a file fills the table (got ${JSON.stringify(r)})`);
+  await press("Add");
+  await sleep(300);
+  const first = (await sent("editsChanged")).at(-1)?.ops;
+  assert(first?.at(-1)?.op === "pipeNetwork" && first.at(-1).positions[1][0] === 100.5 && first.at(-1).diameter === 48.3, `Add posts the network (got ${JSON.stringify(first?.at(-1))})`);
+
+  const listed = await page.evaluate(() => [...document.querySelectorAll(".mp-name")].map((e) => e.textContent));
+  assert(listed.slice(-2).join() === "diameter,thickness" && !listed.some((n) => n.startsWith("positions[")), `Model parameters lists the sizes and leaves the nodes to the table (got ${JSON.stringify(listed)})`);
+
+  await page.evaluate(() => { window.__sent.length = 0; document.querySelector(".edit-table").click(); });
+  await sleep(500);
+  const table = await page.inputValue(".pipe-table-text");
+  assert(table.includes("node,B,,100.5,0,0,30\n"), `Edit table opens the same table (got ${JSON.stringify(table)})`);
+  await page.fill(".pipe-table-text", table.replace("100.5", "200"));
+  await page.fill('#edits-params input[data-name="thickness"]', "4");
+  await sleep(500);
+  assert((await sent("opPreviewRequest")).length === 0, "no preview on top of the network that will be replaced");
+  await press("Replace");
+  await sleep(300);
+  const second = (await sent("editsChanged")).at(-1)?.ops;
+  assert(second?.length === first.length && second.at(-1).positions[1][0] === 200 && second.at(-1).thickness === 4, `Replace changes the same edit (got ${JSON.stringify(second?.at(-1))})`);
+  assert(await page.evaluate(() => document.querySelector(".pipe-table") === null), "and closes the form");
+});
+
 test("frame form: picked edges post a frameMembers op with the chosen profile snapshot", async (page) => {
   await populate(page);
   const st = await runModeFilter(page, "line", "longestN", "4");

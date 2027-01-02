@@ -13,6 +13,7 @@ import { enumerateEdges, buildEdgeFaceAdjacency, EDGE_DEFLECTION } from "./edgeE
 import { volumePropertiesAdaptive, surfacePropertiesAdaptive } from "./brepGProp";
 import { planeBasis as planeFrameBasis } from "./planeFrame";
 import { coreProblem, divideDisk, type Division } from "./dividedDisk";
+import { pipeNetworkSolids } from "./pipeNetworkShape";
 import { distanceToLine, planPipeTee } from "./pipeTee";
 import { describeCollisions, frameCollisions } from "./frameCollisions";
 import { frameGroupCount, planFrameMembers, frameSectionPolygons, frameProfileBasis, type FrameEdgeInput, type FrameProfile, type FramePlan, type FramePlanRecord } from "./frameMembers";
@@ -763,6 +764,10 @@ export function applyOneOp(oc: any, shape: any, op: EditOp, cleanup: Array<{ del
     case "addPrism":
     case "addWedge":
       return addPrimitive(oc, shape, op, cleanup, fail);
+    case "pipeNetwork": {
+      const solids = pipeNetworkSolids(oc, op, cleanup, fail);
+      return solids ? combineSolids(oc, [shape, ...solids], cleanup) : shape;
+    }
     case "addPipeTee":
       return addPipeTee(oc, shape, op as Extract<EditOp, { op: "addPipeTee" }>, cleanup, fail);
     case "addHole":

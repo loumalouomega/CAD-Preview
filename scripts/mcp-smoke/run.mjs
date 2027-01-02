@@ -395,7 +395,7 @@ try {
   assert(capsText.length > 100, "resources/read cad-preview://capabilities returns JSON text");
 
   const tools = (await request("tools/list", {})).tools.map((t) => t.name);
-  assert(tools.length === 165, `tools/list exposes 165 tools (got ${tools.length}: ${tools.join(", ")})`);
+  assert(tools.length === 166, `tools/list exposes 166 tools (got ${tools.length}: ${tools.join(", ")})`);
   for (const t of ["select_entities", "check_draft", "check_printability", "list_workspace_models", "check_interference_all", "set_design_rule", "delete_design_rule", "check_design_rules", "analyze_tolerances", "check_part_removal", "plan_disassembly", "set_exploded_view", "delete_exploded_view", "check_pose_sweep", "recommended_mesh_size", "find_interfaces", "generate_bom", "export_frame_mesh", "frame_join_review", "frame_cut_list", "generate_hole_table", "find_small_features", "add_text", "render_ops_prefix", "check_tolerance", "inspect_meshio_fields", "pin_annotation", "import_svg", "import_dxf", "save_mesh_preset", "list_frame_profiles", "list_mesh_presets", "apply_mesh_preset", "compare_mesh_refinement", "export_tessellated_stl", "estimate_mesh_budget", "analyze_passages", "measure_mesh_deviation", "save_sheet_template", "list_sheet_templates", "batch_export", "check_handoff_manifest", "generate_prep_report", "job_status", "job_cancel", "check_brep_health", "list_scad_parameters", "convert_scad", "list_layers", "set_layer", "assign_layer", "segment_mesh_surface", "fit_mesh_to_cad", "mesh_cad_surface", "check_mesh_conformity", "find_mesh_intersections", "measure_mesh_thickness", "select_mesh_region", "analyze_surface_geometry", "mesh_adjacency", "register_meshes", "measure_mesh", "analyze_deviation", "register_landmarks", "find_symmetry_plane", "auto_align_scan", "mesh_sections", "mesh_silhouette", "fit_mesh_curves", "clip_mesh", "offset_mesh_surface", "flip_mesh_normals", "remove_mesh_islands", "shrinkwrap_mesh", "constrain_primitives", "write_step_elements", "profile_to_solid", "fit_cad_iterate", "project_to_cad", "grow_prism_layers", "iga_sample", "iga_refine", "iga_evaluate", "check_mesh_quality", "set_configuration", "naca_section", "wing_from_sections", "create_wake_region", "inspect_step_pmi", "inspect_fem_setup", "extract_flow_volume", "check_curvature", "unfold_sheet_metal", "find_symmetry", "cut_to_symmetry_half", "solve_sketch", "sketch_dimension", "set_named_pose", "delete_named_pose", "set_joint", "delete_joint", "trim_extend_sketch", "rebuild_brep_from_surface", "show_preview"]) {
     assert(tools.includes(t), `tools/list exposes ${t}`);
   }
@@ -13492,6 +13492,91 @@ try {
     assert(gone.warnings.some((w) => /^Edit 5: edge-\d+ is gone: .* The sketch keeps its last position/.test(w)) && near(line().start[0], 100), `a chamfer on the edge itself takes it away: the line stays and is reported (got ${JSON.stringify(gone.warnings)}, ${JSON.stringify(line().start)})`);
     const back = await call("set_edit_op_state", { path: block, index: 3, suppressed: true });
     assert(!back.warnings.some((w) => /is gone/.test(w)), "it is found again when the chamfer is off");
+  }
+
+  // Pipe networks: a table in, exact cylinders and tori out, or the line that is wrong and nothing saved.
+  {
+    const made = async (name) => {
+      const file = path.join(dir, `${name}.csg`);
+      fs.writeFileSync(file, "cube([1, 1, 1]);\n");
+      await call("apply_edit_ops", { path: file, ops: [{ op: "deleteSolids", targets: ["solid-0"] }] });
+      return file;
+    };
+    const volume = async (file) => (await call("get_mass_properties", { path: file })).volume;
+    const partNames = async (file) => JSON.parse(fs.readFileSync(`${file}.parts.json`, "utf8")).parts.map((p) => `${p.name}:${p.surfaces.length}`);
+    const ops = (file) => JSON.parse(fs.readFileSync(`${file}.edits.json`, "utf8")).ops.length;
+    const is = (got, want, what) => assert(Math.abs(got / want - 1) < 1e-6, `${what} (got ${got}, want ${want})`);
+
+    const straight = await made("pipe-straight");
+    await call("set_variables", { path: straight, variables: [{ name: "L", expr: "100" }] });
+    const one = await call("add_pipe_network", { path: straight, table: "node,A,,0,0,0\nnode,B,A,L,0,0\nrun,,,A,B", diameter: 20, thickness: 2 });
+    assert(one.applied && one.summary === "1 run, 2 nodes" && one.openEnds.length === 2 && one.openEnds[1].outward[0] === 1 && one.openEnds[1].bore === 16, `a straight pipe is one op with two open ends (got ${JSON.stringify(one).slice(0, 300)})`);
+    is(await volume(straight), Math.PI * (100 - 64) * 100, "a straight pipe has the volume π(R² − r²)L");
+    assert((await partNames(straight)).join() === "Pipe wall:1,Pipe bore:1,Pipe end A:1,Pipe end B:1", `its wall, bore and ends become Parts (got ${await partNames(straight)})`);
+    await call("set_variables", { path: straight, variables: [{ name: "L", expr: "250" }] });
+    is(await volume(straight), Math.PI * (100 - 64) * 250, "a variable in the table moves the node");
+
+    const bend = await made("pipe-bend"), bendTable = "node,A,,0,0,0\nnode,B,,100,0,0,30\nnode,C,,100,80,0\nrun,,,A,B,C";
+    const both = await call("add_pipe_network", { path: bend, table: bendTable, diameter: 20, thickness: 2, create: "both" }), axis = 70 + 50 + 15 * Math.PI;
+    is(both.lengths[0].length, axis, "a bend shortens the axis by what the arc cuts off");
+    is(await volume(bend), Math.PI * 100 * axis, "pipe and fluid fill the outer pipe exactly, arc included");
+    assert((await partNames(bend)).join() === "Pipe wall:3,Pipe bore:3,Pipe end A:1,Pipe end C:1,Fluid wall:3,Fluid end A:1,Fluid end C:1", `pipe and fluid get Parts of their own (got ${await partNames(bend)})`);
+    const changed = await call("add_pipe_network", { path: bend, table: bendTable.replace("80", "180"), diameter: 20, thickness: 2, create: "fluid", replace: both.opIndex });
+    is(await volume(bend), Math.PI * 64 * (axis + 100), "replace puts the changed network in the place of the old one");
+    assert(changed.applied && changed.opIndex === both.opIndex && ops(bend) === both.opIndex + 1, "and adds no op");
+
+    // The layout of SHAPER's own example: two bends and two branches of equal size, one of them leaving a sharp corner.
+    const shaper = await made("pipe-shaper"), text = path.join(dir, "network.txt");
+    fs.writeFileSync(text, `nodes section
+N1 - 0. 0. 0.
+N2 - 10. -10. 0.
+N3 - 15. -15. 0.
+N4 - 20. -20. 0.
+N5 - 21. -21. 10.
+N6 - 30. -21. 10.
+N7 - 30. -10. 10.
+N8 - 30. -5. 10.
+N9 - 30. 0. 10.
+NA N2 -5. -5. 10.
+NB NA 0. 5. 10.
+NC - 30. -10. 20.
+ND NC 5. 5. 5.
+NE ND 5. 5. 5.
+#
+connectivity section
+method=par_ligne
+N1 N2 N3 N4 N5 N6 N7 N8 N9
+NB NA N2
+N7 NC ND NE
+#
+fillets section
+N2 angular_connection
+N4 radius=1.
+N5 angular_connection
+N6 radius=2.
+`);
+    const four = await call("add_pipe_network", { path: shaper, fromPath: "network.txt", diameter: 1, thickness: 0.1, create: "fluid" });
+    assert(four.applied && four.openEnds.map((e) => e.node).join() === "N1,N9,NB,NE", `SHAPER's text layout is read from a file (got ${JSON.stringify(four).slice(0, 300)})`);
+    // Each branch leaves square to its run: three half pipes share (16/3) r³ twice, so 8/3 r³ is counted once too often per branch.
+    is(await volume(shaper), Math.PI * 0.16 * four.lengths[0].length - 2 * (8 / 3) * 0.4 ** 3, "two branches of equal size have the exact volume of crossing cylinders");
+    assert((await partNames(shaper)).filter((n) => n.startsWith("Fluid end")).length === 4, "every open end is a Part");
+
+    const angled = await made("pipe-angled");
+    const lateral = await call("add_pipe_network", { path: angled, table: "node,A,,0,0,0\nnode,O,,100,0,0\nnode,B,,200,0,0\nnode,T,O,60,0,90\nnode,S,O,0,80,0\nrun,,,A,O,B\nrun,,,O,T\nrun,12,1,O,S", diameter: 20, thickness: 2 });
+    const health = await call("check_brep_health", { path: angled });
+    assert(lateral.applied && lateral.model.solids.length === 1 && health.report.valid === true, `an angled branch of equal size and a narrower one join in one sound solid (got ${JSON.stringify([lateral.applied, lateral.diagnostic, lateral.model?.solids.length, health.report?.valid])})`);
+
+    const before = ops(angled);
+    for (const [table, line, message, what] of [
+      ["node,A,,0,0,0\nrun,,,A,Q", 2, /there is no node Q/, "an unknown node"],
+      ["node,A,,0,0,0\nnode,B,C,1,0,0\nnode,C,B,1,0,0\nrun,,,A,B", 2, /the position of B depends on C depends on B/, "a loop of start nodes"],
+      ["node,A,,0,0,0\nnode,B,,25,0,0,30\nnode,C,,25,80,0\nrun,,,A,B,C", 2, /25 long, but its bend needs 30 at B/, "a bend too tight for its leg"],
+    ]) {
+      const r = await call("add_pipe_network", { path: angled, table, diameter: 20, thickness: 2 });
+      assert(!r.applied && r.errors[0].line === line && message.test(r.errors[0].message), `${what} is named with its line (got ${JSON.stringify(r.errors)})`);
+    }
+    assert(ops(angled) === before, "and nothing is added");
+    assert(/Op 0 is deleteSolids, not a pipe network/.test((await callTolerant("add_pipe_network", { path: angled, table: bendTable, diameter: 20, thickness: 2, replace: 0 })).error ?? ""), "replace refuses an op of another kind");
   }
 
   assert(Buffer.compare(fs.readFileSync(model), originalBytes) === 0, "CAD source file is byte-identical");

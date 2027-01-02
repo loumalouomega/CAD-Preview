@@ -1,5 +1,6 @@
 import { simulationEditor } from "../../../problemtypes/cad/editor.js";
 import { setupPanelNavigation } from "kkss-common/panelNavigation";
+import { pipeTableErrorText, readPipeTable } from "../pipeTable";
 import { planPipeTee } from "../pipeTee";
 import * as THREE from "three";
 import { isKernelFailureMessage } from "../issueDraft";
@@ -2573,7 +2574,12 @@ const editsPanel = new EditsPanel(document.getElementById("edits-panel")!, {
     const resolved = buildOpForPanel(draft.kind, draft);
     if (resolved.error || !resolved.op) { setStatus(resolved.error ?? "Cannot add this primitive.", true); return; }
     cancelOpPreview();
-    editsModel.push(resolved.op);
+    const replaces = draft.kind === "pipeNetwork" ? draft.replaces : undefined;
+    if (replaces === undefined) editsModel.push(resolved.op);
+    else {
+      const { label, folder, suppressed } = editsModel.list()[replaces] ?? {};
+      if (!editsModel.replaceAt(replaces, { ...resolved.op, ...(label ? { label } : {}), ...(folder ? { folder } : {}), ...(suppressed ? { suppressed } : {}) })) return void setStatus(SAVE_POINT_REFUSAL, true);
+    }
     setStatus("");
   },
   onApplyHole: (draft) => {
@@ -4910,6 +4916,8 @@ function zoomToSelection(): void {
 // (roadmap trap #1: it would become undoable/persistable/wrong).
 
 const OP_PREVIEW_DEBOUNCE_MS = 250;
+/** Above this a pipe network takes more than a few seconds to build. */
+const MAX_PREVIEWED_PIPES = 20;
 let opPreviewRequestId = 0;
 const opPreviewScheduler = new OpPreviewScheduler<{ id: PanelOpId; draft: Record<string, unknown> }>(runOpPreview, OP_PREVIEW_DEBOUNCE_MS);
 
@@ -4986,6 +4994,7 @@ function tintForPanelOp(id: PanelOpId, wrapVariant?: "emboss" | "engrave" | "sta
     case "addPrism":
     case "addWedge":
     case "addPipeTee":
+    case "pipeNetwork":
     case "extrude":
     case "revolve":
     case "sweep":
@@ -6030,6 +6039,12 @@ function buildOpForPanelCore(id: PanelOpId, rawDraft: Record<string, unknown>): 
       if (d.radius <= 0 || d.height <= 0) return { error: "Radius and height must be positive." };
       if (!Number.isInteger(d.sides) || d.sides < 3) return { error: "Sides must be an integer ≥ 3." };
       return { op: withExprs({ op: id, center: d.center, axis: d.axis, radius: d.radius, sides: d.sides, height: d.height }) };
+    case "pipeNetwork": {
+      const read = readPipeTable(d.table, { diameter: d.diameter, thickness: d.thickness, create: d.create }, evaluateEffective(variablesModel.list(), configurationsModel.state).values);
+      if ("errors" in read) return { error: read.errors.slice(0, 3).map(pipeTableErrorText).join(" ") };
+      const exprs = { ...read.op.exprs, ...d.exprs };
+      return { op: { ...read.op, ...(Object.keys(exprs).length > 0 ? { exprs } : {}) } };
+    }
     case "addPipeTee": {
       const op = {
         op: id, start: d.start, end: d.end, branchEnd: d.branchEnd, radius: d.radius, thickness: d.thickness,
@@ -6115,6 +6130,15 @@ async function runOpPreview(entry: { id: PanelOpId; draft: Record<string, unknow
     viewer.setOpPreview(null);
     setStatus("The drafted operation is invalid and cannot be previewed.", true);
     return;
+  }
+  if (clean.op === "pipeNetwork") {
+    const pipes = clean.runs.reduce((n, r) => n + r.length - 1, 0);
+    // A changed network would be drawn on top of the one it replaces, and a large one takes too long for every keystroke.
+    if (entry.draft.replaces !== undefined || pipes > MAX_PREVIEWED_PIPES) {
+      viewer.setOpPreview(null);
+      setStatus(pipes > MAX_PREVIEWED_PIPES ? `No preview for more than ${MAX_PREVIEWED_PIPES} pipes. Press Add to build them.` : "");
+      return;
+    }
   }
   // Wrap tints per variant (emboss/engrave/standalone), but the result
   // handler below only sees the open form id — stash the variant here so

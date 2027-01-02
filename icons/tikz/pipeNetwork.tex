@@ -1,0 +1,14 @@
+% Op icon: pipe network - pipes with a bend and a branch neutral, the nodes carry the accent.
+\documentclass[tikz,border=2mm]{standalone}
+\usetikzlibrary{arrows.meta,calc,shapes.geometric}
+\begin{document}
+\begin{tikzpicture}[line width=1.3pt, line cap=round, line join=round, >=Stealth, x=1mm,y=1mm]
+  \newcommand{\run}{(-9,-7) -- (4,-7) arc (-90:0:5) -- (9,9)}
+  \newcommand{\branch}{(-3,-7) -- (-3,6)}
+  \draw[line width=10.5pt, line cap=butt] \run;
+  \draw[line width=10.5pt, line cap=butt] \branch;
+  \draw[line width=7.9pt, gray!70, line cap=butt] \run;
+  \draw[line width=7.9pt, gray!70, line cap=butt] \branch;
+  \foreach \p in {(-9,-7), (-3,-7), (-3,6), (9,9)} \draw[thick, fill=blue] \p circle (2.5);
+\end{tikzpicture}
+\end{document}

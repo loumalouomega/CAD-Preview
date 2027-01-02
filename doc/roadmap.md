@@ -166,7 +166,7 @@ Read the public [SALOME](https://github.com/SalomePlatform) modules for geometry
 | GEOM `check_compound_of_blocks.doc`, `propagate_operation.doc` | Hex-readiness check: shipped |
 | GEOM `creating_divideddisk.doc`, `creating_dividedcylinder.doc`: square and hexagonal patterns | Disks and cylinders divided for hexahedra: shipped |
 | GEOM `creating_pipetshape.doc` | Parts and thinner ends for the pipe tee: shipped |
-| SHAPER macro `pipeNetwork`: a text file of nodes, connections and bends | [Pipe network from a table](#pipe-network) (2.27) |
+| SHAPER macro `pipeNetwork`: a text file of nodes, connections and bends | Pipe network from a table: shipped. Reducers, where a pipe changes its size along the way, are left out |
 | GEOM `transfer_data.doc`: names and materials copied to matching sub-shapes | Parts carried to a revised file: shipped |
 | SHAPER `sketchDrawer.rst` | shipped (**From face** in the Sketch panel) |
 | GEOM `archimede.doc` | Waterline and displaced volume (shipped) |
@@ -260,7 +260,6 @@ These are outcome groupings, not release numbers. Independent small items can sh
 | 2.12 | [FreeCAD parts library as a second source](#freecad-parts-library) | Ecosystem | M | Shipped FreeCAD reader, for documents without STEP |
 | 2.15 | [Sweep along several connected edges](#multi-edge-sweep) | Geometry | M | — |
 | 2.20 | [Aligned section views](#aligned-sections) | Drawings | M | Shipped stepped sections |
-| 2.27 | [Pipe network from a table](#pipe-network) | Geometry | M | 2.15 for runs with several legs |
 | 2.31 | [Select by solid and by opposite edge](#select-by-solid) | Interface | S–M | Shipped selector rules |
 | 2.34 | [A design rule for the thinnest wall](#wall-thickness-rule) | Interface, MCP | S | Shipped design rules |
 | 2.38 | [Structured quads on stepped and ring-shaped faces](#stepped-structured-faces) | Meshing | M | Shipped hex-readiness check |
@@ -318,18 +317,6 @@ These are outcome groupings, not release numbers. Independent small items can sh
 
 - **Shipped:** a section can follow a stepped line, given as `points` in `export_drawing_sheet`, the sheet form and templates.
 - **What remains:** lines that bend by an angle, such as a cut through the spokes of a wheel. Each leg is turned into one plane before it is drawn. Until then such a line is refused with its angle.
-
-#### 2.27 Pipe network from a table {#pipe-network}
-
-*Area: Geometry. Effort: M.*
-
-- **Outcome:** turn a list of points and connections into a pipe run with bends and branches.
-- **Evidence today:** each run needs its own path curve and sweep. SHAPER's `pipeNetwork` macro reads a text file with three sections: nodes (absolute, or relative to another node), connections, and either a bend radius or a sharp angle at each joint. Its option for hexahedral division is switched off in the revision read.
-- **First increment:** import such a table (CSV, or SHAPER's text layout), preview the centrelines, then create the outer and inner solids, or the fluid volume alone. Bends use the given radius; branches are joined with a union.
-- **First test:** SHAPER's own example files import with every node at its documented position. A straight run has volume π(R² − r²)L.
-- **Failure case:** an unknown node name, a relative node that refers to itself in a loop, or a bend radius too large for its two legs is reported with the line number, and nothing is created.
-- **Parity:** the table expands into ordinary edit operations, so an agent can produce the same result.
-- **Done when:** a branched network with bends opens as one valid solid, and editing one node in the table updates it.
 
 #### 2.31 Select by solid and by opposite edge {#select-by-solid}
 
