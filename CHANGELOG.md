@@ -10,6 +10,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 - **Tolerances:** give a variable ±0.1, +0.2/-0.1 or an ISO 286 class such as H7, and see what it does to a gap: worst case, likely range, parts expected outside the limits and the share of each dimension. Also as `analyze_tolerances`.
 - `sweep_variables` also moves the variables computed from the swept one. They kept their old values, so the swept models were wrong.
 - Variable rows use two lines in a narrow sidebar, so the name and expression stay readable.
+- **Frame ▸ Export beams…** writes I and U profiles with their shape, dimensions and root radius (`radiusMm`), so the analysis counts the fillets and can check each member to EN 1993-1-1. Before, it only got the constants of a section with sharp corners.
 
 - Share the Rust mesh kernels with Mesh through KKSS-Common. Results and behaviour are unchanged.
 - Take the command bar, menu folding, panel navigation and navigation cube from KKSS-Common, which Mesh uses too. Nothing changes on screen.

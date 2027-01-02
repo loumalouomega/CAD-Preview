@@ -21,7 +21,11 @@ function sectionFields(p: FrameProfile) {
       const i22 = majorAlongWidth ? props.principalMinMm4 : props.principalMaxMm4;
       const i33 = majorAlongWidth ? props.principalMaxMm4 : props.principalMinMm4;
       const torsionalInertia = (2 * width * flange ** 3 + (height - 2 * flange) * wall ** 3) / 3;
-      return { shape: "custom", area: props.areaMm2 / 1e6, i22: i22 / 1e12, i33: i33 / 1e12, torsionalInertia };
+      return {
+        shape: p.section, width, height, wall, flange, ...(p.radiusMm ? { radius: p.radiusMm / 1000 } : {}),
+        // Sharp-corner constants for readers that do not know these shapes.
+        area: props.areaMm2 / 1e6, i22: i22 / 1e12, i33: i33 / 1e12, torsionalInertia,
+      };
     }
   }
 }
@@ -117,7 +121,7 @@ export function frameBeamMesh(records: FramePlanRecord[], divisions = 1, extraRe
       throw new Error(`Incomplete frame skeleton at operation ${opIndex}.`);
     }
     const section = sectionFields(profile);
-    if (section.shape === "custom") notes.add("I and U sections use sharp corners and a thin-wall torsion estimate. Check torsional stiffness before solving.");
+    if ((section.shape === "i" || section.shape === "u") && !profile.radiusMm) notes.add("I and U sections without a root radius are weaker than rolled ones. Give the profile its radiusMm to count the fillets.");
     if (profile.section === "u") notes.add("Channel centrelines follow the skeleton. Centroid and shear-centre offsets are omitted.");
     for (const edge of skeleton) {
       if (elements.length + divisions > 100000) throw new Error("Frame exceeds 100000 elements. Reduce divisions.");
