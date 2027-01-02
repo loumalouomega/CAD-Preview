@@ -772,6 +772,11 @@ export type HostToWebview =
        * writer (an agent, a script): the index of the first appended op. The
        * history marks rows from here as external until the next local edit. */
       externalFrom?: number;
+      /**
+       * Only numbers of the same ops changed, because their sketch follows a variable or a model edge: what was undone stays there to redo.
+       * Counts the `editsChanged` messages seen so far. With another one on its way, the numbers are for an older list and are not taken.
+       */
+      followed?: number;
     }
   | { type: "status"; text: string }
   | { type: "error"; message: string }
@@ -1161,7 +1166,7 @@ export type HostToWebview =
       canDraw?: boolean;
       message?: string;
     }
-  /** The ops that From face added. Their edges are selected once the geometry with them arrives, so Extrude can follow. */
+  /** The ops that From face or Use edge added. Their edges are selected once the geometry with them arrives, so Extrude can follow. */
   | { type: "sketchFromFaceResult"; ops: number[] }
   /** Reference-image underlay chooser result (session-only, display-only). */
   | { type: "sketchUnderlayResult"; requestId: string; name: string; mime: string; dataBase64: string }
@@ -1606,6 +1611,8 @@ export type WebviewToHost =
   | { type: "sketchCreateRequest"; request: SketchCreateRequest }
   /** Sketch panel From face: redraw this flat face as sketch ops with their constraints and, with `dimensions`, variables. */
   | { type: "sketchFromFaceRequest"; face: string; dimensions: boolean }
+  /** Sketch panel Use edge: follow these model edges in the sketch. Without `planeId` the plane is that of the sketch at the end of the list. */
+  | { type: "sketchUseEdgeRequest"; edges: string[]; planeId?: string }
   /** Sketch panel reference image: host opens an image picker and returns a
    * data URL payload (display-only, never persisted). */
   | { type: "sketchUnderlayRequest"; requestId: string }

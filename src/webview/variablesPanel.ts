@@ -229,6 +229,9 @@ export class VariablesPanel {
     }
   }
 
+  /** Whether a field of the parameters table is being typed in. */
+  get editingModelParams(): boolean { return this.modelBody.contains(document.activeElement); }
+
   /** Model parameters: every numeric field of every op, editable in place, with Promote to variable. */
   renderModelParams(ops: EditOp[], savePoint: number): void {
     this.modelBody.innerHTML = "";

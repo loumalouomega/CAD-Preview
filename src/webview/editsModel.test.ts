@@ -431,4 +431,22 @@ describe("EditsModel.replaceAt", () => {
     expect(m.replaceAt(2, box(7))).toBe(true);
     expect((m.list()[2] as unknown as { size: number[] }).size[0]).toBe(7);
   });
+
+  it("follow takes new numbers for the same ops and keeps what was undone", () => {
+    const line = (x: number) => ({ op: "addLine" as const, start: [x, 0, 0] as [number, number, number], end: [x, 9, 0] as [number, number, number] });
+    let changes = 0;
+    const m = new EditsModel(() => { changes++; });
+    m.load([line(1)]);
+    m.push({ op: "addSphere", center: [0, 0, 0], radius: 1 });
+    m.undo();
+    changes = 0;
+    expect(m.follow([line(5)])).toBe(true);
+    expect([m.list(), m.canRedo, changes]).toEqual([[line(5)], true, 0]);
+    // Numbers for another list: one that has an op more, or another kind of op.
+    expect(m.follow([line(7), line(8)])).toBe(false);
+    expect(m.follow([{ op: "addSphere", center: [0, 0, 0], radius: 1 }])).toBe(false);
+    expect(m.list()).toEqual([line(5)]);
+    m.redo();
+    expect(m.list()).toHaveLength(2);
+  });
 });

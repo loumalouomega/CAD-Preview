@@ -84,7 +84,11 @@ import { readEdits, writeEdits, editsSidecarUri } from "./editsStore";
 import { describeSketchConstraint, MAX_SKETCH_CONSTRAINTS, remapSketchConstraints, sameIndices, validateSketchConstraints, type SketchConstraint } from "./sketchConstraints";
 import { prepareSketchDimension } from "./sketchDimension";
 import { createSketchEntities, validateSketchCreateRequest } from "./sketchCreate";
-import { describeFaceSketch, planFaceSketch } from "./sketchFromFace";
+import { addReferences, describeFaceSketch, planFaceSketch } from "./sketchFromFace";
+import { planeOfSketch } from "./edgeReference";
+import type { Vec3 } from "./editOps";
+import { LiveSketches } from "./sketchHost";
+import { withValues } from "./sketchFollow";
 import { mergeFrameProfileLibraries } from "./frameMembers";
 import { midSurfacePartsFromFact, midSurfacePartsNote, type MidSurfaceOpFact } from "./midSurface";
 import { extendSketchOp, trimSketchOp } from "./sketchTrimExtend";
@@ -1090,10 +1094,10 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
         skipped: lastSketchSkipped,
         curves,
         canDraw: route?.strategy === "occt",
-        ...(message !== undefined ? { message } : {}),
+        ...(message !== undefined ? { message } : liveSketches.notes.length > 0 ? { message: liveSketches.notes.join("\n") } : {}),
       });
     };
-    const postEdits = (externalFrom?: number): void => {
+    const postEdits = (marks: { externalFrom?: number; followed?: number } = {}): void => {
       post({
         type: "edits",
         ops: currentEdits,
@@ -1101,7 +1105,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
         configurations: currentConfigurations,
         activeConfiguration: currentActiveConfiguration,
         bakedThrough: currentBakedThrough,
-        ...(externalFrom !== undefined ? { externalFrom } : {}),
+        ...marks,
       });
       postSketchState();
       syncDocumentInfo();
@@ -1126,12 +1130,10 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
       measure: async (rules, overrides) => {
         if (!route || route.strategy !== "occt") throw new Error("Design rules need a model of exact surfaces. A mesh has no faces to measure between.");
         const src = await this.readOcctSource(document.uri, route.format, []);
-        const ops = overrides
-          ? resolveEditOps(currentEdits, evaluateVariables(effectiveVariables(currentVariables, configState()).variables.map((v) => (v.name in overrides ? { ...v, expr: String(overrides[v.name]) } : v))).values).ops
-          : currentEdits;
+        const values = (o: Record<string, number>) => evaluateVariables(effectiveVariables(currentVariables, configState()).variables.map((v) => (v.name in o ? { ...v, expr: String(o[v.name]) } : v))).values;
+        const ops = overrides ? (await liveSketches.replayedFor(values(overrides))).ops : resolvePlaneRefs(replayTail(effectiveEdits(), currentBakedThrough), currentPlanes).ops;
         return docPipeline.measureRules(
-          this.context.extensionPath, src.bytes, src.format as Extract<CadFormat, "step" | "iges" | "brep" | "csg">,
-          resolvePlaneRefs(replayTail(applySuppression(ops, findConfiguration(configState(), currentActiveConfiguration)), currentBakedThrough), currentPlanes).ops, rules, currentParts
+          this.context.extensionPath, src.bytes, src.format as Extract<CadFormat, "step" | "iges" | "brep" | "csg">, ops, rules, currentParts
         );
       },
       variables: () => effectiveVariables(currentVariables, configState()).variables,
@@ -1148,6 +1150,37 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
       const src = await this.readOcctSource(document.uri, route.format, []);
       return [this.context.extensionPath, src.bytes, src.format as Extract<CadFormat, "step" | "iges" | "brep" | "csg">, resolvePlaneRefs(replayTail(effectiveEdits(), currentBakedThrough), currentPlanes).ops];
     };
+    /** Solves the sketches again when a variable or a model edge that they use has changed. */
+    const liveSketches = new LiveSketches({
+      state: () => ({
+        ops: currentEdits,
+        constraints: liveSketchConstraints(),
+        values: evaluateVariables(effectiveVariables(currentVariables, configState()).variables).values,
+        bakedThrough: currentBakedThrough,
+      }),
+      replayed: (ops) => resolvePlaneRefs(replayTail(applySuppression(ops, findConfiguration(configState(), currentActiveConfiguration)), currentBakedThrough), currentPlanes).ops,
+      solve: (input) => docPipeline.solveSketch(input),
+      locate: route?.strategy === "occt" ? async (ops) => {
+        const [root, bytes, format] = await solidSource();
+        return docPipeline.locateEdgeReferences(root, bytes, format, ops);
+      } : undefined,
+      rebind: (from, to) => rebindPartsOnChange(from, to),
+      stamp: async () => {
+        const file = await vscode.workspace.fs.stat(document.uri);
+        return `${file.mtime} ${file.size} `;
+      },
+      store: (ops, constraints) => {
+        currentEdits = ops;
+        currentSketchConstraints = constraints;
+        postEdits({ followed: liveSketches.changes });
+        revisions.markLocalPending("edits");
+        void guardedAutosave("edits");
+      },
+      report: (lines) => {
+        postSketchState();
+        if (lines.length > 0) post({ type: "status", text: lines.join(" ") });
+      },
+    });
     /** Exploded views of this document, and what stands in a part's way ("Assembly Steps"). */
     const assemblyHost = new AssemblyHost({
       post: (m) => void post(m),
@@ -1349,6 +1382,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
      * the watermark (see `loadModel`'s tail slice).
      */
     const bakeTailToSource = async (confirmPolicy: "always" | "first"): Promise<boolean> => {
+      await liveSketches.idle();
       if (!route || route.strategy !== "occt") return false;
       const fileName = document.uri.path.slice(document.uri.path.lastIndexOf("/") + 1);
       if (route.format !== "step" && route.format !== "iges" && route.format !== "brep") {
@@ -1368,7 +1402,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
         currentActiveConfiguration = settled.activeConfiguration ?? null;
         currentBakedThrough = settled.bakedThrough;
         postEdits();
-        if (recovered.sourceChanged) loadModel(true);
+        if (recovered.sourceChanged) void loadModel(true);
       }
       if (currentEdits.length < currentBakedThrough) {
         post({ type: "error", message: "The op list changed below the save point — close and reopen the file to work from the saved state." });
@@ -1544,7 +1578,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
         // now clean. This bake path does not post `edits` (unlike the mesh one),
         // so `postEdits` never runs for it — sync the chip here.
         syncDocumentInfo();
-        loadModel(true);
+        void loadModel(true);
         return true;
       } catch (err) {
         post({ type: "error", message: `Save in place failed: ${(err as Error).message}` });
@@ -1610,7 +1644,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
         currentActiveConfiguration = settled.activeConfiguration ?? null;
         currentBakedThrough = settled.bakedThrough;
         postEdits();
-        if (recovered.sourceChanged) loadModel(true);
+        if (recovered.sourceChanged) void loadModel(true);
       }
       // Fail fast BEFORE the webview serialization and before any source
       // write — same reason as `bakeTailToSource`'s pre-check above.
@@ -1733,7 +1767,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
         await endSave(txnPaths, journal, saveRecoveryDeps()).catch(() => undefined);
         postEdits();
         post({ type: "status", text: `Saved in place to ${fileName} (${tailLength} op(s) baked)` });
-        loadModel(true);
+        void loadModel(true);
         return true;
       } catch (err) {
         post({ type: "error", message: `Save in place failed: ${(err as Error).message}` });
@@ -1749,6 +1783,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
      * sources flush sidecars only).
      */
     const saveDocumentSource = async (): Promise<void> => {
+      await liveSketches.idle();
       await flushSidecars();
       if (currentEdits.length <= currentBakedThrough) return;
       if (route && route.strategy === "occt") {
@@ -1802,7 +1837,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
       const view = await readViewState(document.uri);
       currentViewState = view ?? undefined;
       post({ type: "viewState", view });
-      loadModel(true);
+      void loadModel(true);
       post({ type: "status", text: "Reverted to the last save." });
     };
 
@@ -1930,7 +1965,9 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
       }
     };
 
-    const loadModel = (showProgress = false) => {
+    /** Brings the sketches up to date, then shows the model and, with `previousOps`, has the stored ids follow from that list. */
+    const loadModel = (showProgress = false, previousOps?: EditOp[]): Promise<void> => liveSketches.load(() => startLoad(showProgress), previousOps);
+    const startLoad = (showProgress: boolean): void => {
       if (!route) return;
       if (route.strategy === "three") {
         const url = webviewPanel.webview.asWebviewUri(document.uri).toString();
@@ -2331,7 +2368,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
             () => post({ type: "scadParams", params: [] })
           );
         }
-        loadModel(true);
+        void loadModel(true);
         return;
       }
       // An external source replacement while unbaked edits are pending: the
@@ -2348,7 +2385,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
         if (choice === reload) {
           post({ type: "status", text: `${what} changed on disk — reloading…` });
           rulesHost.edited();
-          loadModel(true);
+          void loadModel(true);
         } else {
           post({ type: "status", text: `${what} changed on disk — still showing the previous version; reopen to load it` });
         }
@@ -2443,12 +2480,11 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
           // slice below stays aligned with the file on disk.
           currentBakedThrough = parsed.bakedThrough;
           if (route && route.strategy === "occt") {
-            loadModel();
-            void rebindPartsOnChange(previousOps, currentEdits);
+            void loadModel(false, previousOps);
           }
           // A pure append by another writer (typically an agent) is marked in
           // the history; any other change (removal, reorder) is just adopted.
-          postEdits(isExternalAppend(previousOps, currentEdits) ? previousOps.length : undefined);
+          postEdits(isExternalAppend(previousOps, currentEdits) ? { externalFrom: previousOps.length } : {});
           post({ type: "status", text: "Edits updated externally" });
         },
       };
@@ -2513,8 +2549,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
             const previousOps = currentEdits;
             currentEdits = resolvedOps;
             if (route && route.strategy === "occt") {
-              loadModel();
-              void rebindPartsOnChange(previousOps, currentEdits);
+              void loadModel(false, previousOps);
             }
             postEdits();
           }
@@ -2572,12 +2607,13 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
         currentScadOverrides = overrides;
         post({ type: "scadOverrides", overrides: currentScadOverrides });
         post({ type: "status", text: "Customizer overrides updated externally" });
-        if (route?.format === "scad") loadModel();
+        if (route?.format === "scad") void loadModel();
       })();
     });
 
     webviewPanel.onDidDispose(() => {
       for (const d of watcherDisposables) d.dispose();
+      liveSketches.stop();
       // Fire-and-forget — nothing depends on this settling before the tab
       // finishes closing (matches every other fire-and-forget cleanup in
       // this method); frees this document's cached OCCT handles inside the
@@ -2660,6 +2696,8 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
         console.error("[cad-preview] WebGL context lost in a viewer; awaiting browser restore");
         return;
       }
+      // An answer about the model waits for sketches that are being solved again.
+      if (/Request$|^export|^meshingGenerate$/.test(msg.type) && liveSketches.idle()) await liveSketches.idle();
       if (msg.type === "ready") {
         post({ type: "kernelStatus", state: this.pipeline.kernelState() });
         if (!route) {
@@ -2686,7 +2724,8 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
       currentActiveConfiguration = parsed.activeConfiguration ?? null;
         currentBakedThrough = parsed.bakedThrough;
         currentPlanes = planesInitial;
-        loadModel(true);
+        liveSketches.changes = 0;
+        void loadModel(true);
         postEdits();
         post({ type: "planes", planes: currentPlanes });
         // The meshio route's own handleMeshio() (above) owns the parts round
@@ -2898,7 +2937,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
               });
             }
             rulesHost.edited();
-            loadModel(true);
+            void loadModel(true);
           } catch (err) {
             post({ type: "error", message: `Could not apply Customizer overrides: ${(err as Error).message}` });
           }
@@ -2920,6 +2959,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
       }
 
       if (msg.type === "editsChanged") {
+        liveSketches.changes++;
         const previousOps = currentEdits;
         if (msg.indexMap) {
           const used = liveSketchConstraints().length - remapSketchConstraints(liveSketchConstraints(), msg.indexMap).length;
@@ -2980,9 +3020,8 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
               message: `That edit touches ops already saved into ${document.uri.path.slice(document.uri.path.lastIndexOf("/") + 1)} itself — close and reopen the file to work from the saved state.`,
             });
           }
-          loadModel();
-          void rebindPartsOnChange(previousOps, currentEdits);
-        }
+          void loadModel(false, previousOps);
+        } else if (liveSketches.pending()) void liveSketches.settle();
         return;
       }
 
@@ -3526,12 +3565,11 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
           const scadWarnings: string[] = [];
           const src = await this.readOcctSource(document.uri, route.format, scadWarnings);
           const vars = effectiveVariables(currentVariables, configState()).variables;
-          const ops = replayTail(currentEdits, currentBakedThrough);
           const current = evaluateVariables(vars).values[msg.variable];
           if (!Number.isFinite(current)) throw new Error(`Unknown variable '${msg.variable}'.`);
           const { lower, upper } = await variableRangeOf(current, currentParts, async (value) => {
             const overridden = vars.map((v) => (v.name === msg.variable ? { ...v, expr: String(value) } : v));
-            const resolved = resolveEditOps(ops, evaluateVariables(overridden).values);
+            const resolved = await liveSketches.replayedFor(evaluateVariables(overridden).values);
             const result = await docPipeline.loadBRep(
               this.context.extensionPath,
               src.bytes,
@@ -3573,7 +3611,6 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
           const scadWarnings: string[] = [];
           const src = await this.readOcctSource(document.uri, route.format, scadWarnings);
           const baseVars = effectiveVariables(currentVariables, configState()).variables;
-          const baseOps = replayTail(currentEdits, currentBakedThrough);
           const rows: Array<{
             index: number;
             overrides: Record<string, number>;
@@ -3596,7 +3633,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
                   : v
               );
               const { values } = evaluateVariables(overridden);
-              const resolved = resolveEditOps(baseOps, values).ops;
+              const resolved = (await liveSketches.replayedFor(values)).ops;
               const props = await docPipeline.computeMassProperties(
                 this.context.extensionPath,
                 src.bytes,
@@ -4759,11 +4796,12 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
           lastSketchSkipped = result.skipped;
           const clean = result.supported && (result.report.status === 0 || result.report.status === 1) && result.report.conflicts.length === 0;
           if (clean) {
+            const previousOps = currentEdits;
             currentEdits = result.ops;
-            currentSketchConstraints = constraints;
+            currentSketchConstraints = withValues(constraints, sketchValues);
             await writeEdits(document.uri, currentEdits, currentVariables, currentBakedThrough, configState(), currentSketchConstraints);
             postEdits();
-            if (route?.strategy === "occt") loadModel();
+            if (route?.strategy === "occt") void loadModel(false, previousOps);
             post({ type: "status", text: result.report.fullyConstrained ? "Sketch solved — fully constrained; numbers written back." : "Sketch solved — numbers written back (under-constrained)." });
           } else {
             postSketchState(result.supported ? undefined : result.reason);
@@ -4812,7 +4850,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
           currentSketchConstraints = created.constraints;
           await writeEdits(document.uri, currentEdits, currentVariables, currentBakedThrough, configState(), currentSketchConstraints);
           postEdits();
-          if (route.strategy === "occt") loadModel();
+          if (route.strategy === "occt") void loadModel();
           const inferredText = created.inferred.length > 0 ? `; inferred ${created.inferred.join(", ")}` : "";
           post({
             type: "status",
@@ -4821,6 +4859,28 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
         } catch (err) {
           postSketchState(`Sketch creation failed: ${(err as Error).message}`);
           post({ type: "status", text: `Sketch creation failed: ${(err as Error).message}` });
+        }
+        return;
+      }
+
+      if (msg.type === "sketchUseEdgeRequest") {
+        try {
+          const before = currentEdits, [root, bytes, format, ops] = await solidSource();
+          const picked = currentPlanes.find((p) => p.id === msg.planeId), plane = picked ? { origin: picked.point as Vec3, normal: picked.normal as Vec3 } : planeOfSketch(ops) ?? { origin: [0, 0, 0] as Vec3, normal: [0, 0, 1] as Vec3 };
+          const found = await docPipeline.edgesForReference(root, bytes, format, ops, msg.edges.slice(0, 200).map(String)), plan = addReferences(before, found.curves, plane, found.of);
+          if (currentEdits !== before) throw new Error("The model changed meanwhile. Press Use edge again.");
+          if (plan.added > 0) {
+            currentEdits = plan.ops;
+            await writeEdits(document.uri, currentEdits, currentVariables, currentBakedThrough, configState(), liveSketchConstraints());
+            post({ type: "sketchFromFaceResult", ops: plan.references.map((r) => r.op) });
+            postEdits();
+            void loadModel();
+          } else postSketchState(plan.refused.join(". ") || undefined);
+          const used = plan.references.map((r) => r.edge).join(", ");
+          post({ type: "status", text: [...(used ? [plan.added > 0 ? `The sketch follows ${used}.` : `The sketch has ${used} already.`] : []), ...plan.refused.map((r) => `${r}.`)].join(" ") });
+        } catch (err) {
+          postSketchState((err as Error).message);
+          post({ type: "status", text: (err as Error).message });
         }
         return;
       }
@@ -4839,7 +4899,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
           await writeEdits(document.uri, currentEdits, currentVariables, currentBakedThrough, configState(), currentSketchConstraints);
           post({ type: "sketchFromFaceResult", ops: plan.loops.flatMap((l) => l.ops) });
           postEdits();
-          loadModel();
+          void loadModel();
           post({ type: "status", text: `Sketch from ${msg.face}: ${describeFaceSketch(plan)}.` });
         } catch (err) {
           postSketchState((err as Error).message);
@@ -4913,12 +4973,13 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
             result.report.conflicts.length === 0 &&
             !result.skipped.some((s) => s.index === newIndex);
           if (clean) {
+            const previousOps = currentEdits;
             currentEdits = result.ops;
             currentVariables = prepared.variables;
             currentSketchConstraints = nextConstraints;
             await writeEdits(document.uri, currentEdits, currentVariables, currentBakedThrough, configState(), currentSketchConstraints);
             postEdits();
-            if (route?.strategy === "occt") loadModel();
+            if (route?.strategy === "occt") void loadModel(false, previousOps);
             post({
               type: "status",
               text: `Sketch dimension ${prepared.variableName} = ${prepared.numericValue} — ${result.report.fullyConstrained ? "fully constrained" : "under-constrained"}; variable + constraint saved.`,
@@ -4947,12 +5008,13 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
             post({ type: "status", text: `Sketch ${msg.action} refused — ${result.reason}` });
           } else {
             currentSketchConstraints = liveSketchConstraints();
+            const previousOps = currentEdits;
             currentEdits = result.ops;
             lastSketchReport = null;
             lastSketchSkipped = [];
             await writeEdits(document.uri, currentEdits, currentVariables, currentBakedThrough, configState(), currentSketchConstraints);
             postEdits();
-            if (route?.strategy === "occt") loadModel();
+            if (route?.strategy === "occt") void loadModel(false, previousOps);
             post({ type: "status", text: result.message });
           }
         } catch (err) {

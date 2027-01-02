@@ -88,7 +88,7 @@ function assertNoConfigSuppression(r: { configSuppressed: number[]; activeConfig
   }
 }
 
-export async function readEditsResolved(modelPath: string): Promise<{ ops: EditOp[]; fullOps: EditOp[]; variables: ParamVariable[]; bakedThrough: number; configurations: Configuration[]; activeConfiguration: string | null; configSuppressed: number[]; sketchConstraints: import("./sketchConstraints").SketchConstraint[] }> {
+export async function readEditsResolved(modelPath: string): Promise<{ ops: EditOp[]; fullOps: EditOp[]; variables: ParamVariable[]; bakedThrough: number; configurations: Configuration[]; activeConfiguration: string | null; configSuppressed: number[]; sketchConstraints: import("./sketchConstraints").SketchConstraint[]; sketchesChanged: boolean }> {
   const parsed = await readEditsRaw(modelPath);
   const bakedThrough = parsed.bakedThrough;
   const configurations = parsed.configurations ?? [];
@@ -116,21 +116,36 @@ export async function readEditsResolved(modelPath: string): Promise<{ ops: EditO
     );
     parsedOps = resolveEditOps(parsed.ops, evaluateVariables(effectiveVars).values).ops;
   }
+  let resolved = parsedOps;
   try {
-    const planes = await readPlanes(modelPath);
-    const { ops: fullOps } = resolvePlaneRefs(parsedOps, planes);
-    // Tier 0 save-in-place: the file on disk already contains
-    // `fullOps[0..bakedThrough]`, so every kernel replay consumes only the
-    // tail. `ops` is that tail (identity when nothing is baked, so
-    // pre-watermark documents behave byte-for-byte as before); `fullOps`
-    // keeps display/index/persist semantics for history, stackLength,
-    // outcome offsets and sidecar writes.
-    return { ops: replayTail(applySuppression(fullOps, effective), bakedThrough), fullOps, variables: effectiveVars, bakedThrough, configurations, activeConfiguration, configSuppressed: tailSuppressed(effective, bakedThrough), sketchConstraints: parsed.sketchConstraints ?? [] };
+    resolved = resolvePlaneRefs(parsedOps, await readPlanes(modelPath)).ops;
   } catch {
-    return { ops: replayTail(applySuppression(parsedOps, effective), bakedThrough), fullOps: parsedOps, variables: effectiveVars, bakedThrough, configurations, activeConfiguration, configSuppressed: tailSuppressed(effective, bakedThrough), sketchConstraints: parsed.sketchConstraints ?? [] };
+    // Without readable planes the cached ones stand.
   }
+  // Tier 0 save-in-place: the file on disk already contains
+  // `fullOps[0..bakedThrough]`, so every kernel replay consumes only the
+  // tail. `ops` is that tail (identity when nothing is baked, so
+  // pre-watermark documents behave byte-for-byte as before); `fullOps`
+  // keeps display/index/persist semantics for history, stackLength,
+  // outcome offsets and sidecar writes.
+  const replayed = (list: EditOp[]): EditOp[] => replayTail(applySuppression(list, effective), bakedThrough);
+  const values = sweepOverrides && Object.keys(sweepOverrides).length > 0
+    ? evaluateVariables(effectiveVars).values
+    : evaluateEffective(parsed.variables, { configurations, activeConfiguration }, requested !== undefined ? requested : activeConfiguration).values;
+  // Sketches are solved again here when a variable or a model edge that they use has changed.
+  const live = await followed(modelPath, { ops: resolved, constraints: parsed.sketchConstraints ?? [], values, bakedThrough }, replayed, sweepOverrides !== undefined);
+  return { ops: replayed(live.ops), fullOps: live.ops, variables: effectiveVars, bakedThrough, configurations, activeConfiguration, configSuppressed: tailSuppressed(effective, bakedThrough), sketchConstraints: live.constraints, sketchesChanged: live.changed };
+}
+
+/** Saves the sketches as the variables and the model want them after a change. Returns the full op list. */
+async function settleSketches(modelPath: string): Promise<EditOp[]> {
+  const now = await readEditsResolved(modelPath);
+  if (now.sketchesChanged) await writeEdits(modelPath, now.fullOps, now.variables, now.bakedThrough, undefined, now.sketchConstraints);
+  return now.fullOps;
 }
 import { AsyncLocalStorage } from "async_hooks";
+import { followed } from "./mcpSketchFollow";
+import { withValues } from "./sketchFollow";
 import {
   buildSweepGrid,
   normalizeSweepMetrics,
@@ -474,6 +489,8 @@ export interface Pipeline {
   checkPartRemoval: typeof import("./disassemblyHost").checkPartRemoval;
   planAssemblySteps: typeof import("./disassemblyHost").planAssemblySteps;
   faceOutline: typeof import("./faceOutlineHost").faceOutline;
+  locateEdgeReferences: typeof import("./edgeReferenceHost").locateEdgeReferences;
+  edgesForReference: typeof import("./edgeReferenceHost").edgesForReference;
   sketchCurveIds: typeof import("./faceOutlineHost").sketchCurveIds;
   checkInterference: typeof checkInterference;
   checkInterferenceAll: typeof checkInterferenceAll;
@@ -6979,11 +6996,12 @@ export async function removeEditOp(ctx: ToolContext, params: { path: string; ind
   const shifted = shiftSuppressedAfterRemove({ configurations: current.configurations, activeConfiguration: current.activeConfiguration }, params.index);
   const indexMap = indicesWithout(oldOps.length, params.index);
   await writeEdits(modelPath, newOps, current.variables, current.bakedThrough, shifted, remapSketchConstraints(current.sketchConstraints, indexMap));
+  const settled = await settleSketches(modelPath);
 
   const warnings: string[] = [];
   const gone = current.sketchConstraints.filter((c) => remapSketchConstraints([c], indexMap).length === 0);
   if (gone.length > 0) warnings.push(`Removed ${gone.length} sketch constraint(s) that used this op: ${gone.map(describeSketchConstraint).join(", ")}.`);
-  const rebind = await maybeRebindParts(ctx, modelPath, route, oldOps, newOps, warnings, current.bakedThrough);
+  const rebind = await maybeRebindParts(ctx, modelPath, route, oldOps, settled, warnings, current.bakedThrough);
   if (rebind) {
     warnings.push(rebindWarningText(rebind, "after removing a topology-changing op"));
   } else if (TOPOLOGY_CHANGING_OPS.has(removed.op)) {
@@ -7017,8 +7035,9 @@ export async function moveEditOp(ctx: ToolContext, params: { path: string; from:
   const oldOps = current.fullOps;
   const remapped = remapSuppressedAfterMove({ configurations: current.configurations, activeConfiguration: current.activeConfiguration }, plan.mapping);
   await writeEdits(modelPath, plan.ops, current.variables, current.bakedThrough, remapped, remapSketchConstraints(current.sketchConstraints, plan.mapping));
+  const settled = await settleSketches(modelPath);
   const warnings: string[] = [];
-  const rebind = await maybeRebindParts(ctx, modelPath, route, oldOps, plan.ops, warnings, current.bakedThrough);
+  const rebind = await maybeRebindParts(ctx, modelPath, route, oldOps, settled, warnings, current.bakedThrough);
   if (rebind) warnings.push(rebindWarningText(rebind, "after moving an op"));
   else if (TOPOLOGY_CHANGING_OPS.has(oldOps[params.from].op)) {
     warnings.push("Moved a topology-changing op: face-N/edge-N ids referenced by later ops or parts may no longer resolve (they degrade gracefully — unresolved operands are skipped).");
@@ -7113,9 +7132,10 @@ export async function setEditOpState(ctx: ToolContext, params: { path: string; i
     return next;
   });
   await writeEdits(modelPath, newOps, current.variables, current.bakedThrough);
+  const settled = params.suppressed === undefined ? newOps : await settleSketches(modelPath);
   const next = newOps[params.index];
   const warnings: string[] = [];
-  const rebind = params.suppressed === undefined ? null : await maybeRebindParts(ctx, modelPath, route, oldOps, newOps, warnings, current.bakedThrough);
+  const rebind = params.suppressed === undefined ? null : await maybeRebindParts(ctx, modelPath, route, oldOps, settled, warnings, current.bakedThrough);
   if (rebind) warnings.push(rebindWarningText(rebind, "after changing an op's suppressed state"));
   return { index: params.index, op: describeOp(next), suppressed: next.suppressed === true, label: next.label ?? null, folder: next.folder ?? null, ...(params.toIndex !== undefined ? { toIndex: params.toIndex } : {}), warnings };
 }
@@ -7547,6 +7567,7 @@ export async function setVariables(params: {
   // sidecar keeps every op; replay sites tail-slice back down on read.
   const { ops, issues } = resolveEditOps(current.fullOps, values);
   await writeEdits(modelPath, ops, variables, current.bakedThrough);
+  await settleSketches(modelPath);
 
   const warnings: string[] = [...issues, ...dimensionIssues(ops, variables)];
   if (droppedCount > 0) {
@@ -7655,6 +7676,7 @@ export async function setConfiguration(params: {
   // Re-resolve the FULL list so the persisted numeric caches match the overlay now in force.
   const { ops, issues } = resolveEditOps(current.fullOps, values);
   await writeEdits(modelPath, ops, current.variables, current.bakedThrough, state);
+  await settleSketches(modelPath);
   warnings.push(...issues);
   const table = configurationTable(current.variables, state);
   return {
@@ -9050,7 +9072,7 @@ export async function solveSketchTool(
   const clean = result.supported && (result.report.status === 0 || result.report.status === 1) && result.report.conflicts.length === 0;
   let applied = false;
   if (clean && !params.dryRun) {
-    await writeEdits(modelPath, result.ops, current.variables, current.bakedThrough, undefined, constraints);
+    await writeEdits(modelPath, result.ops, current.variables, current.bakedThrough, undefined, withValues(constraints, documentValuesOf(current)));
     applied = true;
   } else if (clean && params.dryRun) {
     warnings.push("dryRun: solved numbers were not persisted.");

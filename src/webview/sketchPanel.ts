@@ -31,6 +31,8 @@ export interface SketchPanelCallbacks {
   onCorner?: (mode: "fillet" | "chamfer", sizeRaw: string) => void;
   /** From face button: redraw the selected flat face as a sketch. */
   onFromFace?: (dimensions: boolean) => void;
+  /** Use edge button: draw the selected model edges into the sketch, where they follow the model. */
+  onUseEdge?: (planeId: string) => void;
   /** Click-to-place/drag tool or plane selection changed. */
   onDrawChange?: (tool: SketchDrawTool, planeId: string) => void;
   /** Reference-image underlay actions. */
@@ -60,6 +62,7 @@ export class SketchPanel {
   private readonly drawRow: HTMLElement | null;
   private readonly faceRow: HTMLElement | null;
   private readonly faceButton: HTMLButtonElement | null;
+  private readonly edgeButton: HTMLButtonElement | null;
   private readonly underlayRow: HTMLElement | null;
   private readonly underlayLoad: HTMLButtonElement | null;
   private readonly underlayClear: HTMLButtonElement | null;
@@ -92,6 +95,7 @@ export class SketchPanel {
     this.drawRow = panel.querySelector("#sketch-draw-row");
     this.faceRow = panel.querySelector("#sketch-face-row");
     this.faceButton = panel.querySelector("#sketch-face");
+    this.edgeButton = panel.querySelector("#sketch-edge");
     this.underlayRow = panel.querySelector("#sketch-underlay-row");
     this.underlayLoad = panel.querySelector("#sketch-underlay-load");
     this.underlayClear = panel.querySelector("#sketch-underlay-clear");
@@ -106,6 +110,7 @@ export class SketchPanel {
     this.cornerButton = panel.querySelector("#sketch-corner-apply");
     this.solveButton?.addEventListener("click", () => cb.onSolve());
     this.faceButton?.addEventListener("click", () => cb.onFromFace?.(panel.querySelector<HTMLInputElement>("#sketch-face-dims")?.checked !== false));
+    this.edgeButton?.addEventListener("click", () => cb.onUseEdge?.(this.planeId()));
     this.drawToolSelect?.addEventListener("change", () => cb.onDrawChange?.(this.drawTool(), this.planeId()));
     this.planeSelect?.addEventListener("change", () => cb.onDrawChange?.(this.drawTool(), this.planeId()));
     this.underlayLoad?.addEventListener("click", () => cb.onUnderlayLoad?.());
@@ -141,6 +146,7 @@ export class SketchPanel {
   private syncButtons(): void {
     if (this.solveButton) this.solveButton.disabled = this.busy || !this.hasConstraints;
     if (this.faceButton) this.faceButton.disabled = this.busy;
+    if (this.edgeButton) this.edgeButton.disabled = this.busy;
     if (this.trimButton) this.trimButton.disabled = this.busy || !this.hasCurves;
     if (this.extendButton) this.extendButton.disabled = this.busy || !this.hasCurves;
     if (this.dimensionButton) this.dimensionButton.disabled = this.busy || !this.hasCurves;
@@ -270,7 +276,7 @@ export class SketchPanel {
     } else if (!this.hasConstraints) {
       this.message(`${curves.length} sketch curve(s) — select the target curve first and one or more cutter curves (Line mode), choose Start or End, then Trim or Extend. A clean edit updates the target op's numbers; nothing else changes.`);
     } else if (!report) {
-      this.message(`${constraints.length} constraint(s) — click Solve to run PlaneGCS. A clean solve writes the numbers back into the ops.`);
+      this.message(`${constraints.length} constraint(s). They are solved again when a variable or an edge they use changes. Solve checks them all now.`);
     } else {
       const dofText = report.dof === null ? "DOF unknown" : report.fullyConstrained ? "fully constrained (DOF 0)" : `DOF ${report.dof}`;
       const conflictText = report.conflicts.length > 0 ? ` · ${report.conflicts.length} conflicting` : "";
@@ -282,7 +288,7 @@ export class SketchPanel {
     if (this.hasCurves) {
       this.message(
         `Trim/Extend: select the target sketch curve first, then 1+ cutter curves (Line mode) and choose Start or End (${curves.length} curve op(s) available). ` +
-          "Dimension: select one sketch line (length) / arc or circle (radius), or two sketch lines (angle), enter a value or expression and optional variable name, then Dimension — it creates/updates that document variable and solves."
+          "Dimension: select one sketch line (length) / arc or circle (radius), two lines (angle), or a line and an arc or circle (distance), enter a value or expression and optional variable name, then Dimension — it creates/updates that document variable and solves."
       );
     }
     const skippedByIndex = new Map(skipped.map((s) => [s.index, s.reason]));
