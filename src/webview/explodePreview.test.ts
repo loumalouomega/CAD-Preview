@@ -39,6 +39,27 @@ describe("explodePreview", () => {
     expect(bases.map((b) => b.object)).toEqual([solid]);
   });
 
+  it("moves the edges and points of a solid along with it, and leaves those of no solid", () => {
+    const root = new THREE.Group(), edges = new THREE.Group(), points = new THREE.Group();
+    edges.name = "edges";
+    points.name = "points";
+    const line = new THREE.Line(new THREE.BufferGeometry()), loose = new THREE.Line(new THREE.BufferGeometry()), corner = new THREE.Sprite();
+    line.userData.solidId = corner.userData.solidId = "solid-1";
+    corner.position.set(5, 1, 0);
+    edges.add(line, loose);
+    points.add(corner);
+    root.add(taggedGroup("solid-0", [-5, 0, 0]), taggedGroup("solid-1", [5, 0, 0]), edges, points);
+    const bases = captureExplodeBase(root);
+    applyExplodePreview(bases, 1);
+    const along = bases.find((b) => b.object === line)!.offsetFromCentre.x;
+    expect(along).toBeCloseTo(5, 5);
+    expect(line.position.x).toBe(along);
+    expect(corner.position.toArray()).toEqual([5 + along, 1 + bases.find((b) => b.object === line)!.offsetFromCentre.y, 0]);
+    expect(loose.position.x).toBe(0);
+    resetExplodePreview(bases);
+    expect([line.position.x, corner.position.x]).toEqual([0, 5]);
+  });
+
   it("does not compound across repeated applyExplodePreview calls with different factors", () => {
     const root = new THREE.Group();
     const a = taggedGroup("solid-0", [10, 0, 0]);

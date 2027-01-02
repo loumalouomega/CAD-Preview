@@ -211,6 +211,7 @@ import {
   type ProgressCallback,
 } from "./mcpTools";
 import { analyzeTolerances, checkDesignRules, deleteDesignRule, setDesignRule } from "./mcpRuleTools";
+import { checkPartRemoval, deleteExplodedView, planDisassembly, setExplodedView } from "./mcpAssemblyTools";
 import type { MeshRepairOptions } from "./meshRepairService";
 import { HOLE_STANDARDS } from "./holeStandards";
 import { NAMED_VIEW_NAMES } from "./viewDirections";
@@ -663,6 +664,10 @@ const sheetHatchSchema = z.object({
     .optional()
     .describe('Part or material name → pattern name, and "*" for every other cut, e.g. { "*": "ANSI31", "Bush": "ANSI33" }. Omit for the first pattern of the file everywhere'),
 });
+const sheetExplodedSchema = z.record(
+  z.string(),
+  z.union([z.string(), z.object({ name: z.string().describe("Name of an exploded view of the model"), step: z.number().int().positive().optional().describe("The last step to play, from 1 (default: all)") })])
+);
 const sheetBreaksSchema = z.array(
   z.object({
     axis: z.enum(["x", "y", "z"]).describe("The model axis the part is long along"),
@@ -2294,7 +2299,10 @@ server.registerTool(
         .boolean()
         .optional()
         .describe("B-rep only: a numbered parts list above the title block (the Parts in BOM order) and one balloon per Part in one view. A Part that cannot be seen there is listed without a balloon. Default false."),
-      balloonView: z.string().optional().describe("With partsList: the view that gets the balloons (default the first view that is not cut)"),
+      balloonView: z.string().optional().describe("With partsList: the view that gets the balloons (default the exploded view, or the first view that is not cut)"),
+      exploded: sheetExplodedSchema
+        .optional()
+        .describe('B-rep only: draw a view pulled apart, keyed by view name, e.g. {"iso":"Service"} or {"iso":{"name":"Service","step":2}}. The names come from set_exploded_view (see get_state). Thin lines lead each part back to its place, hidden lines are left out and the balloons of partsList follow the parts. Dimensions, sections, breaks and hole marks stay on the assembled views. Default: assembled'),
       title: z.string().optional().describe("Title-block title (default: the model's file name)"),
       fields: sheetFieldsSchema,
       template: z.string().optional().describe("Sheet template name (bundled starters ∪ libraryPath) supplying any setting not given explicitly"),
@@ -2342,6 +2350,7 @@ server.registerTool(
       partHatching?: boolean;
       partsList?: boolean;
       balloonView?: string;
+      exploded?: z.infer<typeof sheetExplodedSchema>;
       title?: string;
       fields?: { author?: string; drawingNumber?: string; revision?: string; material?: string };
       template?: string;
@@ -2428,6 +2437,7 @@ server.registerTool(
       partHatching: z.boolean().optional().describe("Hatch each cut Part differently"),
       partsList: z.boolean().optional().describe("Parts list with one balloon per Part"),
       balloonView: z.string().optional(),
+      exploded: sheetExplodedSchema.optional().describe("Views drawn pulled apart. The model supplies the exploded view of that name"),
       overwrite: z.boolean().optional(),
     },
   },
@@ -3117,6 +3127,54 @@ server.registerTool(
     inputSchema: { path: modelPath, rule: z.string().optional().describe("Name of a stored design rule. Or give quantity, a and b"), quantity: ruleQuantity.optional(), ...ruleSides },
   },
   wrap((args: { path: string; rule?: string; quantity?: string; a?: string; b?: string; min?: number; max?: number }) => analyzeTolerances(ctx, args))
+);
+
+const stepSchema = z.object({
+  parts: z.array(z.string()).min(1).describe("What moves together: Parts by name, or solids (solid-3)"),
+  direction: z.union([z.string(), z.array(z.number()).length(3)]).describe('"+Z", "-X", or [x, y, z]'),
+  distance: z.number().positive().describe("How far, mm"),
+  name: z.string().optional().describe("What the step is, e.g. \"Undo the bolts\""),
+});
+const allowanceSchema = z.number().min(0).optional().describe("Overlaps up to this wide do not stop a part, mm: threads and press fits modelled as overlapping bodies (default 0)");
+const maxChecksSchema = z.number().int().min(0).optional().describe("Exact comparisons of two shapes at the most (default 300). 0 answers from triangles alone, which is faster");
+
+server.registerTool(
+  "check_part_removal",
+  {
+    description:
+      "Can this Part leave the assembly in a straight line, and what stops it? Tries the model axes and the directions that the part's own faces suggest. `ways` lists the free directions, shortest first, with how far the part has to move to be clear. `blocked` names what is hit in each other direction, after how many mm and how wide the collision is. Without a free way, `after` lists the steps that have to come first and `then` the way out. Every free way is tried with the exact shapes (`confirmed`). No straight way out does not mean that assembly is impossible: a part can also be tilted, turned or bent. Solids that are in no Part count as parts of their own. Read-only. B-rep sources only.",
+    inputSchema: { path: modelPath, part: z.string().describe("Part name, or a solid (solid-3)"), allowance: allowanceSchema, maxChecks: maxChecksSchema },
+  },
+  wrap((args: { path: string; part: string; allowance?: number; maxChecks?: number }) => checkPartRemoval(ctx, args))
+);
+
+server.registerTool(
+  "plan_disassembly",
+  {
+    description:
+      "In what order does the assembly come apart, moving parts in straight lines? Like parts that leave the same way share a step, and parts that can only leave together move as one (`together`). Each step has the form that set_exploded_view takes, with a distance that keeps the later steps clear. `stays` is the part left at the end (the largest one unless `base` is given), `stuck` names parts that no straight move frees and what holds them, `overlapsInPlace` the pairs that overlap where they stand. Reverse the steps for the assembly order. About a second for 10 parts and a minute for 40. Read-only. B-rep sources only.",
+    inputSchema: { path: modelPath, base: z.string().optional().describe("The Part that stays in place"), allowance: allowanceSchema, maxChecks: maxChecksSchema },
+  },
+  wrap((args: { path: string; base?: string; allowance?: number; maxChecks?: number }) => planDisassembly(ctx, args))
+);
+
+server.registerTool(
+  "set_exploded_view",
+  {
+    description:
+      "Create or replace an exploded view: named, ordered steps that each move some Parts along a direction, each on top of the earlier ones. Saved in the parts sidecar, and never moves the model. plan_disassembly returns steps in this form; export_drawing_sheet draws the view with `exploded`. Returns the stored view, all view names and the new revision. Never writes the CAD source.",
+    inputSchema: { path: modelPath, name: z.string().describe("View name; an existing view of this name is replaced"), steps: z.array(stepSchema).min(1) },
+  },
+  wrap((args: { path: string; name: string; steps: Array<z.infer<typeof stepSchema>> }) => setExplodedView(args))
+);
+
+server.registerTool(
+  "delete_exploded_view",
+  {
+    description: "Delete an exploded view by name. Returns deleted, the remaining view names and the new revision. Never writes the CAD source.",
+    inputSchema: { path: modelPath, name: z.string().describe("View name") },
+  },
+  wrap((args: { path: string; name: string }) => deleteExplodedView(args))
 );
 
 server.registerTool(

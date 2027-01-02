@@ -470,6 +470,9 @@ export function sheetSvg(layout: SheetLayout, options: { stroke?: string; title?
     if (view.breakLines) {
       parts.push(`<path class="BREAK" id="break-${viewId(view.name)}" fill="none" stroke="${stroke}" stroke-width="${fmtStrokeWidth(SHEET_STROKE.centre)}" d="${seg(view.breakLines)}"/>`);
     }
+    if (view.trails) {
+      parts.push(`<path class="TRAIL" id="trail-${viewId(view.name)}" fill="none" stroke="${stroke}" stroke-width="${fmtStrokeWidth(SHEET_STROKE.centre)}" stroke-dasharray="6 1 1 1" d="${seg(view.trails)}"/>`);
+    }
     if (view.holeMarks) {
       const crossD = seg(view.holeMarks.crosses);
       const leaderD = seg(view.holeMarks.callouts.map((c) => c.leader));

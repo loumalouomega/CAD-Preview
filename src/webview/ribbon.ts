@@ -284,6 +284,7 @@ const INSPECT_GROUPS: RibbonGroup[] = [
     items: [
       panel("mass-panel", "Mass Properties", "Volume, area, mass and centre of mass"),
       panel("clash-panel", "Clash", "Check Parts for overlap and clearance"),
+      panel("assembly-panel", "Assembly Steps", "Can a part come out, in what order do the parts come off, and exploded views"),
       panel("rules-panel", "Design Rules", "Limits on mass, volume, distance and gaps, and how tolerances add up"),
       panel("brep-health-panel", "B-rep Health", "Validity check on the edited model"),
       ...more(

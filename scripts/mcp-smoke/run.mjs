@@ -395,8 +395,8 @@ try {
   assert(capsText.length > 100, "resources/read cad-preview://capabilities returns JSON text");
 
   const tools = (await request("tools/list", {})).tools.map((t) => t.name);
-  assert(tools.length === 159, `tools/list exposes 159 tools (got ${tools.length}: ${tools.join(", ")})`);
-  for (const t of ["select_entities", "check_draft", "check_printability", "list_workspace_models", "check_interference_all", "set_design_rule", "delete_design_rule", "check_design_rules", "analyze_tolerances", "check_pose_sweep", "recommended_mesh_size", "find_interfaces", "generate_bom", "export_frame_mesh", "frame_join_review", "frame_cut_list", "generate_hole_table", "find_small_features", "add_text", "render_ops_prefix", "check_tolerance", "inspect_meshio_fields", "pin_annotation", "import_svg", "import_dxf", "save_mesh_preset", "list_frame_profiles", "list_mesh_presets", "apply_mesh_preset", "compare_mesh_refinement", "export_tessellated_stl", "estimate_mesh_budget", "analyze_passages", "measure_mesh_deviation", "save_sheet_template", "list_sheet_templates", "batch_export", "check_handoff_manifest", "generate_prep_report", "job_status", "job_cancel", "check_brep_health", "list_scad_parameters", "convert_scad", "list_layers", "set_layer", "assign_layer", "segment_mesh_surface", "fit_mesh_to_cad", "mesh_cad_surface", "check_mesh_conformity", "find_mesh_intersections", "measure_mesh_thickness", "select_mesh_region", "analyze_surface_geometry", "mesh_adjacency", "register_meshes", "measure_mesh", "analyze_deviation", "register_landmarks", "find_symmetry_plane", "auto_align_scan", "mesh_sections", "mesh_silhouette", "fit_mesh_curves", "clip_mesh", "offset_mesh_surface", "flip_mesh_normals", "remove_mesh_islands", "shrinkwrap_mesh", "constrain_primitives", "write_step_elements", "profile_to_solid", "fit_cad_iterate", "project_to_cad", "grow_prism_layers", "iga_sample", "iga_refine", "iga_evaluate", "check_mesh_quality", "set_configuration", "naca_section", "wing_from_sections", "create_wake_region", "inspect_step_pmi", "inspect_fem_setup", "extract_flow_volume", "check_curvature", "unfold_sheet_metal", "find_symmetry", "cut_to_symmetry_half", "solve_sketch", "sketch_dimension", "set_named_pose", "delete_named_pose", "set_joint", "delete_joint", "trim_extend_sketch", "rebuild_brep_from_surface", "show_preview"]) {
+  assert(tools.length === 163, `tools/list exposes 163 tools (got ${tools.length}: ${tools.join(", ")})`);
+  for (const t of ["select_entities", "check_draft", "check_printability", "list_workspace_models", "check_interference_all", "set_design_rule", "delete_design_rule", "check_design_rules", "analyze_tolerances", "check_part_removal", "plan_disassembly", "set_exploded_view", "delete_exploded_view", "check_pose_sweep", "recommended_mesh_size", "find_interfaces", "generate_bom", "export_frame_mesh", "frame_join_review", "frame_cut_list", "generate_hole_table", "find_small_features", "add_text", "render_ops_prefix", "check_tolerance", "inspect_meshio_fields", "pin_annotation", "import_svg", "import_dxf", "save_mesh_preset", "list_frame_profiles", "list_mesh_presets", "apply_mesh_preset", "compare_mesh_refinement", "export_tessellated_stl", "estimate_mesh_budget", "analyze_passages", "measure_mesh_deviation", "save_sheet_template", "list_sheet_templates", "batch_export", "check_handoff_manifest", "generate_prep_report", "job_status", "job_cancel", "check_brep_health", "list_scad_parameters", "convert_scad", "list_layers", "set_layer", "assign_layer", "segment_mesh_surface", "fit_mesh_to_cad", "mesh_cad_surface", "check_mesh_conformity", "find_mesh_intersections", "measure_mesh_thickness", "select_mesh_region", "analyze_surface_geometry", "mesh_adjacency", "register_meshes", "measure_mesh", "analyze_deviation", "register_landmarks", "find_symmetry_plane", "auto_align_scan", "mesh_sections", "mesh_silhouette", "fit_mesh_curves", "clip_mesh", "offset_mesh_surface", "flip_mesh_normals", "remove_mesh_islands", "shrinkwrap_mesh", "constrain_primitives", "write_step_elements", "profile_to_solid", "fit_cad_iterate", "project_to_cad", "grow_prism_layers", "iga_sample", "iga_refine", "iga_evaluate", "check_mesh_quality", "set_configuration", "naca_section", "wing_from_sections", "create_wake_region", "inspect_step_pmi", "inspect_fem_setup", "extract_flow_volume", "check_curvature", "unfold_sheet_metal", "find_symmetry", "cut_to_symmetry_half", "solve_sketch", "sketch_dimension", "set_named_pose", "delete_named_pose", "set_joint", "delete_joint", "trim_extend_sketch", "rebuild_brep_from_surface", "show_preview"]) {
     assert(tools.includes(t), `tools/list exposes ${t}`);
   }
 
@@ -13273,6 +13273,72 @@ try {
       { op: "addCylinder", center: [100, 0, -5], axis: [0, 0, 1], radius: 10, height: 30, exprs: { radius: "Pin/2" } }] });
     const fit = await call("analyze_tolerances", { path: pin, quantity: "gap", a: "face-6", b: "face-13" });
     assert(near(fit.nominal, 0) && near(fit.worst.min, 0.007) && near(fit.worst.max, 0.041), `20 H7/g6 leaves 7 to 41 µm (got ${JSON.stringify(fit.worst)})`);
+  }
+
+  // --- assembly steps: what comes out, in what order, and the exploded sheet ---
+  {
+    const box = (center, size) => ({ op: "addBox", center, size });
+    const round = (from, radius, height, x = 0) => ({ op: "addCylinder", center: [x, 0, from], axis: [0, 0, 1], radius, height });
+    const bore = (target, x, z, radius, depth) => ({ op: "addHole", targets: [target], position: [x, 0, z], axis: [0, 0, -1], radius, depth });
+    const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    const near = (a, b, tol = 1e-3) => Math.abs(a - b) <= tol;
+
+    // A pin in a blind hole 30 deep.
+    const pin = path.join(dir, "asm-pin.csg");
+    fs.writeFileSync(pin, "multmatrix([[1, 0, 0, -20], [0, 1, 0, -20], [0, 0, 1, 0], [0, 0, 0, 1]]) { cube([40, 40, 40]); }\n");
+    await call("apply_edit_ops", { path: pin, ops: [bore("solid-0", 0, 40, 5, 30), round(10, 4.9, 30)] });
+    for (const [name, id] of [["Block", "solid-0"], ["Pin", "solid-1"]]) await call("set_part", { path: pin, name, color: "#8899aa", volumes: [id] });
+    const free = await call("check_part_removal", { path: pin, part: "Pin" });
+    assert(free.removable && free.confirmed && eq(free.ways.map((w) => w.direction), ["+Z"]) && near(free.ways[0].travel, 30, 0.2), `a pin leaves a blind hole only through its open end (got ${JSON.stringify(free.ways)})`);
+    assert(free.blocked.every((b) => b.by.some((x) => x.part === "Block")) && free.blocked.length >= 5, "every other direction names the block");
+    await call("apply_edit_ops", { path: pin, ops: [box([0, 0, 42.5], [40, 40, 5])] });
+    await call("set_part", { path: pin, name: "Cover", color: "#aa9988", volumes: ["solid-2"] });
+    const shut = await call("check_part_removal", { path: pin, part: "Pin" });
+    assert(!shut.removable && eq(shut.after.map((s) => s.parts), [["Cover"]]) && shut.then.parts[0] === "Pin" && near(shut.then.direction[2], 1), `under a cover it has no way out until the cover is gone (got ${JSON.stringify([shut.after, shut.then])})`);
+    assert((await call("check_part_removal", { path: pin, part: "solid-1" })).part === "solid-1", "a solid stands for the Part that holds it");
+
+    // Two flanges, two bolts (head and shank are solids that overlap) and nuts below.
+    const flange = path.join(dir, "asm-flange.csg");
+    fs.writeFileSync(flange, "multmatrix([[1, 0, 0, -40], [0, 1, 0, -20], [0, 0, 1, -10], [0, 0, 0, 1]]) { cube([80, 40, 10]); }\n");
+    await call("apply_edit_ops", { path: flange, ops: [
+      box([0, 0, 5], [80, 40, 10]), ...[-25, 25].flatMap((x) => [round(-18, 4, 32, x), round(10, 7, 7, x), round(-15, 7, 5, x)])] });
+    for (const [name, volumes] of [["Lower", ["solid-0"]], ["Upper", ["solid-1"]], ["Bolts", ["solid-2", "solid-3", "solid-5", "solid-6"]], ["Nuts", ["solid-4", "solid-7"]]]) await call("set_part", { path: flange, name, color: "#8899aa", volumes });
+    // The holes come last: they renumber the solids, and the Parts follow.
+    for (const x of [-25, 25]) for (const [name, z] of [["Lower", 0], ["Upper", 10]]) {
+      const target = (await call("get_state", { path: flange })).parts.find((p) => p.name === name).volumes[0];
+      await call("apply_edit_ops", { path: flange, ops: [bore(target, x, z, 4.2, 10)] });
+    }
+    const plan = await call("plan_disassembly", { path: flange, base: "Lower" });
+    assert(plan.overlapsInPlace.some((o) => eq([...o.parts].sort(), ["Bolts", "Nuts"])), `a thread modelled as an overlap is named (got ${JSON.stringify(plan.overlapsInPlace)})`);
+    const order = plan.steps.map((s) => s.parts.join("+"));
+    assert(plan.confirmed && plan.stays === "Lower" && plan.stuck === undefined && order.length === 3 && order[2] === "Upper" && order.indexOf("Bolts") < 2, `a bolted flange loses its bolts and nuts first (got ${JSON.stringify(order)})`);
+
+    const before = { mass: await call("get_mass_properties", { path: flange }), source: fs.readFileSync(flange, "utf8"), edits: fs.readFileSync(path.join(dir, "asm-flange.csg.edits.json"), "utf8") };
+    const saved = await call("set_exploded_view", { path: flange, name: "Service", steps: plan.steps });
+    assert(saved.created && eq(saved.view.steps.map((s) => s.parts), plan.steps.map((s) => s.parts)), "a plan is stored as an exploded view as it is");
+    assert((await call("get_state", { path: flange })).explodedViews[0].name === "Service", "get_state lists it");
+    const draw = async (name, extra = {}) => { const outputPath = path.join(dir, name); const r = await call("export_drawing_sheet", { path: flange, outputPath, views: ["front", "iso"], paper: "A3", partsList: true, deterministic: true, exploded: { iso: "Service" }, ...extra }); return { r, text: fs.readFileSync(outputPath, "utf8") }; };
+    const sheet = await draw("asm-flange.svg");
+    const trail = /class="TRAIL" id="trail-([^"]+)"[^>]* d="([^"]+)"/.exec(sheet.text);
+    assert(trail?.[1] === "iso-ftr" && !/id="trail-front"/.test(sheet.text), "only the exploded view has trail lines");
+    assert(/ISO-FTR – SERVICE/.test(sheet.text) && (sheet.text.match(/class="BALLOON"/g) ?? []).length === 1 && /data-balloons="4"/.test(sheet.text), `the exploded view is named and carries the balloons (got ${sheet.text.match(/class="BALLOON"[^>]*/g)})`);
+    const plain = await draw("asm-flange-plain.svg", { exploded: undefined });
+    assert(!/class="TRAIL"/.test(plain.text), "an assembled sheet has none");
+    const dxf = await draw("asm-flange.dxf", { format: "dxf" });
+    assert(/\n8\nTRAIL\n/.test(dxf.text), "the DXF has the trail lines on their own layer");
+    const first = await draw("asm-step.svg", { exploded: { iso: { name: "Service", step: 1 } } });
+    assert(/SERVICE, STEP 1/.test(first.text), "a sheet can stop at a step");
+    const after = await call("get_mass_properties", { path: flange });
+    assert(near(after.volume, before.mass.volume, 1e-9) && fs.readFileSync(flange, "utf8") === before.source && fs.readFileSync(path.join(dir, "asm-flange.csg.edits.json"), "utf8") === before.edits, "the model is not moved");
+
+    await call("set_part", { path: flange, name: "Nuts", remove: true });
+    const gone = await draw("asm-gone.svg");
+    assert(gone.r.warnings.some((w) => /"Nuts" is no longer in the model/.test(w)) && /class="TRAIL"/.test(gone.text), `a deleted Part is skipped and named (got ${JSON.stringify(gone.r.warnings)})`);
+    const unknown = await draw("asm-none.svg", { exploded: { iso: "Nope" } });
+    assert(unknown.r.warnings.some((w) => /no exploded view "Nope" — it has: Service/.test(w)), "an unknown view lists those there are");
+    const wrong = await callTolerant("set_exploded_view", { path: flange, name: "x", steps: [{ parts: ["Nut"], direction: "+Z", distance: 5 }] });
+    assert(/There is no part "Nut"/.test(wrong.error ?? ""), `a step needs parts that exist (got ${JSON.stringify(wrong).slice(0, 200)})`);
+    assert((await call("delete_exploded_view", { path: flange, name: "Service" })).deleted && !/explodedViews/.test(fs.readFileSync(path.join(dir, "asm-flange.csg.parts.json"), "utf8")), "a deleted view leaves nothing behind in the file");
   }
 
   // --- STEP files with names and colours: read and written again and again without a crash in the kernel ---

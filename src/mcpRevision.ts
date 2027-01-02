@@ -51,6 +51,8 @@ export const REVISION_GUARDED_TOOLS: Readonly<Record<string, SidecarKind>> = {
   delete_joint: "parts",
   set_design_rule: "parts",
   delete_design_rule: "parts",
+  set_exploded_view: "parts",
+  delete_exploded_view: "parts",
   set_plane: "planes",
   set_layer: "layers",
   assign_layer: "layers",

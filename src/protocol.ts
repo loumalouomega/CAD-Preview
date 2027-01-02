@@ -45,6 +45,8 @@ import type { SketchCreateRequest } from "./sketchCreate";
 import type { NamedPose } from "./poseTransforms";
 import type { Joint } from "./joints";
 import type { DesignRule, RuleQuantity, RuleResult } from "./designRules";
+import type { ExplodedStep, ExplodedView } from "./explodedViews";
+import type { PlanReport, RemovalReport } from "./disassemblyHost";
 import type { ToleranceReport } from "./toleranceAnalysis";
 
 export type { EditOp } from "./editOps";
@@ -80,12 +82,16 @@ export interface EncodedEdge {
    * detail edges" toggle (roadmap "Optional small-detail edge suppression");
    * never a filter, so `edge-N` enumeration is unchanged. */
   detail: boolean;
+  /** The solid it outlines, in a model with several. */
+  solid?: string;
 }
 
 /** One vertex's position encoded as base64 for JSON-safe transfer. */
 export interface EncodedPoint {
   position: string; // base64 Float32Array, length 3 (x, y, z) — same encoding convention as meshes/edges
   pointId: string;  // stable per-point entity id (e.g. "point-4")
+  /** The solid it is a corner of, in a model with several. */
+  solid?: string;
 }
 
 /** The kind of geometric entity a part assignment refers to. */
@@ -712,6 +718,13 @@ export type HostToWebview =
    * changes so the viewer joint picker can scrub a joint across its limits
    * display-only (no geometry/op writes). */
   | { type: "joints"; joints: Joint[] }
+  /** Full replacement of the saved exploded views, sent when `designRules` is. */
+  | { type: "explodedViews"; views: ExplodedView[] }
+  /** Whether a part can leave in a straight line. `after`: what has to go before it. */
+  | { type: "removalResult"; requestId: string; part: string; report: Omit<RemovalReport, "after"> & { after?: { before: ExplodedStep[]; then?: ExplodedStep } } }
+  /** The order in which the assembly comes apart. */
+  | { type: "disassemblyResult"; requestId: string; steps: ExplodedStep[]; report: Omit<PlanReport, "steps"> }
+  | { type: "assemblyError"; requestId: string; message: string }
   /** Full replacement of the design rules, sent on `ready`, after an edit moved
    * their ids, and when the parts sidecar changes externally. */
   | { type: "designRules"; rules: DesignRule[] }
@@ -1367,6 +1380,12 @@ export type WebviewToHost =
   | { type: "partsChanged"; parts: Part[] }
   /** Full replacement of the design rules, saved at once and checked. */
   | { type: "designRulesChanged"; rules: DesignRule[] }
+  /** Full replacement of the exploded views, saved at once. */
+  | { type: "explodedViewsChanged"; views: ExplodedView[] }
+  /** `part` by name, or a solid. `allowance`: overlaps up to this wide are ignored, mm. */
+  | { type: "removalRequest"; requestId: string; part: string; allowance?: number }
+  /** `base`: the part that stays, the largest one by default. */
+  | { type: "disassemblyRequest"; requestId: string; allowance?: number; base?: string }
   | { type: "designRulesCheck" }
   /** Tolerance analysis of one measurement. `limited` is false when the rule only carries the targets. */
   | { type: "toleranceRequest"; requestId: string; rule: DesignRule; limited: boolean }

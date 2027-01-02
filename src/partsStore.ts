@@ -1,9 +1,10 @@
 import * as vscode from "vscode";
 import type { Part } from "./protocol";
-import { parsePartsFile, serializePartsFile, type PartsFile } from "./partsSidecar";
+import { emptyPartsFile, parsePartsFile, serializePartsFile, type PartsFile } from "./partsSidecar";
 import type { NamedPose } from "./poseTransforms";
 import type { Joint } from "./joints";
 import type { DesignRule } from "./designRules";
+import type { ExplodedView } from "./explodedViews";
 import { assertNotDirty } from "./dirtyGuard";
 
 /** The sidecar URI for a model: `<model>.parts.json` beside the source file. */
@@ -17,7 +18,7 @@ export async function readPartsFile(modelUri: vscode.Uri): Promise<PartsFile> {
     const bytes = await vscode.workspace.fs.readFile(sidecarUri(modelUri));
     return parsePartsFile(Buffer.from(bytes).toString("utf8"));
   } catch {
-    return { parts: [], poses: [], joints: [], rules: [] };
+    return emptyPartsFile();
   }
 }
 
@@ -28,7 +29,7 @@ export async function readParts(modelUri: vscode.Uri): Promise<Part[]> {
 
 /**
  * Writes the sidecar beside the model. The model file itself is never touched.
- * Omitted poses, joints and design rules are kept as they are on disk, so a
+ * Omitted poses, joints, design rules and exploded views are kept as they are on disk, so a
  * panel/Part write never silently drops them.
  */
 export async function writeParts(
@@ -36,13 +37,14 @@ export async function writeParts(
   parts: Part[],
   poses?: readonly NamedPose[],
   joints?: readonly Joint[],
-  rules?: readonly DesignRule[]
+  rules?: readonly DesignRule[],
+  explodedViews?: readonly ExplodedView[]
 ): Promise<void> {
   assertNotDirty(sidecarUri(modelUri));
-  const existing = poses === undefined || joints === undefined || rules === undefined ? await readPartsFile(modelUri) : undefined;
+  const existing = poses === undefined || joints === undefined || rules === undefined || explodedViews === undefined ? await readPartsFile(modelUri) : undefined;
   const finalPoses = poses ?? existing!.poses;
   const finalJoints = joints ?? existing!.joints;
   const sourceName = modelUri.path.slice(modelUri.path.lastIndexOf("/") + 1);
-  const text = serializePartsFile(sourceName, parts, finalPoses, finalJoints, rules ?? existing!.rules);
+  const text = serializePartsFile(sourceName, parts, finalPoses, finalJoints, rules ?? existing!.rules, explodedViews ?? existing!.explodedViews);
   await vscode.workspace.fs.writeFile(sidecarUri(modelUri), Buffer.from(text, "utf8"));
 }

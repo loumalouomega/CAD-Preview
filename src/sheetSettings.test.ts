@@ -38,6 +38,15 @@ describe("resolveSheetSettings", () => {
     expect(s.warnings.join(" ")).toMatch(/Unknown view "nope".*repeated.*Unknown format.*Unknown paper.*Unknown projection.*Invalid scale/s);
     expect(() => resolveSheetSettings({ views: ["nope"] }, undefined, { title: "x" })).toThrow(/at least one named view/);
   });
+  it("exploded: canonical view names, an optional step, and a warning for what does not read", () => {
+    const views = ["front", "iso"], s = resolveSheetSettings({ views, exploded: { iso: "Service", front: { name: "Open", step: 2 } } }, undefined, { title: "x" });
+    expect([s.exploded, s.warnings]).toEqual([[{ view: "iso-ftr", name: "Service" }, { view: "front", name: "Open", step: 2 }], []]);
+    expect(resolveSheetSettings({}, undefined, { title: "x" }).exploded).toEqual([]);
+    const bad = resolveSheetSettings({ views, exploded: { top: "Service", front: 3, iso: { name: "Service", step: 1.5 } } as never }, undefined, { title: "x" });
+    expect(bad.exploded).toEqual([{ view: "iso-ftr", name: "Service" }]);
+    expect(bad.warnings).toEqual([expect.stringContaining('names view "top"'), expect.stringContaining("exploded.front needs the name"), expect.stringContaining("whole number from 1")]);
+    expect(resolveSheetSettings({ views, exploded: {} }, { exploded: { iso: "Service" } }, { title: "x" }).exploded).toEqual([]);
+  });
   it("holeCallouts: input beats template beats off; a non-boolean warns", () => {
     expect(resolveSheetSettings({}, undefined, { title: "x" }).holeCallouts).toBe(false);
     expect(resolveSheetSettings({}, { holeCallouts: true }, { title: "x" }).holeCallouts).toBe(true);

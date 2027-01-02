@@ -232,7 +232,7 @@ describe("named poses in the parts sidecar", () => {
     const parts: Part[] = [{ name: "Lid", color: "#fff", volumes: ["solid-1"], surfaces: [], lines: [], points: [] }];
     const poses = [{ name: "open", pose: { Lid: { translate: [0, 0, 10] as [number, number, number] } }, partIds: { Lid: "lid-id" } }];
     const withPoses = serializePartsFile("m.step", parts, poses);
-    expect(parsePartsFile(withPoses)).toEqual({ parts, poses, joints: [], rules: [] });
+    expect(parsePartsFile(withPoses)).toEqual({ parts, poses, joints: [], rules: [], explodedViews: [] });
     expect(parsePartsFile(serializePartsJson("m.step", parts)).poses).toEqual([]);
     expect(serializePartsFile("m.step", parts, [])).toBe(serializePartsJson("m.step", parts));
   });
@@ -288,7 +288,7 @@ describe("joints in the parts sidecar", () => {
       axisFace: "face-2",
     }];
     const text = serializePartsFile("m.step", parts, poses, joints);
-    expect(parsePartsFile(text)).toEqual({ parts, poses, joints, rules: [] });
+    expect(parsePartsFile(text)).toEqual({ parts, poses, joints, rules: [], explodedViews: [] });
     expect(parsePartsFile(serializePartsFile("m.step", parts, [], [])).joints).toEqual([]);
     expect(serializePartsFile("m.step", parts, [], [])).toBe(serializePartsJson("m.step", parts));
     expect(JSON.parse(serializePartsFile("m.step", parts, poses, [])).joints).toBeUndefined();

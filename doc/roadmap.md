@@ -153,7 +153,7 @@ Read [FreeCAD](https://github.com/FreeCAD/FreeCAD) at `85822bc` (LGPL-2.1-or-lat
 | `Sketcher/App/SketchObject.cpp`: external geometry | [Model edges in a sketch](#sketch-model-edges) (2.16) |
 | `Draft/draftobjects/pointarray.py` | Pattern at Points (shipped) |
 | `BIM/ArchTruss.py` | Joints with three or more members: shipped |
-| `Assembly/CommandCreateView.py` | [Exploded view on a sheet](#exploded-sheet-view) (2.22) |
+| `Assembly/CommandCreateView.py` | Exploded view on a sheet: shipped |
 
 **Already shipped, so not proposed:** stepping through overlapping picks, named views, the exploded-view preview, switching edits off, extrude to a face, hole callouts with centre marks, and unit suffixes in expressions. **Considered and not adopted:** cutting plans for sheet and bar stock (manufacturing execution) and a material-cost column in the parts list (outside this tool's engineering scope).
 
@@ -208,7 +208,7 @@ Second look at the three programs, limited to what is new or was missed before, 
 | PrePoMax `GmshMirrorDetector` | [Mirror-symmetric mesh for a symmetric part](#mirror-symmetric-mesh) (2.39) |
 | SimWB `docs/MESHING_GUIDE.md`: edge refinement with a cell limit | [Refine an edge or face within an element limit](#refine-within-limit) (2.40) |
 | SimWB `simwb/localgeom.py`: layers at most half the local thickness | [Check that wall layers fit before meshing](#wall-layers-fit) (2.41) |
-| PrePoMax `CaeMesh/ExplodedView/DirectionalDisassemblyPlanner.cs` | [Can these parts come apart?](#parts-come-apart) (2.42) |
+| PrePoMax `CaeMesh/ExplodedView/DirectionalDisassemblyPlanner.cs` | Shipped as the Assembly Steps panel, which also plans the order |
 | SimWB topology optimisation: keep-solid and keep-empty shapes | [Mark keep and keep-empty regions for optimisation](#keep-regions) (2.43) |
 | QuadWild-BiMDF 0.0.2 (GPL-3.0), used by PrePoMax | [Quads that follow the shape](#shape-following-quads) (4.3) |
 | HiGHS 1.16.0 (MIT), used by PrePoMax to choose edge counts | [Edge divisions that agree across a whole part](#matching-edge-divisions) (4.4) |
@@ -228,7 +228,7 @@ The packaged `.vsix` distribution moved its combined-work floor from `GPL-2.0-or
 | Wave | Outcome | Start with | Exit signal |
 | --- | --- | --- | --- |
 | Upkeep (1.1) | The base stays honest, verified and doc-synced | Verification-debt burn-down (1.1, 10 open claims) | Verification debt stays ratcheted and drops only by closure |
-| Ready product work (2.1–2.43) | High-value user & agent workflows on shipped kernels | Additional UI locales (2.2); FreeCAD parts library (2.12); drawing-sheet items (2.20, 2.22) in any order; a wall thickness rule (2.34); wall layers that fit (2.41) as a short win; structured stepped and ring faces (2.38) | Each ships with unit/smoke/webview coverage and MCP + interactive parity |
+| Ready product work (2.1–2.43) | High-value user & agent workflows on shipped kernels | Additional UI locales (2.2); FreeCAD parts library (2.12); aligned section views (2.20); a wall thickness rule (2.34); wall layers that fit (2.41) as a short win; structured stepped and ring faces (2.38) | Each ships with unit/smoke/webview coverage and MCP + interactive parity |
 | Geometry & meshing probes (3.2–3.8, 4.2–4.4) | Decide the hypotheses from the FreeCAD, SALOME and second PrePoMax reviews; track failed probes with revival gates | History-derived references (3.2), because every stored reference benefits; matching an existing mesh (3.7) before fitted blocks (3.8), which is the larger bet; edge divisions that agree (4.4) before quads that follow the shape (4.3), which needs a new WASM build; quality-driven local repair loop (4.2, failed) | Each probe passes its discriminating gate and moves to Section 2 or Non-goals |
 | Platform probes & remainders (5.1–5.3) | Close cross-repo contracts and improve large-assembly latency | Part rename/delete carry-over check (5.1, KKSS); shared design-layer adoption (5.2, sibling/KKSS + icon polish); progressive large-assembly tessellation probe (5.3) | Cross-repo checks verified; progressive loading gate decided |
 | Strategic (6.1–6.2) | Remove the OCCT 7.4 ceiling; settle kinematic authoring scope | Self-built OCCT WASM (6.1, unscheduled: no OCCT checkout); kinematic-mates authoring scope decision (6.2 — checking-only shipped) | Suites pass unchanged against new OCCT build; kinematic authoring either admitted or closed to Rejected scope |
@@ -261,7 +261,6 @@ These are outcome groupings, not release numbers. Independent small items can sh
 | 2.15 | [Sweep along several connected edges](#multi-edge-sweep) | Geometry | M | — |
 | 2.16 | [Use model edges in a sketch](#sketch-model-edges) | Geometry | M | Shipped sketch constraints; 3.2 improves it |
 | 2.20 | [Aligned section views](#aligned-sections) | Drawings | M | Shipped stepped sections |
-| 2.22 | [Exploded assembly view on a sheet](#exploded-sheet-view) | Drawings | M | 2.5 for balloons |
 | 2.27 | [Pipe network from a table](#pipe-network) | Geometry | M | 2.15 for runs with several legs |
 | 2.29 | [Editable sketch from a flat face](#sketch-from-face) | Geometry | M | Shipped sketch constraints |
 | 2.31 | [Select by solid and by opposite edge](#select-by-solid) | Interface | S–M | Shipped selector rules |
@@ -270,7 +269,6 @@ These are outcome groupings, not release numbers. Independent small items can sh
 | 2.39 | [Mirror-symmetric mesh for a symmetric part](#mirror-symmetric-mesh) | Meshing | M | Shipped symmetry search |
 | 2.40 | [Refine an edge or face within an element limit](#refine-within-limit) | Meshing, MCP | S–M | Shipped mesh estimate |
 | 2.41 | [Check that wall layers fit before meshing](#wall-layers-fit) | Meshing | S | Shipped prism layers |
-| 2.42 | [Can these parts come apart?](#parts-come-apart) | Geometry | L, first step M | Feeds 2.22 |
 | 2.43 | [Mark keep and keep-empty regions for optimisation](#keep-regions) | Ecosystem | S | Mesh “Keep or empty regions in topology optimisation” |
 
 #### 2.2 Additional UI locales beyond Spanish {#additional-ui-locales}
@@ -334,18 +332,6 @@ These are outcome groupings, not release numbers. Independent small items can sh
 
 - **Shipped:** a section can follow a stepped line, given as `points` in `export_drawing_sheet`, the sheet form and templates.
 - **What remains:** lines that bend by an angle, such as a cut through the spokes of a wheel. Each leg is turned into one plane before it is drawn. Until then such a line is refused with its angle.
-
-#### 2.22 Exploded assembly view on a sheet {#exploded-sheet-view}
-
-*Area: Drawings. Effort: M.*
-
-- **Outcome:** an assembly drawing that shows how the parts go together.
-- **Evidence today:** the viewer can preview and record an exploded view, but only by one overall factor, and `explode` as an edit really moves the solids. Sheets cannot show either form without changing the model. FreeCAD stores exploded views as separate steps with lines back to the assembled position (`Assembly/CommandCreateView.py`).
-- **First increment:** store named steps, each moving chosen Parts along a direction, and let a sheet view use one, with trail lines.
-- **First test:** a bolted joint in two steps: each trail line ends at the assembled position, and the model's volume and mass are unchanged.
-- **Failure case:** a step naming a deleted Part is skipped and reported.
-- **Parity:** named steps are saved and listed like named poses; `export_drawing_sheet` accepts one.
-- **Done when:** balloons from 2.5 follow the exploded Parts.
 
 #### 2.27 Pipe network from a table {#pipe-network}
 
@@ -440,19 +426,6 @@ These are outcome groupings, not release numbers. Independent small items can sh
 - **Shipped:** `estimate_mesh_budget` and **Check the layers fit** in the FE Mesh panel report the share of the surface that is too thin and a total height that fits, for inward 3-D prism layers; the panel marks the thin area in the view.
 - **What remains:** make the warning agree with the shortfall after meshing. It checks wall thickness only: on `block.stp` (at least 3 mm thick) 1.45 mm layers pass, while the Mesh-CAD engine's thickest layer comes out at 0.72 mm, with front crossings at edges and corners.
 - **Done when:** the two agree on the fixtures used for prism layers.
-
-#### 2.42 Can these parts come apart? {#parts-come-apart}
-
-*Area: Geometry. Effort: L, first step M.*
-
-- **Outcome:** learn whether a part can be pulled out in a straight line, and if not, which part is in the way.
-- **Evidence today:** `check_interference_all` finds parts that overlap where they stand, but nothing checks the path out. The exploded preview moves parts straight away from the centre, through each other if necessary. PrePoMax plans a removal order from the contact faces and accepts a move only when its path is clear.
-- **First increment (M):** one part, tried along the main axes, its hole axes and the normals of its flat faces. Answer with the clear directions, or the parts that block each one.
-- **Then:** a removal order for the whole assembly, moving small groups together where no single part can move. The steps feed the [exploded view on a sheet](#exploded-sheet-view) (2.22).
-- **First test:** a pin in a blind hole can leave only along the open end. With a cover plate added it cannot leave at all, and the plate is named.
-- **Failure case:** parts that touch or fit tightly are not blocked just because they rub: sliding along a shared face counts as clear. Overlapping parts are reported as overlapping, not as blocked. "No straight way out" does not mean that assembly is impossible, and the answer says so.
-- **Parity:** a read-only tool that returns directions, distances and blocking Parts.
-- **Done when:** the plan for a bolted flange removes the bolts first, and playing it back shows no overlap at any step.
 
 #### 2.43 Mark keep and keep-empty regions for optimisation {#keep-regions}
 

@@ -59,6 +59,8 @@ function validateTemplate(key: string, value: unknown): SheetTemplate | null {
   for (const k of ["format", "paper", "projection", "title"] as const) if (typeof r[k] === "string") t[k] = r[k] as string;
   for (const k of ["holeCallouts", "partHatching", "partsList"] as const) if (typeof r[k] === "boolean") t[k] = r[k] as boolean;
   if (typeof r.balloonView === "string") t.balloonView = r.balloonView;
+  // The settings resolver checks the entries when the sheet is drawn.
+  if (r.exploded && typeof r.exploded === "object" && !Array.isArray(r.exploded)) t.exploded = r.exploded as SheetTemplate["exploded"];
   // The settings resolver checks the rest when the sheet is drawn.
   if (r.hatchPatterns && typeof r.hatchPatterns === "object" && typeof (r.hatchPatterns as HatchFileInput).file === "string") t.hatchPatterns = r.hatchPatterns as HatchFileInput;
   // The settings resolver checks each set when the sheet is drawn.

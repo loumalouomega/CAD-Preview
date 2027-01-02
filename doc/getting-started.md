@@ -157,7 +157,7 @@ Every section header reads chevron · icon · title, so a collapsed sidebar is s
 
 | Advanced ▸ | Sections |
 | --- | --- |
-| **Analysis** | Mass Properties, Clash, Design Rules, B-rep Health, Small features, Feature sizes, Mesh Health, Surface Tools, Region fit, Primitives, Passages, Printability, Draft, Curvature, Sketch, Sheet metal, Symmetry |
+| **Analysis** | Mass Properties, Clash, Design Rules, Assembly Steps, B-rep Health, Small features, Feature sizes, Mesh Health, Surface Tools, Region fit, Primitives, Passages, Printability, Draft, Curvature, Sketch, Sheet metal, Symmetry |
 | **Library** | Macros, Standard Parts |
 
 Advanced starts collapsed. Its header carries a badge counting how many of its sections apply to the current file (the B-rep source fixture shows `14 of 17`; source-gated sections are left out of the count), so you can tell whether opening it is worth the click without opening it. Each section inside keeps its own chevron and collapses independently, exactly as before — the group simply adds one more level.
@@ -168,7 +168,7 @@ Every sidebar section — and the Advanced group itself — has a chevron at the
 
 The collapsed/expanded layout is remembered **per document**, in the same `<model>.view.json` sidecar that already stores the camera, display mode and clip plane, so reopening a file restores the sidebar exactly as you left it. Merely opening a document never creates that file — only an actual change does.
 
-Sections that don't apply to the current file (Clash, Design Rules, B-rep Health, Small features, Feature sizes, Primitives and Passages are shown only for a STEP/IGES/BREP source, Surface Tools only for a STEP/IGES source, Printability for any source with host-measurable triangles (not 3MF); Mesh Health and Region fit only for a host-parseable mesh source (STL/OBJ/PLY/glTF/Collada/AMF/USD/VRML/FBX)) are hidden entirely rather than collapsed, independently of this — the Advanced badge is what tells you how many were left out.
+Sections that don't apply to the current file (Clash, Design Rules, Assembly Steps, B-rep Health, Small features, Feature sizes, Primitives and Passages are shown only for a STEP/IGES/BREP source, Surface Tools only for a STEP/IGES source, Printability for any source with host-measurable triangles (not 3MF); Mesh Health and Region fit only for a host-parseable mesh source (STL/OBJ/PLY/glTF/Collada/AMF/USD/VRML/FBX)) are hidden entirely rather than collapsed, independently of this — the Advanced badge is what tells you how many were left out.
 
 ### Resizing the Sidebar
 
@@ -240,7 +240,7 @@ The bar shows the everyday commands of each section. **Click a section's name (t
 | --- | --- | --- |
 | **View** | Fit, Zoom to selection; Shaded, Wire, X-Ray; Grid, Edges; 1×1, 1×2, 2×2; Markup, Screenshot | Reset, Tree, saved views, the other display modes, edge and snapping options, 2×1, drawing tools and colour, recording |
 | **Model** | Box, Cylinder, Sphere; Line, Rectangle, Circle; Extrude, Revolve, Hole; Fillet, Chamfer, Shell; Unite, Subtract, Intersect; Move, Rotate, Linear Pattern | Every other Edits-panel operation, under the headings the panel uses, plus **NACA Section**, **Wing**, Import SVG and Import DXF |
-| **Inspect** | Measure, Distance, Angle; Mass Properties, Clash, Design Rules, B-rep Health | Radius, edge length, clear and pinned measurements; Draft, Curvature, Sheet metal, Symmetry, Printability, Passages, Primitives |
+| **Inspect** | Measure, Distance, Angle; Mass Properties, Clash, Design Rules, Assembly Steps, B-rep Health | Radius, edge length, clear and pinned measurements; Draft, Curvature, Sheet metal, Symmetry, Printability, Passages, Primitives |
 | **Mesh** | Repair Mesh; FE Mesh, Mesh settings; Mesh Health; Surface Tools | Region fit |
 | **Export** | Save, Save As, Export; Drawing sheet; FE mesh export | SVG and DXF outline, Drawing; Save and Load preprocess |
 
@@ -987,6 +987,31 @@ The model is rebuilt twice per variable and once at each worst corner. If the co
 
 The tools `set_design_rule`, `delete_design_rule`, `check_design_rules` and `analyze_tolerances` do the same through MCP.
 
+### Assembly Steps {#assembly-steps}
+
+The **Assembly Steps** panel (Advanced ▸ Analysis, B-rep sources only) finds out how an assembly comes apart, and keeps the result as an exploded view. Nothing in it moves the model.
+
+![The Assembly Steps panel with a plan of four steps. In the view, the rod and its nuts are out and the bolts still sit in their brackets.](/screenshots/assembly-steps.png)
+
+Give each part of the assembly a [Part](#defining-parts) first. The solids of one Part move together, and a solid without a Part counts as a part of its own.
+
+**Can it come out?** Name a Part, or select it in the view and click **From selection**, then click **Can it come out?**. The panel names the free directions and how far the part has to move to be clear. If something is in the way, it names what is hit and how far off it is. If other parts must go first, it lists them in order.
+
+**Plan all steps** finds the order for the whole assembly. Like parts that leave the same way share a step. **Stays in place** is the part the others are taken off, by default the largest. Read from the last step to the first, the plan is the order for putting the assembly together.
+
+**Look and change.** The slider plays the steps in the view. In each row you can change the direction (`+Z`, `−X` or three numbers) and the distance, move the step up with **↑** or delete it with **✕**. **Add a step by hand** moves the Part named at the top. Changed steps are drawn as you typed them and not compared again.
+
+**Save view** keeps the steps with the model under a name. Click a saved view to load it again. Saved views follow renamed Parts, and a [drawing sheet](#exploded-sheet) can show them with trail lines and balloons.
+
+What to know about the answers:
+
+- Only straight moves are tried: along the model axes and along the holes and flat faces of the part itself. **No straight way out does not mean that assembly is impossible.** A part can also be tilted, turned or bent.
+- Parts that only rub, or sit in a press fit, do not block each other. Overlaps that are there already are listed. For a thread drawn as two overlapping bodies, give its depth in **Ignore overlap (mm)**.
+- Every free way is tried with the exact shapes, up to 300 comparisons. Beyond that the panel says that some ways were compared with triangles only.
+- Ten parts take a few seconds. In our tests 40 to 108 parts took 42 to 71 seconds. More than 200 are refused: group the solids that belong together into one Part.
+
+The tools `check_part_removal`, `plan_disassembly`, `set_exploded_view` and `delete_exploded_view` do the same through MCP.
+
 ### Sketch
 
 The **Sketch** panel (Advanced ▸ Analysis, shown whenever the edits sidecar carries any constraints **or** any `addLine`/`addArc`/`addCircleProfile` curve op, and for every B-rep document so the click-to-place and reference-image tools are reachable before the first curve exists) is the interactive half of the `solve_sketch`, `sketch_dimension` and `trim_extend_sketch` MCP tools. Constraints index the **full** op list and act on `addLine`/`addPoint` points plus `addArc`/`addCircleProfile`/`addEllipseArc` curves: `coincident`, `horizontal`/`vertical` (a line), `horizontalPoints`/`verticalPoints`, `distanceX`/`distanceY`/`distance` (`{kind,a:{op,at},b:{op,at},value,expr?}`), `equalLength`/`parallel`/`perpendicular` (`{kind,a:{op},b:{op}}`), `angle` (`{kind,a:{op},b:{op},value,expr?}` in degrees), `pointOnLine` (`{kind,point:{op,at},line:{op}}`), `radius` (`{kind,entity:{op},value,expr?}`), `equalRadius`/`tangent` (`{kind,a:{op},b:{op}}`), `pointOnCircle` (`{kind,point:{op,at},curve:{op}}`), `pointOnEllipse` (`{kind,point:{op,at},curve:{op}}` over an `addEllipseArc`'s underlying ellipse), `pointLineDistance` (`{kind,point:{op,at},line:{op},value,expr?}`), `symmetric` (`{kind,a:{op,at},b:{op,at},line:{op}}`), `pointSymmetric` (`{kind,a:{op,at},b:{op,at},about:{op,at}}`), `pointOnPerpBisector` (`{kind,point:{op,at},line:{op}}`), `diameter` (`{kind,entity:{op},value,expr?}` for an arc/circle), `arcLength` (`{kind,entity:{op},value,expr?}` for an arc), `midpoint` (`{kind,point:{op,at},line:{op}}`), `collinear` (`{kind,point:{op,at},a:{op,at},b:{op,at}}`), `concentric` (`{kind,a:{op},b:{op}}` for two circles/arcs/ellipse arcs) and `fixed` (`{kind,at:{op,at}}`), where `at` is `start`/`end`/`center` on `addLine`/`addArc`/`addCircleProfile`, `start`/`end`/`center`/`focus` on `addEllipseArc`, and `position` for a point. A value-bearing constraint may carry `expr`: the solver evaluates it against the document variables before solving (a failing expression skips that constraint; `value` remains the last-good numeric cache; changing the variable and re-solving moves the geometry). The panel lists the constraints with their last-solve state and a **Solve** button (enabled only when constraints exist); a clean solve writes the solved coordinates/radii/angles back into the ops' own numeric fields and persists the sidecar, while a conflicting solve changes nothing and names the conflicting constraints. An expression-bound op component counts as fixed and is never overwritten. Solving works on a shared-Z (XY) sketch and on a tilted coplanar sketch: the latter solves in a canonical plane-local frame (u = world +X projected onto the plane, v = n × u with the normal sign chosen toward +Z) and the report records `planeMode` as `"plane"` (or `"xy"`). A non-coplanar or collinear point set is refused with a reason. Ellipse arcs solve through PlaneGCS `arc_of_ellipse` + `arc_of_ellipse_rules`, deriving each endpoint's parameter angle in the solver frame and writing solved center/focus/radii/angles back. The MCP `solve_sketch` tool also accepts a one-shot `drag: {point, target}`: the target is projected onto the sketch plane, expression-bound/fixed points are refused, and an inconsistent target reports conflicts/status 2 without changing the ops.
@@ -1163,6 +1188,7 @@ A settings form opens with every choice on one page:
   - **direction** — both, one of the two, or **Along the row** for holes on a line at any angle. The row's values stand beside its holes where the view has the most room. Holes that do not lie on one line are reported and not dimensioned.
   - **More hole dimensions** (in the JSON section) adds further sets, each with its own `form`, `holes`, `from`, `along` and, if it belongs to one view only, `view`.
 - **Parts list** — the Parts in a table above the title block, numbered in BOM order, with one numbered balloon per Part in one view (the first that is not cut, or the **Balloon view** you name). A Part that cannot be seen there is listed without a balloon. B-rep sources only, off by default.
+- **Exploded view** — draws one view of the sheet pulled apart, with one of the model's saved [exploded views](#assembly-steps). **Drawn in** chooses the view, isometric by default, and **up to step** stops early (see below).
 - **Part hatching** — in section cuts, every solid gets its own hatch; the solids of one Part share a pattern chosen by its material. B-rep sources only, off by default.
 - **Hatch patterns** — a `.pat` file (the AutoCAD format) with patterns for section cuts. **Browse…** lists what is in it. The pattern field takes one name for every cut, and others by Part or material: `ANSI31; Bush = ANSI33`. Left empty, the first pattern of the file is used. Lengths are read as millimetres on the sheet, so set **scale** to 25.4 for a file in inches (a file that says `;%UNITS=INCH` needs no scale). Lines closer than 0.75 mm are drawn larger, with a warning. Together with **Part hatching**, Parts that share a pattern get it at different angles. Patterns by Part or material need a B-rep source.
 - **Hole callouts** — centre cross on every hole and one leader callout per hole group (`4× Ø5 THRU`) in the views looking down the hole axis; coaxial stepped cylinders read as a counterbore (`2× ⌴ Ø8 ↧3, Ø4 THRU`) and a coaxial cone opening as a countersink (`1× ⌵ Ø8 × 90° ↧2, Ø4 THRU`), with blind stem depths reported on the stem's own extent. B-rep sources only, off by default.
@@ -1193,6 +1219,8 @@ A **broken view** draws a long part, such as a 6 m beam, at a readable scale by 
 Positions are model millimetres along the axis. The break applies to every view and section that shows the axis, so they stay aligned; `view` limits it to one of them, by view name or section id. Two thin zigzag lines mark the gap (a `BREAK` group in SVG, a `BREAK` layer in DXF). Dimensions across the break print the true length. Isometric views are never broken, so leave them off the sheet of a long part: they would set its scale.
 
 Holes and edges that a break cuts or leaves out are named in the warnings, and a dimension that ends inside a break is left out with a warning. Breaks that overlap, or that reach past an end of the part, are refused.
+
+<a id="exploded-sheet"></a>An **exploded view** is drawn from a copy of the model whose parts are moved; the other views and the model stay assembled. A thin dashed line leads from each moved part back to its place. Two bolts of one Part get a line each. The lines have a `TRAIL` group in SVG and a `TRAIL` layer in DXF. The view shows visible lines only, and the balloons of the parts list go there unless you name another **Balloon view**. Dimensions, hole marks, sections and breaks need the assembled model, so they are left off this view. A step whose Part was deleted is skipped with a warning.
 
 <a id="pinned-symbols"></a>**Weld and surface-finish symbols** pinned to the model (right-click ▸ **Pin weld or finish symbol…**) stand in a column beside the view that shows their edge or face best, each with a leader that ends in an arrow on an edge or a dot in a face. They follow ISO 2553 (a weld on the other side of the joint hangs from the dashed line) and ISO 21920-1, and sit in a `SYMBOL` group in SVG and a `SYMBOL` layer in DXF. Three cases leave a symbol off, each with a warning that names it:
 

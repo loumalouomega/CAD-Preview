@@ -19,12 +19,8 @@ export interface ExplodeBase {
  * B-rep roots (`buildGroupFromEncoded`) and mesh-loaded roots share the same
  * "root → per-solid/volume `THREE.Group` tagged `userData.groupId`" shape.
  *
- * Only `userData.groupId`-tagged children are captured/moved. For a B-rep
- * root this deliberately EXCLUDES the top-level "edges"/"points" groups
- * (which carry no `groupId` of their own) — they stay in place during the
- * live preview, a known, acceptable limitation since this is a preview only;
- * the *committed* op still round-trips through the host, which re-tessellates
- * edges/points correctly along with everything else.
+ * `userData.groupId`-tagged children are captured and moved, and the edges
+ * and points of a B-rep with the solid they belong to (`outlinesOf`).
  *
  * Must be called fresh every time a preview session starts (slider
  * focus/mousedown) — never reused across a stale model reference, and never
@@ -39,15 +35,15 @@ export function captureExplodeBase(root: THREE.Object3D): ExplodeBase[] {
     if (!child.userData.groupId) continue;
     const box = new THREE.Box3().setFromObject(child);
     if (box.isEmpty()) continue;
-    const childCentre = box.getCenter(new THREE.Vector3());
-    bases.push({
-      object: child,
-      basePosition: child.position.clone(),
-      offsetFromCentre: childCentre.clone().sub(centre),
-    });
+    const offsetFromCentre = box.getCenter(new THREE.Vector3()).sub(centre);
+    for (const object of [child, ...outlinesOf(root, child.userData.groupId)]) bases.push({ object, basePosition: object.position.clone(), offsetFromCentre });
   }
   return bases;
 }
+
+/** The edge lines and points of one solid of a B-rep root. They sit in groups of their own, not below the solid. */
+export const outlinesOf = (root: THREE.Object3D, solidId: unknown): THREE.Object3D[] =>
+  root.children.flatMap((c) => (c.name === "edges" || c.name === "points" ? c.children.filter((l) => l.userData.solidId === solidId) : []));
 
 /**
  * Applies `factor` to every captured group, computed from the CACHED base
