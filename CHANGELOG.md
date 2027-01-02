@@ -6,6 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 
 ## [Unreleased]
 
+- Opening STEP files and exporting named Parts to STEP damaged the memory of the CAD kernel, which then crashed and did the work again, in our tests on every sixth opening and every second export. At times the export failed.
 - Share the Rust mesh kernels with Mesh through KKSS-Common. Results and behaviour are unchanged.
 - Take the command bar, menu folding, panel navigation and navigation cube from KKSS-Common, which Mesh uses too. Nothing changes on screen.
 - CAD-Preview's own source is MIT licensed again. The packaged extension still ships GPL and LGPL modules, listed with their licenses and source links in the new `THIRD_PARTY_NOTICES.md`.
@@ -15,6 +16,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 - **Swept** hexahedra run through a stack of solids, such as a layered plate, a pin in its hole or a pile through soil. Each Part keeps its own number of layers, one Part can hold several solids, and they share every node where they meet. Before, two touching swept solids failed or kept duplicate nodes. A neighbour that covers only part of a face is refused with both faces named.
 - Swept Parts use their own mesh size and grading, which were ignored before.
 - Swept hexahedra no longer depend on which faces a solid lists first. A box drilled along Y or Z was refused although the same box drilled along X was accepted.
+
+- **Fit ends** for frames cuts butted members along the faces they meet, so braces and rafters no longer enter each other. It is on for new butt joints, and the king-post truss uses it. Overlaps that remain are named with their joint and volume in the history, the cut list and the joint review. Saved frames keep their square ends.
+- **Hinges** in the Frame form free the members that end at the joints you select. The beam export applies them and warns when they leave a motion the frame cannot resist.
+- **Frame ▸ Export beams…** writes the Kratos beam mesh that was only available through MCP.
+- Frames say when members touch only along a line, as on round tubes, and stay separate solids.
 
 - Speed up surface creation from SVGs with many separate outlines by skipping containment tests outside each outline’s bounds.
 

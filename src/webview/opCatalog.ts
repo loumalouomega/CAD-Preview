@@ -308,7 +308,9 @@ function describeOpBase(op: EditOp): string {
     }
     case "frameMembers": {
       const f = op as Extract<EditOp, { op: "frameMembers" }>;
-      return `Frame ${f.edgeIds.length} × ${f.profile.section} ${f.profile.widthMm}×${f.profile.heightMm}${f.profile.section === "bar" ? "" : `×${f.profile.wallMm}${f.profile.flangeMm ? `×${f.profile.flangeMm}` : ""}`} (${f.corner ?? "mitre"}${f.throughFirst ? ` → ${f.edgeIds[0]}` : ""})`;
+      // A small circle is the drawing symbol of a hinge.
+      const more = `${f.throughFirst ? ` → ${f.edgeIds[0]}` : ""}${f.hinges ? ` ○${f.hinges.length}` : ""}`;
+      return `Frame ${f.edgeIds.length} × ${f.profile.section} ${f.profile.widthMm}×${f.profile.heightMm}${f.profile.section === "bar" ? "" : `×${f.profile.wallMm}${f.profile.flangeMm ? `×${f.profile.flangeMm}` : ""}`} (${f.corner ?? "mitre"}${more})`;
     }
     case "revolve": return `Revolve ${profileLabel(op)} ${op.angleDeg}°${thinLabel(op)}`;
     case "sweep": return `Sweep ${profileLabel(op)} → ${[op.path, ...(op.pathMore ?? [])].join(", ")}${thinLabel(op)}`;
@@ -434,7 +436,7 @@ export function referencedEntities(op: EditOp): string[] {
     case "wrap":
       return op.targets ? [op.profile, ...op.targets] : [op.profile];
     case "frameMembers":
-      return [...op.edgeIds];
+      return [...op.edgeIds, ...(op.hinges ?? [])];
     case "extrude":
       return [...profileOperandIds(op), ...((op as any).upToFace ? [(op as any).upToFace as string] : [])];
     case "revolve":

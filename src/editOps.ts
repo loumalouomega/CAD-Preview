@@ -229,6 +229,12 @@ export interface FrameMembersOp {
   throughFirst?: boolean;
   /** Joint style (default "mitre"). */
   corner?: "mitre" | "butt";
+  /** Cut butted members along the faces they meet instead of square. Butt joints only. */
+  fitEnds?: boolean;
+  /** Joints (`point-N`) where the members that end there turn freely on the one that runs through. Used by the beam export. */
+  hinges?: string[];
+  /** Local bending axis the hinges free: 2 is the section's height, 3 its width. Both when absent. */
+  hingeAxis?: 2 | 3;
 }
 /** Add a box centred at `center` with full extents `size`. A cube is a box with equal `size` components. */
 export interface AddBoxOp { op: "addBox"; center: Vec3; size: Vec3; }
@@ -1551,12 +1557,19 @@ function validateEditOpCore(raw: unknown): EditOp | null {
       if (o.angleDeg !== undefined && !isFiniteNumber(o.angleDeg)) return null;
       if (o.corner !== undefined && o.corner !== "mitre" && o.corner !== "butt") return null;
       if (o.throughFirst !== undefined && (typeof o.throughFirst !== "boolean" || (o.throughFirst && o.corner !== "butt"))) return null;
+      if (o.fitEnds !== undefined && (typeof o.fitEnds !== "boolean" || (o.fitEnds && o.corner !== "butt"))) return null;
+      const hinges = o.hinges;
+      if (hinges !== undefined && !(Array.isArray(hinges) && hinges.length > 0 && hinges.every((h): h is string => typeof h === "string" && POINT_ID_RE.test(h)) && new Set(hinges).size === hinges.length)) return null;
+      if (o.hingeAxis !== undefined && (hinges === undefined || (o.hingeAxis !== 2 && o.hingeAxis !== 3))) return null;
       return {
         op: "frameMembers", edgeIds,
         ...(o.throughFirst ? { throughFirst: true } : {}),
         profile: frameDimensions(profile),
         ...(isFiniteNumber(o.angleDeg) ? { angleDeg: o.angleDeg as number } : {}),
         ...(o.corner !== undefined ? { corner: o.corner } : {}),
+        ...(o.fitEnds ? { fitEnds: true } : {}),
+        ...(hinges !== undefined ? { hinges: [...hinges as string[]] } : {}),
+        ...(o.hingeAxis !== undefined ? { hingeAxis: o.hingeAxis as 2 | 3 } : {}),
       };
     }
     case "addBox": {

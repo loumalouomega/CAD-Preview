@@ -133,7 +133,7 @@ import { runCompareModelsCommand } from "./modelComparePanel";
 import { REVISION_EXTENSIONS, runCarryParts } from "./partsRevisionRequest";
 import { runBatchExportCommand } from "./batchExportCommand";
 import { runPrepReportCommand } from "./prepReportCommand";
-import { buildExportHandoffManifest } from "./mcpTools";
+import { buildExportHandoffManifest, exportFrameMeshTool } from "./mcpTools";
 import { HANDOFF_MANIFEST_SUFFIX, serializeHandoffManifest } from "./handoffManifest";
 import { mergeScriptOverrides, parseScriptLibraryJson, scriptParameters, serializeScriptLibraryJson } from "./scriptLibrary";
 import { bundledMacrosPath, mergeScriptLibraries } from "./starterMacros";
@@ -3296,6 +3296,11 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
 
       if (msg.type === "exportRequest") {
         if (route) this.handleExport(document.uri, route, post, pending, effectiveEdits(), currentParts, currentBakedThrough, (f) => performSaveInPlace(f));
+        return;
+      }
+
+      if (msg.type === "exportFrameBeams") {
+        void flushSidecars().then(() => this.handleExportFrameBeams(document.uri, post));
         return;
       }
 
@@ -7392,6 +7397,25 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
       post({ type: "status", text: `Exported to ${saveUri.fsPath}` });
     } catch (err) {
       post({ type: "error", message: `Export failed: ${(err as Error).message}` });
+    }
+  }
+
+  /** Frame ▸ Export beams…: the same exporter as the `export_frame_mesh` tool, which reads the saved edits. */
+  private async handleExportFrameBeams(uri: vscode.Uri, post: (msg: HostToWebview) => void): Promise<void> {
+    const saveUri = await vscode.window.showSaveDialog({
+      defaultUri: vscode.Uri.file(uri.fsPath.replace(/\.[^.]+$/, "") + "-beams.mdpa"),
+      filters: { "Kratos model part": ["mdpa"] },
+    });
+    if (!saveUri) return;
+    try {
+      const result = await exportFrameMeshTool(
+        { pipeline: this.docPipeline(uri), extensionPath: this.context.extensionPath },
+        { path: uri.fsPath, outputPath: saveUri.fsPath },
+      );
+      post({ type: "status", text: `Exported ${result.memberCount} beam(s) to ${result.outputPath}. ${result.warnings.join(" ")}` });
+    } catch (err) {
+      const exists = (err as NodeJS.ErrnoException).code === "EEXIST";
+      post({ type: "error", message: `Beam export failed: ${exists ? `${(err as NodeJS.ErrnoException).path} already exists. Choose a new name.` : (err as Error).message}` });
     }
   }
 

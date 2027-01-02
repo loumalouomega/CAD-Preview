@@ -66,7 +66,18 @@ function assert(cond, message) {
 
 // --- minimal newline-delimited JSON-RPC stdio client ------------------------
 
-const child = spawn("node", [SERVER], { stdio: ["pipe", "pipe", "inherit"] });
+const child = spawn("node", [SERVER], { stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, CAD_PREVIEW_KERNEL_TRACE: "1" } });
+/** Kernel jobs that crashed and were done again. The caller never sees these, so the smoke counts them. */
+const kernelRetries = [];
+let errBuffer = "";
+child.stderr.on("data", (chunk) => {
+  const lines = (errBuffer + chunk.toString("utf8")).split("\n");
+  errBuffer = lines.pop();
+  for (const line of lines) {
+    if (line.includes("[kernel-retry]")) kernelRetries.push(line);
+    if (!line.includes("[kernel-trace")) console.error(line);
+  }
+});
 child.on("exit", (code) => {
   if (!shuttingDown) fail(`server exited early (code ${code})`);
 });
@@ -7784,14 +7795,48 @@ try {
   assert(trussReview.openEnds.length === 0 && trussReview.supportCandidates.length === 3,
     "truss has shared endpoints and three lower joints to review");
   const trussCut = await call("frame_cut_list", { path: trussBlank });
-  // Skeleton lengths are 3, 3, 5, 5 and 4 m. Allow a tube width for butt cuts.
-  assert(trussCut.rows.length === 5 && [3000, 3000, 5000, 5000, 4000].every(
-    (length, i) => Math.abs(trussCut.rows[i].cutLengthMm - length) < 40),
-    "truss cut lengths follow the resized 3-4-5 triangles");
+  // Skeleton lengths are 3, 3, 5, 5 and 4 m. Half a tube is 20 mm, and every end is cut along the face it meets.
+  const trussLengths = [
+    3000 - 20 / 0.8, // chord to the face of the first rafter
+    3000 - 20 / 0.8,
+    5000 + 10 + 15, // past the heel, and past the apex until it covers the other rafter
+    5000 + 10 - 20 / 0.96, // the rafters meet at sin = 0.96
+    4000 - 20 - 20 / 0.6, // from the top of the chord to the face of the rafter
+  ];
+  assert(trussCut.rows.length === 5 && trussLengths.every((length, i) => Math.abs(trussCut.rows[i].cutLengthMm - length) < 1e-6),
+    `truss cut lengths follow the resized 3-4-5 triangles (got ${JSON.stringify(trussCut.rows.map((r) => r.cutLengthMm))})`);
   const trussMesh = await call("export_frame_mesh", {
     path: trussBlank, outputPath: path.join(dir, "starter-truss.mdpa"), divisions: 2,
   });
   assert(trussMesh.nodeCount === 9 && trussMesh.elementCount === 10, "truss shares four joints across five members");
+  assert(trussCut.collisions.length === 0 && trussReview.collisions.length === 0, `no two truss members overlap (got ${JSON.stringify(trussCut.collisions)})`);
+  const trussVolume = (await call("get_mass_properties", { path: trussBlank, entityId: "solid-0" })).volume;
+  assert(trussVolume < trussCut.totalVolumeMm3 && trussVolume > 0.99 * trussCut.totalVolumeMm3, `the truss solid holds the stock less the joint cuts (got ${trussVolume} of ${trussCut.totalVolumeMm3})`);
+
+  // The same truss with its members pinned where they meet, bending freely in its plane only.
+  const hingedTruss = path.join(dir, "starter-truss-pinned.brep");
+  const pinnedOps = JSON.parse(fs.readFileSync(`${trussBlank}.edits.json`, "utf8")).ops;
+  const drawn = pinnedOps.filter((o) => o.op === "addLine"), frame = pinnedOps.find((o) => o.op === "frameMembers");
+  const pinTruss = async (extra) => {
+    fs.copyFileSync(BLANK, hingedTruss);
+    fs.rmSync(`${pinned}.edits.json`, { force: true });
+    await call("apply_edit_ops", { path: hingedTruss, ops: drawn });
+    const ids = [];
+    for (const want of [[0, 0, 0], [3000, 0, 0], [6000, 0, 0], [3000, 0, 4000]]) {
+      for (let i = 0; ; i++) {
+        const { center } = await call("inspect", { path: hingedTruss, entityId: `point-${i}` });
+        if (center.every((x, k) => Math.abs(x - want[k]) < 1e-6)) { ids.push(`point-${i}`); break; }
+      }
+    }
+    return call("apply_edit_ops", { path: hingedTruss, ops: [{ ...frame, hinges: ids, ...extra }] });
+  };
+  const pins = await pinTruss({ hingeAxis: 3 });
+  assert(pins.applied === 1, `hinges at the truss joints apply (got ${JSON.stringify(pins.report)})`);
+  const pinnedMesh = await call("export_frame_mesh", { path: hingedTruss, outputPath: path.join(dir, "starter-truss-pinned.mdpa") });
+  const pinnedParts = JSON.parse(fs.readFileSync(pinnedMesh.manifestPath, "utf8")).parts;
+  const freed = pinnedParts.flatMap((p) => (p.member.releases ?? []).map((r) => `${p.member.edgeId}:${r.end}:${r.axis}`));
+  assert(freed.sort().join() === "edge-0:start:3,edge-1:end:3,edge-3:end:3,edge-4:end:3,edge-4:start:3" && /CONDENSED_DOF_LIST/.test(fs.readFileSync(pinnedMesh.outputPath, "utf8")) && !pinnedMesh.warnings.some((w) => /turn without resistance/.test(w)),
+    `every member that ends at a truss joint is released there (got ${JSON.stringify({ freed, warnings: pinnedMesh.warnings })})`);
 
   const springRun = await call("run_saved_script", { name: "spring", path: springBlank });
   assert(springRun.applied === 3, `starter spring applies all 3 ops (got ${springRun.applied})`);
@@ -10983,6 +11028,39 @@ try {
     assert(preferred.rows.map(r => r.cutLengthMm).join(",") === "50,80,90", "preferred through member controls the cut list");
     assert(Math.abs(await frameVolume() - 220 * 144) < 1e-4, "T joint solid has no overlapping stock");
 
+    // A brace at 45 degrees. Cut square it enters the half of the chord it leans over, and the solid lacks
+    // what the cut list counts twice. Fitted to the chord, both volumes agree.
+    const braced = async (fitEnds, corner = "butt") => {
+      resetFrame();
+      await call("apply_edit_ops", { path: frameModel, ops: [
+        { op: "addLine", start: [-300, 0, 0], end: [0, 0, 0] },
+        { op: "addLine", start: [0, 0, 0], end: [300, 0, 0] },
+        { op: "addLine", start: [0, 0, 0], end: [200, 0, 200] },
+      ] });
+      const built = await call("apply_edit_ops", { path: frameModel, ops: [{ ...frameOp(corner), edgeIds: ["edge-0", "edge-1", "edge-2"], ...(fitEnds ? { fitEnds } : {}) }] });
+      return { built, cut: await call("frame_cut_list", { path: frameModel }), volume: await frameVolume() };
+    };
+    const square = await braced(false);
+    const shared = square.cut.collisions.reduce((s, c) => s + c.volumeMm3, 0);
+    assert(square.cut.collisions.length === 1 && square.cut.collisions[0].a.edgeId === "edge-1" && square.cut.collisions[0].b.edgeId === "edge-2" && square.cut.collisions[0].joint.join() === "0,0,0" && Math.abs(square.cut.totalVolumeMm3 - square.volume - shared) < 1e-3,
+      `a square-cut brace overlaps the chord by what the solid lacks (got ${JSON.stringify({ shared, missing: square.cut.totalVolumeMm3 - square.volume })})`);
+    assert(/Fit ends/.test(square.built.report?.[0]?.note ?? "") && square.cut.warnings.some((w) => /edge-2 share .* at the joint \(0, 0, 0\)/.test(w)), `the overlap is named at its joint (got ${JSON.stringify(square.built.report?.[0])})`);
+    const fitted = await braced(true);
+    assert(fitted.cut.collisions.length === 0 && !fitted.built.report?.[0]?.note && Math.abs(fitted.volume - fitted.cut.totalVolumeMm3) < 1e-3 && Math.abs(fitted.cut.rows[2].cutLengthMm - (Math.hypot(200, 200) - 10 * Math.SQRT2)) < 1e-6 && fitted.cut.rows[2].endCuts[0].angleDeg === 45,
+      `a fitted brace ends on the chord's face (got ${JSON.stringify({ volume: fitted.volume, stock: fitted.cut.totalVolumeMm3, row: fitted.cut.rows[2] })})`);
+    // Six members in space, cut on one to three planes each. The braces reach the chord at its corner. Two of them share a face.
+    resetFrame();
+    await call("apply_edit_ops", { path: frameModel, ops: [
+      [[-400, 0, 0], [0, 0, 0]], [[0, 0, 0], [400, 0, 0]], [[0, 0, 0], [250, 200, 200]], [[0, 0, 0], [-250, 200, 200]], [[0, 0, 0], [-60, -250, 260]], [[0, 0, 0], [80, 120, -350]],
+    ].map(([start, end]) => ({ op: "addLine", start, end })) });
+    const starBuilt = await call("apply_edit_ops", { path: frameModel, ops: [{ ...frameOp("butt"), edgeIds: [0, 1, 2, 3, 4, 5].map((i) => `edge-${i}`), fitEnds: true }] });
+    const star = await call("frame_cut_list", { path: frameModel }), starVolume = (await call("get_mass_properties", { path: frameModel })).volume;
+    assert(star.rows?.length === 6 && star.collisions.length === 0 && starVolume < star.totalVolumeMm3 + 1e-3 && starVolume > 0.97 * star.totalVolumeMm3,
+      `a fitted joint of six members in space has no overlaps (got ${JSON.stringify({ volume: starVolume, stock: star.totalVolumeMm3, cuts: star.rows?.map((r) => r.endCuts?.length) })})`);
+    assert(/form 4 separate solids, because some ends touch their neighbour only along a line/.test(starBuilt.report?.[0]?.note ?? ""), `braces on the corner of a square tube are reported as separate solids (got ${JSON.stringify(starBuilt.report?.[0])})`);
+    const mitredFit = await call("apply_edit_ops", { path: frameModel, ops: [{ ...frameOp("mitre"), edgeIds: ["edge-0"], fitEnds: true }] }).then((r) => r.applied === 1, () => false);
+    assert(!mitredFit, "fitEnds is refused without butt joints");
+
     resetFrame();
     await call("apply_edit_ops", { path: frameModel, ops: lineOps.slice(0, 2) });
     await call("apply_edit_ops", { path: frameModel, ops: [{
@@ -12918,6 +12996,19 @@ try {
     assert(nested.value === 2.5 && nested.rule === "wavelength" && nested.source === "case" && nested.unitConverted === false, `recommended_mesh_size reads nested recommendedSize (got ${JSON.stringify(nested)})`);
     const badRec = await callTolerant("recommended_mesh_size", { path: path.join(dir, "missing-recommended.handoff.json") });
     assert(badRec.error, "recommended_mesh_size throws for a missing manifest");
+  }
+
+  // --- STEP files with names and colours: read and written again and again without a crash in the kernel ---
+  {
+    const source = path.join(dir, "named-twice.brep"), retriesBefore = kernelRetries.length;
+    await call("export_brep", { path: FIXTURE, targetFormat: "brep", outputPath: source });
+    await call("set_part", { path: source, name: "Bull", color: "#ff0000", volumes: ["solid-0"] });
+    for (let i = 0; i < 8; i++) {
+      const out = path.join(dir, `named-${i}.step`);
+      await call("export_brep", { path: source, targetFormat: "step", outputPath: out });
+      await call("load_model", { path: out });
+    }
+    assert(kernelRetries.length === retriesBefore, `eight named exports and openings need no second try (got ${kernelRetries.slice(retriesBefore).join("; ")})`);
   }
 
   assert(Buffer.compare(fs.readFileSync(model), originalBytes) === 0, "CAD source file is byte-identical");
