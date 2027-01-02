@@ -76,6 +76,7 @@ The webview runs in a Chromium browser context. These modules are bundled into `
 | `src/webview/opCatalog.ts` | Op catalog: GEOMETRY/EDIT tab structure + `describeOp`, DOM-free (unit-tested) |
 | `src/planeFrame.ts` | Deterministic 2D frame for plane-authored profiles: `planeBasis` + `profilePlacementFromPlane` (vscode/OCCT/THREE-free, unit-tested; `occtOperations.ts` delegates its own copy here) |
 | `src/webview/opIcons.ts` | Generated per-op SVG icons (`icons/build-op-icons.mjs`) |
+| `src/webview/pipeNetworkForm.ts` | The table of the Pipe network form: text box, file button, and what is wrong on which line or what the network comes to (`pipeTableField`, `pipeTableReport`) |
 | `src/webview/editsPanel.ts` | Edits panel DOM — GEOMETRY (2D/3D) / EDIT tabs, op grids, param forms, op list; its Frame form's Profile select is driven by the host's `frameProfiles` message (starters ∪ configured caller libraries, empty list falls back to starters) |
 | `src/webview/commandSearch.ts` | Command search, pure half: `fuzzyScore`/`rankItems`, `opSearchItems`, `resolveKey` (the key table), `LastCommandTracker` |
 | `src/webview/commandPalette.ts` | Command search overlay (Ctrl+K, `/`), the opt-in single-key commands, and the always-on Ctrl+Z / Ctrl+Y / `?` keys |

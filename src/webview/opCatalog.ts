@@ -13,6 +13,7 @@
  */
 import { divideDisk, type Division } from "../dividedDisk";
 import { BREP_ONLY_OPS, type EditOp, type EditOpKind } from "../editOps";
+import { describePipeNetwork } from "../pipeNetwork";
 
 export type PanelOpId =
   // EDIT — transform
@@ -37,7 +38,7 @@ export type PanelOpId =
   // GEOMETRY 2D — build from selection
   | "buildSurface" | "fillSurface" | "edgeSlot" | "filletProfile"
   // GEOMETRY 3D — primitives
-  | "addBox" | "addSphere" | "addCylinder" | "addCone" | "addTorus" | "addPrism" | "addWedge" | "addPipeTee"
+  | "addBox" | "addSphere" | "addCylinder" | "addCone" | "addTorus" | "addPrism" | "addWedge" | "addPipeTee" | "pipeNetwork"
   // GEOMETRY 3D — holes (subtractive: cut into the selected volumes)
   | "addHole" | "addCounterboreHole" | "addCountersinkHole"
   // GEOMETRY 3D — build from selection
@@ -139,6 +140,7 @@ export const OP_CATALOG: {
         entry("addCone", "Cone", ["addCone"]),
         entry("addTorus", "Torus", ["addTorus"]),
         entry("addPipeTee", "Pipe tee", ["addPipeTee"]),
+        entry("pipeNetwork", "Pipe network", ["pipeNetwork"]),
         entry("addPrism", "Prism", ["addPrism"]),
         entry("addWedge", "Wedge", ["addWedge"]),
       ],
@@ -333,6 +335,7 @@ function describeOpBase(op: EditOp): string {
     case "addSphere": return `+ Sphere r=${op.radius}`;
     case "addCylinder": return `+ Cylinder r=${op.radius} h=${op.height}${divisionLabel(op)}`;
     case "addCone": return `+ Cone r1=${op.radius1} r2=${op.radius2} h=${op.height}`;
+    case "pipeNetwork": return `+ Pipe network ⌀${op.diameter}: ${describePipeNetwork(op)}`;
     case "addPipeTee": return `+ Pipe tee r=${op.radius}/${op.branchRadius} ${op.junction}`;
     case "addTorus": return `+ Torus R=${op.majorRadius} r=${op.minorRadius}`;
     case "addPrism": return `+ ${op.sides}-gon Prism r=${op.radius} h=${op.height}`;
@@ -471,6 +474,7 @@ export function referencedEntities(op: EditOp): string[] {
     case "addCone":
     case "addTorus":
     case "addPipeTee":
+    case "pipeNetwork":
     case "addPrism":
     case "addWedge":
     case "addCircleProfile":

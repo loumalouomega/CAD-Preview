@@ -236,7 +236,8 @@ export class VariablesPanel {
   renderModelParams(ops: EditOp[], savePoint: number): void {
     this.modelBody.innerHTML = "";
     ops.forEach((op, opIndex) => {
-      const fields = enumerateNumericFields(op);
+      // The nodes of a pipe network are edited in its table, and there can be hundreds.
+      const fields = enumerateNumericFields(op).filter((f) => op.op !== "pipeNetwork" || !f.path.includes("["));
       if (!fields.length) return;
       const locked = opIndex < savePoint;
       const group = document.createElement("div");

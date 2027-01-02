@@ -21,7 +21,7 @@ import { describeCollisions, frameCollisions, type FrameCollision } from "./fram
 import { reviewFrameEnds } from "./frameJoinReview";
 import { needsParts, sheetExportOptions, sheetPartOptions } from "./sheetParts";
 import { checkSketch } from "./sketchCheck";
-import { pipeTeeParts, pipeTeePartsNote } from "./pipeTeeParts";
+import { pipeParts, pipePartsNote } from "./pipeNetworkParts";
 import * as fs from "fs/promises";
 import * as fsSync from "fs";
 import * as path from "path";
@@ -1062,12 +1062,11 @@ async function maybeAutoCreateMidSurfaceParts(
   }
 }
 
-/** A pipe tee that is the last replayed op gets its wall, ends and bore as Parts, into an empty sidecar only. */
-async function maybeAutoCreatePipeTeeParts(modelPath: string, lastOp: EditOp | undefined, groups: BRepResult["groups"]): Promise<string[]> {
+/** A pipe tee or pipe network that is the last replayed op gets its walls, ends and bore as Parts, into an empty sidecar only. */
+async function maybeAutoCreatePipeParts(modelPath: string, lastOp: EditOp | undefined, groups: BRepResult["groups"]): Promise<string[]> {
   try {
-    if (lastOp?.op !== "addPipeTee" || (await readParts(modelPath)).length > 0) return [];
-    const specs = pipeTeeParts(lastOp, groups.flatMap((g) => g.faces));
-    if (specs.length === 0) return [];
+    const specs = pipeParts(lastOp, groups) ?? [];
+    if (specs.length === 0 || (await readParts(modelPath)).length > 0) return [];
     await writeParts(modelPath, specs.map((s, i) => ({ id: randomUUID(), name: s.name, color: PART_COLORS[i % PART_COLORS.length], volumes: [], surfaces: s.surfaces, lines: [], points: [] })));
     return specs.map((s) => s.name);
   } catch {
@@ -5778,7 +5777,7 @@ export async function repairMeshSurfaceTool(
 // get_state
 
 /** Values the document's ops resolve with: the active configuration's overlay (or the base variables when none is active). */
-function documentValuesOf(doc: { variables: ParamVariable[]; configurations: Configuration[]; activeConfiguration: string | null }): Record<string, number> {
+export function documentValuesOf(doc: { variables: ParamVariable[]; configurations: Configuration[]; activeConfiguration: string | null }): Record<string, number> {
   return evaluateEffective(doc.variables, { configurations: doc.configurations, activeConfiguration: doc.activeConfiguration }).values;
 }
 
@@ -6199,7 +6198,7 @@ export async function applyEditOps(
   let notApplied = 0;
   let midFactsForAuto: import("./midSurface").MidSurfaceOpFact[] | undefined;
   let midTailLength = 0;
-  let teeForAuto: { op: EditOp | undefined; groups: BRepResult["groups"] } | undefined;
+  let pipesForAuto: { op: EditOp | undefined; groups: BRepResult["groups"] } | undefined;
   if (!params.dryRun && accepted.length > 0 && route.strategy === "occt") {
     // Re-tessellate so the agent sees the post-replay entity inventory —
     // topology-changing ops renumber face-N/edge-N ids. Without an openscad
@@ -6219,7 +6218,7 @@ export async function applyEditOps(
         midFactsForAuto = result.midSurfaceFacts;
         midTailLength = tailOps.length;
       }
-      teeForAuto = { op: tailOps[tailOps.length - 1], groups: result.groups };
+      pipesForAuto = { op: tailOps[tailOps.length - 1], groups: result.groups };
       await writebackPointRefs(modelPath, resolvedNewOps, current.variables, current.bakedThrough, result, warnings);
       // "Accepted" meant it passed validation — the replay outcome is what
       // actually happened. Merge each not-applied op's diagnostic/hint into its
@@ -6269,9 +6268,9 @@ export async function applyEditOps(
     const created = await maybeAutoCreateMidSurfaceParts(modelPath, midFactsForAuto, midTailLength - 1);
     if (created > 0) warnings.push(midSurfacePartsNote(created));
   }
-  if (teeForAuto) {
-    const names = await maybeAutoCreatePipeTeeParts(modelPath, teeForAuto.op, teeForAuto.groups);
-    if (names.length > 0) warnings.push(pipeTeePartsNote(names.length));
+  if (pipesForAuto) {
+    const names = await maybeAutoCreatePipeParts(modelPath, pipesForAuto.op, pipesForAuto.groups);
+    if (names.length > 0) warnings.push(pipePartsNote(pipesForAuto.op, names.length));
   }
 
   return {
@@ -7015,6 +7014,22 @@ export async function removeEditOp(ctx: ToolContext, params: { path: string; ind
     stackLength: newOps.length,
     warnings,
   };
+}
+
+/** Puts `op` in the place of the op at `index`, with its label, folder and suppression, and says how the replay took it. */
+export async function replaceEditOp(ctx: ToolContext, modelPath: string, index: number, op: EditOp) {
+  const route = requireRoute(modelPath), warnings: string[] = [], current = await readEditsResolved(modelPath), old = current.fullOps[index];
+  if (!old) throw new Error(`Index ${index} out of range — the op stack has ${current.fullOps.length} entries (0-based).`);
+  if (index < current.bakedThrough) throw new Error(`Op ${index} is already saved into ${path.basename(modelPath)} itself and cannot be replaced.`);
+  const { label, folder, suppressed } = old, next: EditOp = { ...op, ...(label ? { label } : {}), ...(folder ? { folder } : {}), ...(suppressed ? { suppressed } : {}) };
+  await writeEdits(modelPath, current.fullOps.map((o, i) => (i === index ? next : o)), current.variables, current.bakedThrough);
+  const settled = await settleSketches(modelPath);
+  const rebind = await maybeRebindParts(ctx, modelPath, route, current.fullOps, settled, warnings, current.bakedThrough);
+  if (rebind) warnings.push(rebindWarningText(rebind, "after replacing an op"));
+  const src = await readOcctSource(ctx, modelPath, route, warnings);
+  if (!src.ok) return { applied: false, diagnostic: src.reason, hint: undefined, model: null, warnings };
+  const result = await ctx.pipeline.loadBRep(ctx.extensionPath, src.bytes, src.format as BRepFormat, replayTail(settled, current.bakedThrough)), outcome = result.opOutcomes[index - current.bakedThrough];
+  return { applied: outcome?.applied === true, diagnostic: outcome?.diagnostic, hint: outcome?.hint, model: entitySummary(result), warnings };
 }
 
 /**

@@ -516,6 +516,32 @@ const SHOTS = [
     target: { full: true },
   },
   {
+    // A pipe network with its table open for a change.
+    file: "pipe-network.png",
+    setup: async (page) => {
+      const fix = fixture("pipe-network");
+      await post(page, fix.edits);
+      await post(page, fix.geometry);
+      await post(page, { type: "viewState", view: null });
+      await sleep(900);
+      await post(page, fix.tree);
+      await post(page, fix.parts);
+      await page.evaluate(() => {
+        for (const id of ["tree-panel", "layers-panel", "meshing-panel", "mass-panel", "parts-panel"]) {
+          const p = document.getElementById(id);
+          if (p && !p.classList.contains("collapsed")) p.querySelector(".panel-chevron")?.click();
+        }
+        const edits = document.getElementById("edits-panel");
+        if (edits.classList.contains("collapsed")) edits.querySelector(".panel-chevron").click();
+        edits.style.maxHeight = "none";
+        document.querySelector(".edit-table").click();
+      });
+      await page.keyboard.press("f");
+      await sleep(600);
+    },
+    target: { full: true },
+  },
+  {
     file: "brep-health.png",
     setup: async (page) => {
       await populate(page);

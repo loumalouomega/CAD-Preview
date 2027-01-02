@@ -3,7 +3,8 @@ import * as vscode from "vscode";
 import { sizeHistogram } from "./featureSizes";
 import { probedModel, variableRangeOf } from "./variableRange";
 import { answerBlendSize } from "./blendSizeRequest";
-import { pipeTeeParts, pipeTeePartsNote, type TeePartSpec } from "./pipeTeeParts";
+import { pipeParts, pipePartsNote } from "./pipeNetworkParts";
+import type { TeePartSpec } from "./pipeTeeParts";
 import { effectiveOrigins, originRecordPath, serializeOriginRecord } from "./partOrigins";
 import { modelOrigins } from "./partOriginsFile";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -1921,8 +1922,8 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
       }
     };
 
-    /** A pipe tee that is the last op gets its wall, ends and bore as Parts, into an empty sidecar only. */
-    const autoCreatePipeTeeParts = async (specs: readonly TeePartSpec[] | undefined): Promise<void> => {
+    /** A pipe tee or pipe network that is the last op gets its walls, ends and bore as Parts, into an empty sidecar only. */
+    const autoCreatePipeParts = async ({ op, specs }: { op?: EditOp; specs?: readonly TeePartSpec[] } = {}): Promise<void> => {
       if (!specs || specs.length === 0) return;
       try {
         await partsHydration;
@@ -1932,9 +1933,9 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
         await writeParts(document.uri, parts);
         revisions.noteSynced("parts", await diskFingerprint("parts"));
         post({ type: "parts", parts });
-        post({ type: "status", text: pipeTeePartsNote(parts.length) });
+        post({ type: "status", text: pipePartsNote(op, parts.length) });
       } catch (err) {
-        post({ type: "status", text: `Could not create pipe tee Parts: ${(err as Error).message}` });
+        post({ type: "status", text: `Could not create Parts for the pipes: ${(err as Error).message}` });
       }
     };
 
@@ -2019,7 +2020,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
               await autoCreateCsgColorParts(outcome?.csgColors);
               await autoCreateStepLayerParts(outcome?.stepLayerFacts);
               await autoCreateMidSurfaceParts(outcome?.midSurfaceFact);
-              await autoCreatePipeTeeParts(outcome?.teeParts);
+              await autoCreatePipeParts(outcome?.pipes);
             }
           );
         } else {
@@ -2027,7 +2028,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
             await autoCreateCsgColorParts(outcome?.csgColors);
             await autoCreateStepLayerParts(outcome?.stepLayerFacts);
             await autoCreateMidSurfaceParts(outcome?.midSurfaceFact);
-            await autoCreatePipeTeeParts(outcome?.teeParts);
+            await autoCreatePipeParts(outcome?.pipes);
           });
         }
       }
@@ -5328,7 +5329,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
      */
     bakedThrough = 0,
     bakedKinds: EditOpKind[] = []
-  ): Promise<{ csgColors: CsgColorGroup[] | undefined; stepLayerFacts: XcafLayerFactsReport | null; midSurfaceFact: MidSurfaceOpFact | undefined; teeParts?: TeePartSpec[] } | undefined> {
+  ): Promise<{ csgColors: CsgColorGroup[] | undefined; stepLayerFacts: XcafLayerFactsReport | null; midSurfaceFact: MidSurfaceOpFact | undefined; pipes?: { op: EditOp | undefined; specs: TeePartSpec[] | undefined } } | undefined> {
     try {
       post({ type: "status", text: `Loading ${format.toUpperCase()} kernel…` });
       progress?.report({ message: `Loading ${format.toUpperCase()} kernel…` });
@@ -5497,8 +5498,7 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
       // `.csg`/`.scad` colour groups (undefined for every other source): the
       // caller decides whether to turn them into Parts.
       const lastOp = ops[ops.length - 1];
-      const teeParts = lastOp?.op === "addPipeTee" ? pipeTeeParts(lastOp, result.groups.flatMap((g) => g.faces)) : undefined;
-      return { csgColors: result.csgColors, stepLayerFacts, midSurfaceFact: latestMidFact, teeParts };
+      return { csgColors: result.csgColors, stepLayerFacts, midSurfaceFact: latestMidFact, pipes: { op: lastOp, specs: pipeParts(lastOp, result.groups) } };
     } catch (err) {
       if (generation !== genHolder.current) return; // superseded or cancelled — see doc comment above
       if (err instanceof JobCancelledError) return; // this document's kernel work was cancelled (Cancel, or the tab closed)

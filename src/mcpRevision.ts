@@ -63,6 +63,7 @@ export const REVISION_GUARDED_TOOLS: Readonly<Record<string, SidecarKind>> = {
   solve_sketch: "edits",
   trim_extend_sketch: "edits",
   sketch_dimension: "edits",
+  add_pipe_network: "edits",
   sketch_from_face: "edits",
   sketch_use_edge: "edits",
   cut_to_symmetry_half: "edits",
