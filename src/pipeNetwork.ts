@@ -9,6 +9,7 @@
  * start on the node, inside the wide ones.
  */
 import type { EditOp, PipeNetworkOp, Vec3 } from "./editOps";
+import { planPipeBlocks, type PipeBlocks } from "./pipeBlocks";
 import { MAX_PIPES } from "./pipeLimits";
 
 export interface PipeProblem {
@@ -28,6 +29,30 @@ export interface PipeCut { point: Vec3; normal: Vec3 }
 /** One smooth length of pipe: a disc of `radius` swept along `path`. Only a single straight piece has cuts. */
 export interface PipePiece { radius: number; path: PipePath[]; cuts: PipeCut[] }
 
+/** One end of a pipe where others start. */
+export interface PipeChainEnd {
+  node: string;
+  point: Vec3;
+  /** Along the pipe, away from the node. */
+  dir: Vec3;
+  /** The equal pipes that it is cut against, as directions away from the node. Empty at an open end. */
+  others: Vec3[];
+  /** A pipe of another size meets here. */
+  mixed: boolean;
+}
+
+/** A pipe from one joint or open end to the next, through its bends. Its path starts behind a joint, by enough for the cuts. */
+export interface PipeChain {
+  radius: number;
+  bore: number;
+  path: PipePath[];
+  start: string;
+  /** Missing for a ring, which starts in the middle of a pipe. */
+  head?: PipeChainEnd;
+  tail?: PipeChainEnd;
+  closed?: boolean;
+}
+
 export interface PipeEnd { node: string; point: Vec3; /** Out of the pipe. */ direction: Vec3; radius: number; bore: number }
 
 export interface PipePlan {
@@ -43,6 +68,8 @@ export interface PipePlan {
   totals: { diameter: number; thickness: number; length: number }[];
   /** Where pipes touch or cross without a node. */
   notes: string[];
+  /** With `divided`: the blocks for hexahedra. */
+  blocks?: PipeBlocks;
 }
 
 const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -192,8 +219,13 @@ export function planPipeNetwork(op: PipeNetworkOp): PipePlan | PipeProblem[] {
     const row = totals.find((t) => t.diameter === diameter && Math.abs(t.thickness - thickness) < 1e-9);
     if (row) row.length += length; else totals.push({ diameter, thickness: Number(thickness.toPrecision(12)), length });
   });
-  const layout = (key: "radius" | "bore", longer = false): PipePiece[] => pieces(segments, arms, smooth, at, key, longer);
-  return { outer: layout("radius"), bore: layout("bore"), through: layout("bore", true), ends, groups: countGroups(segments), bends: [...smooth.values()].filter((r) => r > 0).length, totals, notes: touching(segments, at) };
+  const layout = (key: "radius" | "bore", longer = false) => pieces(segments, arms, smooth, at, key, longer), outer = layout("radius"), notes = touching(segments, at);
+  const blocks = op.divided ? planPipeBlocks(op, outer.chains, notes) : undefined;
+  if (Array.isArray(blocks)) return blocks;
+  return {
+    outer: outer.pieces, bore: layout("bore").pieces, through: layout("bore", true).pieces, ends, groups: countGroups(segments), bends: [...smooth.values()].filter((r) => r > 0).length, totals, notes,
+    ...(blocks ? { blocks } : {}),
+  };
 }
 
 function countGroups(segments: readonly Segment[]): number {
@@ -225,7 +257,7 @@ function cutting(dir: Vec3, others: readonly Vec3[]): Vec3[] {
   return others.filter((d) => needed.has(d));
 }
 
-function pieces(segments: readonly Segment[], arms: Map<string, Arm[]>, smooth: Map<string, number>, at: Map<string, Vec3>, key: "radius" | "bore", longer: boolean): PipePiece[] {
+function pieces(segments: readonly Segment[], arms: Map<string, Arm[]>, smooth: Map<string, number>, at: Map<string, Vec3>, key: "radius" | "bore", longer: boolean): { pieces: PipePiece[]; chains: PipeChain[] } {
   /** The other pipe of a straight or bent joint, or of a wide pipe that runs through between narrower ones. */
   const onward = (node: string, segment: number): Arm | undefined => {
     const here = arms.get(node)!, other = here.filter((h) => h.segment !== segment);
@@ -245,7 +277,11 @@ function pieces(segments: readonly Segment[], arms: Map<string, Arm[]>, smooth: 
     const back = r * (1 + Math.max(...equal.map((h) => { const cos = dot(mine.dir, h.dir); return Math.sqrt((1 + cos) / (1 - cos)); })));
     return { back, cuts: cutting(mine.dir, equal.map((h) => h.dir)).map((d) => ({ point: at.get(node)!, normal: unit(sub(mine.dir, d)) })) };
   };
-  const used = new Set<number>(), out: PipePiece[] = [];
+  const chainEnd = (node: string, segment: number): PipeChainEnd => {
+    const here = arms.get(node)!, mine = here.find((h) => h.segment === segment)!, s = segments[segment], rest = here.filter((h) => h !== mine);
+    return { node, point: at.get(node)!, dir: mine.dir, others: rest.map((h) => h.dir), mixed: rest.some((h) => segments[h.segment].radius !== s.radius || segments[h.segment].bore !== s.bore) };
+  };
+  const used = new Set<number>(), out: PipePiece[] = [], chains: PipeChain[] = [];
   /** The corners from one end of a smooth length of pipe to the other. */
   const walk = (start: string, first: number): { nodes: string[]; last: number } => {
     const nodes = [start];
@@ -282,6 +318,7 @@ function pieces(segments: readonly Segment[], arms: Map<string, Arm[]>, smooth: 
     corners[0] = add(corners[0], unit(sub(corners[0], corners[1])), head.back);
     corners[n - 1] = add(corners[n - 1], unit(sub(corners[n - 1], corners[n - 2])), tail.back);
     const items = path(corners, nodes.map((node, i) => (i > 0 && i < n - 1 ? smooth.get(node) ?? 0 : 0)));
+    chains.push({ radius, bore: segments[first].bore, path: [...items], start, head: chainEnd(start, first), tail: chainEnd(nodes[n - 1], last) });
     if (items.length === 1) return void out.push({ radius, path: items, cuts: [...head.cuts, ...tail.cuts] });
     // The planes of a joint cut its own straight leg, never a pipe that bends back past it.
     if (head.cuts.length > 0) out.push({ radius, path: items.splice(0, 1), cuts: head.cuts });
@@ -295,9 +332,20 @@ function pieces(segments: readonly Segment[], arms: Map<string, Arm[]>, smooth: 
     if (used.has(i)) return;
     const { nodes } = walk(s.a, i), middle = add(at.get(s.a)!, sub(at.get(s.b)!, at.get(s.a)!), 0.5), round = nodes.slice(1);
     const items = path([middle, ...round.map((n) => at.get(n)!), middle], [0, ...round.map((n) => smooth.get(n) ?? 0), 0]), half = Math.ceil(items.length / 2);
+    chains.push({ radius: s[key], bore: s.bore, path: items, start: s.a, closed: true });
     out.push({ radius: s[key], path: items.slice(0, half), cuts: [] }, { radius: s[key], path: items.slice(half), cuts: [] });
   });
-  return out;
+  return { pieces: out, chains };
+}
+
+/** How far `p` is from a path, or Infinity beside its ends. */
+export function pathDistance(p: Vec3, path: PipePath, slack: number): number {
+  if (path.kind === "line") {
+    const along = sub(path.b, path.a), length = size(along), d = sub(p, path.a), s = dot(d, along) / length;
+    return s < -slack || s > length + slack ? Infinity : Math.sqrt(Math.max(0, dot(d, d) - s * s));
+  }
+  const d = sub(p, path.center), h = dot(d, path.axis), flat = add(d, path.axis, -h), r = size(flat), mid = sub(path.mid, path.center), half = dot(sub(path.a, path.center), mid) / path.radius ** 2;
+  return dot(flat, mid) / (r * path.radius) < half - slack / path.radius ? Infinity : Math.hypot(r - path.radius, h);
 }
 
 export const isPipeNetwork = (op: EditOp | undefined): op is PipeNetworkOp => op?.op === "pipeNetwork";

@@ -542,6 +542,35 @@ const SHOTS = [
     target: { full: true },
   },
   {
+    // The same form with Hexahedra, and the mesh that fills the blocks.
+    file: "pipe-blocks.png",
+    setup: async (page) => {
+      const fix = fixture("pipe-blocks");
+      await post(page, fix.edits);
+      await post(page, fix.geometry);
+      await post(page, { type: "viewState", view: null });
+      await sleep(900);
+      await post(page, fix.tree);
+      await post(page, fix.parts);
+      await post(page, fix.options);
+      await postMeshingResult(page, "pipe-blocks-mesh");
+      await page.evaluate(() => {
+        for (const id of ["tree-panel", "layers-panel", "meshing-panel", "mass-panel", "parts-panel"]) {
+          const p = document.getElementById(id);
+          if (p && !p.classList.contains("collapsed")) p.querySelector(".panel-chevron")?.click();
+        }
+        const edits = document.getElementById("edits-panel");
+        if (edits.classList.contains("collapsed")) edits.querySelector(".panel-chevron").click();
+        edits.style.maxHeight = "none";
+        document.querySelector(".edit-table").click();
+      });
+      await page.evaluate(() => [...document.querySelectorAll("#edits-compose .compose-hint")].pop().scrollIntoView({ block: "end" }));
+      await page.keyboard.press("f");
+      await sleep(600);
+    },
+    target: { full: true },
+  },
+  {
     file: "brep-health.png",
     setup: async (page) => {
       await populate(page);

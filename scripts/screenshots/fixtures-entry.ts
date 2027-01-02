@@ -26,7 +26,7 @@ import { describeFaceSketch, planFaceSketch } from "../../src/sketchFromFace";
 import { solveSketch } from "../../src/sketchSolver";
 import { stepFromPlan, unitsOf } from "../../src/explodedViews";
 import type { EditOp } from "../../src/editOps";
-import { pipeNetworkParts } from "../../src/pipeNetworkParts";
+import { pipeNetworkParts, pipePart } from "../../src/pipeNetworkParts";
 import { readPipeTable } from "../../src/pipeTable";
 import { recognizePrimitives } from "../../src/primitiveReport";
 import { generateMesh, type MeshGenerationInput } from "../../src/gmshService";
@@ -295,6 +295,7 @@ async function main(): Promise<void> {
   await writeAssembly();
   await writeFaceSketch();
   await writePipeNetwork();
+  if (!webview) await writePipeBlocks();
 
   // Real B-rep -> VRML export fixture (inch scale, block.stp is 3×4×5 mm), so
   // test:webview can load it through the viewer's VRMLLoader and assert the
@@ -375,6 +376,34 @@ async function writePipeNetwork(): Promise<void> {
     tree: { type: "tree", root: r.tree },
     edits: { type: "edits", ops, variables: [], bakedThrough: 0 },
     parts: { type: "parts", parts: pipeNetworkParts(read.op, r.groups).map((p, i) => ({ id: `p-${i}`, name: p.name, color: colors[i % colors.length], volumes: [], surfaces: p.surfaces, lines: [], points: [] })) },
+  });
+}
+
+/** The fluid in a tee with an angled branch, divided into blocks and filled with hexahedra. */
+async function writePipeBlocks(): Promise<void> {
+  const bytes = new Uint8Array(fs.readFileSync(path.join(ROOT, "examples", "STP", "angle1.stp")));
+  const read = readPipeTable("node,Inlet,,0,0,0\nnode,Split,,110,0,0\nnode,Outlet,,260,0,0\nnode,Branch,Split,80,100,0\nrun,,,Inlet,Split,Outlet\nrun,,,Split,Branch\n", { diameter: 60.3, thickness: 3.6, create: "fluid", divided: "square" });
+  if ("errors" in read) throw new Error(JSON.stringify(read.errors));
+  const ops: EditOp[] = [{ op: "deleteSolids", targets: ["solid-0"] }, read.op], r = await loadBRep(ROOT, bytes, "step", ops);
+  const colors = ["#4e79a7", "#76b7b2", "#59a14f", "#e15759", "#f28e2b"], parts = pipeNetworkParts(read.op, r.groups).map((p, i) => ({ id: `p-${i}`, color: colors[i % colors.length], ...pipePart(p) }));
+  const options = { ...DEFAULT_MESH_OPTIONS, sizeMax: 7 }, step = await exportBRep(ROOT, bytes, "step", "step", ops);
+  const mesh = await generateMesh(ROOT, { kind: "brep", stepBytes: step }, options, parts);
+  console.log(`  pipe blocks: ${mesh.nodeCount} nodes, ${mesh.elementCount} elements`);
+  writeJson("pipe-blocks.json", {
+    geometry: {
+      type: "geometry",
+      meshes: r.groups.flatMap((g) => g.faces.map((f) => ({ positions: encodeBuffer(f.buffers.positions), indices: encodeBuffer(f.buffers.indices), groupId: g.id, faceId: f.faceId }))),
+      edges: r.edges.map((e) => ({ positions: encodeBuffer(e.positions), edgeId: e.edgeId, smooth: e.smooth, detail: e.detail, solid: e.solid })),
+      points: [],
+    },
+    tree: { type: "tree", root: r.tree },
+    edits: { type: "edits", ops, variables: [], bakedThrough: 0 },
+    parts: { type: "parts", parts },
+    options: { type: "meshingOptions", options },
+  });
+  writeJson("pipe-blocks-mesh.json", {
+    type: "meshingResult", positions: encodeBuffer(mesh.positions), indices: encodeBuffer(mesh.indices), edges: encodeBuffer(mesh.edges),
+    elementGroups: mesh.elementGroups, nodeCount: mesh.nodeCount, elementCount: mesh.elementCount, elapsedMs: 900,
   });
 }
 

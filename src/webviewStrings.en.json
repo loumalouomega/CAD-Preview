@@ -2913,5 +2913,12 @@
   "Table": "Table",
   "{0} more.": "{0} more.",
   "{0} separate networks": "{0} separate networks",
-  "Pipe ⌀{0} × {1}, length {2}": "Pipe ⌀{0} × {1}, length {2}"
+  "Pipe ⌀{0} × {1}, length {2}": "Pipe ⌀{0} × {1}, length {2}",
+  "Creates Parts for the blocks. FE Mesh fills them with hexahedra of the mesh size set there.": "Creates Parts for the blocks. FE Mesh fills them with hexahedra of the mesh size set there.",
+  "Divide every edge by the mesh size. Divisions is then the least for short edges.": "Divide every edge by the mesh size. Divisions is then the least for short edges.",
+  "Follow mesh size": "Follow mesh size",
+  "Hexahedra": "Hexahedra",
+  "Hexahedra divides the pipes into blocks. It needs pipes of one size in one plane at every joint.": "Hexahedra divides the pipes into blocks. It needs pipes of one size in one plane at every joint.",
+  "Tetrahedra": "Tetrahedra",
+  "{0} blocks for hexahedra": "{0} blocks for hexahedra"
 }

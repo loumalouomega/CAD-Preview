@@ -7,6 +7,7 @@
  * damages a tee of three equal pipes that was valid before, or throws.
  */
 import type { OutcomeFail, PipeNetworkOp, Vec3 } from "./editOps";
+import { pipeBlockSolids } from "./pipeBlocksShape";
 import { planPipeNetwork, type PipeCut, type PipePath, type PipePiece } from "./pipeNetwork";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -30,7 +31,7 @@ export function pipeNetworkSolids(oc: any, op: PipeNetworkOp, cleanup: Array<{ d
     return keep(keep(new oc.BRepBuilderAPI_MakeEdge_24(keep(new oc.Handle_Geom_Curve_2(keep(arc.Value()).get())))).Edge());
   };
   /** Everything behind the plane of a cut. `reach` has to be wider than the pipe, since only this much of the plane cuts. */
-  const behind = ({ point: [x, y, z], normal: [a, b, c] }: PipeCut, reach: number): any => {
+  const behind = ([x, y, z]: Vec3, [a, b, c]: Vec3, reach: number): any => {
     const face = keep(keep(new oc.BRepBuilderAPI_MakeFace_9(keep(new oc.gp_Pln_3(point([x, y, z]), direction([a, b, c]))), -reach, reach, -reach, reach)).Face());
     return keep(keep(new oc.BRepPrimAPI_MakeHalfSpace_1(face, point([x - a * reach, y - b * reach, z - c * reach]))).Solid());
   };
@@ -41,7 +42,7 @@ export function pipeNetworkSolids(oc: any, op: PipeNetworkOp, cleanup: Array<{ d
     const disc = keep(keep(new oc.BRepBuilderAPI_MakeFace_15(wire([keep(keep(new oc.BRepBuilderAPI_MakeEdge_8(circle)).Edge())]), true)).Face());
     let body = keep(keep(new oc.BRepOffsetAPI_MakePipe_1(wire(p.path.map(edge)), disc)).Shape());
     const long = Math.hypot(first.b[0] - a[0], first.b[1] - a[1], first.b[2] - a[2]) + p.radius;
-    for (const c of p.cuts) body = done(new oc.BRepAlgoAPI_Cut_3(body, behind(c, 2 * long)), "a joint could not be cut");
+    for (const c of p.cuts) body = done(new oc.BRepAlgoAPI_Cut_3(body, behind(c.point, c.normal, 2 * long)), "a joint could not be cut");
     return body;
   };
   const done = (made: any, why: string): any => {
@@ -65,6 +66,12 @@ export function pipeNetworkSolids(oc: any, op: PipeNetworkOp, cleanup: Array<{ d
     return out;
   };
   try {
+    if (plan.blocks) {
+      const blocks = pipeBlockSolids(oc, plan.blocks, op.create, behind, cleanup);
+      if (blocks.length === plan.blocks.count && blocks.every((s) => keep(new oc.BRepCheck_Analyzer(s, true)).IsValid_2())) return blocks;
+      fail?.("the pipes could not be divided into sound blocks", "move a node or change a diameter slightly, or leave Divided off");
+      return null;
+    }
     const shapes: any[] = [];
     if (op.create !== "fluid") shapes.push(done(new oc.BRepAlgoAPI_Cut_3(join(plan.outer), join(plan.through)), "the bore could not be cut"));
     if (op.create !== "pipe") shapes.push(join(plan.bore));

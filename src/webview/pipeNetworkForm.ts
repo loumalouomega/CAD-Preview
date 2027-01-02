@@ -3,11 +3,8 @@
  * from, and under it either what is wrong on which line or what the network
  * comes to. DOM only; the table itself is read by `pipeTable.ts`.
  */
-import type { PipeNetworkOp } from "../editOps";
 import { describePipeNetwork, planPipeNetwork } from "../pipeNetwork";
-import { pipeTableErrorText, readPipeTable } from "../pipeTable";
-
-export type PipeSizes = Pick<PipeNetworkOp, "diameter" | "thickness" | "create">;
+import { pipeTableErrorText, readPipeTable, type PipeSizes } from "../pipeTable";
 
 const SHOWN = 5;
 
@@ -27,6 +24,7 @@ export function pipeTableReport(text: string, sizes: PipeSizes, values: Record<s
       describePipeNetwork(read.op),
       ...plan.totals.map((t) => `Pipe ⌀${show(t.diameter)} × ${show(t.thickness)}, length ${show(t.length)}`),
       plan.ends.length > 0 ? `Open ends: ${plan.ends.slice(0, 12).map((e) => e.node).join(", ")}${plan.ends.length > 12 ? ", …" : ""}` : "No open ends",
+      ...(plan.blocks ? [`${plan.blocks.count} blocks for hexahedra`] : []),
       ...(plan.groups > 1 ? [`${plan.groups} separate networks`] : []),
       ...plan.notes,
     ],

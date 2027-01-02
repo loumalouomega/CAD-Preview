@@ -17,6 +17,8 @@
 export interface BalanceInput {
   /** Per-edge requested counts (one entry per structured Part claiming the edge). */
   requests: ReadonlyMap<string, readonly number[]>;
+  /** Counts that only follow a mesh size. They decide where nobody asked for a count, and giving way is not reported. */
+  sized?: ReadonlyMap<string, readonly number[]>;
   /** Equality pairs (opposite edges of a mapped quad face). */
   equalities: ReadonlyArray<readonly [string, string]>;
   /** Hard per-edge counts (must all agree within a component). */
@@ -53,7 +55,7 @@ export function balanceEdgeCounts(input: BalanceInput): BalanceOutcome {
     }
     return root;
   };
-  for (const k of input.requests.keys()) parent.set(k, k);
+  for (const k of [...input.requests.keys(), ...(input.sized?.keys() ?? [])]) parent.set(k, k);
   for (const [a, b] of input.equalities) {
     if (!parent.has(a)) parent.set(a, a);
     if (!parent.has(b)) parent.set(b, b);
@@ -87,8 +89,8 @@ export function balanceEdgeCounts(input: BalanceInput): BalanceOutcome {
     if (pins.length === 1) {
       chosen = pins[0];
     } else {
-      const reqs: number[] = [];
-      for (const m of members) reqs.push(...(input.requests.get(m) ?? []));
+      const reqs = members.flatMap((m) => input.requests.get(m) ?? []);
+      if (reqs.length === 0) reqs.push(...members.flatMap((m) => input.sized?.get(m) ?? []));
       reqs.sort((a, b) => a - b);
       chosen = reqs.length > 0 ? reqs[Math.floor((reqs.length - 1) / 2)] : 2;
     }

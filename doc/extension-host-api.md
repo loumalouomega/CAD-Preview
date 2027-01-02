@@ -83,7 +83,9 @@ The extension host is a Node.js process. These modules run there — never in th
 | `src/pipeNetwork.ts` / `src/pipeLimits.ts` | Pure: how the pipes of a `pipeNetwork` op run, bend and meet (`planPipeNetwork`): swept pieces with the planes that cut them, open ends, axis lengths, or everything that is wrong with node and run |
 | `src/pipeTable.ts` | Pure: reads the table of a pipe network, as CSV or in SHAPER's text layout, with the line of every fault (`readPipeTable`), and writes it (`pipeTableText`) |
 | `src/pipeNetworkShape.ts` | Sweeps, cuts and joins the pieces of a plan (`pipeNetworkSolids`) (kernel worker) |
-| `src/pipeNetworkParts.ts` | Pure: names the walls, the bore and the open ends of a new pipe network or pipe tee as Parts (`pipeParts`) |
+| `src/pipeBlocks.ts` | Pure: how the pipes of a network are divided into six-sided blocks that meet at the joints (`planPipeBlocks`), or which joint does not allow it |
+| `src/pipeBlocksShape.ts` | Builds those blocks so that neighbours share their faces (`pipeBlockSolids`) (kernel worker) |
+| `src/pipeNetworkParts.ts` | Pure: names the walls, the bore, the open ends and the blocks of a new pipe network or pipe tee as Parts (`pipeParts`) |
 | `src/edgeReference.ts` | Pure: the `edgeRef` of a curve that follows a model edge, which ops its sketch may look at (`modelBefore`), and the plane of the sketch at the end of the list (`planeOfSketch`) |
 | `src/edgeReferenceHost.ts` | Finds the edges that sketches follow in the rebuilt model (`locateEdgeReferences`), and the curves of picked edges (`edgesForReference`) (kernel worker) |
 | `src/sketchFollow.ts` | Pure: solves the sketches whose variables or model edges have changed (`followSketches`), in steps, so that no point changes sides of its line; `rememberLocated` spares the kernel when nothing before a sketch has changed |
