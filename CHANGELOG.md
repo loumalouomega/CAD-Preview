@@ -15,6 +15,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 - **Delete solids** (`deleteSolids`) takes solids out of the model. Sketches and the other solids stay.
 - Extrude, revolve and the other features accept the edges of an outline together with those of its holes.
 - **Surface from lines** could lose a hole or part of the outline without a word, depending on the order in which the edges were picked or when a hole touched the outline. It also refused round holes.
+- Opening STEP files and exporting named Parts to STEP damaged the memory of the CAD kernel, which then crashed and did the work again, in our tests on every sixth opening and every second export. At times the export failed.
 - Sketches on faces in different planes can be solved in one model. Before, one of them had to go.
 - A tangent between two curves that share an end is no longer reported as redundant, and the solver tries a second method where the first gives up.
 - `sweep_variables` also moves the variables computed from the swept one. They kept their old values, so the swept models were wrong.

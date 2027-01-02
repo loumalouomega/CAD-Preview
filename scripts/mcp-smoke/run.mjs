@@ -66,7 +66,18 @@ function assert(cond, message) {
 
 // --- minimal newline-delimited JSON-RPC stdio client ------------------------
 
-const child = spawn("node", [SERVER], { stdio: ["pipe", "pipe", "inherit"] });
+const child = spawn("node", [SERVER], { stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, CAD_PREVIEW_KERNEL_TRACE: "1" } });
+/** Kernel jobs that crashed and were done again. The caller never sees these, so the smoke counts them. */
+const kernelRetries = [];
+let errBuffer = "";
+child.stderr.on("data", (chunk) => {
+  const lines = (errBuffer + chunk.toString("utf8")).split("\n");
+  errBuffer = lines.pop();
+  for (const line of lines) {
+    if (line.includes("[kernel-retry]")) kernelRetries.push(line);
+    if (!line.includes("[kernel-trace")) console.error(line);
+  }
+});
 child.on("exit", (code) => {
   if (!shuttingDown) fail(`server exited early (code ${code})`);
 });
@@ -13328,6 +13339,19 @@ try {
     const wrong = await callTolerant("set_exploded_view", { path: flange, name: "x", steps: [{ parts: ["Nut"], direction: "+Z", distance: 5 }] });
     assert(/There is no part "Nut"/.test(wrong.error ?? ""), `a step needs parts that exist (got ${JSON.stringify(wrong).slice(0, 200)})`);
     assert((await call("delete_exploded_view", { path: flange, name: "Service" })).deleted && !/explodedViews/.test(fs.readFileSync(path.join(dir, "asm-flange.csg.parts.json"), "utf8")), "a deleted view leaves nothing behind in the file");
+  }
+
+  // --- STEP files with names and colours: read and written again and again without a crash in the kernel ---
+  {
+    const source = path.join(dir, "named-twice.brep"), retriesBefore = kernelRetries.length;
+    await call("export_brep", { path: FIXTURE, targetFormat: "brep", outputPath: source });
+    await call("set_part", { path: source, name: "Bull", color: "#ff0000", volumes: ["solid-0"] });
+    for (let i = 0; i < 8; i++) {
+      const out = path.join(dir, `named-${i}.step`);
+      await call("export_brep", { path: source, targetFormat: "step", outputPath: out });
+      await call("load_model", { path: out });
+    }
+    assert(kernelRetries.length === retriesBefore, `eight named exports and openings need no second try (got ${kernelRetries.slice(retriesBefore).join("; ")})`);
   }
 
   // --- sketch from face: a plate redrawn from its top face, without the plate it came from ---
