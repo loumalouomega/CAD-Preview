@@ -683,7 +683,8 @@ Opening **Move**, **Rotate**, or **Scale** with a selection active also attaches
 | Op | Action |
 | --- | --- |
 | **Box / Sphere / Cylinder / Cone / Torus / Prism** | **Add** — appends a new body at that placement (no selection needed; all formats). On B-rep files a cylinder can be **Divided** into blocks for structured hexahedra: 5 with a square core or 9 with a hexagonal one. **Core** moves the core's corners, as a share of the radius (0.2 to 0.8). Put all the blocks in one Part and set its **Struct** in the FE Mesh panel. A later boolean can break the blocks, so press **Check** there again |
-| **Pipe tee** (`addPipeTee`) | **Add** — a new hollow tee from the run's two ends and the branch end, with outer radius and wall for each pipe, and a sharp, chamfered or filleted junction of the outer walls. **End wall**, **Tip wall** (the branch end) and **Taper** turn the outer wall down to thinner ends for butt welding (0 keeps the wall). A branch as wide as the run, or a blend that does not fit, is refused with the limiting size. B-rep only |
+| **Pipe tee** (`addPipeTee`) | **Add** — a new hollow tee from the run's two ends and the branch end, with outer radius and wall for each pipe, and a sharp, chamfered or filleted junction of the outer walls. **End wall**, **Tip wall** (the branch end) and **Taper** turn the outer wall down to thinner ends for butt welding (0 keeps the wall). A branch as wide as the run, or a blend that does not fit, is refused with the limiting size; **Pipe network** joins equal pipes. B-rep only |
+| **Pipe network** (`pipeNetwork`) | **Add** — pipes with bends, corners and branches at any angle, from a table of nodes and runs that you type or load from a file. See [Pipe networks](#pipe-networks). B-rep only |
 | **Wedge** | **Add** — appends a right-angular wedge: base `Size X`×`Size Y` centred at `Base ctr` in the plane ⟂ `Axis`, extruded `Height`; the far edge narrows to `Top X` (B-rep only) |
 | **Hole / C'bore / C'sink** | Select target volume(s) (**Vol** mode), place the mouth (`Mouth` + `Axis` pointing into the material), and **Cut** — drills a plain, counterbored, or countersunk hole (all formats). The **Standard** dropdown fills `Radius` (and, for a tapped size, a sensible blind `Depth`) from the ISO metric / UNC / UNF tables — pick e.g. *M6 tapped* or *M6 clearance* instead of looking the number up; the fields stay editable afterwards |
 | **Volume** (Build from selection) | Select ≥4 surfaces (**Surf** mode) that close into a shell and **Build** — sews them into a new closed solid (B-rep only) |
@@ -775,6 +776,38 @@ Use these releases with static `CrLinearBeamElement3D2N`. Keep one member end fu
 
 The manifest records per-member section dimensions for rectangles, boxes and pipes. I and U members carry area in m² and centroidal moments and approximate torsion constants in m⁴. The thin-wall estimate sums strip lengths times thickness cubed divided by three. Channel offsets, releases, material constants, loads and supports require engineering review. Angle sections, duplicate spans, unavailable frame operations and subsequent solid edits stop the export.
 
+### Pipe networks
+
+**Edits ▸ GEOMETRY ▸ 3D ▸ Pipe network** builds pipes that bend and branch from a table. Each line is a node or a run of pipe:
+
+```csv
+# node, name, from, x, y, z, bend radius
+# run, diameter, wall, nodes
+node,A,,0,0,0
+node,B,A,300,0,0
+node,C,B,200,0,0,80
+node,D,C,0,0,250
+node,E,B,150,-150,0
+run,,,A,B,C,D
+run,,,B,E
+```
+
+- **from** names the node that the position starts from. Leave it empty to start at the origin.
+- **bend radius** rounds the corner at a node where exactly two pipes meet. It is measured on the axis of the pipe. Leave it empty for a sharp corner.
+- A run takes its own **diameter** (outside) and **wall**, or those of the form when they are empty.
+- Runs that share a node are joined there, at any angle. Pipes of equal size meet halfway between each other. The widest pipe of a branch must run on past the node.
+- Numbers can use the variables of the model, such as `L/2`.
+
+**Load file…** fills the table from a CSV file, with commas, semicolons or tabs, or from a pipe network text file of SALOME's SHAPER. Under the table the form lists the length of each size with its bends, and the open ends. If something is wrong, it names the line: a node that is not there, positions that depend on each other, a bend too tight for its leg, or a pipe too short for its joint. **Make** chooses the pipe, the fluid inside, or both as two bodies.
+
+In a model without Parts, the walls, the bore and every open end become Parts, named after their nodes (`Pipe end A`), ready for boundary conditions.
+
+To change a network, click **Edit table** on its row in the history, change the table and click **Replace**.
+
+![A pipe network with a bend, an angled branch of equal size and a narrow one, and its table open in the Edits panel.](/screenshots/pipe-network.png)
+
+Where two pipes cross without a node, they are joined where they touch, and the form says so. A pipe cannot change its size along the way. Networks of more than 20 pipes have no preview: press **Add** to build them, which takes about 20 seconds for a grid of 60 pipes.
+
 ### The Command Bar
 
 A one-line **command bar** sits just above the status bar for typing edit operations instead of clicking through a form. A line is `<command> [<json-body>]`: the command is the operation's name (case-insensitive) and the body is the same JSON object an agent passes to `apply_edit_ops`. `$sel` stands for the live selection wherever an id or list of ids goes, expanded by the type of the field — a `targets` field takes the selected solids, `edges` the selected edges, `profile` exactly one selected face, a curve's `points` the selected points.
@@ -791,7 +824,7 @@ addLine {"start":"point-3","end":"point-7"}
 - **Panel → bar**: every op you build with a panel button writes its equivalent command into the bar, so the typed form can be learned from the clicks.
 - B-rep-only commands (fillet, chamfer, features, sketches, …) are refused on a mesh source with the same reason the greyed panel buttons give. If the kernel later skips a typed op (for example its ids no longer exist), the bar reports the skip's diagnostic rather than leaving a silent no-op.
 
-Commands: `addPoint`, `addLine`, `addArc`, `addPolyline`, `addThreePointArc`, `addSpline`, `addBezier`, `addEllipseArc`, `addHelix`, `addParametricCurve`; the seven sketch profiles (`addCircleProfile`, `addRectangleProfile`, `addPolygonProfile`, `addEllipseProfile`, `addRoundedRectangleProfile`, `addSlotProfile`, `addTrapezoidProfile`); `buildSurface` (`surface`), `edgeSlot` (`slot`), `buildVolume` (`volume`); the primitives `addBox`, `addSphere`, `addCylinder`, `addCone`, `addTorus`, `addPrism`, `addWedge`, `addPipeTee`; `addHole`, `addCounterboreHole`, `addCountersinkHole`; `translate`, `rotate`, `scale`, `mirror`; `union`, `subtract`, `intersect`; `fillet`, `chamfer`; `extrude`, `revolve`, `sweep`, `loft`, `rib`, `wrap`; `shell`, `draft`, `defeature`, `unifySameDomain`, `splitByPlane`, `splitFace`, `addFaceArea`, `section`, `drill`; `explode`, `mate`, `align`, `patternLinear`, `patternCircular`. Run **Describe capabilities** (MCP) or see the Edits panel forms for each body's fields. The bar is webview-only: it needs no extra setup and writes nothing the panel does not.
+Commands: `addPoint`, `addLine`, `addArc`, `addPolyline`, `addThreePointArc`, `addSpline`, `addBezier`, `addEllipseArc`, `addHelix`, `addParametricCurve`; the seven sketch profiles (`addCircleProfile`, `addRectangleProfile`, `addPolygonProfile`, `addEllipseProfile`, `addRoundedRectangleProfile`, `addSlotProfile`, `addTrapezoidProfile`); `buildSurface` (`surface`), `edgeSlot` (`slot`), `buildVolume` (`volume`); the primitives `addBox`, `addSphere`, `addCylinder`, `addCone`, `addTorus`, `addPrism`, `addWedge`, `addPipeTee`, `pipeNetwork`; `addHole`, `addCounterboreHole`, `addCountersinkHole`; `translate`, `rotate`, `scale`, `mirror`; `union`, `subtract`, `intersect`; `fillet`, `chamfer`; `extrude`, `revolve`, `sweep`, `loft`, `rib`, `wrap`; `shell`, `draft`, `defeature`, `unifySameDomain`, `splitByPlane`, `splitFace`, `addFaceArea`, `section`, `drill`; `explode`, `mate`, `align`, `patternLinear`, `patternCircular`. Run **Describe capabilities** (MCP) or see the Edits panel forms for each body's fields. The bar is webview-only: it needs no extra setup and writes nothing the panel does not.
 
 ### Parametric Variables
 

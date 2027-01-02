@@ -22,6 +22,7 @@ import { asDivision, type Division } from "./dividedDisk";
 import { validateEdgeReference, type EdgeReference } from "./edgeReference";
 import { parseFieldPath, getNumericField, parseExprSyntax } from "./paramExpr";
 import { frameDimensions, validateFrameProfile } from "./frameMembers";
+import { isPipeNodeName, MAX_PIPE_NODES, MAX_PIPES } from "./pipeLimits";
 import { validateSelectorQuery, type SelectorQuery } from "./selectorQuery";
 
 export type Vec3 = [number, number, number];
@@ -256,6 +257,29 @@ export interface AddPipeTeeOp {
   /** Thinner walls for butt welding: the outer wall tapers over `endLength` to this thickness. */
   endThickness?: number; branchEndThickness?: number; endLength?: number;
 }
+/**
+ * Pipes between named nodes, with a bend or a sharp joint at each. The lists
+ * run side by side: `positions[i]`, `from[i]` and `bends[i]` belong to
+ * `names[i]`, `diameters[r]` and `thicknesses[r]` to `runs[r]`. B-rep only.
+ */
+export interface PipeNetworkOp {
+  op: "pipeNetwork";
+  names: string[];
+  /** Where each node is, or the step to it from the node that `from` names. */
+  positions: Vec3[];
+  /** "" for a node with a position of its own. */
+  from?: string[];
+  /** Bend radius on the axis, 0 for a sharp joint. */
+  bends?: number[];
+  /** Each run lists its nodes in order. */
+  runs: string[][];
+  /** Outer diameter and wall of every run without its own. */
+  diameter: number; thickness: number;
+  /** One per run, 0 for `diameter` and `thickness`. */
+  diameters?: number[]; thicknesses?: number[];
+  /** The hollow pipe, what flows inside, or both as touching solids. */
+  create: "pipe" | "fluid" | "both";
+}
 export interface AddTorusOp { op: "addTorus"; center: Vec3; axis: Vec3; majorRadius: number; minorRadius: number; }
 /** Add a regular `sides`-gon prism of circumradius `radius`/`height` with base at `center` along `axis`. When `circumscribed` is true, `radius` is the apothem (distance to each flat side). */
 export interface AddPrismOp { op: "addPrism"; center: Vec3; axis: Vec3; radius: number; sides: number; height: number; circumscribed?: boolean; }
@@ -422,7 +446,7 @@ export type EditOp = (
   | ExtrudeOp | RevolveOp | SweepOp | LoftOp
   | ExplodeOp | MateOp
    | ShellOp | DraftOp | DefeatureOp | UnifySameDomainOp | DeleteSolidsOp | MidSurfaceOp | SplitByPlaneOp | SplitFaceOp | AddFaceAreaOp | SectionOp | RibOp | WrapOp | FrameMembersOp
-  | AddBoxOp | AddSphereOp | AddCylinderOp | AddConeOp | AddPipeTeeOp
+  | AddBoxOp | AddSphereOp | AddCylinderOp | AddConeOp | AddPipeTeeOp | PipeNetworkOp
   | AddTorusOp | AddPrismOp
   | AddWedgeOp | AddHoleOp | AddCounterboreHoleOp | AddCountersinkHoleOp
   | AddCircleProfileOp | AddRectangleProfileOp | AddPolygonProfileOp
@@ -576,7 +600,7 @@ export const QUERYABLE_OPERAND_FIELDS: Record<EditOpKind, readonly string[]> = {
   wrap: ["profile", "targets"],
   frameMembers: ["edgeIds"],
   addBox: [], addSphere: [], addCylinder: [], addCone: [], addTorus: [], addPrism: [],
-  addWedge: [], addPipeTee: [], addHole: ["targets"], addCounterboreHole: ["targets"], addCountersinkHole: ["targets"],
+  addWedge: [], addPipeTee: [], pipeNetwork: [], addHole: ["targets"], addCounterboreHole: ["targets"], addCountersinkHole: ["targets"],
   addCircleProfile: [], addRectangleProfile: [], addPolygonProfile: [],
   addEllipseProfile: [], addRoundedRectangleProfile: [], addSlotProfile: [], addTrapezoidProfile: [],
   addPoint: [], addLine: [], addArc: [],
@@ -646,7 +670,7 @@ export const TOPOLOGY_CHANGING_OPS: ReadonlySet<EditOpKind> = new Set([
   "boolean", "fillet", "chamfer", "extrude", "revolve", "sweep", "loft",
   "shell", "draft", "defeature", "unifySameDomain", "deleteSolids", "midSurface", "splitByPlane", "splitFace", "addFaceArea", "section", "rib", "wrap", "frameMembers",
   "addBox", "addSphere", "addCylinder", "addCone", "addTorus", "addPrism",
-  "addWedge", "addPipeTee", "addHole", "addCounterboreHole", "addCountersinkHole",
+  "addWedge", "addPipeTee", "pipeNetwork", "addHole", "addCounterboreHole", "addCountersinkHole",
   "addCircleProfile", "addRectangleProfile", "addPolygonProfile",
   "addEllipseProfile", "addRoundedRectangleProfile", "addSlotProfile", "addTrapezoidProfile",
   "addPoint", "addLine", "addArc",
@@ -660,7 +684,7 @@ export const TOPOLOGY_CHANGING_OPS: ReadonlySet<EditOpKind> = new Set([
 export const BREP_ONLY_OPS: ReadonlySet<EditOpKind> = new Set([
   "fillet", "chamfer", "extrude", "revolve", "sweep", "loft", "mate", "patternPath",
   "shell", "draft", "defeature", "unifySameDomain", "deleteSolids", "midSurface", "splitByPlane", "splitFace", "addFaceArea", "section", "rib", "wrap", "frameMembers",
-  "addWedge", "addPipeTee",
+  "addWedge", "addPipeTee", "pipeNetwork",
   "addCircleProfile", "addRectangleProfile", "addPolygonProfile",
   "addEllipseProfile", "addRoundedRectangleProfile", "addSlotProfile", "addTrapezoidProfile",
   "addPoint", "addLine", "addArc",
@@ -1637,6 +1661,24 @@ function validateEditOpCore(raw: unknown): EditOp | null {
         ...(o.endThickness !== undefined ? { endThickness: o.endThickness as number } : {}),
         ...(o.branchEndThickness !== undefined ? { branchEndThickness: o.branchEndThickness as number } : {}),
         ...(o.endLength !== undefined ? { endLength: o.endLength as number } : {}),
+      };
+    }
+    case "pipeNetwork": {
+      const create = o.create === undefined ? "pipe" : o.create;
+      if (create !== "pipe" && create !== "fluid" && create !== "both") return null;
+      if (!isPositive(o.diameter) || !isPositive(o.thickness) || !Array.isArray(o.names) || !Array.isArray(o.positions) || !Array.isArray(o.runs)) return null;
+      const names = o.names as unknown[], known = new Set(names), positions = (o.positions as unknown[]).map(asVec3);
+      if (names.length < 2 || names.length > MAX_PIPE_NODES || known.size !== names.length || names.some((n) => !isPipeNodeName(n))) return null;
+      if (positions.length !== names.length || positions.some((p) => !p)) return null;
+      const runs = o.runs as unknown[];
+      if (runs.length === 0 || runs.length > MAX_PIPES || !runs.every((r) => Array.isArray(r) && r.length >= 2 && r.every((n) => known.has(n)))) return null;
+      const from = o.from as unknown, sizes = (v: unknown, count: number): boolean => v === undefined || (Array.isArray(v) && v.length === count && v.every((n) => isFiniteNumber(n) && n >= 0));
+      if (from !== undefined && !(Array.isArray(from) && from.length === names.length && from.every((n) => n === "" || known.has(n)))) return null;
+      if (!sizes(o.bends, names.length) || !sizes(o.diameters, runs.length) || !sizes(o.thicknesses, runs.length)) return null;
+      return {
+        op: "pipeNetwork", names: names as string[], positions: positions as Vec3[], ...(from ? { from: [...(from as string[])] } : {}), ...(o.bends ? { bends: [...(o.bends as number[])] } : {}),
+        runs: (runs as string[][]).map((r) => [...r]), diameter: o.diameter, thickness: o.thickness,
+        ...(o.diameters ? { diameters: [...(o.diameters as number[])] } : {}), ...(o.thicknesses ? { thicknesses: [...(o.thicknesses as number[])] } : {}), create,
       };
     }
     case "addTorus": {

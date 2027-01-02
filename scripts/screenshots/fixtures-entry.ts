@@ -25,6 +25,9 @@ import { describeSketchConstraint } from "../../src/sketchConstraints";
 import { describeFaceSketch, planFaceSketch } from "../../src/sketchFromFace";
 import { solveSketch } from "../../src/sketchSolver";
 import { stepFromPlan, unitsOf } from "../../src/explodedViews";
+import type { EditOp } from "../../src/editOps";
+import { pipeNetworkParts } from "../../src/pipeNetworkParts";
+import { readPipeTable } from "../../src/pipeTable";
 import { recognizePrimitives } from "../../src/primitiveReport";
 import { generateMesh, type MeshGenerationInput } from "../../src/gmshService";
 import { encodeBuffer, type Part } from "../../src/protocol";
@@ -291,6 +294,7 @@ async function main(): Promise<void> {
   if (!webview) await writeTutorialMesh(blockBytes, bracketOps);
   await writeAssembly();
   await writeFaceSketch();
+  await writePipeNetwork();
 
   // Real B-rep -> VRML export fixture (inch scale, block.stp is 3×4×5 mm), so
   // test:webview can load it through the viewer's VRMLLoader and assert the
@@ -350,6 +354,27 @@ async function writeFaceSketch(): Promise<void> {
       constraints: plan.constraints.map((c, index) => ({ index, description: describeSketchConstraint(c) })),
       curves: plan.ops.map((o, op) => ({ op, kind: o.op })),
     },
+  });
+}
+
+/** A pipe network with a bend, a branch of equal size at an angle and a narrower one, alone in the model. */
+async function writePipeNetwork(): Promise<void> {
+  const bytes = new Uint8Array(fs.readFileSync(path.join(ROOT, "examples", "STP", "angle1.stp")));
+  const table = "node,Inlet,,0,0,0\nnode,Split,,300,0,0\nnode,Corner,Split,250,0,0,110\nnode,Top,Corner,0,0,260\nnode,Side,Split,180,-200,0\nnode,Gauge,Inlet,120,0,90\nnode,Foot,Inlet,120,0,0\nrun,,,Inlet,Foot,Split,Corner,Top\nrun,,,Split,Side\nrun,26.9,2.3,Foot,Gauge\n";
+  const read = readPipeTable(table, { diameter: 60.3, thickness: 3.6, create: "pipe" });
+  if ("errors" in read) throw new Error(JSON.stringify(read.errors));
+  const ops: EditOp[] = [{ op: "deleteSolids", targets: ["solid-0"] }, read.op], r = await loadBRep(ROOT, bytes, "step", ops);
+  const colors = ["#4e79a7", "#f28e2b", "#59a14f", "#e15759", "#76b7b2", "#edc948", "#b07aa1"];
+  writeJson("pipe-network.json", {
+    geometry: {
+      type: "geometry",
+      meshes: r.groups.flatMap((g) => g.faces.map((f) => ({ positions: encodeBuffer(f.buffers.positions), indices: encodeBuffer(f.buffers.indices), groupId: g.id, faceId: f.faceId }))),
+      edges: r.edges.map((e) => ({ positions: encodeBuffer(e.positions), edgeId: e.edgeId, smooth: e.smooth, detail: e.detail, solid: e.solid })),
+      points: [],
+    },
+    tree: { type: "tree", root: r.tree },
+    edits: { type: "edits", ops, variables: [], bakedThrough: 0 },
+    parts: { type: "parts", parts: pipeNetworkParts(read.op, r.groups).map((p, i) => ({ id: `p-${i}`, name: p.name, color: colors[i % colors.length], volumes: [], surfaces: p.surfaces, lines: [], points: [] })) },
   });
 }
 

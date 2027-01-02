@@ -9,6 +9,8 @@ import { normalizeDecimalComma } from "../localeNumber";
 import { inspectNumericField, type NumericFieldBinding } from "./handleDrag";
 import { profilePlacementFromPlane } from "../planeFrame";
 import { OP_CATALOG, describeOp, type CatalogCategory, type PanelOpId } from "./opCatalog";
+import { PIPE_TABLE_EXAMPLE, pipeTableText } from "../pipeTable";
+import { pipeTableField, type PipeSizes } from "./pipeNetworkForm";
 import { QUERYABLE_PANEL_FORMS, catalogLocation, allCatalogEntries } from "./opCatalog";
 import { OP_ICONS } from "./opIcons";
 import { allHoleSizes, depthPresetsFor, findHoleSize } from "../holeStandards";
@@ -69,6 +71,7 @@ export type PrimitiveDraft = (
   | { kind: "addPrism"; center: Vec3; axis: Vec3; radius: number; sides: number; height: number }
   | { kind: "addWedge"; center: Vec3; axis: Vec3; up: Vec3; dx: number; dy: number; dz: number; ltx: number }
   | { kind: "addPipeTee"; start: Vec3; end: Vec3; branchEnd: Vec3; radius: number; thickness: number; branchRadius: number; branchThickness: number; junction: "sharp" | "chamfer" | "fillet"; junctionSize: number; endThickness: number; branchEndThickness: number; endLength: number }
+  | ({ kind: "pipeNetwork"; table: string; /** The edit this table came from and takes the place of. */ replaces?: number } & PipeSizes)
 ) & { exprs?: ExprMap };
 
 /** A hole draft minus its `targets` (the wiring injects the selected volumes) —
@@ -417,6 +420,7 @@ export class EditsPanel {
   setVariables(values: Record<string, number>): void {
     this.variableValues = values;
     this.refreshFieldBindings();
+    this.refreshTable?.();
   }
 
   private planesList: ConstructionPlane[] = [];
@@ -820,6 +824,13 @@ export class EditsPanel {
       this.cb.onHoverBucket?.(null);
     }
 
+    if (this.networkEdit) {
+      const text = JSON.stringify(this.networkEdit.op), index = ops.findIndex((o) => JSON.stringify(o) === text);
+      // Replaced or gone: there is nothing left to replace.
+      if (index < 0) this.selectOp(null);
+      else if (index !== this.networkEdit.index) this.editNetwork(index, this.networkEdit.op);
+    }
+
     this.body.innerHTML = "";
     if (ops.length === 0 && (redoOps?.length ?? 0) === 0) {
       const empty = document.createElement("div");
@@ -926,6 +937,17 @@ export class EditsPanel {
       if (!opts.pending) {
         // No ✕ on baked rows — removal is refused, so offering it would lie.
         if (!opts.baked) {
+          if (op.op === "pipeNetwork") {
+            const table = document.createElement("button");
+            table.className = "edit-report edit-table";
+            table.textContent = "Edit table";
+            table.title = "Open the nodes and runs of this network in the form";
+            table.addEventListener("click", (e) => {
+              e.stopPropagation();
+              this.editNetwork(i, op);
+            });
+            li.appendChild(table);
+          }
           const sup = document.createElement("button");
           sup.className = "edit-suppress";
           sup.textContent = op.suppressed ? "○" : "●";
@@ -1315,6 +1337,7 @@ export class EditsPanel {
     // draft without an `input` event, so they get a click hook too.
     this.paramsEl.addEventListener("input", () => {
       this.refreshFieldBindings();
+      this.refreshTable?.();
       if (this.draftReader) this.cb.onPreviewDraftChanged();
     });
     this.paramsEl.addEventListener("click", (e) => {
@@ -1376,6 +1399,7 @@ export class EditsPanel {
     this.cb.onPreviewCancel();
     this.cb.onExplodePreviewCancel();
     this.activeOp = id;
+    this.networkEdit = null;
     for (const [opId, btn] of this.opButtons) btn.classList.toggle("active", opId === id);
     this.renderParams();
     this.cb.onFormChanged(id);
@@ -1383,9 +1407,30 @@ export class EditsPanel {
 
   // ── Parameter forms (one per op button, rendered into #edits-params) ──────
 
+  /** The pipe network whose table the form is changing, found again by its content when the history moves. */
+  private networkEdit: { index: number; op: Extract<EditOp, { op: "pipeNetwork" }> } | null = null;
+  /** Checks the table of the open pipe network form again. */
+  private refreshTable: (() => void) | null = null;
+
+  private editNetwork(index: number, op: Extract<EditOp, { op: "pipeNetwork" }>): void {
+    if (!this.openOp("pipeNetwork")) return;
+    this.networkEdit = { index, op };
+    this.renderParams();
+    this.paramsEl.scrollIntoView({ block: "nearest" });
+  }
+
+  /** Reads fields without leaving their expressions or errors for the next Apply. */
+  private peek<T>(read: () => T): T {
+    const { pendingExprs, pendingErrors } = this;
+    this.pendingExprs = {};
+    this.pendingErrors = [];
+    try { return read(); } finally { this.pendingExprs = pendingExprs; this.pendingErrors = pendingErrors; }
+  }
+
   private renderParams(): void {
     const f = this.paramsEl;
     f.innerHTML = "";
+    this.refreshTable = null;
     this.pendingApplyRow = null;
     this.bindingProposals.clear();
     this.clearHandleConfirm();
@@ -2080,6 +2125,22 @@ export class EditsPanel {
             endThickness: this.readNum("endThickness"), branchEndThickness: this.readNum("branchEndThickness"), endLength: this.readNum("endLength"),
           }), (d) => this.cb.onApplyPrimitive(d));
         break;
+      case "pipeNetwork": {
+        const old = this.networkEdit?.op;
+        const sizes = (): PipeSizes => ({ diameter: this.readNum("diameter"), thickness: this.readNum("thickness"), create: this.readEnum("create", "pipe") as PipeSizes["create"] });
+        const table = pipeTableField(old ? pipeTableText(old) : PIPE_TABLE_EXAMPLE, () => this.peek(sizes), () => this.variableValues);
+        f.appendChild(this.hint(old ? "Replace puts the changed network in the place of the old one. Comments in the table are not kept." : "Nodes, and runs that list the nodes they pass. Runs that share a node are joined there, at any angle. A bend radius rounds the corner."));
+        f.appendChild(table.element);
+        f.appendChild(this.numField("diameter", "Outer ⌀", old?.diameter ?? 48.3));
+        f.appendChild(this.numField("thickness", "Wall", old?.thickness ?? 2.6));
+        for (const name of ["diameter", "thickness"]) if (old?.exprs?.[name]) f.querySelector<HTMLInputElement>(`input[data-name="${name}"]`)!.value = old.exprs[name];
+        f.appendChild(this.enumField("create", "Make", [["pipe", "Pipe"], ["fluid", "Fluid inside"], ["both", "Pipe and fluid"]], old?.create ?? "pipe"));
+        table.refresh();
+        this.refreshTable = table.refresh;
+        const replaces = this.networkEdit?.index;
+        this.applyButtonDraft(old ? "Replace" : "Add", old ? "Build the changed network in the place of the old one" : ADD_TITLE, (): PrimitiveDraft => ({ kind: "pipeNetwork", table: table.text(), ...sizes(), ...(replaces === undefined ? {} : { replaces }) }), (d) => this.cb.onApplyPrimitive(d));
+        break;
+      }
       case "addTorus":
         f.appendChild(this.vecField("center", "Center", [0, 0, 0]));
         f.appendChild(this.vecField("axis", "Axis", [0, 0, 1]));
