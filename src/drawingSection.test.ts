@@ -1,11 +1,17 @@
 import { describe, expect, it } from "vitest";
 import {
   buildCutLoops,
+  clipLoopToBand,
+  clipToBand,
   clipTrianglesToPlane,
   cuttingPlaneMark,
   hatchLoops,
+  hideBehindCut,
+  planSteppedSection,
+  steppedSectionMark,
+  type Pt2,
 } from "./drawingSection";
-import type { Vec3 } from "./svgSilhouette";
+import { viewBasis, type Vec3 } from "./svgSilhouette";
 
 // A unit cube, 12 triangles — the same boundary as `examples/VTK/cube.vtk`.
 const POSITIONS = new Float32Array([0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0, 0, 0, 1, 1, 0, 1, 1, 1, 1, 0, 1, 1]);
@@ -110,7 +116,89 @@ describe("cuttingPlaneMark", () => {
     expect(mark!.label).toBe("A—A");
   });
 
+  it("points the arrows the way the section is looked at, with the label behind them", () => {
+    // Kept below y = 5 and seen from above: the arrows point down the sheet.
+    const at = { minX: 0, minY: -10, maxX: 10, maxY: 10 };
+    const mark = cuttingPlaneMark({ origin: [0, 5, 0], normal: [0, 1, 0] }, front, at, "A-A")!;
+    for (const [tip, wing] of mark.arrows) expect(wing[1]).toBeLessThan(tip[1]);
+    expect(mark.labelAt[1]).toBeLessThan(-5);
+    const flipped = cuttingPlaneMark({ origin: [0, 5, 0], normal: [0, 1, 0], flip: true }, front, at, "A-A")!;
+    for (const [tip, wing] of flipped.arrows) expect(wing[1]).toBeGreaterThan(tip[1]);
+  });
+
   it("returns null for a plane face-on to the parent instead of a false line", async () => {
     expect(cuttingPlaneMark({ origin: [0, 0, 5], normal: [0, 0, 1] }, front, bounds, "B—B")).toBeNull();
+  });
+});
+
+describe("stepped sections", () => {
+  const top = viewBasis([0, 1, 0], [0, 0, -1]);
+  const points: Vec3[] = [[0, 0, 15], [50, 0, 15], [50, 0, 40], [100, 0, 40]];
+
+  it("cuts once per segment, side by side, and sees them all one way", () => {
+    const { normal, steps, line } = planSteppedSection(points, top);
+    // Drawn left to right on the top view, so seen from the front.
+    expect(normal.map((v) => v + 0)).toEqual([0, 0, 1]);
+    expect(steps.map((s) => s.plane.origin[2])).toEqual([15, 40]);
+    expect(steps.map((s) => [s.band.from, s.band.to])).toEqual([[-Infinity, 50], [50, Infinity]]);
+    expect(steps[0].band.axis.map((v) => v + 0)).toEqual([1, 0, 0]);
+    expect(line).toHaveLength(4);
+    expect(planSteppedSection(points, top, true).normal.map((v) => v + 0)).toEqual([0, 0, -1]);
+  });
+
+  it("passes over repeated points and points in the middle of a segment", () => {
+    const steps = planSteppedSection([points[0], points[0], [20, 7, 15], ...points.slice(1)], top).steps;
+    expect(steps.map((s) => [s.plane.origin[2], s.band.from, s.band.to])).toEqual([[15, -Infinity, 50], [40, 50, Infinity]]);
+  });
+
+  it("refuses a line that it cannot draw, and says why", () => {
+    const plan = (...p: Vec3[]) => () => planSteppedSection(p, top);
+    expect(plan([0, 0, 0], [10, 0, 0], [20, 0, 10])).toThrow(/segment 2 turns by 45°.*not aligned sections/);
+    expect(plan([0, 0, 0], [50, 0, 0], [50, 0, 10], [20, 0, 10])).toThrow(/segment 3 runs back over the line/);
+    expect(plan([0, 0, 0], [50, 0, 0], [50, 0, 10])).toThrow(/ends on a step/);
+    expect(plan([0, 0, 0], [0, 9, 0])).toThrow(/one point in the parent view/);
+  });
+
+  it("marks the line with its steps, run out past the view", () => {
+    const mark = steppedSectionMark(planSteppedSection(points, top), top, { minX: 0, minY: 0, maxX: 100, maxY: 60 }, "A-A");
+    expect(mark.segments).toEqual([[[-3, 15], [50, 15]], [[50, 15], [50, 40]], [[50, 40], [103, 40]]]);
+    // Seen from the front: the arrows point up the sheet, onto the line's two ends.
+    expect(mark.arrows.map(([tip]) => tip)).toEqual([[-3, 15], [-3, 15], [103, 40], [103, 40]]);
+    for (const [tip, wing] of mark.arrows) expect(wing[1]).toBeGreaterThan(tip[1]);
+  });
+
+  it("clips lines and loops to a band", () => {
+    expect(clipToBand([[[0, 0], [10, 0]], [[20, 0], [30, 5]], [[8, 0], [8, 9]]], [1, 0], 4, 8)).toEqual([[[4, 0], [8, 0]], [[8, 0], [8, 9]]]);
+    const square: Pt2[] = [[0, 0], [10, 0], [10, 10], [0, 10]];
+    expect(clipLoopToBand(square, [1, 0], 4, Infinity)).toEqual([[4, 0], [10, 0], [10, 10], [4, 10]]);
+    expect(clipLoopToBand(square, [1, 0], 20, 30)).toEqual([]);
+  });
+});
+
+describe("hideBehindCut", () => {
+  const ring: Pt2[][] = [[[0, 0], [30, 0], [30, 30], [0, 30]], [[10, 10], [20, 10], [20, 20], [10, 20]]];
+
+  it("hides what passes behind the cut and keeps what shows through a hole in it", () => {
+    expect(hideBehindCut([[[-5, 15], [35, 15]]], ring)).toEqual({
+      visible: [[[-5, 15], [0, 15]], [[10, 15], [20, 15]], [[30, 15], [35, 15]]],
+      hidden: [[[0, 15], [10, 15]], [[20, 15], [30, 15]]],
+    });
+  });
+
+  it("keeps the lines that end at the cut, along it", () => {
+    const sides = ring.flatMap((loop) => loop.map((p, i): [Pt2, Pt2] => [p, loop[(i + 1) % loop.length]]));
+    expect(hideBehindCut(sides, ring)).toEqual({ visible: sides, hidden: [] });
+  });
+
+  it("matches a point-by-point check on a round cut", () => {
+    const circle = (r: number, n: number): Pt2[] => Array.from({ length: n }, (_, i) => [r * Math.cos((i * 2 * Math.PI) / n), r * Math.sin((i * 2 * Math.PI) / n)]);
+    const rays = circle(20, 37).map((p): [Pt2, Pt2] => [[p[0] * -0.9, p[1] * 0.3], p]);
+    const { visible, hidden } = hideBehindCut(rays, [circle(15, 400), circle(5, 120)]);
+    const length = (list: Array<[Pt2, Pt2]>): number => list.reduce((n, [a, b]) => n + Math.hypot(b[0] - a[0], b[1] - a[1]), 0);
+    expect(length(visible) + length(hidden)).toBeCloseTo(length(rays), 9);
+    const middle = ([a, b]: [Pt2, Pt2]): number => Math.hypot(a[0] + b[0], a[1] + b[1]) / 2;
+    expect(hidden.length).toBeGreaterThan(37);
+    for (const s of hidden) expect(middle(s) > 4.99 && middle(s) < 15).toBe(true);
+    for (const s of visible) expect(middle(s) < 5 || middle(s) > 14.99).toBe(true);
   });
 });

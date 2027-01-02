@@ -22,10 +22,11 @@
  */
 
 import { drawingBounds, viewBasis, type DimensionDrawing, type DimensionSource, type Vec3 } from "./svgSilhouette";
-import { hatchLoops, loopArea, type SectionMark } from "./drawingSection";
+import { hatchLoops, loopArea, SECTION_LABEL_HEIGHT, type SectionMark } from "./drawingSection";
 import { drawHoleDimensions, holeDimensionSpace, type HoleDimensionsInput } from "./sheetHoleDimensions";
-import { BALLOON, balloonSegments, placeBalloons } from "./sheetBalloons";
-import { hatchLoopsWithPattern, type HatchPattern } from "./sectionHatch";
+import { leaderEnd, symbolGlyph, type DrawingSymbol, type SymbolGlyph } from "./drawingSymbols";
+import { BALLOON, balloonSegments, placeBalloons, segmentsCross } from "./sheetBalloons";
+import { hatchLoopsFromFile, hatchLoopsWithPattern, type HatchPattern } from "./sectionHatch";
 
 export type Pt2 = [number, number];
 export type Segment2 = [Pt2, Pt2];
@@ -45,6 +46,8 @@ export interface SectionCutInput {
    * unclosed boundary.
    */
   loops: Pt2[][];
+  /** The cut's outline where it is not simply every side of `loops`: a stepped section closes them along its steps, which are not drawn. */
+  outline?: Segment2[];
   /** Optional material/Part hatch pattern; omitted keeps the default 45° / 1.5 mm hatch. */
   hatchPattern?: HatchPattern;
   /** Hatch each body's own loops with its own pattern; replaces the hatch over `loops`. */
@@ -75,6 +78,8 @@ export interface SheetViewInput {
   section?: SectionCutInput;
   /** Cutting-plane lines/arrows/labels drawn in a parent view. */
   sectionMarks?: SectionMark[];
+  /** The lines on both sides of a gap where a long view is broken. */
+  breakLines?: Segment2[];
   /**
    * Per-layer geometry (roadmap "Layers, distinct from Parts"): when present,
    * `visible`/`hidden` above are empty and each entry carries that layer's
@@ -85,9 +90,48 @@ export interface SheetViewInput {
   /** Hole centre marks + callouts (B-rep sources, opt-in). */
   holeMarks?: HoleMarksInput;
   /** Chain, baseline or coordinate dimensions of the hole centres. */
-  holeDimensions?: HoleDimensionsInput;
+  holeDimensions?: HoleDimensionsInput[];
   /** Numbered balloons: each anchor is a point of its Part in the view's projected frame. */
   balloons?: Array<{ number: number; anchor: Pt2 }>;
+  /** Weld and surface-finish symbols, anchored in the view's projected frame. */
+  symbols?: SheetSymbolInput[];
+}
+
+/** A weld or surface-finish symbol and the point of the view it belongs to. */
+export interface SheetSymbolInput {
+  symbol: DrawingSymbol;
+  text: string;
+  anchor: Pt2;
+  /** An arrow on an edge, a dot inside a face. */
+  end: "arrow" | "dot";
+}
+
+const SYMBOL = { textHeight: 2.5, clear: 10, between: 3 } as const;
+
+/**
+ * The symbols of a view in a column beside it, in the order of their anchors.
+ * Two leaders that still cross swap places, as balloons do. `at` is the start of
+ * each reference line, measured from the column's left edge and middle.
+ */
+function symbolColumn(symbols: readonly SheetSymbolInput[], anchorAt: (p: Pt2) => Pt2): { width: number; height: number; placed: Array<SheetSymbolInput & { glyph: SymbolGlyph; at: Pt2 }> } {
+  const list = symbols.map((s) => ({ ...s, glyph: symbolGlyph(s.symbol, s.text, SYMBOL.textHeight) })).sort((a, b) => a.anchor[1] - b.anchor[1] || b.anchor[0] - a.anchor[0]);
+  const height = list.reduce((n, s) => n + s.glyph.above + s.glyph.below, 0) + SYMBOL.between * Math.max(0, list.length - 1);
+  const place = () => {
+    let y = -height / 2;
+    return list.map((s) => {
+      const at: Pt2 = [0, y + s.glyph.above];
+      y += s.glyph.above + s.glyph.below + SYMBOL.between;
+      return { ...s, at };
+    });
+  };
+  let placed = place();
+  for (let rounds = list.length ** 2; rounds > 0; rounds--) {
+    const pair = placed.flatMap((a, i) => placed.slice(i + 1).map((b, k) => ({ a, b, i, j: i + 1 + k }))).find(({ a, b }) => segmentsCross(anchorAt(a.anchor), a.at, anchorAt(b.anchor), b.at));
+    if (!pair) break;
+    [list[pair.i], list[pair.j]] = [list[pair.j], list[pair.i]];
+    placed = place();
+  }
+  return { width: Math.max(0, ...list.map((s) => s.glyph.width)), height, placed };
 }
 
 /** One row of the parts list, numbered as its balloon is. */
@@ -191,16 +235,21 @@ export interface PlacedView {
     id: string;
     label: string;
     loops: Pt2[][];
+    /** Draw this instead of every side of `loops`. */
+    outline?: Segment2[];
     hatch: Segment2[];
     loopCount: number;
   };
   sectionMarks?: SectionMark[];
+  breakLines?: Segment2[];
   /** Hole marks in SHEET coordinates (present iff the input had any). */
   holeMarks?: { crosses: Segment2[]; callouts: Array<{ text: string; leader: Segment2; label: SheetText }>; holeCount: number };
   /** Hole dimensions in SHEET coordinates. */
   holeDimensions?: { lines: Segment2[]; texts: SheetText[] };
   /** Balloon circles, leaders and numbers in SHEET coordinates. */
   balloons?: { lines: Segment2[]; texts: SheetText[]; count: number };
+  /** Weld and surface-finish symbols with their leaders in SHEET coordinates. */
+  symbols?: { lines: Segment2[]; triangles: Array<[Pt2, Pt2, Pt2]>; texts: SheetText[]; count: number };
   /** Per-layer runs, transformed into sheet space (present iff the input had them). */
   layerGroups?: Array<{ id: string; name: string; color: string; visible: Segment2[]; hidden: Segment2[] }>;
   label: SheetText;
@@ -344,6 +393,14 @@ interface Measured {
   cell: Cell;
 }
 
+/** Where a cutting-plane mark's label starts, clear of the arrow it stands behind. */
+function markLabelAt({ label, labelTowards }: SectionMark, [x, y]: Pt2): Pt2 {
+  if (!labelTowards) return [x, y];
+  const h = SECTION_LABEL_HEIGHT;
+  const reach = 1 + (Math.abs(labelTowards[0]) * label.length * h * 0.6) / 2 + (Math.abs(labelTowards[1]) * h) / 2;
+  return [x + labelTowards[0] * reach, y + labelTowards[1] * reach + h * 0.35];
+}
+
 /**
  * Lays several projected views out on one sheet.
  *
@@ -366,6 +423,7 @@ export function layoutSheet(inputs: ReadonlyArray<SheetViewInput>, options: Shee
         : []
     );
     const markSegments = [
+      ...(input.breakLines ?? []),
       ...(input.sectionMarks ?? []).flatMap((m) => [...m.segments, ...m.arrows]),
       ...(input.holeMarks ? [...input.holeMarks.crosses, ...input.holeMarks.callouts.map((c) => c.leader)] : []),
     ];
@@ -386,24 +444,47 @@ export function layoutSheet(inputs: ReadonlyArray<SheetViewInput>, options: Shee
   const cols = [...new Set(measured.map((m) => m.cell[0]))].sort((a, b) => a - b);
   const rows = [...new Set(measured.map((m) => m.cell[1]))].sort((a, b) => a - b);
 
-  const spaceAt = (m: Measured, s: number) => (m.input.holeDimensions ? holeDimensionSpace(m.input.holeDimensions, s) : { left: 0, bottom: 0 });
+  /** Sheet millimetres that hole dimensions and callout texts need around a view. */
+  const spaceAt = (m: Measured, s: number) => {
+    const space = holeDimensionSpace(m.input.holeDimensions ?? [], s);
+    for (const { text, at } of m.input.holeMarks?.callouts ?? []) {
+      const half = (text.length * 0.6 * SHEET.cellTextHeight) / 2;
+      space.left = Math.max(space.left, half - (at[0] - m.bounds.minX) * s);
+      space.right = Math.max(space.right, half - (m.bounds.maxX - at[0]) * s);
+      space.top = Math.max(space.top, 1.5 * SHEET.cellTextHeight - (at[1] - m.bounds.minY) * s);
+    }
+    if (m.input.symbols?.length) {
+      const column = symbolColumn(m.input.symbols, (p) => p);
+      const beyond = Math.max(0, (column.height - (m.bounds.maxY - m.bounds.minY) * s) / 2);
+      space.right += SYMBOL.clear + column.width;
+      space.top = Math.max(space.top, beyond);
+      space.bottom = Math.max(space.bottom, beyond);
+    }
+    return space;
+  };
   /** Sheet-mm content size at scale `s`, plus per-column/row sizes. */
   const sizeAt = (s: number) => {
-    const colLeft = cols.map((c) => Math.max(...measured.filter((m) => m.cell[0] === c).map((m) => spaceAt(m, s).left)));
-    const rowBottom = rows.map((r) => Math.max(...measured.filter((m) => m.cell[1] === r).map((m) => spaceAt(m, s).bottom)));
+    const space = new Map(measured.map((m) => [m, spaceAt(m, s)]));
+    const most = (axis: 0 | 1, at: readonly number[], side: "left" | "right" | "top" | "bottom"): number[] =>
+      at.map((c) => Math.max(...measured.filter((m) => m.cell[axis] === c).map((m) => space.get(m)![side])));
+    const colLeft = most(0, cols, "left");
+    const colRight = most(0, cols, "right");
+    const rowTop = most(1, rows, "top");
+    const rowBottom = most(1, rows, "bottom");
     const colW = cols.map(
-      (c, i) => Math.max(...measured.filter((m) => m.cell[0] === c).map((m) => (m.bounds.maxX - m.bounds.minX) * s)) + colLeft[i]
+      (c, i) => Math.max(...measured.filter((m) => m.cell[0] === c).map((m) => (m.bounds.maxX - m.bounds.minX) * s)) + colLeft[i] + colRight[i]
     );
     const rowH = rows.map(
       (r, i) =>
         Math.max(...measured.filter((m) => m.cell[1] === r).map((m) => (m.bounds.maxY - m.bounds.minY) * s)) +
+        rowTop[i] +
         rowBottom[i] +
         SHEET.labelBand +
         bandOf(r)
     );
     const width = colW.reduce((a, b) => a + b, 0) + SHEET.gap * (cols.length - 1);
     const height = rowH.reduce((a, b) => a + b, 0) + SHEET.gap * (rows.length - 1);
-    return { colW, rowH, width, height, colLeft, rowBottom };
+    return { colW, rowH, width, height, colLeft, colRight, rowTop, rowBottom };
   };
 
   const extraRows = titleBlockExtraRows(options.fields);
@@ -480,10 +561,11 @@ export function layoutSheet(inputs: ReadonlyArray<SheetViewInput>, options: Shee
     const ri = rows.indexOf(m.cell[1]);
     const left = size.colLeft[ci];
     const bottom = size.rowBottom[ri];
-    const cx = colX[ci] + left + (size.colW[ci] - left) / 2;
+    const top = size.rowTop[ri];
+    const cx = colX[ci] + left + (size.colW[ci] - left - size.colRight[ci]) / 2;
     const band = bandOf(m.cell[1]);
-    const drawH = size.rowH[ri] - SHEET.labelBand - band - bottom;
-    const cy = rowY[ri] + band + drawH / 2;
+    const drawH = size.rowH[ri] - SHEET.labelBand - band - top - bottom;
+    const cy = rowY[ri] + band + top + drawH / 2;
     const bcx = (m.bounds.minX + m.bounds.maxX) / 2;
     const bcy = (m.bounds.minY + m.bounds.maxY) / 2;
     const tp = (p: Pt2): Pt2 => [(p[0] - bcx) * scale + cx, (p[1] - bcy) * scale + cy];
@@ -503,12 +585,19 @@ export function layoutSheet(inputs: ReadonlyArray<SheetViewInput>, options: Shee
           // Hatch spacing is SHEET millimetres, not model units: the whole
           // point of a drafting hatch is that it reads the same on an A4
           // sheet whether the part is 10 mm or 10 m.
-          const hatchWith = (all: Pt2[][], pattern?: HatchPattern): Segment2[] =>
-            pattern ? hatchLoopsWithPattern(filled(all), pattern) : hatchLoops(filled(all), { angleDeg: 45, spacing: 1.5 });
+          const { label } = m.input.section;
+          const hatchWith = (all: Pt2[][], pattern?: HatchPattern): Segment2[] => {
+            if (!pattern) return hatchLoops(filled(all), { angleDeg: 45, spacing: 1.5 });
+            if (!pattern.layers.some((l) => l.from)) return hatchLoopsWithPattern(filled(all), pattern);
+            const { segments, enlarged } = hatchLoopsFromFile(filled(all), pattern);
+            if (enlarged > 1) warnings.push(`Hatch pattern "${pattern.name}" is too fine for the size of section "${label}" — drawn ${enlarged} times larger.`);
+            return segments;
+          };
           return {
             id: m.input.section.id,
             label: m.input.section.label,
             loops,
+            ...(m.input.section.outline ? { outline: m.input.section.outline.map(ts) } : {}),
             hatch: m.input.section.regions
               ? m.input.section.regions.flatMap((r) => hatchWith(r.loops.map((loop) => loop.map(tp)), r.hatchPattern))
               : hatchWith(loops, m.input.section.hatchPattern),
@@ -520,7 +609,7 @@ export function layoutSheet(inputs: ReadonlyArray<SheetViewInput>, options: Shee
       label: mark.label,
       segments: mark.segments.map(ts),
       arrows: mark.arrows.map(ts),
-      labelAt: tp(mark.labelAt),
+      labelAt: markLabelAt(mark, tp(mark.labelAt)),
     }));
     const hm = m.input.holeMarks;
     const holeMarks =
@@ -539,12 +628,26 @@ export function layoutSheet(inputs: ReadonlyArray<SheetViewInput>, options: Shee
           }
         : undefined;
     const holeDimensions = m.input.holeDimensions ? drawHoleDimensions(m.input.holeDimensions, tp, scale) : undefined;
+    let symbols: PlacedView["symbols"];
+    if (m.input.symbols?.length) {
+      const own = spaceAt({ ...m, input: { ...m.input, symbols: undefined } }, scale).right;
+      const x = cx + ((m.bounds.maxX - m.bounds.minX) * scale) / 2 + own + SYMBOL.clear;
+      const column = symbolColumn(m.input.symbols, (p) => [tp(p)[0] - x, tp(p)[1] - cy]);
+      symbols = { lines: [], triangles: [], texts: [], count: column.placed.length };
+      for (const s of column.placed) {
+        const at: Pt2 = [x + s.at[0], cy + s.at[1]];
+        const anchor = tp(s.anchor);
+        symbols.lines.push([anchor, at], ...s.glyph.lines.map(([p, q]): Segment2 => [[p[0] + at[0], p[1] + at[1]], [q[0] + at[0], q[1] + at[1]]]));
+        symbols.triangles.push(...leaderEnd(anchor, at, s.end, SYMBOL.textHeight));
+        symbols.texts.push(...s.glyph.texts.map((t) => ({ x: t.x + at[0], y: t.y + at[1], text: t.text, height: SYMBOL.textHeight, anchor: "middle" as const })));
+      }
+    }
     let balloons: PlacedView["balloons"];
     if (m.input.balloons?.length) {
       const placed = placeBalloons(
         m.input.balloons.map((b) => ({ number: b.number, anchor: tp(b.anchor) })),
         cx,
-        cy - halfH - BALLOON.band / 2
+        cy - halfH - top - BALLOON.band / 2
       );
       balloons = {
         lines: placed.flatMap(balloonSegments),
@@ -558,7 +661,9 @@ export function layoutSheet(inputs: ReadonlyArray<SheetViewInput>, options: Shee
       hidden: m.input.hidden.map(ts),
       ...(section ? { section } : {}),
       ...(sectionMarks && sectionMarks.length > 0 ? { sectionMarks } : {}),
+      ...(m.input.breakLines && m.input.breakLines.length > 0 ? { breakLines: m.input.breakLines.map(ts) } : {}),
       ...(holeMarks ? { holeMarks } : {}),
+      ...(symbols ? { symbols } : {}),
       ...(balloons ? { balloons } : {}),
       ...(holeDimensions && holeDimensions.lines.length > 0 ? { holeDimensions } : {}),
       ...(m.input.layerGroups && m.input.layerGroups.length > 0

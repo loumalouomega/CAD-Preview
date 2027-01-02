@@ -200,6 +200,45 @@ export function joinHiddenLineSlices(slices: readonly HiddenLineResult[]): Hidde
   return { ...slices[0], visible: slices.flatMap((s) => s.visible), hidden: slices.flatMap((s) => s.hidden) };
 }
 
+/**
+ * The hidden runs without those that repeat a visible run or an earlier hidden
+ * one. The two rims of a hole seen along its axis fall on one line, and two
+ * dashed lines out of step with each other look solid.
+ */
+export function dropRepeatedHidden(visible: readonly Segment2[], hidden: readonly Segment2[]): Segment2[] {
+  let min = Infinity, max = -Infinity;
+  for (const [a, b] of hidden) {
+    min = Math.min(min, a[0], a[1], b[0], b[1]);
+    max = Math.max(max, a[0], a[1], b[0], b[1]);
+  }
+  const tol = Math.max((max - min) * 1e-5, 1e-12);
+  const near = (p: Segment2[0], q: Segment2[0]): boolean => Math.abs(p[0] - q[0]) <= tol && Math.abs(p[1] - q[1]) <= tol;
+  // By midpoint, in cells of `4 * tol`: a repeat lies in the same cell or the next.
+  const cells = new Map<string, Segment2[]>();
+  const cellOf = ([a, b]: Segment2): [number, number] => [Math.floor((a[0] + b[0]) / (8 * tol)), Math.floor((a[1] + b[1]) / (8 * tol))];
+  const add = (s: Segment2): void => {
+    const key = cellOf(s).join();
+    const cell = cells.get(key);
+    if (cell) cell.push(s);
+    else cells.set(key, [s]);
+  };
+  const repeated = (s: Segment2): boolean => {
+    const [cx, cy] = cellOf(s);
+    for (let x = cx - 1; x <= cx + 1; x++) {
+      for (let y = cy - 1; y <= cy + 1; y++) {
+        if (cells.get(`${x},${y}`)?.some((o) => (near(o[0], s[0]) && near(o[1], s[1])) || (near(o[0], s[1]) && near(o[1], s[0])))) return true;
+      }
+    }
+    return false;
+  };
+  visible.forEach(add);
+  return hidden.filter((s) => {
+    if (repeated(s)) return false;
+    add(s);
+    return true;
+  });
+}
+
 function toSegments(flat: Float64Array): Segment2[] {
   const out: Segment2[] = new Array(flat.length / 4);
   for (let i = 0, j = 0; i < out.length; i++, j += 4) out[i] = [[flat[j], flat[j + 1]], [flat[j + 2], flat[j + 3]]];
@@ -230,7 +269,7 @@ export function hiddenLineDrawingTs(
 
   const normals = triangleNormals(positions, indices);
   const edges = buildEdgeAdjacency(indices);
-  const feature = selectFeatureEdges(edges, normals, triangleFace, options, warnings);
+  const feature = selectFeatureEdges(edges, normals, triangleFace, options, warnings, basis.forward);
 
   const grid = buildTriangleGrid(indices, x, y, triangleCount, warnings);
 
@@ -351,23 +390,31 @@ function projectVertices(positions: Float32Array, basis: ScreenBasis): Projected
   return { x, y, depth, spanXY, spanDepth, originX, originY };
 }
 
+/** Sine of the angle under which a triangle counts as seen edge-on. Well above
+ * the tilt that float32 coordinates give the walls of a hole seen along its axis. */
+const EDGE_ON_SINE = 1e-3;
+
+/** True for a triangle whose normal has a component along `forward`. */
+function facesForward(normals: Float32Array, t: number, forward: Vec3): boolean {
+  const nx = normals[t * 3], ny = normals[t * 3 + 1], nz = normals[t * 3 + 2];
+  return nx * forward[0] + ny * forward[1] + nz * forward[2] > EDGE_ON_SINE * Math.hypot(nx, ny, nz);
+}
+
 /**
- * Feature edges: silhouette ∪ open boundary ∪ non-manifold ∪ crease.
+ * Feature edges: open boundary ∪ non-manifold ∪ crease ∪ contour.
  *
- * Silhouette is NOT computed here from a facing test — an edge between two
- * triangles that disagree about facing is exactly an edge whose dihedral makes
- * it a crease from this view, and the depth test decides visibility anyway. So
- * both back-facing creases and silhouette edges are emitted; a back-side crease
- * on a closed solid must come out as a *hidden* line, not vanish. Filtering to
- * front-facing here would be correct for closed solids and wrong for open
- * shells.
+ * A contour edge has one triangle facing the viewer and one facing away. It is
+ * the outline of a smooth surface, such as the sides of a shaft. The depth test
+ * decides visibility for every kind, so a back-side crease on a closed solid
+ * comes out as a *hidden* line instead of vanishing.
  */
 function selectFeatureEdges(
   edges: MeshEdge[],
   normals: Float32Array,
   triangleFace: Uint32Array | undefined,
   options: HiddenLineOptions,
-  warnings: string[]
+  warnings: string[],
+  forward: Vec3
 ): MeshEdge[] {
   const creaseCos = creaseCosine(options);
   const tangentCos = tangentCosine(options);
@@ -394,10 +441,8 @@ function selectFeatureEdges(
         ? triangleFace[triangles[0]] !== triangleFace[triangles[1]] && !(cos > tangentCos)
         : !(cos > creaseCos);
 
-    if (isCrease) {
-      creaseCount++;
-      kept.push(edge);
-    }
+    if (isCrease) creaseCount++;
+    if (isCrease || facesForward(normals, triangles[0], forward) !== facesForward(normals, triangles[1], forward)) kept.push(edge);
   }
 
   warnCreaseExplosion(warnings, triangleFace !== undefined, interiorCount, creaseCount);

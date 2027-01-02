@@ -4786,6 +4786,8 @@ button.edit-report:hover { text-decoration: underline; }
 #context-menu {
   position: absolute;
   min-width: 190px;
+  font-family: var(--ui-font);
+  font-size: var(--ui-fs-sm);
 }
 
 #context-menu .ctx-count {
@@ -4804,15 +4806,47 @@ button.edit-report:hover { text-decoration: underline; }
   margin: 2px 0;
   background: var(--vscode-menu-separatorBackground, var(--vscode-panel-border, #444));
 }
+#context-menu #ctx-symbol-form {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px 8px;
+}
+#context-menu #ctx-symbol-form label {
+  display: grid;
+  grid-template-columns: 90px 1fr;
+  align-items: center;
+  gap: 6px;
+}
+#context-menu #ctx-symbol-form label[hidden] {
+  display: none;
+}
+#context-menu #ctx-symbol-form input[type="checkbox"] {
+  justify-self: start;
+}
+#context-menu #ctx-symbol-form :is(select, input[type="text"]),
 #context-menu #ctx-note-input {
-  min-width: 220px;
-  margin: 2px 4px;
+  min-width: 0;
   padding: 2px 6px;
   font: inherit;
   color: var(--vscode-input-foreground, #ccc);
   background: var(--vscode-input-background, #3c3c3c);
   border: 1px solid var(--vscode-focusBorder, #007fd4);
   border-radius: var(--ui-r-xs);
+}
+#context-menu #ctx-symbol-form :is(select, input[type="text"]):not(:focus) {
+  border-color: var(--vscode-input-border, #3c3c3c);
+}
+#context-menu #ctx-symbol-pin {
+  margin-top: 4px;
+  justify-content: center;
+  text-align: center;
+  color: var(--vscode-button-foreground, #fff);
+  background: var(--vscode-button-background, #0e639c);
+}
+#context-menu #ctx-note-input {
+  min-width: 220px;
+  margin: 2px 4px;
 }
 
 /* ── Macros panel (saved parameterized scripts) ──────────────────────────── */

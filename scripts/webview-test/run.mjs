@@ -5552,7 +5552,7 @@ test("context menu: right-clicking geometry offers groups with member counts", a
   assert((await menuShown()) === true, "right-clicking a face opens the context menu");
 
   const rows = await page.evaluate(() =>
-    [...document.querySelectorAll("#context-menu button:not(#ctx-pin-note):not(#ctx-copy-reference):not(#ctx-look-at-face):not(#ctx-grow-face):not(#ctx-similar-face)")].map((b) => b.textContent)
+    [...document.querySelectorAll("#context-menu button:not(#ctx-pin-note):not(#ctx-pin-symbol):not(#ctx-copy-reference):not(#ctx-look-at-face):not(#ctx-grow-face):not(#ctx-similar-face)")].map((b) => b.textContent)
   );
   assert(rows.length > 0, `the menu offers at least one group (got ${JSON.stringify(rows)})`);
   assert(
@@ -5581,12 +5581,12 @@ test("context menu: choosing a group selects exactly the members it advertised",
   await sleep(250);
 
   const advertised = await page.evaluate(() => {
-    const b = document.querySelector("#context-menu button:not(#ctx-pin-note):not(#ctx-copy-reference):not(#ctx-look-at-face):not(#ctx-grow-face):not(#ctx-similar-face)");
+    const b = document.querySelector("#context-menu button:not(#ctx-pin-note):not(#ctx-pin-symbol):not(#ctx-copy-reference):not(#ctx-look-at-face):not(#ctx-grow-face):not(#ctx-similar-face)");
     return b ? Number(b.textContent.match(/(\d+)$/)?.[1] ?? "0") : null;
   });
   assert(advertised !== null && advertised > 1, `the first group advertises a count (got ${advertised})`);
 
-  await page.evaluate(() => document.querySelector("#context-menu button:not(#ctx-pin-note):not(#ctx-copy-reference):not(#ctx-look-at-face):not(#ctx-grow-face):not(#ctx-similar-face)")?.click());
+  await page.evaluate(() => document.querySelector("#context-menu button:not(#ctx-pin-note):not(#ctx-pin-symbol):not(#ctx-copy-reference):not(#ctx-look-at-face):not(#ctx-grow-face):not(#ctx-similar-face)")?.click());
   await sleep(300);
 
   // The status line reports what was actually selected — it must agree with
@@ -5680,6 +5680,69 @@ test("context menu: Pin note writes a note annotation and the Saved list shows i
   await sleep(200);
   const listed2 = await page.evaluate(() => [...document.querySelectorAll("#annotations-list .annotation-row-text")].map((e) => e.textContent));
   assert(listed2.includes("Note: From the agent"), `an MCP-pinned note renders in the Saved list (got ${JSON.stringify(listed2)})`);
+});
+
+/**
+ * N2b. Pin symbol (roadmap "Weld and surface-finish symbols") — the interactive
+ * half of pin_annotation's `weld` and `finish` tools: same record, and the Saved
+ * list names a symbol that the tool wrote.
+ */
+test("context menu: Pin weld or finish symbol writes the symbol and the Saved list names it", async (page) => {
+  await populate(page);
+  await enablePicking(page, "surface");
+  const box = await viewportBox(page);
+  const openForm = async () => {
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { button: "right" });
+    await sleep(250);
+    await page.evaluate(() => document.getElementById("ctx-pin-symbol")?.click());
+    await sleep(100);
+  };
+  const posted = () => page.evaluate(() => (window.__sent ?? []).findLast((m) => m.type === "annotationsChanged")?.annotations ?? []);
+  const shown = () => page.evaluate(() => ["side", "length", "tail", "around"].map((f) => document.getElementById(`ctx-symbol-${f}`).offsetParent !== null));
+
+  await openForm();
+  assert(await page.evaluate(() => document.activeElement?.id === "ctx-symbol-type"), "the symbol field takes focus");
+  assert((await page.inputValue("#ctx-symbol-type")) === "machined", "a face starts with a machined finish");
+  assert((await shown()).every((v) => !v), "a finish has no weld fields");
+  await page.keyboard.press("Escape");
+  await sleep(150);
+  assert((await posted()).length === 0, "Escape cancels without writing an annotation");
+
+  await openForm();
+  await page.fill("#ctx-symbol-text", "Ra 3.2");
+  await page.keyboard.press("Enter");
+  await sleep(200);
+  const finish = (await posted()).find((a) => a.tool === "finish");
+  assert(
+    finish && finish.text === "Ra 3.2" && JSON.stringify(finish.symbol) === '{"type":"machined"}' && finish.surfaces.length === 1 && finish.linePoints.length === 0,
+    `Enter pins the finish to the clicked face (got ${JSON.stringify(finish)})`
+  );
+
+  await openForm();
+  await page.selectOption("#ctx-symbol-type", "fillet");
+  assert((await shown()).every((v) => v), "a weld shows its own fields");
+  await page.fill("#ctx-symbol-text", "a5");
+  await page.selectOption("#ctx-symbol-side", "both");
+  await page.fill("#ctx-symbol-tail", "135");
+  await page.check("#ctx-symbol-around");
+  await page.click("#ctx-symbol-pin");
+  await sleep(200);
+  const weld = (await posted()).find((a) => a.tool === "weld");
+  assert(
+    weld && weld.text === "a5" && JSON.stringify(weld.symbol) === '{"type":"fillet","side":"both","allAround":true,"tail":"135"}',
+    `the button pins the weld with its side, tail and circle (got ${JSON.stringify(weld)})`
+  );
+  assert(await page.evaluate(() => document.getElementById("context-menu")?.offsetParent === null), "pinning closes the menu");
+  const listed = () => page.evaluate(() => [...document.querySelectorAll("#annotations-list .annotation-row-text")].map((e) => e.textContent));
+  assert(
+    JSON.stringify(await listed()) === JSON.stringify(["Machined finish Ra 3.2", "Fillet weld a5, both sides, all around, 135"]),
+    `the Saved list names both symbols (got ${JSON.stringify(await listed())})`
+  );
+
+  const fromTool = { id: "ann-mcp-2", tool: "weld", text: "", symbol: { type: "v" }, anchorPoint: [0, 0, 0], linePoints: [], volumes: [], surfaces: finish.surfaces, lines: [], points: [] };
+  await post(page, { type: "annotations", annotations: [fromTool] });
+  await sleep(200);
+  assert(JSON.stringify(await listed()) === '["V-groove weld"]', `an MCP-pinned symbol renders in the Saved list (got ${JSON.stringify(await listed())})`);
 });
 
 /**
@@ -15824,6 +15887,102 @@ test("sheet form panel: real standalone webview markup applies templates, filter
   await page.evaluate(() => document.getElementById("export").click());
   sent = await page.evaluate(() => window.__sent.filter((m) => m.type === "export").at(-1));
   assert(!!sent && JSON.stringify(sent.settings.layers) === JSON.stringify(["layer-2"]), `Export returns the restricted layer list (got ${JSON.stringify(sent?.settings?.layers)})`);
+
+  // Hole dimensions: a form alone stays a plain word; holes, origin and
+  // direction make it a set, further sets come from the JSON field, and a
+  // template puts each back where it was.
+  const exported = async () => {
+    await page.evaluate(() => document.getElementById("export").click());
+    return page.evaluate(() => window.__sent.filter((m) => m.type === "export").at(-1).settings.holeDimensions);
+  };
+  assert((await exported()) === undefined, "hole dimensions are off by default");
+  await page.selectOption("#holeDimensions", "chain");
+  assert((await exported()) === "chain", "a form alone is sent as its name");
+  await page.click("#dimSelected");
+  await page.fill("#dimFrom", "10, 20.5 0");
+  await page.selectOption("#dimAlong", "row");
+  const set = { form: "chain", holes: ["face-7", "face-9"], from: [10, 20.5, 0], along: "row" };
+  let dims = await exported();
+  assert(JSON.stringify(dims) === JSON.stringify(set), `the selected faces, a point and a direction make one set (got ${JSON.stringify(dims)})`);
+  const second = { form: "baseline", view: "top", from: "top-left" };
+  await page.fill("#dimMore", JSON.stringify(second));
+  dims = await exported();
+  assert(JSON.stringify(dims) === JSON.stringify([set, second]), `a further set is added to the first (got ${JSON.stringify(dims)})`);
+  await page.evaluate((t) => window.postMessage({ type: "templates", templates: t }, "*"), [{ name: "sets", holeDimensions: [second, set] }, { name: "one", holeDimensions: [set, "coordinate"] }]);
+  await sleep(100);
+  for (const [name, want] of [["sets", [second, set]], ["one", [set, "coordinate"]]]) {
+    await page.selectOption("#template", name);
+    dims = await exported();
+    assert(JSON.stringify(dims) === JSON.stringify(want), `a template's sets survive the form (got ${JSON.stringify(dims)})`);
+  }
+
+  // A straight section has its own fields. Everything else about sections is JSON.
+  const sections = async () => {
+    await page.evaluate(() => document.getElementById("export").click());
+    return page.evaluate(() => window.__sent.filter((m) => m.type === "export").at(-1).settings.sections);
+  };
+  assert((await sections()) === undefined, "no section by default");
+  await page.selectOption("#cutAxis", "y");
+  await page.fill("#cutAt", "2,5");
+  await page.selectOption("#cutView", "top");
+  const cut = { id: "A", view: "top", origin: [0, 2.5, 0], normal: [0, 1, 0] };
+  let cuts = await sections();
+  assert(JSON.stringify(cuts) === JSON.stringify([cut]), `the fields make one section (got ${JSON.stringify(cuts)})`);
+  await page.fill("#cutAt", "middle");
+  await sections();
+  assert((await page.textContent("#warn")) === "Cut at needs a number.", "a position that is not a number is reported, not read as zero");
+  await page.evaluate(() => { document.getElementById("warn").textContent = ""; });
+  const stepped = { id: "B", view: "top", points: [[0, 0, 0], [5, 0, 0], [5, 0, 2]] }, slanted = { id: "C", view: "front", origin: [0, 0, 0], normal: [1, 1, 0] };
+  await page.evaluate((t) => window.postMessage({ type: "templates", templates: t }, "*"), [{ name: "two", sections: [cut, stepped] }, { name: "slanted", sections: [slanted] }]);
+  await sleep(100);
+  for (const [name, want, axis] of [["two", [cut, stepped], "y"], ["slanted", [slanted], ""]]) {
+    await page.selectOption("#template", name);
+    cuts = await sections();
+    assert(JSON.stringify(cuts) === JSON.stringify(want) && (await page.inputValue("#cutAxis")) === axis, `a template's sections survive the form (got ${JSON.stringify(cuts)})`);
+  }
+
+  // Breaks are JSON: sent as given, put back by a template, and a typing error
+  // is reported instead of exported.
+  const breaks = [{ axis: "x", from: 500, to: 5500, view: "front" }];
+  const exports = () => page.evaluate(() => window.__sent.filter((m) => m.type === "export").map((m) => m.settings.breaks ?? null));
+  assert((await exports()).every((b) => b === null), "views are whole by default");
+  await page.fill("#breaks", "[{");
+  const before = (await exports()).length;
+  await page.evaluate(() => document.getElementById("export").click());
+  assert((await exports()).length === before && /Breaks is not valid JSON/.test(await page.textContent("#warn")), "broken JSON for breaks is reported and nothing is exported");
+  await page.evaluate((t) => window.postMessage({ type: "templates", templates: t }, "*"), [{ name: "beam", breaks }]);
+  await sleep(100);
+  await page.selectOption("#template", "beam");
+  await page.evaluate(() => document.getElementById("export").click());
+  assert(JSON.stringify((await exports()).at(-1)) === JSON.stringify(breaks), `a template's breaks fill the form and are exported (got ${JSON.stringify((await exports()).at(-1))})`);
+
+  // Hatch patterns: the host picks and reads the file, the panel names what is in
+  // it, and the pattern field gives one for the rest and others by Part.
+  const hatches = async () => {
+    await page.evaluate(() => document.getElementById("export").click());
+    return page.evaluate(() => window.__sent.filter((m) => m.type === "export").at(-1).settings.hatchPatterns);
+  };
+  assert((await hatches()) === undefined, "the usual hatches are the default");
+  await page.click("#hatchPick");
+  assert(await page.evaluate(() => window.__sent.some((m) => m.type === "pickHatchFile")), "Browse asks the host for a file");
+  await page.evaluate(() => window.postMessage({ type: "hatchFile", file: "/shop/a.pat", names: ["ANSI31", "ANSI33"], skipped: ['"BAD": line 9 has a spacing of zero'] }, "*"));
+  await sleep(100);
+  assert((await page.textContent("#hatchNames")) === "ANSI31, ANSI33" && /"BAD": line 9/.test(await page.textContent("#warn")), "the panel lists the patterns and says which cannot be drawn");
+  let hatch = await hatches();
+  assert(JSON.stringify(hatch) === '{"file":"/shop/a.pat"}', `a file alone is enough (got ${JSON.stringify(hatch)})`);
+  await page.fill("#hatchUse", "ANSI31; Bush = ANSI33 ;");
+  await page.fill("#hatchScale", "25.4");
+  const wantedHatch = { file: "/shop/a.pat", scale: 25.4, use: { "*": "ANSI31", Bush: "ANSI33" } };
+  hatch = await hatches();
+  assert(JSON.stringify(hatch) === JSON.stringify(wantedHatch), `patterns by Part and a scale are exported (got ${JSON.stringify(hatch)})`);
+  await page.evaluate((t) => window.postMessage({ type: "templates", templates: t }, "*"), [{ name: "shop", hatchPatterns: { ...wantedHatch, scale: 2 } }]);
+  await sleep(100);
+  await page.selectOption("#template", "shop");
+  hatch = await hatches();
+  assert(JSON.stringify(hatch) === JSON.stringify({ ...wantedHatch, scale: 2 }), `a template's patterns survive the form (got ${JSON.stringify(hatch)})`);
+  await page.evaluate(() => window.postMessage({ type: "hatchFile", problem: "Not a pattern file." }, "*"));
+  await sleep(100);
+  assert((await page.textContent("#warn")) === "Not a pattern file.", "a file that cannot be read is reported");
 
   // Save as template sends the current settings to the host and leaving the
   // panel posts cancel.

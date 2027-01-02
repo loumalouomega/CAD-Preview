@@ -22,6 +22,8 @@ import { annotatedLabelText, type AnnotatedTolerance } from "./toleranceBand";
 import { resolveNamedView } from "./viewDirections";
 // Type-only: `drawingSheet.ts` imports `drawingBounds` from this module as a
 // VALUE, so a value import back would be a real cycle.
+import { SECTION_LABEL_HEIGHT } from "./drawingSection";
+import { leaderEnd, symbolGlyph, type DrawingSymbol } from "./drawingSymbols";
 import type { PlacedView, SheetLayout, SheetText } from "./drawingSheet";
 
 export type Vec3 = readonly [number, number, number];
@@ -408,8 +410,6 @@ const SHEET_STROKE = {
   sectionHatch: 0.18,
   centre: 0.18,
 } as const;
-/** Section labels use the same ISO 3098 series as view labels. */
-const SECTION_LABEL_HEIGHT = 3.5;
 
 /** An element id made safe from a view name (`iso-ftr` stays `iso-ftr`). */
 function viewId(name: string): string {
@@ -440,13 +440,14 @@ export function sheetSvg(layout: SheetLayout, options: { stroke?: string; title?
         .map(([a, b]) => `M ${fmt(a[0], decimals)} ${fmt(a[1], decimals)} L ${fmt(b[0], decimals)} ${fmt(b[1], decimals)}`)
         .join(" ");
       const clip = `${id}-clip`;
+      const cutD = view.section.outline ? seg(view.section.outline) : loopD;
       parts.push(
         `<g class="SECTION" id="${id}" data-section="${escapeXml(view.section.label)}">` +
           (loopD ? `<clipPath id="${clip}"><path fill-rule="evenodd" d="${loopD}"/></clipPath>` : "") +
           (hatchD
             ? `<path fill="none" stroke="${stroke}" stroke-width="${fmtStrokeWidth(SHEET_STROKE.sectionHatch)}" stroke-linecap="butt"${loopD ? ` clip-path="url(#${clip})"` : ""} d="${hatchD}"/>`
             : "") +
-          (loopD ? `<path fill="none" stroke="${stroke}" stroke-width="${fmtStrokeWidth(SHEET_STROKE.sectionCut)}" stroke-linejoin="round" d="${loopD}"/>` : "") +
+          (cutD ? `<path fill="none" stroke="${stroke}" stroke-width="${fmtStrokeWidth(SHEET_STROKE.sectionCut)}" stroke-linejoin="round" d="${cutD}"/>` : "") +
           `</g>`
       );
     }
@@ -466,6 +467,9 @@ export function sheetSvg(layout: SheetLayout, options: { stroke?: string; title?
           `</g>`
       );
     }
+    if (view.breakLines) {
+      parts.push(`<path class="BREAK" id="break-${viewId(view.name)}" fill="none" stroke="${stroke}" stroke-width="${fmtStrokeWidth(SHEET_STROKE.centre)}" d="${seg(view.breakLines)}"/>`);
+    }
     if (view.holeMarks) {
       const crossD = seg(view.holeMarks.crosses);
       const leaderD = seg(view.holeMarks.callouts.map((c) => c.leader));
@@ -482,6 +486,16 @@ export function sheetSvg(layout: SheetLayout, options: { stroke?: string; title?
         `<g class="DIMENSIONS" id="hole-dimensions-${viewId(view.name)}">` +
           `<path fill="none" stroke="${stroke}" stroke-width="${fmtStrokeWidth(SHEET_STROKE.centre)}" d="${seg(view.holeDimensions.lines)}"/>` +
           view.holeDimensions.texts.map(text).join("") +
+          `</g>`
+      );
+    }
+    if (view.symbols) {
+      const filled = view.symbols.triangles.map((t) => `M ${t.map((p) => `${fmt(p[0], decimals)} ${fmt(p[1], decimals)}`).join(" L ")} Z`).join(" ");
+      parts.push(
+        `<g class="SYMBOL" id="symbols-${viewId(view.name)}" data-symbols="${view.symbols.count}">` +
+          `<path fill="none" stroke="${stroke}" stroke-width="${fmtStrokeWidth(SHEET_STROKE.centre)}" d="${seg(view.symbols.lines)}"/>` +
+          `<path fill="${stroke}" stroke="none" d="${filled}"/>` +
+          view.symbols.texts.map(text).join("") +
           `</g>`
       );
     }
@@ -596,6 +610,11 @@ export interface DimensionSource {
   text: string;
   /** Optional frozen tolerance band — decorates the label, drives nothing here. */
   tolerance?: AnnotatedTolerance;
+  /** A weld or surface-finish symbol with a leader to `anchorPoint`, in place of a dimension. */
+  symbol?: DrawingSymbol;
+  /** The edge or face that a symbol stands for. */
+  lines?: readonly string[];
+  surfaces?: readonly string[];
 }
 
 export interface DimensionDrawing {
@@ -619,6 +638,19 @@ export function dimensionDrawings(
   for (const src of sources) {
     const label = annotatedLabelText(src.text, src.tolerance);
     const drawing: DimensionDrawing = { lines: [], triangles: [], labels: [] };
+
+    if (src.symbol) {
+      const at = project(src.anchorPoint);
+      if (!finitePt(at)) continue;
+      const from: Pt2 = [at[0] + 2 * textHeight, at[1] - 3 * textHeight];
+      const glyph = symbolGlyph(src.symbol, src.text, textHeight);
+      const placed = (p: Pt2): Pt2 => [p[0] + from[0], p[1] + from[1]];
+      drawing.lines.push([at, from], ...glyph.lines.map(([p, q]): [Pt2, Pt2] => [placed(p), placed(q)]));
+      drawing.triangles.push(...leaderEnd(at, from, src.surfaces?.length ? "dot" : "arrow", textHeight));
+      drawing.labels.push(...glyph.texts.map((t) => ({ ...t, x: t.x + from[0], y: t.y + from[1] })));
+      drawings.push(drawing);
+      continue;
+    }
 
     const lp = src.linePoints;
     if (lp && lp.length === 2) {

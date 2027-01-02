@@ -27,6 +27,7 @@ if (IS_CLI_ENTRY) {
 
 import * as path from "path";
 import { randomUUID } from "node:crypto";
+import { FINISH_TYPES, WELD_SIDES, WELD_TYPES } from "./drawingSymbols";
 import { summarizeZodParam, type RegisteredToolMeta } from "./docRefGenerator";
 import { McpServer, ResourceTemplate } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { buildPreviewAppShell, listPreviewPages, readPreviewPage, storePreviewPage } from "./mcpAppPreview";
@@ -633,10 +634,42 @@ const sheetSectionSchema = z.object({
   id: z.string().describe("Stable section id, used in the report and the SVG group id"),
   label: z.string().optional().describe("Drawn label, e.g. A—A (default: the id)"),
   view: z.string().describe("Parent view the section is marked on; the section itself is drawn looking along the plane normal"),
-  origin: z.tuple([z.number(), z.number(), z.number()]).describe("A point on the cutting plane, in model millimetres"),
-  normal: z.tuple([z.number(), z.number(), z.number()]).describe("Cutting-plane normal; the negative side is kept unless flip is set"),
-  flip: z.boolean().optional().describe("Keep the positive-normal side and look from -normal"),
+  origin: z.tuple([z.number(), z.number(), z.number()]).optional().describe("A point on the cutting plane, in model millimetres"),
+  normal: z.tuple([z.number(), z.number(), z.number()]).optional().describe("Cutting-plane normal; the negative side is kept unless flip is set"),
+  flip: z.boolean().optional().describe("Keep the positive-normal side and look from -normal; with points, look from the left of the line"),
+  points: z
+    .array(z.tuple([z.number(), z.number(), z.number()]))
+    .optional()
+    .describe("In place of origin and normal: a stepped cutting line through these model points, as seen in the parent view. Cutting segments run one way and are joined by steps at right angles; the section is seen from the right of the line"),
 });
+const sheetHoleDimensionForm = z.enum(["chain", "baseline", "coordinate"]);
+const sheetHoleDimensionSet = z.object({
+  form: sheetHoleDimensionForm,
+  view: z.string().optional().describe("Only in this view (default every view looking down the holes)"),
+  holes: z.array(z.string()).optional().describe('Faces of the holes to dimension, e.g. ["face-7"] (default all)'),
+  from: z
+    .union([z.string(), z.tuple([z.number(), z.number(), z.number()])])
+    .optional()
+    .describe('Where values are read from: bottom-left (default), bottom-right, top-left, top-right, a hole face ("face-7") or a model point'),
+  along: z.enum(["both", "horizontal", "vertical", "row"]).optional().describe("row = along a straight row of holes at any angle (default both)"),
+});
+const sheetHoleDimensionsSchema = z.union([sheetHoleDimensionForm, sheetHoleDimensionSet, z.array(z.union([sheetHoleDimensionForm, sheetHoleDimensionSet]))]);
+const sheetHatchSchema = z.object({
+  file: z.string().describe("Path of the .pat file; a relative path starts at the model's folder"),
+  scale: z.number().positive().optional().describe("Enlarges the patterns. Their lengths are read as sheet millimetres; use 25.4 for a file in inches that does not say so"),
+  use: z
+    .record(z.string(), z.string())
+    .optional()
+    .describe('Part or material name → pattern name, and "*" for every other cut, e.g. { "*": "ANSI31", "Bush": "ANSI33" }. Omit for the first pattern of the file everywhere'),
+});
+const sheetBreaksSchema = z.array(
+  z.object({
+    axis: z.enum(["x", "y", "z"]).describe("The model axis the part is long along"),
+    from: z.number().describe("Where the left-out stretch begins on that axis, in model millimetres"),
+    to: z.number().describe("Where it ends"),
+    view: z.string().optional().describe("Only this view or named section (by id). Omit for every one that shows the axis, which keeps them aligned"),
+  })
+);
 const sheetViewSectionSchema = z.object({
   origin: z.tuple([z.number(), z.number(), z.number()]),
   normal: z.tuple([z.number(), z.number(), z.number()]),
@@ -2246,14 +2279,16 @@ server.registerTool(
         .boolean()
         .optional()
         .describe("B-rep only: draw a centre cross on every hole and one leader callout per hole group (`4× Ø5 THRU`, or `↧depth` when blind, plus the nearest standard designation) in each orthographic view looking down the hole axis; on a CENTER group (SVG) / CENTER layer (DXF). Default false."),
+      hatchPatterns: sheetHatchSchema
+        .optional()
+        .describe("Hatch section cuts with patterns from a .pat file (the AutoCAD format). Names a pattern the file does not have, or a Part that does not exist, in warnings and keeps the usual hatch there. Patterns by Part or material need a B-rep source; `*` or no `use` works for every source. With partHatching, Parts that share a pattern get it at different angles."),
       partHatching: z
         .boolean()
         .optional()
         .describe("B-rep only, section cuts: hatch every cut solid differently. Solids of one Part share a pattern, chosen by its material. Default false (one 45° hatch)."),
-      holeDimensions: z
-        .enum(["chain", "baseline", "coordinate"])
+      holeDimensions: sheetHoleDimensionsSchema
         .optional()
-        .describe("B-rep only: dimension the hole centres in views looking down their axis, horizontally from the left edge and vertically from the bottom edge. A chain also gives the overall length as a reference value. Default off."),
+        .describe("B-rep only: dimension the hole centres in views looking down their axis. A form alone covers every hole, horizontally from the left edge and vertically from the bottom edge; a set (or a list of sets) chooses the view, the holes, the origin and the direction. A chain also gives the overall length as a reference value. Default off."),
       partsList: z
         .boolean()
         .optional()
@@ -2266,6 +2301,9 @@ server.registerTool(
       layers: z.array(z.string()).optional().describe("Layer names/ids to restrict every view to (one group per layer in each view). Absent = every layer. B-rep sources only."),
       sections: z.array(sheetSectionSchema).optional(),
       viewSections: z.record(z.string(), sheetViewSectionSchema).optional(),
+      breaks: sheetBreaksSchema
+        .optional()
+        .describe("Broken views of a long part: leave out its uniform middle and draw the rest together at a larger scale. Dimensions across a break print the true length. Holes and edges that a break meets are named in the warnings; breaks that overlap or reach past an end are refused"),
       detailViews: z
         .array(
           z.object({
@@ -2298,7 +2336,8 @@ server.registerTool(
       creaseAngleDeg?: number;
       tessellationQuality?: string;
       holeCallouts?: boolean;
-      holeDimensions?: "chain" | "baseline" | "coordinate";
+      holeDimensions?: z.infer<typeof sheetHoleDimensionsSchema>;
+      hatchPatterns?: import("./hatchFile").HatchFileInput;
       partHatching?: boolean;
       partsList?: boolean;
       balloonView?: string;
@@ -2307,8 +2346,9 @@ server.registerTool(
       template?: string;
       libraryPath?: string;
       layers?: string[];
-      sections?: Array<{ id: string; label?: string; view: string; origin: [number, number, number]; normal: [number, number, number]; flip?: boolean }>;
+      sections?: import("./sheetSettings").SheetSectionInput[];
       viewSections?: Record<string, { origin: [number, number, number]; normal: [number, number, number]; flip?: boolean }>;
+      breaks?: import("./sheetSettings").SheetBreakInput[];
       detailViews?: Array<{ label: string; view: string; center: [number, number]; radius: number; magnification: number }>;
       date?: string;
       deterministic?: boolean;
@@ -2380,8 +2420,10 @@ server.registerTool(
       layers: z.array(z.string()).optional().describe("Layer names/ids to restrict every view to"),
       sections: z.array(sheetSectionSchema).optional().describe("Named section views, each cut from the same tessellation as its parent view"),
       viewSections: z.record(z.string(), sheetViewSectionSchema).optional().describe("In-place cuts keyed by view name"),
+      breaks: sheetBreaksSchema.optional().describe("Stretches of a long part to leave out"),
       holeCallouts: z.boolean().optional(),
-      holeDimensions: z.enum(["chain", "baseline", "coordinate"]).optional(),
+      holeDimensions: sheetHoleDimensionsSchema.optional(),
+      hatchPatterns: sheetHatchSchema.optional().describe("Hatch patterns from a .pat file"),
       partHatching: z.boolean().optional().describe("Hatch each cut Part differently"),
       partsList: z.boolean().optional().describe("Parts list with one balloon per Part"),
       balloonView: z.string().optional(),
@@ -3141,12 +3183,12 @@ server.registerTool(
   "pin_annotation",
   {
     description:
-      "Pin a measurement — or a free-text note (tool: \"note\", text = the note, no linePoints/tolerance) — as a persisted annotation in <model>.annotations.json, or remove one by id — the headless counterpart of the Measure panel's Pin button and the viewer's right-click Pin note. A pin is a FROZEN snapshot (readout text, world-space anchor/line points, tolerance band), never live-recomputed; only whether it is detached is derived reactively. Anchors are positional entity ids accepted as given (a later renumbering is settled by the existing rebind pass, and an unresolvable pin renders detached rather than pointing at wrong geometry). Pinned annotations are what export_technical_drawing bakes as dimension glyphs, so this tool closes headless dimensioned drawings end to end.",
+      "Pin a measurement — or a free-text note (tool: \"note\", text = the note, no linePoints/tolerance) — as a persisted annotation in <model>.annotations.json, or remove one by id — the headless counterpart of the Measure panel's Pin button and the viewer's right-click Pin note. A pin is a FROZEN snapshot (readout text, world-space anchor/line points, tolerance band), never live-recomputed; only whether it is detached is derived reactively. Anchors are positional entity ids accepted as given (a later renumbering is settled by the existing rebind pass, and an unresolvable pin renders detached rather than pointing at wrong geometry). Pinned annotations are what export_technical_drawing bakes as dimension glyphs, so this tool closes headless dimensioned drawings end to end. Tools \"weld\" and \"finish\" pin a drawing symbol after ISO 2553 or ISO 21920-1 to one edge or face (B-rep only): `symbol.type` is required, `text` is the weld's size (\"a5\", \"z7\") or the finish's requirement (\"Ra 3.2\") and may be omitted, and `anchorPoint` is any point near the place to mark. Drawings point the symbol at that edge or face in the view that shows it best; if an edit removes the edge or face, the symbol is detached, named in the export's warnings and left off. Symbols are notes: they do not affect mass, meshing or a solver case.",
     inputSchema: {
       path: modelPath,
       id: z.string().optional().describe("Annotation id; required with remove:true"),
       remove: z.boolean().optional().describe("Remove the annotation with this id instead of pinning"),
-      tool: z.string().optional().describe("Which measurement is frozen: distance|edgeLength|angle|radius, or note for a free-text note"),
+      tool: z.string().optional().describe("Which measurement is frozen: distance|edgeLength|angle|radius, note for a free-text note, or weld|finish for a drawing symbol"),
       text: z.string().optional().describe("Frozen readout, e.g. \"12.5 mm\" — or the note's text for tool note (cleaned to one line, max 500 chars)"),
       anchorPoint: z.array(z.number()).length(3).optional().describe("Frozen world-space label position"),
       linePoints: z.array(z.array(z.number()).length(3)).optional().describe("Frozen overlay line points: exactly 2 for distance/angle, empty for edgeLength/radius/note"),
@@ -3165,6 +3207,16 @@ server.registerTool(
         .optional()
         .describe("Tolerance band: plus/minus magnitudes >= 0 (minus defaults to plus), or an ISO 286 `fit` class (e.g. H7) whose limits are filled in from the nominal size in mm"),
       label: z.string().optional().describe("Optional user note"),
+      symbol: z
+        .object({
+          type: z.enum([...WELD_TYPES, ...FINISH_TYPES]).describe("weld: fillet|square|v. finish: basic (any process)|machined (material removal required)|as-is (no material removal)"),
+          side: z.enum(WELD_SIDES).optional().describe("weld: the side of the joint the arrow points to (default), the other side, or both"),
+          length: z.string().optional().describe("weld: number, length and spacing, e.g. \"3x50(100)\""),
+          allAround: z.boolean().optional().describe("weld: all around the joint"),
+          tail: z.string().optional().describe("weld: text in the tail, e.g. a process number such as \"135\""),
+        })
+        .optional()
+        .describe("Required with tool weld or finish"),
     },
   },
   wrap(
@@ -3182,6 +3234,7 @@ server.registerTool(
       points?: string[];
       tolerance?: { nominal: number; plus?: number; minus?: number; measured: number; fit?: string };
       label?: string;
+      symbol?: { type: string; side?: string; length?: string; allAround?: boolean; tail?: string };
     }) => pinAnnotation(args)
   )
 );

@@ -37,13 +37,18 @@ export interface SectionPlane {
 }
 
 /** One caller-named section, before the host resolves its view direction. */
-export interface SectionSpec extends SectionPlane {
+export interface SectionSpec extends Partial<SectionPlane> {
+  /**
+   * A stepped cutting line in place of a plane: model points, joined by cutting
+   * segments and by steps at right angles to them, as seen in the parent view.
+   */
+  points?: Vec3[];
   /** Stable id used in SVG ids, DXF text and the report. */
   id: string;
   /** Drawn label, e.g. `A—A`; defaults to `id`. */
   label?: string;
   /**
-   * Parent view: the existing sheet view the cutting-plane mark is drawn in.
+   * Parent view: the existing sheet view the cutting line is drawn in.
    * The section itself is drawn looking along the plane normal (face-on to
    * the cut) — `flip` chooses which side is kept and viewed — not in the
    * parent's direction.
@@ -394,7 +399,16 @@ export interface HatchOptions {
   spacing?: number;
   /** Safety cap; a degenerate loop must not emit millions of lines. */
   maxLines?: number;
+  /** A point of the first line, from the lower left corner of the loops. Default: half a spacing inside them. */
+  from?: Pt2;
+  /** How far each next line lies further along its own direction; moves the dashes only. */
+  shift?: number;
+  /** Lengths along a line, starting at `from`: drawn when positive, left out when negative, a dot when zero. */
+  dashes?: readonly number[];
 }
+
+/** Length of a dot in a hatch, in sheet millimetres. */
+const HATCH_DOT = 0.2;
 
 /**
  * Hatching clipped to one or more closed loops.
@@ -415,8 +429,11 @@ export function hatchLoops(loops: ReadonlyArray<ReadonlyArray<Pt2>>, options: Ha
   const maxLines = options.maxLines ?? 4000;
 
   let minV = Infinity, maxV = -Infinity;
+  let left = Infinity, bottom = -Infinity;
   for (const loop of valid) {
     for (const [x, y] of loop) {
+      left = Math.min(left, x);
+      bottom = Math.max(bottom, y);
       const v = -x * sin + y * cos;
       if (v < minV) minV = v;
       if (v > maxV) maxV = v;
@@ -425,9 +442,22 @@ export function hatchLoops(loops: ReadonlyArray<ReadonlyArray<Pt2>>, options: Ha
   if (!Number.isFinite(minV) || !Number.isFinite(maxV)) return [];
   const out: Segment2[] = [];
   let emitted = 0;
+  const draw = (u0: number, u1: number, v: number): void => {
+    if (u1 - u0 <= 1e-9 || emitted >= maxLines) return;
+    out.push([
+      [u0 * cos - v * sin, u0 * sin + v * cos],
+      [u1 * cos - v * sin, u1 * sin + v * cos],
+    ]);
+    emitted++;
+  };
+  const { from, shift = 0, dashes } = options;
+  const period = dashes?.reduce((n, d) => n + Math.abs(d), 0) ?? 0;
+  const first = from ? -(left + from[0]) * sin + (bottom + from[1]) * cos : 0;
+  const start = from ? (left + from[0]) * cos + (bottom + from[1]) * sin : 0;
   // Offset by half a spacing so a symmetric part does not get a hatch line
   // exactly on its symmetry boundary.
-  for (let v = minV + spacing / 2; v <= maxV && emitted < maxLines; v += spacing) {
+  let v = from ? first + Math.ceil((minV - first) / spacing) * spacing : minV + spacing / 2;
+  for (; v <= maxV && emitted < maxLines; v += spacing) {
     const us: number[] = [];
     for (const loop of valid) {
       for (let i = 0; i < loop.length; i++) {
@@ -445,23 +475,34 @@ export function hatchLoops(loops: ReadonlyArray<ReadonlyArray<Pt2>>, options: Ha
     us.sort((a, b) => a - b);
     for (let i = 0; i + 1 < us.length; i += 2) {
       const u0 = us[i], u1 = us[i + 1];
-      if (u1 - u0 <= 1e-9) continue;
-      out.push([
-        [u0 * cos - v * sin, u0 * sin + v * cos],
-        [u1 * cos - v * sin, u1 * sin + v * cos],
-      ]);
-      emitted++;
-      if (emitted >= maxLines) break;
+      if (!dashes || !(period > 0)) {
+        draw(u0, u1, v);
+        continue;
+      }
+      const phase = start + Math.round((v - first) / spacing) * shift;
+      let u = phase + Math.floor((u0 - phase) / period) * period;
+      while (u < u1 && emitted < maxLines) {
+        for (const d of dashes) {
+          if (d > 0) draw(Math.max(u, u0), Math.min(u + d, u1), v);
+          else if (d === 0 && u >= u0 && u <= u1) draw(Math.max(u - HATCH_DOT / 2, u0), Math.min(u + HATCH_DOT / 2, u1), v);
+          u += Math.abs(d);
+        }
+      }
     }
   }
   return out;
 }
+
+/** Section labels use the same ISO 3098 series as view labels. */
+export const SECTION_LABEL_HEIGHT = 3.5;
 
 export interface SectionMark {
   label: string;
   segments: Segment2[];
   arrows: Segment2[];
   labelAt: Pt2;
+  /** Set when `labelAt` is an arrow's tail: the label then goes beyond it, this way. */
+  labelTowards?: Pt2;
 }
 
 /**
@@ -476,8 +517,10 @@ export interface SectionMark {
 export function cuttingPlaneMark(
   plane: SectionPlane,
   parentBasis: { right: Vec3; up: Vec3; forward: Vec3 },
-  bounds: { minX: number; minY: number; maxX: number; maxY: number },
-  label: string
+  bounds: Bounds,
+  label: string,
+  /** What arrows are sized by, when the view is drawn smaller than `bounds`. */
+  size = sizeOf(bounds)
 ): SectionMark | null {
   const n = normalize(plane.normal);
   const dir = cross(n, parentBasis.forward);
@@ -496,7 +539,7 @@ export function cuttingPlaneMark(
 
   // Extend the infinite line through a/b to the parent bounds, with a small
   // overrun so the arrowheads sit outside the drawn outline.
-  const pad = Math.max(2, Math.max(bounds.maxX - bounds.minX, bounds.maxY - bounds.minY) * 0.03);
+  const pad = size * 0.03;
   const minX = bounds.minX - pad, maxX = bounds.maxX + pad;
   const minY = bounds.minY - pad, maxY = bounds.maxY + pad;
   const ts: number[] = [];
@@ -522,27 +565,213 @@ export function cuttingPlaneMark(
   const p0: Pt2 = [a[0] + (dx / dl) * t0, a[1] + (dy / dl) * t0];
   const p1: Pt2 = [a[0] + (dx / dl) * t1, a[1] + (dy / dl) * t1];
 
-  // Arrow direction is the section's viewing direction projected into the
-  // parent view; fall back to the line normal when it is edge-on (a section
-  // viewed exactly along the parent's own direction).
-  const viewDir: Vec3 = plane.flip ? [-n[0], -n[1], -n[2]] : n;
+  // The arrows point the way the section is looked at, onto the line (ISO 128).
+  // Fall back to the line normal when that direction is edge-on.
+  const viewDir: Vec3 = plane.flip ? n : [-n[0], -n[1], -n[2]];
   const projectedView: Pt2 = [dot(viewDir, parentBasis.right), -dot(viewDir, parentBasis.up)];
   const pv = Math.hypot(projectedView[0], projectedView[1]);
   const arrow: Pt2 = pv > 1e-9
     ? [projectedView[0] / pv, projectedView[1] / pv]
     : [-dy / dl, dx / dl];
-  const arrowSize = Math.max(3, Math.min(8, Math.max(bounds.maxX - bounds.minX, bounds.maxY - bounds.minY) * 0.04));
+  return markAlong([p0, p1], arrow, size, label);
+}
+
+type Bounds = { minX: number; minY: number; maxX: number; maxY: number };
+const sizeOf = (b: Bounds): number => Math.max(b.maxX - b.minX, b.maxY - b.minY);
+
+/** A cutting line through `line`, with an arrowhead on each end and the label behind the first one. */
+function markAlong(line: readonly Pt2[], arrow: Pt2, size: number, label: string): SectionMark {
+  const arrowSize = size * 0.04;
   const wing = 0.45;
-  const head = (tip: Pt2, dir2: Pt2): Segment2[] => {
-    const back: Pt2 = [tip[0] - dir2[0] * arrowSize, tip[1] - dir2[1] * arrowSize];
-    const nx = -dir2[1], ny = dir2[0];
-    const w1: Pt2 = [back[0] + nx * arrowSize * wing, back[1] + ny * arrowSize * wing];
-    const w2: Pt2 = [back[0] - nx * arrowSize * wing, back[1] - ny * arrowSize * wing];
-    return [[tip, w1], [tip, w2]];
+  const head = (tip: Pt2): Segment2[] =>
+    [1, -1].map((side): Segment2 => [
+      tip,
+      [tip[0] - (arrow[0] + side * arrow[1] * wing) * arrowSize, tip[1] - (arrow[1] - side * arrow[0] * wing) * arrowSize],
+    ]);
+  const start = line[0];
+  return {
+    label,
+    segments: line.slice(1).map((q, i): Segment2 => [line[i], q]),
+    arrows: [...head(start), ...head(line[line.length - 1])],
+    labelAt: [start[0] - arrow[0] * arrowSize, start[1] - arrow[1] * arrowSize],
+    labelTowards: [-arrow[0], -arrow[1]],
   };
-  const arrows = [...head(p0, arrow), ...head(p1, arrow)];
-  const mid: Pt2 = [(p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2];
-  const nx = -dy / dl, ny = dx / dl;
-  const labelAt: Pt2 = [mid[0] + nx * (arrowSize * 1.6), mid[1] + ny * (arrowSize * 1.6)];
-  return { label, segments: [[p0, p1]], arrows, labelAt };
+}
+
+/** The part of a section that one cutting segment of a stepped line gives. */
+export interface SectionStep {
+  plane: SectionPlane;
+  /** Keep what lies at `from` to `to` along `axis` (`p · axis`). */
+  band: { axis: Vec3; from: number; to: number };
+}
+
+export interface SteppedSection {
+  /** Points at the viewer of the section. */
+  normal: Vec3;
+  steps: SectionStep[];
+  /** The cutting line in the parent view. */
+  line: Pt2[];
+}
+
+/**
+ * Splits a stepped cutting line into planar cuts side by side. They are seen
+ * along one direction, so together they project onto one plane, and a step,
+ * which is parallel to that direction, leaves no line.
+ *
+ * The section is seen from the right-hand side of the line, or from its left
+ * with `flip`: a line drawn from left to right is looked at from below. Throws
+ * with the reason for a line that cannot be drawn this way.
+ */
+export function planSteppedSection(points: readonly Vec3[], parent: { right: Vec3; up: Vec3 }, flip = false): SteppedSection {
+  const at = points.map((p): Pt2 => [dot(p, parent.right), -dot(p, parent.up)]);
+  const line = at.filter((p, i) => i === 0 || Math.hypot(p[0] - at[i - 1][0], p[1] - at[i - 1][1]) > 1e-9);
+  if (line.length < 2) throw new Error("its points are one point in the parent view");
+  const legs = line.slice(1).map((q, i): Pt2 => [q[0] - line[i][0], q[1] - line[i][1]]);
+  const first = Math.hypot(legs[0][0], legs[0][1]);
+  const e: Pt2 = [legs[0][0] / first, legs[0][1] / first];
+  const world = ([x, y]: Pt2): Vec3 => [0, 1, 2].map((k) => x * parent.right[k] - y * parent.up[k]) as unknown as Vec3;
+  const axis = world(e);
+  const side = flip ? -1 : 1;
+  const normal = world([-e[1] * side, e[0] * side]);
+  const steps: SectionStep[] = [];
+  legs.forEach((leg, i) => {
+    const length = Math.hypot(leg[0], leg[1]);
+    const along = (leg[0] * e[0] + leg[1] * e[1]) / length;
+    const across = (leg[0] * e[1] - leg[1] * e[0]) / length;
+    if (Math.abs(along) < 1e-3) {
+      if (i === legs.length - 1) throw new Error("it ends on a step; end it with a cutting segment");
+      return;
+    }
+    if (Math.abs(across) > 1e-3) {
+      const degrees = Math.round((Math.atan2(Math.abs(across), Math.abs(along)) * 180) / Math.PI);
+      throw new Error(`segment ${i + 1} turns by ${degrees}°; only steps at right angles can be drawn, not aligned sections`);
+    }
+    if (along < 0) throw new Error(`segment ${i + 1} runs back over the line; every cutting segment must go the same way`);
+    const from = line[i][0] * e[0] + line[i][1] * e[1];
+    const last = steps[steps.length - 1];
+    if (i > 0 && Math.abs((legs[i - 1][0] * e[0] + legs[i - 1][1] * e[1])) > 1e-3 * Math.hypot(...legs[i - 1])) return; // straight on
+    if (last) last.band.to = from;
+    steps.push({ plane: { origin: world(line[i]), normal }, band: { axis, from: last ? from : -Infinity, to: Infinity } });
+  });
+  return { normal, steps, line };
+}
+
+/** The mark of a stepped section: its line, run out to the edge of the parent view. */
+export function steppedSectionMark(section: SteppedSection, parent: { right: Vec3; up: Vec3 }, bounds: Bounds, label: string, size = sizeOf(bounds)): SectionMark {
+  const { line, normal, steps } = section;
+  const pad = size * 0.03;
+  const { axis } = steps[0].band;
+  const e: Pt2 = [dot(axis, parent.right), -dot(axis, parent.up)];
+  const corners = [bounds.minX, bounds.maxX].flatMap((x) => [bounds.minY, bounds.maxY].map((y) => x * e[0] + y * e[1]));
+  const runOut = (p: Pt2, to: number, sign: 1 | -1): Pt2 => {
+    const move = Math.max(0, (to - (p[0] * e[0] + p[1] * e[1])) * sign) * sign;
+    return [p[0] + e[0] * move, p[1] + e[1] * move];
+  };
+  const out = [
+    runOut(line[0], Math.min(...corners) - pad, -1),
+    ...line.slice(1, -1),
+    runOut(line[line.length - 1], Math.max(...corners) + pad, 1),
+  ];
+  return markAlong(out, [-dot(normal, parent.right), dot(normal, parent.up)], size, label);
+}
+
+/** The parts of 2D segments from `from` to `to` along a direction. */
+export function clipToBand(segments: readonly Segment2[], axis: Pt2, from: number, to: number): Segment2[] {
+  return segments.flatMap(([p, q]) => {
+    const sp = p[0] * axis[0] + p[1] * axis[1];
+    const sq = q[0] * axis[0] + q[1] * axis[1];
+    if (Math.min(sp, sq) >= to || Math.max(sp, sq) <= from) {
+      // A line along the edge of a band is drawn with the band it ends.
+      return sp === sq && sp === to ? [[p, q] as Segment2] : [];
+    }
+    const at = (s: number): Pt2 => [p[0] + ((q[0] - p[0]) * (s - sp)) / (sq - sp), p[1] + ((q[1] - p[1]) * (s - sp)) / (sq - sp)];
+    const end = (v: Pt2, s: number): Pt2 => (s < from ? at(from) : s > to ? at(to) : v);
+    return [[end(p, sp), end(q, sq)] as Segment2];
+  });
+}
+
+/** A closed loop cut off at the edges of a band, closed again along them. */
+export function clipLoopToBand(loop: readonly Pt2[], axis: Pt2, from: number, to: number): Pt2[] {
+  let out: Pt2[] = [...loop];
+  for (const [limit, sign] of [[from, 1], [to, -1]] as const) {
+    if (!Number.isFinite(limit)) continue;
+    const inside = (p: Pt2): number => (p[0] * axis[0] + p[1] * axis[1] - limit) * sign;
+    out = out.flatMap((p, i) => {
+      const q = out[(i + 1) % out.length];
+      const a = inside(p), b = inside(q);
+      const cut: Pt2[] = a > 0 !== b > 0 ? [[p[0] + ((q[0] - p[0]) * a) / (a - b), p[1] + ((q[1] - p[1]) * a) / (a - b)]] : [];
+      return a > 0 ? [p, ...cut] : cut;
+    });
+  }
+  return out;
+}
+
+/**
+ * Splits the runs that a cut leaves visible into those seen beside the cut
+ * material and those behind it. All that is kept lies behind the cutting plane,
+ * so a run inside the cut loops is hidden. The mesh itself is open there, which
+ * is why the hidden-line engine cannot tell.
+ */
+export function hideBehindCut(segments: readonly Segment2[], loops: ReadonlyArray<readonly Pt2[]>): { visible: Segment2[]; hidden: Segment2[] } {
+  const edges = loops.filter((l) => l.length >= 3).flatMap((l) => l.map((p, i): Segment2 => [p, l[(i + 1) % l.length]]));
+  if (edges.length === 0) return { visible: [...segments], hidden: [] };
+  let minY = Infinity, maxY = -Infinity, minX = Infinity, maxX = -Infinity;
+  for (const [p] of edges) {
+    minX = Math.min(minX, p[0]);
+    maxX = Math.max(maxX, p[0]);
+    minY = Math.min(minY, p[1]);
+    maxY = Math.max(maxY, p[1]);
+  }
+  const eps = 1e-6 * Math.max(Math.hypot(maxX - minX, maxY - minY), 1e-9);
+  // Edges by the horizontal strips they pass, so a run meets only those near it.
+  const count = Math.min(1024, Math.ceil(edges.length / 4));
+  const stripOf = (y: number): number => Math.max(0, Math.min(count - 1, Math.floor(((y - minY) / (maxY - minY || 1)) * count)));
+  const strips: number[][] = Array.from({ length: count }, () => []);
+  edges.forEach(([p, q], i) => {
+    for (let k = stripOf(Math.min(p[1], q[1]) - eps); k <= stripOf(Math.max(p[1], q[1]) + eps); k++) strips[k].push(i);
+  });
+  const behind = (x: number, y: number): boolean => {
+    let odd = false;
+    for (const i of strips[stripOf(y)]) {
+      const [p, q] = edges[i];
+      const dx = q[0] - p[0], dy = q[1] - p[1];
+      const t = Math.max(0, Math.min(1, ((x - p[0]) * dx + (y - p[1]) * dy) / (dx * dx + dy * dy || 1)));
+      if (Math.hypot(p[0] + t * dx - x, p[1] + t * dy - y) <= eps) return false;
+      if (p[1] > y !== q[1] > y && x < p[0] + (dx * (y - p[1])) / dy) odd = !odd;
+    }
+    return odd;
+  };
+  const visible: Segment2[] = [];
+  const hidden: Segment2[] = [];
+  for (const segment of segments) {
+    const [a, b] = segment;
+    const dx = b[0] - a[0], dy = b[1] - a[1];
+    const cuts = new Set([0, 1]);
+    for (let k = stripOf(Math.min(a[1], b[1])); k <= stripOf(Math.max(a[1], b[1])); k++) {
+      for (const i of strips[k]) {
+        const [p, q] = edges[i];
+        const ex = q[0] - p[0], ey = q[1] - p[1];
+        const det = dx * ey - dy * ex;
+        if (det === 0) continue;
+        const t = ((p[0] - a[0]) * ey - (p[1] - a[1]) * ex) / det;
+        const u = ((p[0] - a[0]) * dy - (p[1] - a[1]) * dx) / det;
+        if (t > 0 && t < 1 && u >= 0 && u <= 1) cuts.add(t);
+      }
+    }
+    const at = (t: number): Pt2 => (t === 0 ? a : t === 1 ? b : [a[0] + dx * t, a[1] + dy * t]);
+    const ts = [...cuts].sort((m, n) => m - n);
+    let start = 0;
+    let was: boolean | undefined;
+    for (let i = 1; i < ts.length; i++) {
+      const mid = (ts[i - 1] + ts[i]) / 2;
+      const now = behind(a[0] + dx * mid, a[1] + dy * mid);
+      if (was !== undefined && now !== was) {
+        (was ? hidden : visible).push([at(start), at(ts[i - 1])]);
+        start = ts[i - 1];
+      }
+      was = now;
+    }
+    (was ? hidden : visible).push([at(start), b]);
+  }
+  return { visible, hidden };
 }

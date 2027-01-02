@@ -7,8 +7,9 @@
  * `SheetSettingsInput` with a name — views, projection, paper, scale and
  * title-block fields; never geometry.
  */
+import type { HatchFileInput } from "./hatchFile";
 import type { TitleBlockFields } from "./drawingSheet";
-import type { SheetSectionInput, SheetSettingsInput, SheetViewSectionInput } from "./sheetSettings";
+import type { HoleDimensionInput, SheetBreakInput, SheetSectionInput, SheetSettingsInput, SheetViewSectionInput } from "./sheetSettings";
 
 export const SHEET_TEMPLATE_LIBRARY_VERSION = 1;
 export const BUNDLED_SHEET_TEMPLATES_FILE = "starter-templates.json";
@@ -58,7 +59,11 @@ function validateTemplate(key: string, value: unknown): SheetTemplate | null {
   for (const k of ["format", "paper", "projection", "title"] as const) if (typeof r[k] === "string") t[k] = r[k] as string;
   for (const k of ["holeCallouts", "partHatching", "partsList"] as const) if (typeof r[k] === "boolean") t[k] = r[k] as boolean;
   if (typeof r.balloonView === "string") t.balloonView = r.balloonView;
-  if (typeof r.holeDimensions === "string") t.holeDimensions = r.holeDimensions;
+  // The settings resolver checks the rest when the sheet is drawn.
+  if (r.hatchPatterns && typeof r.hatchPatterns === "object" && typeof (r.hatchPatterns as HatchFileInput).file === "string") t.hatchPatterns = r.hatchPatterns as HatchFileInput;
+  // The settings resolver checks each set when the sheet is drawn.
+  const sets = [r.holeDimensions ?? []].flat().filter((d): d is string | HoleDimensionInput => typeof d === "string" || (!!d && typeof d === "object" && typeof (d as HoleDimensionInput).form === "string"));
+  if (sets.length > 0) t.holeDimensions = Array.isArray(r.holeDimensions) ? sets : sets[0];
   if (typeof r.scale === "number" || typeof r.scale === "string") t.scale = r.scale as number | string;
   if (Array.isArray(r.sections)) {
     const sections = r.sections.filter((s): s is SheetSectionInput => {
@@ -69,13 +74,17 @@ function validateTemplate(key: string, value: unknown): SheetTemplate | null {
         e.id.trim() !== "" &&
         typeof e.view === "string" &&
         e.view.trim() !== "" &&
-        isVec3(e.origin) &&
-        isVec3(e.normal) &&
+        (e.points === undefined ? isVec3(e.origin) && isVec3(e.normal) : Array.isArray(e.points) && e.points.length > 1 && e.points.every(isVec3)) &&
         (e.label === undefined || typeof e.label === "string") &&
         (e.flip === undefined || typeof e.flip === "boolean")
       );
     });
     if (sections.length > 0) t.sections = sections;
+  }
+  if (Array.isArray(r.breaks)) {
+    // The settings resolver checks each one when the sheet is drawn.
+    const breaks = r.breaks.filter((b): b is SheetBreakInput => !!b && typeof b === "object" && !Array.isArray(b) && typeof (b as SheetBreakInput).axis === "string");
+    if (breaks.length > 0) t.breaks = breaks;
   }
   if (r.viewSections && typeof r.viewSections === "object" && !Array.isArray(r.viewSections)) {
     const cuts: Record<string, SheetViewSectionInput> = {};

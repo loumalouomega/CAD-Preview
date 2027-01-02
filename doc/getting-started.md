@@ -413,6 +413,13 @@ type a note and press **Enter** to pin it to the entity you right-clicked, at th
 is baked into SVG/DXF drawing exports as a label, and is the same record the `pin_annotation` MCP
 tool writes with `tool: "note"`.
 
+**Pin weld or finish symbol…**, on an edge or face of a B-rep model, pins a symbol for drawings. A
+weld is a fillet, square butt or V-groove weld, with its size (`a5`), side, length (`3x50(100)`),
+process number and whether it runs all around. A finish is the basic, machined or "without material
+removal" mark with its requirement (`Ra 3.2`). See
+[drawing sheets](#pinned-symbols) for how they are drawn. The symbols are notes for the reader: they
+do not change the mass, the mesh or a solver case.
+
 ### Macros
 
 The **Macros** sidebar panel saves a set of edits you have already applied as a named, reusable
@@ -1116,10 +1123,17 @@ A settings form opens with every choice on one page:
 - **Paper** — **Fit** sizes the sheet to the views; A4 through A0 (landscape) use the scale below or, on **Auto**, the largest [ISO 5455](https://en.wikipedia.org/wiki/ISO_5455) standard scale (50:1 down to 1:1000) that fits, warning rather than silently clipping if nothing fits.
 - **Scale** — Auto, a standard ratio, or **Custom** (any ratio like `3:4`).
 - **Title block** — title (default the file name), drawn by, drawing number, revision and material; each field adds a cell only when filled.
-- **Sections (optional, JSON)** — **Named sections**: a list of `{id, label?, view, origin, normal, flip?}`; each names the parent view it is marked on and is drawn as its own `SECTION <label>` view looking along the plane normal, with the cut loops hatched at 45°. **In-place cuts**: an object keyed by view name (`{"front": {"origin": […], "normal": […]}}`); the view draws the clipped half-space itself. A section whose plane misses the model is refused by name instead of drawing an empty view.
-- **Hole dimensions** — chain, baseline or coordinate dimensions of the hole centres in the views looking down their axis, measured from the left and bottom edges of the view. A chain also gives the overall length in brackets as a reference; a value that does not fit between its arrows moves down a row. B-rep sources only, off by default.
+- **Section** — one straight cut: the axis it goes across, where (**cut at**, in model units), the view it is marked in and its letter.
+- **More sections (optional, JSON)** — **Named sections**: a list of `{id, label?, view, origin, normal, flip?}`; each names the parent view it is marked on and is drawn as its own `SECTION <label>` view looking along the plane normal, with the cut loops hatched at 45°. With `points` in place of `origin` and `normal` the section is *stepped* (see below). **In-place cuts**: an object keyed by view name (`{"front": {"origin": […], "normal": […]}}`); the view draws the clipped half-space itself. A section whose plane misses the model is refused by name instead of drawing an empty view.
+- **Breaks in long parts (optional, JSON)** — a list of `{axis, from, to, view?}`: leaves out that stretch of the model and moves the rest together (see below).
+- **Hole dimensions** — chain, baseline or coordinate dimensions of the hole centres in the views looking down their axis. A chain also gives the overall length in brackets as a reference; a value that does not fit between its arrows moves down a row. B-rep sources only, off by default. Three more fields refine them:
+  - **of holes** — leave empty for every hole, or list hole faces (`face-7, face-9`). **Selected** takes the faces selected in the 3D view.
+  - **read from** — a corner of the view (bottom left by default), a hole face, or a model point as `x, y, z`. Read from a hole, only the holes are dimensioned, not the edges; coordinate values are negative to its left or below it when holes lie on both sides.
+  - **direction** — both, one of the two, or **Along the row** for holes on a line at any angle. The row's values stand beside its holes where the view has the most room. Holes that do not lie on one line are reported and not dimensioned.
+  - **More hole dimensions** (in the JSON section) adds further sets, each with its own `form`, `holes`, `from`, `along` and, if it belongs to one view only, `view`.
 - **Parts list** — the Parts in a table above the title block, numbered in BOM order, with one numbered balloon per Part in one view (the first that is not cut, or the **Balloon view** you name). A Part that cannot be seen there is listed without a balloon. B-rep sources only, off by default.
 - **Part hatching** — in section cuts, every solid gets its own hatch; the solids of one Part share a pattern chosen by its material. B-rep sources only, off by default.
+- **Hatch patterns** — a `.pat` file (the AutoCAD format) with patterns for section cuts. **Browse…** lists what is in it. The pattern field takes one name for every cut, and others by Part or material: `ANSI31; Bush = ANSI33`. Left empty, the first pattern of the file is used. Lengths are read as millimetres on the sheet, so set **scale** to 25.4 for a file in inches (a file that says `;%UNITS=INCH` needs no scale). Lines closer than 0.75 mm are drawn larger, with a warning. Together with **Part hatching**, Parts that share a pattern get it at different angles. Patterns by Part or material need a B-rep source.
 - **Hole callouts** — centre cross on every hole and one leader callout per hole group (`4× Ø5 THRU`) in the views looking down the hole axis; coaxial stepped cylinders read as a counterbore (`2× ⌴ Ø8 ↧3, Ø4 THRU`) and a coaxial cone opening as a countersink (`1× ⌵ Ø8 × 90° ↧2, Ø4 THRU`), with blind stem depths reported on the stem's own extent. B-rep sources only, off by default.
 - **Format** — SVG, DXF or PDF. A PDF is one vector page at the sheet's true size, in Helvetica; a character that font lacks fails the export by name (use SVG for it).
 
@@ -1129,7 +1143,33 @@ The default four views — **Front**, **Top**, **Right**, **Iso** — are laid o
 
 A pinned annotation is drawn **once**, in whichever orthographic view shows its measured line at true length rather than foreshortened — an edge running front-to-back reads true in the Right view and appears nowhere else on the sheet. Works for the same source formats as the single-view exports above.
 
-A section cuts the same tessellation the views already draw — no separate exact-curves pass. Each named section keeps the half-space on one side of its plane (the negative-normal side by default, the positive side with `flip`), draws the retained model looking along the plane normal with the cut boundary hatched, and marks the cutting plane with arrows and the label (e.g. `A—A`) in the parent view. SVG carries the cut in a `SECTION` group per section view (plus a `SECTION-MARK` group in the parent); DXF puts cut, hatch, arrows and label on a `SECTION` layer, which joins the reserved layer names so a user layer cannot collide with it. Sections and layer filters cannot be combined in this version.
+A section cuts the same tessellation the views already draw — no separate exact-curves pass. Each named section keeps the half-space on one side of its plane (the negative-normal side by default, the positive side with `flip`), draws the retained model looking along the plane normal with the cut boundary hatched, and marks the cutting plane in the parent view with the label (e.g. `A—A`) and arrows that point the way you look. What lies behind the cut material is drawn as hidden lines. SVG carries the cut in a `SECTION` group per section view (plus a `SECTION-MARK` group in the parent); DXF puts cut, hatch, arrows and label on a `SECTION` layer, which joins the reserved layer names so a user layer cannot collide with it. Sections and layer filters cannot be combined in this version.
+
+A **stepped section** shows features that do not lie on one plane, such as two holes on different centre lines, in a single view. Give `points`, a list of model points that the cutting line passes through: cutting segments that all run one way, joined by steps at right angles to them, as seen in the parent view.
+
+```json
+[{ "id": "A-A", "view": "top", "points": [[0, 0, 15], [50, 0, 15], [50, 0, 40], [100, 0, 40]] }]
+```
+
+The line continues from its first and last point to the edge of the view. The section is seen from the right-hand side of the line: from below when the line runs from left to right on the sheet, or from above with `"flip": true`. All cuts share one hatching, and a step draws no edge. A line that turns by any other angle, runs back over itself or misses the model is refused with the reason.
+
+A **broken view** draws a long part, such as a 6 m beam, at a readable scale by leaving out its uniform middle:
+
+```json
+[{ "axis": "x", "from": 500, "to": 5500 }]
+```
+
+Positions are model millimetres along the axis. The break applies to every view and section that shows the axis, so they stay aligned; `view` limits it to one of them, by view name or section id. Two thin zigzag lines mark the gap (a `BREAK` group in SVG, a `BREAK` layer in DXF). Dimensions across the break print the true length. Isometric views are never broken, so leave them off the sheet of a long part: they would set its scale.
+
+Holes and edges that a break cuts or leaves out are named in the warnings, and a dimension that ends inside a break is left out with a warning. Breaks that overlap, or that reach past an end of the part, are refused.
+
+<a id="pinned-symbols"></a>**Weld and surface-finish symbols** pinned to the model (right-click ▸ **Pin weld or finish symbol…**) stand in a column beside the view that shows their edge or face best, each with a leader that ends in an arrow on an edge or a dot in a face. They follow ISO 2553 (a weld on the other side of the joint hangs from the dashed line) and ISO 21920-1, and sit in a `SYMBOL` group in SVG and a `SYMBOL` layer in DXF. Three cases leave a symbol off, each with a warning that names it:
+
+- an edit removed or changed its edge or face. The symbol never moves to another one; pin it again.
+- no uncut view of the sheet shows its face.
+- its place falls inside a break.
+
+The single-view exports draw the symbols too, with a short leader beside the place.
 
 The MCP server exposes the identical capability as `export_drawing_sheet` (plus `save_sheet_template` / `list_sheet_templates`) — both paths resolve settings through the same code, so identical settings produce identical sheets. See [`doc/mcp-server.md`](mcp-server.md).
 

@@ -21,6 +21,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 - **Frame ▸ Export beams…** writes the Kratos beam mesh that was only available through MCP.
 - Frames say when members touch only along a line, as on round tubes, and stay separate solids.
 
+- Hole dimensions on drawing sheets take a choice of holes, an origin (a corner, a hole or a point) and a direction, and a row of holes at an angle is dimensioned along itself. Several sets can share a view. `holeDimensions` accepts one set or a list beside the plain form, in `export_drawing_sheet`, the sheet form and templates.
+- Long hole callouts no longer run over the frame of a drawing sheet.
+- **Stepped sections** on drawing sheets cut through features that do not lie on one plane. Give a section a list of `points` in place of `origin` and `normal`, in `export_drawing_sheet`, the sheet form or a template. The parent view shows the cutting line with its steps, and a step draws no edge in the section.
+- A straight section has its own fields in the drawing sheet form: axis, position, view and letter. Before, every section had to be written as JSON.
+- **Broken views** on drawing sheets leave out the uniform middle of a long part, so a 6 m beam fits a small sheet at a readable scale. Dimensions across a break print the true length, and the holes and edges a break meets are named. Use `breaks` in `export_drawing_sheet`, the sheet form or a template.
+- **Weld and surface-finish symbols**: right-click an edge or face of a B-rep model and choose **Pin weld or finish symbol…**, or use `pin_annotation` with tool `weld` or `finish`. Drawing sheets and technical drawings point the symbol at its edge or face. When an edit removes or changes that edge or face, the symbol is named in the warnings and left off, never moved to another one.
+- **Hatch patterns from a `.pat` file** (the AutoCAD format) for section cuts on drawing sheets: one pattern everywhere, or one by Part or material. Use `hatchPatterns` in `export_drawing_sheet`, the sheet form or a template. Patterns too dense to read are enlarged and reported.
+- A section through solids that touch outlines and hatches every one of them. It used to lose all but one.
+- Pinned measurements are in the right place in drawings exported in another unit, such as inches.
+- Technical drawings and drawing sheets draw the outline of smooth surfaces. A shaft seen from the side had two ends and no sides.
+- What lies behind the cut of a section is drawn as hidden. It used to show through the hatching as visible lines.
+- Drawings of spheres and cones no longer carry a stray tick at the pole.
+- Dashed lines that fall on each other, such as the two rims of a hole, no longer add up to a solid line.
+- The arrows of a cutting line point the way the section is looked at, as ISO 128 has them. They pointed the other way.
+
 - Speed up surface creation from SVGs with many separate outlines by skipping containment tests outside each outline’s bounds.
 
 - Export optional local bending releases on shared beam joints. Name the node when a release would leave no fully connected member.
@@ -73,6 +88,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 - `export_drawing_sheet` takes `partsList`: a parts list above the title block and one numbered balloon per Part, with leaders that do not cross. A Part hidden in the balloon view is reported.
 
 - `export_drawing_sheet` takes `partHatching`: in section cuts each solid gets its own hatch, and the solids of one Part share a pattern chosen by its material. Default sheets are unchanged.
+- The drawing sheet form left out the iso view, although the default and the built-in template ask for it.
 
 - A **Feature sizes** panel (B-rep files, Advanced) charts edge lengths, face areas or solid volumes on a logarithmic scale with the current mesh size marked. Clicking a bar highlights its entities and can save them as a Part.
 
