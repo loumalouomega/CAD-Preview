@@ -65,6 +65,8 @@ export const KERNELS_BY_FUNCTION: Record<keyof DocumentPipeline, readonly Kernel
   measureRules: O,
   checkPartRemoval: O,
   faceOutline: O,
+  locateEdgeReferences: O,
+  edgesForReference: O,
   sketchCurveIds: O,
   planAssemblySteps: O,
   checkInterference: O,

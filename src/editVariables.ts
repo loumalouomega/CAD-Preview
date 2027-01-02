@@ -424,7 +424,7 @@ export function withExprUnit(expr: string, unit: string | null): string | null {
 }
 
 /** Keys that never hold a user-tunable number. */
-const NON_PARAMETER_KEYS = new Set(["op", "exprs", "pointRefs", "planeRefs", "planeId", "points"]);
+const NON_PARAMETER_KEYS = new Set(["op", "exprs", "pointRefs", "edgeRef", "planeRefs", "planeId", "points"]);
 
 export interface NumericFieldRef {
   /** Field path in `exprs` syntax (`length`, `size[1]`). */
@@ -438,6 +438,8 @@ export interface NumericFieldRef {
 /** Every numeric slot of `op` that an `exprs` entry could drive (depth ≤ 2, `parseFieldPath` shapes). */
 export function enumerateNumericFields(op: EditOp): NumericFieldRef[] {
   const out: NumericFieldRef[] = [];
+  // A curve that follows a model edge has no numbers of its own to change.
+  if (op.edgeRef) return out;
   const exprs = (op as { exprs?: Record<string, string> }).exprs ?? {};
   const add = (segs: FieldPath) => {
     const value = getNumericField(op, segs);

@@ -150,7 +150,7 @@ Read [FreeCAD](https://github.com/FreeCAD/FreeCAD) at `85822bc` (LGPL-2.1-or-lat
 | Source evidence | Opportunity here |
 | --- | --- |
 | `PartDesign/App/FeaturePad.cpp`, `FeaturePipe.cpp` | extrude both ways with taper (shipped), [sweep along several edges](#multi-edge-sweep) (2.15) |
-| `Sketcher/App/SketchObject.cpp`: external geometry | [Model edges in a sketch](#sketch-model-edges) (2.16) |
+| `Sketcher/App/SketchObject.cpp`: external geometry | Model edges in a sketch: shipped |
 | `Draft/draftobjects/pointarray.py` | Pattern at Points (shipped) |
 | `BIM/ArchTruss.py` | Joints with three or more members: shipped |
 | `Assembly/CommandCreateView.py` | Exploded view on a sheet: shipped |
@@ -259,7 +259,6 @@ These are outcome groupings, not release numbers. Independent small items can sh
 | 2.2 | [Additional UI locales beyond Spanish](#additional-ui-locales) | Interface, Platform | S / locale | Shipped l10n gates |
 | 2.12 | [FreeCAD parts library as a second source](#freecad-parts-library) | Ecosystem | M | Shipped FreeCAD reader, for documents without STEP |
 | 2.15 | [Sweep along several connected edges](#multi-edge-sweep) | Geometry | M | — |
-| 2.16 | [Use model edges in a sketch](#sketch-model-edges) | Geometry | M | Shipped sketch constraints; 3.2 improves it |
 | 2.20 | [Aligned section views](#aligned-sections) | Drawings | M | Shipped stepped sections |
 | 2.27 | [Pipe network from a table](#pipe-network) | Geometry | M | 2.15 for runs with several legs |
 | 2.31 | [Select by solid and by opposite edge](#select-by-solid) | Interface | S–M | Shipped selector rules |
@@ -312,18 +311,6 @@ These are outcome groupings, not release numbers. Independent small items can sh
 - **First test:** a ring profile round a right-angle corner gives section area times the centre-line length within 0.1%.
 - **Failure case:** a self-intersecting result is refused, not returned.
 - **Done when:** a mitred route replays after an upstream edit.
-
-#### 2.16 Use model edges in a sketch {#sketch-model-edges}
-
-*Area: Geometry. Effort: M.*
-
-- **Outcome:** dimension a new sketch from the part it belongs to, and have it follow when the part changes.
-- **Evidence today:** sketch constraints relate sketch entities to one another only, so a hole 10 mm from an edge must be typed as absolute coordinates. FreeCAD projects model edges into the sketch as fixed reference geometry (`SketchObject::addExternal`).
-- **First increment:** project selected straight and circular edges onto the sketch plane as fixed, non-building reference geometry that constraints can use, and refresh them when the operations before the sketch change.
-- **First test:** a hole held 10 mm from a block's edge stays 10 mm from it after the block is widened.
-- **Failure case:** a reference edge that no longer exists is flagged and keeps its last position; it is never swapped for a nearby edge. A sketch cannot reference geometry made after it.
-- **Parity:** `solve_sketch` accepts model-edge references and reports lost ones.
-- **Done when:** line and circle references pass replay, reopen and lost-edge tests.
 
 #### 2.20 Aligned section views {#aligned-sections}
 

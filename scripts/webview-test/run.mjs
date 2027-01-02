@@ -13909,6 +13909,84 @@ test("sketch panel: From face redraws the selected flat face and selects the new
   assert(!(await page.evaluate(() => document.getElementById("sketch-face").disabled)), "the button is free again");
 });
 
+test("sketch panel: Use edge takes the selected edges, and a dimension from a circle to one is a distance", async (page) => {
+  await populate(page);
+  const geom = fixture("geometry"), edges = geom.edges.slice(0, 3).map((e) => e.edgeId);
+  const edgeRef = { edge: edges[0], origin: [0, 0, 10], normal: [0, 0, 1], at: [[100, 0, 10], [100, 60, 10]], of: "m" };
+  const ops = [
+    { op: "addBox", center: [50, 30, 5], size: [100, 60, 10] },
+    { op: "addLine", start: [100, 0, 10], end: [100, 60, 10], guide: true, edgeRef },
+    { op: "addCircleProfile", center: [84, 27, 10], normal: [0, 0, 1], radius: 5 },
+  ];
+  const state = { type: "sketchState", constraints: [], report: null, skipped: [], curves: [{ op: 1, kind: "addLine" }, { op: 2, kind: "addCircleProfile" }], canDraw: true };
+  await post(page, { type: "edits", ops, variables: [], bakedThrough: 0 });
+  await openAdvanced(page);
+  await post(page, state);
+  const sent = (type) => page.evaluate((t) => (window.__sent ?? []).filter((m) => m.type === t), type), status = () => page.evaluate(() => document.getElementById("status")?.textContent ?? "");
+  await page.evaluate(() => document.getElementById("sketch-edge").click());
+  assert((await sent("sketchUseEdgeRequest")).length === 0 && /Select one or more straight or round edges first/.test(await status()), `without an edge it says what to do (got "${await status()}")`);
+  const row = await page.evaluate(() => [...document.querySelectorAll(".edit-row, .edits-row, #edits-list > *")].map((e) => e.textContent).find((t) => /Line/.test(t ?? "")) ?? "");
+  assert(row.includes(`(${edges[0]})`), `the history names the edge that the line follows (got "${row}")`);
+
+  /** Selects the edges of these ops, as the answer of the host does. */
+  const select = async (...list) => {
+    await post(page, { type: "sketchFromFaceResult", ops: list });
+    await post(page, { ...geom, sketchEntities: [{ op: 1, faceIds: [], edgeIds: [edges[1]] }, { op: 2, faceIds: [], edgeIds: [edges[2]] }] });
+    await page.waitForFunction((n) => (window.__sent ?? []).filter((m) => m.type === "selectionChanged").at(-1)?.sample.length === n, list.length, { timeout: 5000 });
+    await post(page, state);
+    await sleep(50);
+  };
+  await select(1, 2);
+  await page.evaluate(() => document.getElementById("sketch-edge").click());
+  const asked = await sent("sketchUseEdgeRequest");
+  assert(asked.length === 1 && eq([...asked[0].edges].sort(), [edges[1], edges[2]].sort()) && !("planeId" in asked[0]), `it asks for the selected edges, on the plane of the sketch (got ${JSON.stringify(asked)})`);
+  assert(await page.evaluate(() => document.getElementById("sketch-edge").disabled), "the button waits for the answer");
+  await post(page, state);
+  const dimension = async () => {
+    await page.evaluate(() => { document.getElementById("sketch-dim-value").value = "10"; document.getElementById("sketch-dimension").click(); });
+    await sleep(100);
+    return (await sent("sketchDimensionRequest")).at(-1)?.request;
+  };
+  const want = { kind: "pointLineDistance", a: { op: 2, at: "center" }, line: { op: 1 }, value: "10" };
+  assert(eq(await dimension(), want), `a line and a circle give the distance from its centre (got ${JSON.stringify(await dimension())})`);
+});
+
+test("edits: a sketch that follows its variable takes new numbers and keeps what was undone", async (page) => {
+  await populate(page);
+  const line = (x) => ({ op: "addLine", start: [x, 0, 0], end: [x, 60, 0] }), edits = (ops, more = {}) => post(page, { type: "edits", ops, variables: [{ name: "L", expr: "100" }, { name: "gap", expr: "10" }], bakedThrough: 0, ...more });
+  const sent = () => page.evaluate(() => (window.__sent ?? []).filter((m) => m.type === "editsChanged")), last = async () => (await sent()).at(-1)?.ops;
+  /** As the host does: with the number of changes that it has seen. */
+  const follow = async (x, seen = undefined) => { await edits([line(x)], { followed: seen ?? (await sent()).length }); await sleep(150); };
+  await edits([line(100)]);
+  await openAdvanced(page);
+  await blurAll(page);
+  await typeCommand(page, 'addSphere {"center":[10,0,0],"radius":2}');
+  await blurAll(page);
+  await page.keyboard.press("Control+Z");
+  await sleep(150);
+  assert((await lastHistory(page)).canRedo === true, "one edit is undone");
+
+  // The answer to a changed variable arrives while the next one is being typed.
+  const typed = () => page.evaluate(() => { const el = document.activeElement; return [el?.value, el?.isConnected]; });
+  await page.evaluate(() => { const f = [...document.querySelectorAll("#variables-body input")].find((i) => i.value === "10"); f.focus(); f.value = "12"; });
+  await follow(140);
+  assert(eq(await typed(), ["12", true]), `a variable that is being typed stays as it is (got ${JSON.stringify(await typed())})`);
+  await page.evaluate(() => { document.activeElement.value = "10"; });
+  await blurAll(page);
+
+  await page.keyboard.press("Control+Y");
+  await sleep(150);
+  assert(eq((await last()).map((o) => o.op), ["addLine", "addSphere"]) && (await last())[0].start[0] === 140, `it can still be redone, on the new numbers (got ${JSON.stringify(await last())})`);
+  await follow(170);
+  await page.keyboard.press("Control+Z");
+  await sleep(150);
+  assert((await last())[0].start[0] === 140, "numbers for a list of another length are not taken");
+  await follow(200, (await sent()).length - 1);
+  await page.keyboard.press("Control+Y");
+  await sleep(150);
+  assert((await last())[0].start[0] === 140, "nor are numbers from before the last change of this window");
+});
+
 test("sketch draw: click-to-place posts plane-projected requests with inferred-snap tolerance and saved-plane selection", async (page) => {
   await populate(page);
   await openAdvanced(page);

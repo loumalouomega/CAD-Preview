@@ -17,6 +17,7 @@
  * plane-local frame), and the target must have at least one valid
  * intersection with a cutter — otherwise the result is `{ok:false, reason}`.
  */
+import { edgeReferenceOf } from "./edgeReference";
 import type { AddArcOp, AddLineOp, EditOp, Vec3 } from "./editOps";
 import { gpAx2Basis } from "./sketchSolver";
 
@@ -383,6 +384,7 @@ function assertTargetEditable(ops: readonly EditOp[], targetIdx: number): string
   if (op.op !== "addLine" && op.op !== "addArc") {
     return `target op${targetIdx} is ${op.op}; trim/extend supports addLine and addArc targets`;
   }
+  if (edgeReferenceOf(op)) return `target op${targetIdx} follows ${edgeReferenceOf(op)!.edge} of the model — draw a line of your own to trim or extend`;
   if (op.exprs && Object.keys(op.exprs).length > 0) {
     return `target op${targetIdx} has expression-bound fields — change the variable/expression instead of trimming it numerically`;
   }

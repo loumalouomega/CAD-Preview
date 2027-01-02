@@ -5290,6 +5290,54 @@ test("sketch host half: click-to-place creation persists inferred ops/constraint
   await closeAll();
 });
 
+test("live sketches: a circle dimensioned from a model edge follows it when a variable moves the part, and the save has both", async () => {
+  const api = await saveTestApi();
+  if (!api?.simulateWebviewMessage || !api.onDidPostMessage) return;
+  const staged = stage(STEP_FIXTURE), uri = vscode.Uri.file(staged), before = fs.readFileSync(staged);
+  type Point = [number, number, number];
+  type Op = { op: string; start?: Point; end?: Point; center?: Point; edgeRef?: { edge: string } };
+  const seen: Array<{ type: string; edges?: Array<{ edgeId: string; positions: string }>; followed?: number; ops?: Op[]; text?: string }> = [];
+  const sub = api.onDidPostMessage((m) => seen.push(m as never));
+  const saved = (): { ops?: Op[]; sketchConstraints?: Array<{ kind: string; value?: number }> } => { try { return readSidecarJson(`${staged}.edits.json`); } catch { return {}; } };
+  const send = (m: object) => api.simulateWebviewMessage!(uri, m as never);
+  try {
+    assert(await openDocument(staged), "the STEP fixture opens");
+    const move = { op: "translate", targets: ["solid-0"], vec: [0, 0, 0], exprs: { "vec[0]": "D" } };
+    seen.length = 0;
+    await send({ type: "editsChanged", ops: [move], variables: [{ name: "D", expr: "0" }] });
+    assert(await waitFor(() => seen.some((m) => m.type === "geometry"), 60000), "the block is shown");
+    // An edge along Y: moving the block in X moves it sideways.
+    const ends = [...seen].reverse().find((m) => m.type === "geometry")!.edges!.map(({ edgeId, positions }) => {
+      const b = Buffer.from(positions, "base64"), at = (i: number): Point => [b.readFloatLE(i), b.readFloatLE(i + 4), b.readFloatLE(i + 8)];
+      return { edgeId, start: at(0), end: at(b.byteLength - 12) };
+    });
+    const along = ends.find(({ start, end }) => Math.abs(start[0] - end[0]) < 1e-4 && Math.abs(start[2] - end[2]) < 1e-4)!;
+    await send({ type: "sketchUseEdgeRequest", edges: [along.edgeId] });
+    assert(await waitFor(() => saved().ops?.[1]?.edgeRef?.edge === along.edgeId, 60000), `Use edge saves a curve that follows ${along.edgeId} (got ${JSON.stringify(saved().ops)})`);
+    const line = saved().ops![1], middle = (line.start![1] + line.end![1]) / 2;
+    const ops = [...saved().ops!, { op: "addCircleProfile", center: [line.start![0] + 1.5, middle, line.start![2]], normal: [0, 0, 1], radius: 0.25 }];
+    await send({ type: "editsChanged", ops, variables: [{ name: "D", expr: "0" }] });
+    await send({ type: "sketchDimensionRequest", request: { kind: "pointLineDistance", a: { op: 2, at: "center" }, line: { op: 1 }, value: "2", variable: "gap" } });
+    assert(await waitFor(() => saved().sketchConstraints?.length === 1, 60000), "the distance from its centre is dimensioned");
+    const gap = () => { const [, l, c] = saved().ops!; return Math.abs(c.center![0] - l.start![0]); };
+    assert(Math.abs(gap() - 2) < 1e-6, `the circle is 2 mm from the edge (got ${gap()})`);
+
+    const x = saved().ops![1].start![0];
+    seen.length = 0;
+    await send({ type: "editsChanged", ops: saved().ops!.map((o) => (o.op === "translate" ? { ...o, vec: [7, 0, 0] } : o)), variables: [{ name: "D", expr: "7" }, { name: "gap", expr: "2" }] });
+    assert(await waitFor(() => Math.abs((saved().ops?.[1]?.start?.[0] ?? 0) - x - 7) < 1e-4, 60000), `the curve follows the edge by 7 mm (got ${JSON.stringify(saved().ops)})`);
+    assert(Math.abs(gap() - 2) < 1e-6, `and the circle stays 2 mm from it (got ${gap()})`);
+    const told = seen.filter((m) => m.type === "edits" && m.followed !== undefined);
+    assert(told.length === 1 && told[0].followed! >= 3 && Math.abs(told[0].ops![1].start![0] - x - 7) < 1e-4, `the window gets the new numbers once, as a follow-up of its last change (got ${JSON.stringify(told)})`);
+    assert(await waitFor(() => seen.some((m) => m.type === "geometry"), 60000), "and then the model");
+    assert(Buffer.compare(before, fs.readFileSync(staged)) === 0, "the CAD source is untouched");
+    await api.revertDocument?.(uri);
+  } finally {
+    sub.dispose();
+  }
+  await closeAll();
+});
+
   // `/tmp/cad-preview-test-only` (a substring) runs only matching cases —
   // iterating on one kernel-slow case without paying for the whole suite
   // each time. The launcher does not forward env into the test VS Code, so a

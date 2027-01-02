@@ -35,6 +35,7 @@ import { checkHexReadiness } from "./hexReadinessHost";
 import { findInterfaces } from "./interfaceDetection";
 import { measureRules } from "./ruleMeasure";
 import { checkPartRemoval, planAssemblySteps } from "./disassemblyHost";
+import { edgesForReference, locateEdgeReferences } from "./edgeReferenceHost";
 import { faceOutline, sketchCurveIds } from "./faceOutlineHost";
 import { getEntityFacts, measureEntities, measureExact, checkInterference, checkInterferenceAll, checkInterferenceAllOverPoses, rebindPartsAcrossOps, rebindPartsAcrossSave, resolveBucketSelector, selectEntitiesBRep, synthesizeSelector, resolvePartSelectors } from "./entityFacts";
 import { renderSnapshot, isRenderAvailable } from "./renderService";
@@ -190,6 +191,8 @@ const handlers: Record<keyof DocumentPipeline, Handler> = {
   measureRules: measureRules as Handler,
   checkPartRemoval: checkPartRemoval as Handler,
   faceOutline: faceOutline as Handler,
+  locateEdgeReferences: locateEdgeReferences as Handler,
+  edgesForReference: edgesForReference as Handler,
   sketchCurveIds: sketchCurveIds as Handler,
   planAssemblySteps: planAssemblySteps as Handler,
   checkInterference: checkInterference as Handler,

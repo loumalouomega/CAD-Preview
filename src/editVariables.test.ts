@@ -227,5 +227,10 @@ describe("Parameters table helpers", () => {
     const { ops } = resolveEditOps([promoted], { W: 9 });
     expect((ops[0] as { size: number[] }).size).toEqual([4, 9, 6]);
     expect(promoteField(op, "nope", "W")).toBeNull();
+    // A curve that follows a model edge takes its numbers from there.
+    const edgeRef = { edge: "edge-5", origin: [0, 0, 0], normal: [0, 0, 1], at: [[0, 0, 0], [9, 0, 0]], of: "m" };
+    const reference = validateEditOp({ op: "addLine", start: [0, 0, 0], end: [9, 0, 0], guide: true, edgeRef })!;
+    expect(reference.edgeRef).toEqual(edgeRef);
+    expect(enumerateNumericFields(reference)).toEqual([]);
   });
 });

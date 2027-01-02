@@ -19,6 +19,7 @@
  */
 
 import { asDivision, type Division } from "./dividedDisk";
+import { validateEdgeReference, type EdgeReference } from "./edgeReference";
 import { parseFieldPath, getNumericField, parseExprSyntax } from "./paramExpr";
 import { frameDimensions, validateFrameProfile } from "./frameMembers";
 import { validateSelectorQuery, type SelectorQuery } from "./selectorQuery";
@@ -470,6 +471,12 @@ export type EditOp = (
    * {@link POINT_REF_KINDS} may carry it.
    */
   pointRefs?: PointRefs;
+  /**
+   * The op stands for an edge of the model, seen on a sketch plane (`addLine`,
+   * `addArc` and `addCircleProfile`, always with `guide`). Its own numbers are
+   * the last known position; `sketchFollow.ts` keeps them up to date.
+   */
+  edgeRef?: EdgeReference;
 };
 
 export type EditOpKind = EditOp["op"];
@@ -923,7 +930,8 @@ function sanitizeExprs(raw: unknown, clean: EditOp): ExprMap | null {
     if (!path || getNumericField(clean, path) === null) continue;
     // A point-referenced slot's coordinates are resolved from the shape at
     // replay — an expression on them could never win, so it is not carried.
-    if (clean.pointRefs && clean.pointRefs[exprKeySlot(key)]) continue;
+    // Nor does one on a curve that follows a model edge.
+    if (clean.edgeRef || (clean.pointRefs && clean.pointRefs[exprKeySlot(key)])) continue;
     if (typeof value !== "string" || value.length > MAX_EXPR_LENGTH || !parseExprSyntax(value)) continue;
     out[key] = value;
     count++;
@@ -1077,6 +1085,12 @@ export function validateEditOp(raw: unknown): EditOp | null {
     // headless id has been resolved once); replay resolves the id itself.
     for (const [slot, ref] of Object.entries(lifted.refs)) setVec3Slot(clean, slot, ref.at ?? [0, 0, 0]);
     clean.pointRefs = lifted.refs;
+  }
+  const rawEdge = (raw as Record<string, unknown>).edgeRef;
+  if (rawEdge !== undefined) {
+    const edgeRef = lifted ? null : validateEdgeReference(rawEdge, clean.op);
+    if (!edgeRef || (raw as Record<string, unknown>).guide !== true) return null;
+    clean.edgeRef = edgeRef;
   }
   const rawGuide = (raw as Record<string, unknown>).guide;
   if (rawGuide !== undefined) {

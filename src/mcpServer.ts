@@ -212,7 +212,8 @@ import {
 } from "./mcpTools";
 import { analyzeTolerances, checkDesignRules, deleteDesignRule, setDesignRule } from "./mcpRuleTools";
 import { checkPartRemoval, deleteExplodedView, planDisassembly, setExplodedView } from "./mcpAssemblyTools";
-import { sketchFromFace } from "./mcpSketchFaceTool";
+import { sketchFromFace, sketchUseEdge } from "./mcpSketchFaceTool";
+import { createSketchFollower, setSketchFollower, withSketchNotes } from "./mcpSketchFollow";
 import type { MeshRepairOptions } from "./meshRepairService";
 import { HOLE_STANDARDS } from "./holeStandards";
 import { NAMED_VIEW_NAMES } from "./viewDirections";
@@ -330,6 +331,8 @@ const ctx: ToolContext = {
   }),
 };
 
+setSketchFollower(createSketchFollower(ctx));
+
 const INSTRUCTIONS = [
   "CAD-Preview — headless CAD modeling via sidecar-persisted edit ops.",
   "Every path/outputPath is absolute. The CAD source file is never written except by the explicit opt-in save_model tool (STEP/IGES/BREP only) — edits, parts, annotations and mesh options otherwise live in sidecars next to it (<model>.edits.json etc.) and are replayed on open in VS Code.",
@@ -443,7 +446,12 @@ function recordToolMeta(name: string, description: string, shape: Record<string,
         if (typeof configuration === "string" && configuration !== "") scopedConfiguration = configuration;
         args = rest;
       }
-      const inner = (a: unknown, e: unknown) => (scopedConfiguration === undefined ? cb(a, e) : configurationScope.run({ configuration: scopedConfiguration }, () => cb(a, e)));
+      const called = async (a: unknown, e: unknown) => (scopedConfiguration === undefined ? cb(a, e) : configurationScope.run({ configuration: scopedConfiguration }, () => cb(a, e)));
+      // A sketch that could not follow its variables or its model edge is reported by whichever tool read it.
+      const inner = async (a: unknown, e: unknown) => {
+        const { result, warnings } = await withSketchNotes(() => called(a, e));
+        return mergeWarningsIntoResult(result, warnings);
+      };
       const { kept, unknown } = splitUnknownKeys(args, known);
       if (!guardKind) {
         const result = await inner(kept, extra);
@@ -2842,7 +2850,7 @@ server.registerTool(
   "set_variables",
   {
     description:
-      "Replace the model's named parametric variables (e.g. L = 20) and re-resolve every op expression against them — geometry rebuilds from the new values on the next load/mesh. A variable's expression may reference only variables defined above it in the list. Optional `comment` (a note) and `favourite` (pin in the Parameters table) are kept from the current list when omitted and cleared by an empty string or false. Optional `tolerance` is how far the made dimension may be off, for analyze_tolerances: ±0.1, +0.2/-0.1, or an ISO 286 class such as H7 when the variable is a diameter. Kept when omitted, cleared by an empty string. Op fields bind to variables via each op's `exprs` map.",
+      "Replace the model's named parametric variables (e.g. L = 20) and re-resolve every op expression against them — geometry rebuilds from the new values on the next load/mesh. A variable's expression may reference only variables defined above it in the list. Optional `comment` (a note) and `favourite` (pin in the Parameters table) are kept from the current list when omitted and cleared by an empty string or false. Optional `tolerance` is how far the made dimension may be off, for analyze_tolerances: ±0.1, +0.2/-0.1, or an ISO 286 class such as H7 when the variable is a diameter. Kept when omitted, cleared by an empty string. Op fields bind to variables via each op's `exprs` map. Sketches whose constraints use a variable are solved again and saved; one that cannot follow keeps its last shape and is named in `warnings`.",
     inputSchema: {
       path: modelPath,
       variables: z
@@ -3524,7 +3532,7 @@ server.registerTool(
   "sketch_from_face",
   {
     description:
-      "Redraw a flat face as an editable sketch: its edges become addLine, addArc and addCircleProfile ops, appended to the op list, with the constraints that already hold on them (joined ends, tangent, horizontal, vertical, parallel, perpendicular, equal radii, same centre). Edges that continue each other become one curve. With dimensions (the default) the lengths, radii and positions become variables such as `length_1` and `radius_1`, until nothing can move. `profiles` lists the ops and edge ids of each loop, the outline first and then one per hole; the edges of all loops together are the profileEdges of an extrude that keeps the holes; `freedom` is the number of ways in which the sketch can still move. Splines and ellipses have no sketch curve here: they are named in `leftOut` and their loop stays open. The sketch keeps no link to the face, so extrude it and then take the source solid out with the deleteSolids op to rebuild the part. After changing a variable run solve_sketch. dryRun reports without saving. B-rep sources only; the CAD source is never written.",
+      "Redraw a flat face as an editable sketch: its edges become addLine, addArc and addCircleProfile ops, appended to the op list, with the constraints that already hold on them (joined ends, tangent, horizontal, vertical, parallel, perpendicular, equal radii, same centre). Edges that continue each other become one curve. With dimensions (the default) the lengths, radii and positions become variables such as `length_1` and `radius_1`, until nothing can move. `profiles` lists the ops and edge ids of each loop, the outline first and then one per hole; the edges of all loops together are the profileEdges of an extrude that keeps the holes; `freedom` is the number of ways in which the sketch can still move. Splines and ellipses have no sketch curve here: they are named in `leftOut` and their loop stays open. The sketch keeps no link to the face, so extrude it and then take the source solid out with the deleteSolids op to rebuild the part. The sketch follows its variables: set_variables solves it again. dryRun reports without saving. B-rep sources only; the CAD source is never written.",
     inputSchema: {
       path: modelPath,
       face: z.string().describe("The flat face, e.g. face-4 (inspect describes a face)"),
@@ -3533,6 +3541,24 @@ server.registerTool(
     },
   },
   wrap((args: { path: string; face: string; dimensions?: boolean; dryRun?: boolean }) => sketchFromFace(ctx, args))
+);
+
+server.registerTool(
+  "sketch_use_edge",
+  {
+    description:
+      "Use edges of the model in a sketch. Each straight or round edge becomes a construction curve (guide:true addLine, addArc or addCircleProfile with an `edgeRef`), seen along the normal of the sketch plane, appended to the op list. Name its `op` in solve_sketch or sketch_dimension constraints like any other curve, e.g. pointLineDistance from a hole's centre to it. The solver never moves it; when the edge moves (a variable, a suppressed op, a changed source file) the sketch is solved again wherever the model is read, and the next change tool saves it. An edge that is gone keeps its last position and is reported in `warnings`, never replaced by a near one. Only edges of the model as it is before this sketch can be used: the run of sketch curves at the end of the op list and whatever they make come after it. Plane: `face` (a flat face), `planeId`, or `origin` and `normal`; by default that of the sketch at the end of the list, and of a new sketch the world XY plane. It stays where it is when the model changes. Free-form edges, tilted circles and edges square to the plane are listed in `refused` with the reason. Edits sidecar only.",
+    inputSchema: {
+      path: modelPath,
+      edges: z.array(z.string().regex(/^edge-\d+$/)).min(1).max(200).describe("Edge ids of the model, e.g. [\"edge-5\"]"),
+      face: z.string().optional().describe("Take the plane of this flat face, e.g. face-4"),
+      planeId: z.string().optional().describe("Or a stored construction plane"),
+      origin: z.tuple([z.number(), z.number(), z.number()]).optional().describe("Or a point of the plane"),
+      normal: z.tuple([z.number(), z.number(), z.number()]).optional().describe("and its normal"),
+      dryRun: z.boolean().optional().describe("Report without saving anything"),
+    },
+  },
+  wrap((args: Parameters<typeof sketchUseEdge>[1]) => sketchUseEdge(ctx, args))
 );
 
 server.registerTool(

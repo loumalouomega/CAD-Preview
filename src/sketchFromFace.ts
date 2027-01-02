@@ -7,6 +7,7 @@
  * rebuilds without the model it came from.
  */
 import type { EditOp, Vec3 } from "./editOps";
+import { edgeReferenceOf, modelBefore, pointsOf, type EdgeReference } from "./edgeReference";
 import type { ParamVariable } from "./editVariables";
 import { MAX_SKETCH_CONSTRAINTS, describeSketchConstraint, sketchConstraintOps, type SketchConstraint, type SketchPointRef } from "./sketchConstraints";
 import { collectSketchPoints, gpAx2Basis, sketchPlaneFrame, sketchPointPosition, toPlaneLocal, fromPlaneLocal, SUB3, DOT3, LEN3, type SketchPlaneFrame } from "./sketchGeometry";
@@ -381,4 +382,37 @@ export function describeFaceSketch(plan: FaceSketchPlan): string {
   if (plan.unsolved) parts.push(`no constraints (${plan.unsolved})`);
   if (plan.dropped.length) parts.push(`left out because it contradicts the rest: ${plan.dropped.join("; ")}`);
   return parts.join(", ");
+}
+
+/** The construction curve for an edge, or the reason why the plane cannot hold one. */
+export function referenceOp(curve: FaceCurve, plane: { origin: Vec3; normal: Vec3 }, of: string): EditOp | string {
+  const unit = (v: Vec3): Vec3 => { const l = Math.hypot(...v); return [v[0] / l, v[1] / l, v[2] / l]; }, normal = unit(plane.normal);
+  if (curve.kind === "other") return `${curve.edge} is neither straight nor round (${curve.type ?? "free-form curve"})`;
+  const height = (p: Vec3): number => p.reduce((n, x, k) => n + (x - curve.center![k]!) * normal[k]!, 0);
+  if (curve.kind === "circle" && pointsOf(curve).some((p) => Math.abs(height(p)) > 1e-6 * curve.radius!)) return `${curve.edge} is round but tilted against the sketch plane, where it would be an ellipse`;
+  const [op] = sketchOfFace({ face: "", origin: plane.origin, normal, wires: [[curve]] }, 0).ops;
+  if (!op) return `${curve.edge} stands upright on the sketch plane, where it is only a point`;
+  const edgeRef: EdgeReference = { edge: curve.edge, origin: [...plane.origin], normal, at: pointsOf(curve), of };
+  return { ...op, guide: true, edgeRef } as unknown as EditOp;
+}
+
+export interface ReferencePlan {
+  /** The whole list, with the new curves at its end. */
+  ops: EditOp[];
+  added: number;
+  references: Array<{ edge: string; op: number }>;
+  refused: string[];
+}
+
+/** Adds the curves for `edges` to the sketch at the end of the list. An edge that the sketch has on this plane already is not drawn twice. */
+export function addReferences(ops: readonly EditOp[], edges: readonly FaceCurve[], plane: { origin: Vec3; normal: Vec3 }, of: string): ReferencePlan {
+  const out = [...ops], references: ReferencePlan["references"] = [], refused: string[] = [], first = modelBefore(ops, ops.length);
+  const numbers = (o: EditOp): string => JSON.stringify(o, (key, v: unknown) => (key === "edgeRef" ? undefined : typeof v === "number" ? Number(v.toFixed(6)) + 0 : v));
+  for (const edge of edges) {
+    const made = referenceOp(edge, plane, of);
+    if (typeof made === "string") { refused.push(made); continue; }
+    const same = out.findIndex((o, i) => i >= first && edgeReferenceOf(o)?.edge === edge.edge && numbers(o) === numbers(made));
+    references.push({ edge: edge.edge, op: same >= 0 ? same : out.push(made) - 1 });
+  }
+  return { ops: out, added: out.length - ops.length, references, refused };
 }
