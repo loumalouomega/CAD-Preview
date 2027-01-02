@@ -1,5 +1,6 @@
 import type { Part } from "./protocol";
 import { collectSolids } from "./occtOperations";
+import { newXcafDocument } from "./xcafDocument";
 
 /**
  * XCAF (Extended CAF) assembly-structure WRITING — roadmap "XCAF write —
@@ -118,11 +119,7 @@ export function buildXcafDocumentForExport(oc: any, shape: any, parts: Part[], c
   const colors = colorsForSolids(solidIds, parts);
   if (names.every((n) => n === undefined) && colors.every((c) => c === undefined)) return null;
 
-  const app = new oc.TDocStd_Application();
-  cleanup.push(app);
-  const docHandle = new oc.Handle_TDocStd_Document_1();
-  cleanup.push(docHandle);
-  app.NewDocument(new oc.TCollection_ExtendedString_2("XmlXCAF", true), docHandle);
+  const docHandle = newXcafDocument(oc, cleanup);
   const doc = docHandle.get();
   if (!doc) return null;
 
@@ -240,11 +237,7 @@ export function writeXcafStep(oc: any, docHandle: unknown, filePath: string, cle
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function readXcafFallbackShape(oc: any, filePath: string, cleanup: Array<{ delete(): void }>): unknown | null {
   try {
-    const app = new oc.TDocStd_Application();
-    cleanup.push(app);
-    const docHandle = new oc.Handle_TDocStd_Document_1();
-    cleanup.push(docHandle);
-    app.NewDocument(new oc.TCollection_ExtendedString_2("XmlXCAF", true), docHandle);
+    const docHandle = newXcafDocument(oc, cleanup);
     const doc = docHandle.get();
     if (!doc) return null;
 

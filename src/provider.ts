@@ -84,6 +84,7 @@ import { readEdits, writeEdits, editsSidecarUri } from "./editsStore";
 import { describeSketchConstraint, MAX_SKETCH_CONSTRAINTS, remapSketchConstraints, sameIndices, validateSketchConstraints, type SketchConstraint } from "./sketchConstraints";
 import { prepareSketchDimension } from "./sketchDimension";
 import { createSketchEntities, validateSketchCreateRequest } from "./sketchCreate";
+import { describeFaceSketch, planFaceSketch } from "./sketchFromFace";
 import { mergeFrameProfileLibraries } from "./frameMembers";
 import { midSurfacePartsFromFact, midSurfacePartsNote, type MidSurfaceOpFact } from "./midSurface";
 import { extendSketchOp, trimSketchOp } from "./sketchTrimExtend";
@@ -1141,9 +1142,9 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
           (progress, token) => task((done) => progress.report({ message: vscode.l10n.t("{0} models rebuilt", done) }), () => token.isCancellationRequested)
         ),
     });
-    /** What the questions about taking the assembly apart are asked of: the file and the edits on it. */
-    const assemblySource = async (): Promise<[string, Uint8Array, Extract<CadFormat, "step" | "iges" | "brep" | "csg">, EditOp[]]> => {
-      if (!route || route.strategy !== "occt") throw new Error("Only a model of solids can be taken apart.");
+    /** The file and the edits on it, for questions about the solids as they are now. */
+    const solidSource = async (): Promise<[string, Uint8Array, Extract<CadFormat, "step" | "iges" | "brep" | "csg">, EditOp[]]> => {
+      if (!route || route.strategy !== "occt") throw new Error("This needs a model with exact surfaces.");
       const src = await this.readOcctSource(document.uri, route.format, []);
       return [this.context.extensionPath, src.bytes, src.format as Extract<CadFormat, "step" | "iges" | "brep" | "csg">, resolvePlaneRefs(replayTail(effectiveEdits(), currentBakedThrough), currentPlanes).ops];
     };
@@ -1151,8 +1152,8 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
     const assemblyHost = new AssemblyHost({
       post: (m) => void post(m),
       parts: () => currentParts,
-      check: async (...asked) => docPipeline.checkPartRemoval(...(await assemblySource()), ...asked),
-      plan: async (...asked) => docPipeline.planAssemblySteps(...(await assemblySource()), ...asked),
+      check: async (...asked) => docPipeline.checkPartRemoval(...(await solidSource()), ...asked),
+      plan: async (...asked) => docPipeline.planAssemblySteps(...(await solidSource()), ...asked),
       save: () => guardedAutosave("parts"),
     });
     /** Resolves once the `ready` handshake's parts hydration (and selector heal) has run — see `autoCreateCsgColorParts`. */
@@ -4820,6 +4821,29 @@ export class CadPreviewProvider implements vscode.CustomEditorProvider<CadDocume
         } catch (err) {
           postSketchState(`Sketch creation failed: ${(err as Error).message}`);
           post({ type: "status", text: `Sketch creation failed: ${(err as Error).message}` });
+        }
+        return;
+      }
+
+      if (msg.type === "sketchFromFaceRequest") {
+        try {
+          const before = currentEdits, constraints = liveSketchConstraints();
+          const outline = await docPipeline.faceOutline(...(await solidSource()), String(msg.face));
+          const plan = await planFaceSketch({ ops: before, constraints, variables: currentVariables }, outline, { dimensions: msg.dimensions === true }, (input) => docPipeline.solveSketch(input));
+          if (currentEdits !== before) throw new Error("The model changed meanwhile. Press From face again.");
+          currentEdits = plan.ops;
+          currentVariables = plan.variables;
+          currentSketchConstraints = plan.constraints;
+          lastSketchReport = null;
+          lastSketchSkipped = [];
+          await writeEdits(document.uri, currentEdits, currentVariables, currentBakedThrough, configState(), currentSketchConstraints);
+          post({ type: "sketchFromFaceResult", ops: plan.loops.flatMap((l) => l.ops) });
+          postEdits();
+          loadModel();
+          post({ type: "status", text: `Sketch from ${msg.face}: ${describeFaceSketch(plan)}.` });
+        } catch (err) {
+          postSketchState((err as Error).message);
+          post({ type: "status", text: (err as Error).message });
         }
         return;
       }

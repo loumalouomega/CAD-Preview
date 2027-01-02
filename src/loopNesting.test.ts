@@ -2,7 +2,7 @@ import { absoluteAreas } from "./loopAreas";
 import { signedDoubleAreas } from "kkss-common/node";
 
 import { describe, it, expect } from "vitest";
-import { signedArea2d, pointInPolygon, loopDepths, nestLoops, type Loop2d } from "./loopNesting";
+import { signedArea2d, pointInPolygon, loopDepths, nestLoops, startClearOfOthers, type Loop2d } from "./loopNesting";
 
 const square = (cx: number, cy: number, hw: number, hh: number, reversed = false): Loop2d => {
   const pts: [number, number][] = [
@@ -162,5 +162,26 @@ describe("outline sweep", () => {
     }
     expect(nestLoops(loops)).toEqual(depths.flatMap((depth, i) =>
       depth % 2 === 0 ? [{ outer: i, holes: holes[i] }] : []));
+  });
+});
+
+describe("startClearOfOthers: loops that touch", () => {
+  const square: Loop2d = [[0, 0], [10, 0], [10, 10], [0, 10]];
+  const round = (x: number, y: number, r: number, from: number): Loop2d => Array.from({ length: 32 }, (_, k) => [x + r * Math.cos(from + (k * Math.PI) / 16), y + r * Math.sin(from + (k * Math.PI) / 16)] as const);
+
+  it("keeps a hole a hole where it reaches the outline, whichever point comes first", () => {
+    for (let k = 0; k < 32; k++) {
+      // Touches the top side, and the two holes touch each other.
+      const loops = startClearOfOthers([square, round(3, 8, 2, (k * Math.PI) / 16), round(6, 8, 1, Math.PI + (k * Math.PI) / 16)]);
+      expect(nestLoops(loops)).toEqual([{ outer: 0, holes: [1, 2] }]);
+    }
+  });
+
+  it("only changes where a loop starts", () => {
+    const [same, hole] = startClearOfOthers([square, [[5, 0], [6, 1], [5, 2], [4, 1]]]);
+    expect(signedArea2d(hole!)).toBe(signedArea2d([[5, 0], [6, 1], [5, 2], [4, 1]]));
+    expect(hole![0]).toEqual([5, 2]);
+    expect([...same!].sort()).toEqual([...square].sort());
+    expect(startClearOfOthers([square])).toEqual([square]);
   });
 });

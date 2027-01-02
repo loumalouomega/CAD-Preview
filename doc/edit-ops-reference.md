@@ -21,7 +21,7 @@ A `parametric` script combining a box primitive, a variable-driven fillet, and a
 The table below is generated from `OP_PARAM_DOCS` (`src/opCommands.ts`), `opCatalog.ts`, `BREP_ONLY_OPS`, and `TOPOLOGY_CHANGING_OPS`. Do not edit inside the markers by hand — run `npm run docs:gen` to update.
 
 <!-- GENERATED:EDIT_OPS:START -->
-Total edit op kinds: **64**.
+Total edit op kinds: **65**.
 
 | Op kind | Catalogue button | Key | Engines | Topology-changing | Parameters |
 | --- | --- | --- | --- | --- | --- |
@@ -40,6 +40,7 @@ Total edit op kinds: **64**.
 | `mate` | Mate | — | B-rep only | no | `{faceA: faceId, faceB: faceId (both planar)}` |
 | `shell` | Shell | `S` | B-rep only | yes | `{thickness: n!=0 (negative hollows inward), openingFaces: faceId[] (>=1), join?: "arc"\|"intersection"\|"tangent" (default arc)}` |
 | `draft` | Draft | — | B-rep only | yes | `{faces: faceId[], angleDeg: 0<n<90, planePoint?: [x,y,z], planeNormal?: [x,y,z], planeId?: string (plane-N from planes sidecar; planePoint/planeNormal may ride alongside as cache) (neutral plane + pull direction; omitted = each face's own plane). NOTE: this WASM build's draft engine (BRepOffsetAPI_DraftAngle.Build) is kernel-broken — the op validates but reports applied:false with a diagnostic}` |
+| `deleteSolids` | Delete solids | — | B-rep only | yes | `{targets: solidId[]}: take solids out of the model. Sketches, loose faces and the other solids stay; faces and edges are renumbered` |
 | `unifySameDomain` | Unify faces | — | B-rep only | yes | `{} (no parameters): merge adjacent faces and edges that lie on the same underlying surface/curve — e.g. the seam a boolean union leaves between coplanar faces — via ShapeUpgrade_UnifySameDomain. Acts on the whole model; a model with nothing to merge is left unchanged and reported as not applied. Renumbers face/edge ids (Parts are rebound or dropped, never repointed)` |
 | `midSurface` | Mid-surface | — | B-rep only | yes | `{} (no parameters): extract the mid-surface of a thin-walled part — pairs opposite faces analytically (plane pairs under t < 0.25*min-extent, coaxial cylinder pairs), offsets each OUTER face inward by t/2 (cylinders from the outer skin; inner-cylinder offset trims to half the arc), trims plane-pair junctions to each other's mid-planes, sews the sheet and appends it beside the solids (the solids stay). A part with no thin-walled pairs is left unchanged and reported as not applied. Renumbers face/edge ids` |
 | `defeature` | Defeature | — | B-rep only | yes | `{faces: faceId[] (>=1): faces to remove as recognized features (fillets, chamfers) via BRepAlgoAPI_Defeaturing; the solid heals behind them}` |

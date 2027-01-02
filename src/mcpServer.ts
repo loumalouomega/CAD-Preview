@@ -212,6 +212,7 @@ import {
 } from "./mcpTools";
 import { analyzeTolerances, checkDesignRules, deleteDesignRule, setDesignRule } from "./mcpRuleTools";
 import { checkPartRemoval, deleteExplodedView, planDisassembly, setExplodedView } from "./mcpAssemblyTools";
+import { sketchFromFace } from "./mcpSketchFaceTool";
 import type { MeshRepairOptions } from "./meshRepairService";
 import { HOLE_STANDARDS } from "./holeStandards";
 import { NAMED_VIEW_NAMES } from "./viewDirections";
@@ -3517,6 +3518,21 @@ server.registerTool(
     },
   },
   wrap((args) => sketchDimensionTool(ctx, args as unknown as Parameters<typeof sketchDimensionTool>[1]))
+);
+
+server.registerTool(
+  "sketch_from_face",
+  {
+    description:
+      "Redraw a flat face as an editable sketch: its edges become addLine, addArc and addCircleProfile ops, appended to the op list, with the constraints that already hold on them (joined ends, tangent, horizontal, vertical, parallel, perpendicular, equal radii, same centre). Edges that continue each other become one curve. With dimensions (the default) the lengths, radii and positions become variables such as `length_1` and `radius_1`, until nothing can move. `profiles` lists the ops and edge ids of each loop, the outline first and then one per hole; the edges of all loops together are the profileEdges of an extrude that keeps the holes; `freedom` is the number of ways in which the sketch can still move. Splines and ellipses have no sketch curve here: they are named in `leftOut` and their loop stays open. The sketch keeps no link to the face, so extrude it and then take the source solid out with the deleteSolids op to rebuild the part. After changing a variable run solve_sketch. dryRun reports without saving. B-rep sources only; the CAD source is never written.",
+    inputSchema: {
+      path: modelPath,
+      face: z.string().describe("The flat face, e.g. face-4 (inspect describes a face)"),
+      dimensions: z.boolean().optional().describe("Add dimensions and their variables (default true). false gives the curves and the geometric constraints only"),
+      dryRun: z.boolean().optional().describe("Report without saving anything"),
+    },
+  },
+  wrap((args: { path: string; face: string; dimensions?: boolean; dryRun?: boolean }) => sketchFromFace(ctx, args))
 );
 
 server.registerTool(

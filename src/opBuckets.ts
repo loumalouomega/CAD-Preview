@@ -96,6 +96,7 @@ export const PRODUCED_ROLE: Record<string, string> = {
   boolean: "produced",
   defeature: "produced",
   unifySameDomain: "produced",
+  deleteSolids: "produced",
   revolve: "produced",
   sweep: "produced",
   loft: "produced",

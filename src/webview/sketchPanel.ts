@@ -29,6 +29,8 @@ export interface SketchPanelCallbacks {
   onDimension: (value: string, variable: string) => void;
   /** Corner fillet/chamfer button: mode and raw size string from the panel fields. */
   onCorner?: (mode: "fillet" | "chamfer", sizeRaw: string) => void;
+  /** From face button: redraw the selected flat face as a sketch. */
+  onFromFace?: (dimensions: boolean) => void;
   /** Click-to-place/drag tool or plane selection changed. */
   onDrawChange?: (tool: SketchDrawTool, planeId: string) => void;
   /** Reference-image underlay actions. */
@@ -56,6 +58,8 @@ export class SketchPanel {
   private readonly drawToolSelect: HTMLSelectElement | null;
   private readonly planeSelect: HTMLSelectElement | null;
   private readonly drawRow: HTMLElement | null;
+  private readonly faceRow: HTMLElement | null;
+  private readonly faceButton: HTMLButtonElement | null;
   private readonly underlayRow: HTMLElement | null;
   private readonly underlayLoad: HTMLButtonElement | null;
   private readonly underlayClear: HTMLButtonElement | null;
@@ -86,6 +90,8 @@ export class SketchPanel {
     this.drawToolSelect = panel.querySelector("#sketch-draw-tool");
     this.planeSelect = panel.querySelector("#sketch-plane");
     this.drawRow = panel.querySelector("#sketch-draw-row");
+    this.faceRow = panel.querySelector("#sketch-face-row");
+    this.faceButton = panel.querySelector("#sketch-face");
     this.underlayRow = panel.querySelector("#sketch-underlay-row");
     this.underlayLoad = panel.querySelector("#sketch-underlay-load");
     this.underlayClear = panel.querySelector("#sketch-underlay-clear");
@@ -99,6 +105,7 @@ export class SketchPanel {
     this.cornerSize = panel.querySelector("#sketch-corner-size");
     this.cornerButton = panel.querySelector("#sketch-corner-apply");
     this.solveButton?.addEventListener("click", () => cb.onSolve());
+    this.faceButton?.addEventListener("click", () => cb.onFromFace?.(panel.querySelector<HTMLInputElement>("#sketch-face-dims")?.checked !== false));
     this.drawToolSelect?.addEventListener("change", () => cb.onDrawChange?.(this.drawTool(), this.planeId()));
     this.planeSelect?.addEventListener("change", () => cb.onDrawChange?.(this.drawTool(), this.planeId()));
     this.underlayLoad?.addEventListener("click", () => cb.onUnderlayLoad?.());
@@ -133,6 +140,7 @@ export class SketchPanel {
 
   private syncButtons(): void {
     if (this.solveButton) this.solveButton.disabled = this.busy || !this.hasConstraints;
+    if (this.faceButton) this.faceButton.disabled = this.busy;
     if (this.trimButton) this.trimButton.disabled = this.busy || !this.hasCurves;
     if (this.extendButton) this.extendButton.disabled = this.busy || !this.hasCurves;
     if (this.dimensionButton) this.dimensionButton.disabled = this.busy || !this.hasCurves;
@@ -250,6 +258,7 @@ export class SketchPanel {
     this.canDraw = canDraw;
     this.panel.hidden = !canDraw && !this.hasConstraints && !this.hasCurves;
     if (this.drawRow) this.drawRow.hidden = !canDraw;
+    if (this.faceRow) this.faceRow.hidden = !canDraw;
     if (this.underlayRow) this.underlayRow.hidden = !canDraw;
     if (this.underlayStatus) this.underlayStatus.hidden = !canDraw;
     if (this.dimRow) this.dimRow.hidden = !this.hasCurves;

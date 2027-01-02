@@ -13872,6 +13872,43 @@ test("sketch panel: Dimension posts a variable-bound request over the selected s
   assert(await page.evaluate(() => document.getElementById("sketch-dimension").disabled) === true, "posting a dimension disables the button while waiting for the host");
 });
 
+test("sketch panel: From face redraws the selected flat face and selects the new curves", async (page) => {
+  await populate(page);
+  const geom = fixture("geometry"), edges = geom.edges.slice(0, 3).map((e) => e.edgeId);
+  await post(page, geom);
+  await openAdvanced(page);
+  await post(page, { type: "sketchState", constraints: [], report: null, skipped: [], curves: [], canDraw: true });
+  await sleep(200);
+  const asked = () => page.evaluate(() => (window.__sent ?? []).filter((m) => m.type === "sketchFromFaceRequest"));
+  const status = () => page.evaluate(() => document.getElementById("status")?.textContent ?? "");
+  const shown = await page.evaluate(() => document.getElementById("sketch-face-row").offsetParent !== null);
+  assert(shown, "the row shows for a model with exact surfaces, before there is any sketch");
+  await page.evaluate(() => document.getElementById("sketch-face").click());
+  assert((await asked()).length === 0 && /Select one flat face first/.test(await status()), `without a face it says what to do (got "${await status()}")`);
+
+  await enablePicking(page, "surface");
+  const box = await viewportBox(page);
+  await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.5);
+  await sleep(200);
+  const picked = () => page.evaluate(() => (window.__sent ?? []).filter((m) => m.type === "selectionChanged").at(-1)?.sample.map((e) => e.entityId) ?? []);
+  const [face] = await picked();
+  await page.evaluate(() => document.getElementById("sketch-face").click());
+  await sleep(50);
+  const first = await asked();
+  assert(eq(first, [{ type: "sketchFromFaceRequest", face, dimensions: true }]), `it asks for the selected face with its dimensions (got ${JSON.stringify(first)})`);
+  assert(await page.evaluate(() => document.getElementById("sketch-face").disabled), "the button waits for the answer");
+
+  await post(page, { type: "sketchFromFaceResult", ops: [4, 5] });
+  await post(page, { type: "sketchState", constraints: [], report: null, skipped: [], curves: [{ op: 4, kind: "addLine" }], canDraw: true });
+  await post(page, { ...geom, sketchEntities: [{ op: 3, faceIds: [], edgeIds: [edges[0]] }, { op: 4, faceIds: [], edgeIds: [edges[1]] }, { op: 5, faceIds: [], edgeIds: [edges[2]] }] });
+  const sent = await page.waitForFunction(() => {
+    const ids = (window.__sent ?? []).filter((m) => m.type === "selectionChanged").at(-1)?.sample.map((e) => e.entityId) ?? [];
+    return ids.some((id) => id.startsWith("edge-")) && ids;
+  }, null, { timeout: 5000 }).then((h) => h.jsonValue(), picked);
+  assert(eq([...sent].sort(), [edges[1], edges[2]].sort()), `only the curves of the new sketch are selected (got ${sent})`);
+  assert(!(await page.evaluate(() => document.getElementById("sketch-face").disabled)), "the button is free again");
+});
+
 test("sketch draw: click-to-place posts plane-projected requests with inferred-snap tolerance and saved-plane selection", async (page) => {
   await populate(page);
   await openAdvanced(page);

@@ -11,6 +11,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); thi
 - **Assembly Steps** (Advanced ▸ Analysis) say whether a part can be pulled out in a straight line and what is in the way, and plan the order in which an assembly comes apart. The steps play in the view and are saved as an exploded view. Also as `check_part_removal`, `plan_disassembly`, `set_exploded_view` and `delete_exploded_view`.
 - Drawing sheets can show a saved exploded view with trail lines and balloons. The model itself is not moved.
 - The explode slider and the previews of poses and joints move the edges and points of a part with it. They stayed behind before.
+- **Sketch ▸ From face** redraws a flat face of the model as lines, arcs and circles, with the constraints that already hold on it and its dimensions as variables. Extrude it with its holes and delete the original to get an imported part that you can change. Also as `sketch_from_face`.
+- **Delete solids** (`deleteSolids`) takes solids out of the model. Sketches and the other solids stay.
+- Extrude, revolve and the other features accept the edges of an outline together with those of its holes.
+- **Surface from lines** could lose a hole or part of the outline without a word, depending on the order in which the edges were picked or when a hole touched the outline. It also refused round holes.
+- Opening STEP files and exporting named Parts to STEP damaged the memory of the CAD kernel, which then crashed and did the work again, in our tests on every sixth opening and every second export. At times the export failed.
+- Sketches on faces in different planes can be solved in one model. Before, one of them had to go.
+- A tangent between two curves that share an end is no longer reported as redundant, and the solver tries a second method where the first gives up.
 - `sweep_variables` also moves the variables computed from the swept one. They kept their old values, so the swept models were wrong.
 - Variable rows use two lines in a narrow sidebar, so the name and expression stay readable.
 - **Frame ▸ Export beams…** writes I and U profiles with their shape, dimensions and root radius (`radiusMm`), so the analysis counts the fillets and can check each member to EN 1993-1-1. Before, it only got the constants of a section with sharp corners.

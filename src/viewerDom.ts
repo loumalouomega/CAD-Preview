@@ -661,6 +661,10 @@ export function viewerBodyHtml(): string {
             </select>
           </label>
         </div>
+        <div id="sketch-face-row">
+          <button id="sketch-face" title="Redraw the selected flat face as lines, arcs and circles that you can change">From face</button>
+          <label class="ui-field" title="Add the lengths, radii and positions as variables. Without them the curves keep only how they join and line up."><input id="sketch-face-dims" type="checkbox" checked /> With dimensions</label>
+        </div>
         <div id="sketch-underlay-row">
           <button id="sketch-underlay-load" title="Choose a reference image (PNG/JPEG/WebP/SVG) to trace on the sketch plane — display-only, session-only">Reference image…</button>
           <button id="sketch-underlay-clear" title="Remove the reference image from the view" disabled>Clear image</button>

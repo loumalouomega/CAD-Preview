@@ -1,4 +1,5 @@
 import type { Vec3 } from "./editOps";
+import { newXcafDocument } from "./xcafDocument";
 import type { TreeNode } from "./protocol";
 import { bboxCenter } from "./occtOperations";
 import { UnmeasurableShapeError, volumePropertiesAdaptive } from "./brepGProp";
@@ -102,11 +103,7 @@ export function volumeOf(oc: any, shape: any, cleanup: Array<{ delete(): void }>
 export function readXcafAssembly(oc: any, filePath: string): XcafAssemblyInfo | null {
   const cleanup: Array<{ delete(): void }> = [];
   try {
-    const app = new oc.TDocStd_Application();
-    cleanup.push(app);
-    const docHandle = new oc.Handle_TDocStd_Document_1();
-    cleanup.push(docHandle);
-    app.NewDocument(new oc.TCollection_ExtendedString_2("XmlXCAF", true), docHandle);
+    const docHandle = newXcafDocument(oc, cleanup);
     const doc = docHandle.get();
     if (!doc) return null;
 
