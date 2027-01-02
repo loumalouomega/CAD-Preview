@@ -799,11 +799,11 @@ export function validateMeshStructured(raw: unknown): MeshStructured | undefined
 }
 
 /**
- * Swept hexahedral meshing of one prismatic solid (roadmap "Swept
- * hexahedral meshes", probe 4.13): the solid's source face is meshed with
- * quadrilaterals and swept in `layers` hexahedral layers along the solid's
- * prism direction (detected host-side; a non-prismatic solid is refused by
- * name at generate). B-rep sources, dimension 3, gmsh engine only.
+ * Swept hexahedral meshing of a Part's prismatic solids: one end face is
+ * meshed with quadrilaterals and carried along in `layers` hexahedral layers
+ * per solid, through every swept solid stacked on it (`sweepLayout.ts`). A
+ * solid that cannot be swept is refused by name at generate. B-rep sources,
+ * dimension 3, gmsh engine only.
  */
 export interface MeshSwept {
   layers: number; // hexahedral layers along the sweep (>= 1)

@@ -1054,6 +1054,9 @@ export type HostToWebview =
   /** Feature sizes panel answer: the same histogram `feature_sizes` returns. */
   | { type: "featureSizesResult"; requestId: string; entity: "edge" | "face" | "solid"; histogram: import("./featureSizes").SizeHistogram }
   | { type: "featureSizesError"; requestId: string; message: string }
+  /** FE Mesh panel, Struct row ▸ Check: which solids take structured or swept hexahedra. */
+  | { type: "hexReadinessResult"; requestId: string; report: import("./hexReadiness").HexReadiness }
+  | { type: "hexReadinessError"; requestId: string; message: string }
   /** Printability (roadmap "Printability facts report"): the facts report plus the
    * overhang overlay for the requested build direction as per-corner positions
    * (base64 Float32, 9 per triangle) and per-corner flags (base64 Float32, 3 per
@@ -1537,6 +1540,8 @@ export type WebviewToHost =
   | { type: "smallFeaturesRequest"; requestId: string; sizeMax?: number }
   /** Feature sizes panel: the distribution of edge lengths, face areas or solid volumes. */
   | { type: "featureSizesRequest"; requestId: string; entity: "edge" | "face" | "solid" }
+  /** FE Mesh panel, Struct row ▸ Check: the edited B-rep's hex readiness. */
+  | { type: "hexReadinessRequest"; requestId: string }
   /** Printability panel: measure the open model. `process`/`plate` are bundled
    * names (the host resolves them); `up` is the build direction the overlay
    * shows; `stl` as for meshingGenerate (a mesh source's displayed, edited mesh). */

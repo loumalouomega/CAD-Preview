@@ -97,6 +97,7 @@ import { SheetMetalPanel } from "./sheetMetalPanel";
 import { SymmetryPanel } from "./symmetryPanel";
 import { emitPrimitiveOps } from "../primitiveEmit";
 import { fitConstructionPlane, fitOpForKind, fitStoreWarning } from "../fitMapping";
+import { coreProblem, CORE_MAX, CORE_MIN, divisionOf, type Division } from "../dividedDisk";
 import { validateEditOp, GUIDE_KINDS, COINCIDENT_CURVE_KINDS, curveEndpointSlots, getVec3Slot } from "../editOps";
 import type { SelectorQuery } from "../selectorQuery";
 import { ruleFromFaceFacts, type RuleKind } from "../ruleFromSelection";
@@ -329,6 +330,7 @@ const partsModel = new PartsModel(() => {
   visibilityState.onPartCountChanged(partsModel.size);
   refreshColors(); // also re-applies visibility state, see refreshColors()
   partsPanel.render(partsModel.list());
+  hexCheck = null; // the rows are rebuilt, and may have moved
   meshingPanel.renderParts(partsModel.list());
   clashPanel.renderParts(partsModel.list().map((p) => p.name));
   refreshBomButton();
@@ -2743,6 +2745,7 @@ function refreshCrinkle(): void {
   viewer.setCrinkleOverlay(soup.length > 0 ? buildColorFieldOverlay(soup, values, 0, 1) : null);
 }
 
+let hexCheck: { requestId: string; index: number } | null = null;
 let wallFitRequestId: string | null = null;
 let wallFitOverlayShown = false;
 function clearWallFitOverlay(): void {
@@ -2757,6 +2760,11 @@ const meshingPanel = new MeshingPanel(document.getElementById("meshing-panel")!,
   onPartMeshGrading: (index, grading) => partsModel.setMeshGrading(index, grading),
   onPartMeshStructured: (index, structured) => partsModel.setMeshStructured(index, structured),
   onPartMeshSwept: (index, swept) => partsModel.setMeshSwept(index, swept),
+  onHexCheck: (index) => {
+    hexCheck = { requestId: `${Date.now()}-${Math.random()}`, index };
+    meshingPanel.renderHexCheckMessage(index, "Checking…", "busy");
+    post({ type: "hexReadinessRequest", requestId: hexCheck.requestId });
+  },
   onPartMeshBoundaryLayer: (index, layer) => partsModel.setMeshBoundaryLayer(index, layer),
   onClearLayersFit: () => clearWallFitOverlay(),
   onCheckLayersFit: async (totalHeight) => {
@@ -5787,7 +5795,8 @@ function buildOpForPanelCore(id: PanelOpId, rawDraft: Record<string, unknown>): 
     // re-resolves against the live plane on replay, so preview ≡ Apply.
     case "addCircleProfile":
       if (d.radius <= 0) return { error: "Circle radius must be positive." };
-      return { op: withExprs({ op: id, center: d.center, normal: d.normal, radius: d.radius, ...planeRefOf(d) }) };
+      if (coreProblem(d as Division)) return { error: `Core must be between ${CORE_MIN} and ${CORE_MAX}.` };
+      return { op: withExprs({ op: id, center: d.center, normal: d.normal, radius: d.radius, ...divisionOf(d as Division), ...planeRefOf(d) }) };
     case "addRectangleProfile":
       if (d.width <= 0 || d.height <= 0) return { error: "Width and height must be positive." };
       if (!nonParallel(d.normal, d.up)) return { error: "Up must not be parallel to Normal." };
@@ -5874,7 +5883,8 @@ function buildOpForPanelCore(id: PanelOpId, rawDraft: Record<string, unknown>): 
       return { op: withExprs({ op: id, center: d.center, radius: d.radius }) };
     case "addCylinder":
       if (d.radius <= 0 || d.height <= 0) return { error: "Cylinder radius and height must be positive." };
-      return { op: withExprs({ op: id, center: d.center, axis: d.axis, radius: d.radius, height: d.height }) };
+      if (coreProblem(d as Division)) return { error: `Core must be between ${CORE_MIN} and ${CORE_MAX}.` };
+      return { op: withExprs({ op: id, center: d.center, axis: d.axis, radius: d.radius, height: d.height, ...divisionOf(d as Division) }) };
     case "addCone":
       if (!(d.radius1 > 0 || d.radius2 > 0)) return { error: "At least one cone radius must be positive." };
       if (d.height <= 0) return { error: "Height must be positive." };
@@ -9289,6 +9299,8 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
         viewer.setGuideIds(msg.guideIds ?? []);
         setMeshHealthEligibility(null); // B-rep sources have nothing to heal
         clearWallFitOverlay(); // it marks the geometry before this edit
+        hexCheck = null;
+        meshingPanel.clearHexChecks(); // as does the hexahedra check
         meshingPanel.showLayersFit("");
         if (printabilityOverlayShown) {
           viewer.setColorFieldOverlay(null); // the flags describe the geometry before this edit
@@ -10581,6 +10593,26 @@ window.addEventListener("message", async (event: MessageEvent<HostToWebview>) =>
       smallFeaturesRequestId = null;
       smallFeaturesPanel.setBusy(false);
       smallFeaturesPanel.render(msg.report);
+      break;
+    case "hexReadinessResult": {
+      if (msg.requestId !== hexCheck?.requestId) break;
+      const { index } = hexCheck;
+      hexCheck = null;
+      const volumes = partsModel.list()[index]?.volumes ?? [];
+      const solids = msg.report.solids.filter((s) => volumes.length === 0 || volumes.includes(s.id));
+      meshingPanel.renderHexCheck(index, solids);
+      const faults = [...new Set(solids.flatMap((s) => s.faultFaces))];
+      if (faults.length > 0) {
+        selection.clear();
+        for (const entityId of faults) selection.add({ entityType: "surface", entityId });
+        renderHighlight();
+      }
+      break;
+    }
+    case "hexReadinessError":
+      if (msg.requestId !== hexCheck?.requestId) break;
+      meshingPanel.renderHexCheckMessage(hexCheck.index, msg.message, "error");
+      hexCheck = null;
       break;
     case "featureSizesResult":
       if (msg.requestId !== featureSizesRequestId) break;

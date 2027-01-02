@@ -798,7 +798,7 @@ server.registerTool(
   "check_hex_readiness",
   {
     description:
-      "Before structured hexahedral meshing: per solid, whether it is a block (six four-sided faces) with the faces and reasons at fault and the solids sharing a whole face with it; per model, the groups of edges that must carry the same division count. Read-only; tangent edges are not merged into one side.",
+      "Before structured hexahedral meshing: per solid, whether it is a block (six four-sided faces) with the faces and reasons at fault, whether it can be swept instead (`meshSwept`) and between which faces, and the solids sharing a whole face with it; per model, the groups of edges that must carry the same division count. Read-only; tangent edges are not merged into one side.",
     inputSchema: { path: modelPath },
   },
   wrap((args: { path: string }) => hexReadinessTool(ctx, args))
@@ -2930,7 +2930,7 @@ server.registerTool(
         })
         .nullable()
         .optional()
-        .describe("Swept hexahedral meshing of this part's single prismatic solid (source face meshed with quads, swept in layers along its prism direction); generate_mesh dimension 3, gmsh engine, B-rep only; a non-prismatic solid is refused by name; null clears"),
+        .describe("Swept hexahedral meshing of this part's solids: one end face is meshed with quads and carried in layers through every swept solid stacked on it, each with its own part's layer count, sharing the nodes where they meet. generate_mesh dimension 3, gmsh engine, B-rep only. Refused by name: a solid that is not prismatic, one that covers only part of another's face, and different layer counts on a shared side wall. null clears"),
       meshBoundaryLayer: z
         .object({
           wallSize: z.number().describe("Height of the first row at the wall (> 0, model units)"),

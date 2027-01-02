@@ -4738,6 +4738,75 @@ try {
     assert(hexCount > 0 && tetCount === 0, `swept mesh is hexahedra only (got ${hexCount} hexes, ${tetCount} tets)`);
   }
 
+  // Divided cylinders (roadmap 2.25): radius 10, height 30, in both patterns.
+  // Every piece is a block, their volumes add up to the cylinder's, and a
+  // structured Part over all of them, which share faces, holds only hexahedra.
+  for (const [divided, count] of [["square", 5], ["hexagonal", 9]]) {
+    const model = path.join(dir, `divided-${divided}.stp`);
+    fs.copyFileSync(path.join(ROOT, "examples", "STP", "block.stp"), model);
+    const cylinder = { op: "addCylinder", center: [30, 0, 0], axis: [0, 0, 1], radius: 10, height: 30, divided };
+    await callWithCleanRetry("apply_edit_ops", { path: model, ops: [cylinder] }, () => {});
+    const ready = await call("check_hex_readiness", { path: model });
+    assert(ready.blocks === count + 1, `a cylinder with a ${divided} core is ${count} blocks (got ${JSON.stringify(ready.solids.filter((s) => !s.block))})`);
+    const volumes = ready.solids.map((s) => s.id);
+    const volume = (await call("get_mass_properties", { path: model })).volume - 60;
+    assert(Math.abs(volume / (3000 * Math.PI) - 1) < 1e-6, `its blocks add up to the cylinder (got ${volume})`);
+    await call("set_part", { path: model, name: "All", volumes, meshStructured: { divisions: 4 } });
+    const outputPath = path.join(dir, `divided-${divided}.msh`);
+    await call("export_mesh", { path: model, format: "msh", outputPath, options: { dimension: 3 } });
+    const cells = mshCellVolumes(fs.readFileSync(outputPath, "utf8"));
+    assert(cells.hex === 27 * (count + 1) && cells.tet + cells.pyramid === 0 && cells.nonPositive === 0, `a structured Part over its touching blocks holds only hexahedra (got ${JSON.stringify(cells)})`);
+    const thin = await call("apply_edit_ops", { path: model, ops: [{ ...cylinder, core: 0.95 }] });
+    assert(thin.notApplied === 1 && /Use 0\.2 to 0\.8/.test(thin.report[0].diagnostic), `a core too large is refused with the range (got ${JSON.stringify(thin.report)})`);
+  }
+
+  // Swept stack (roadmap 2.32): a 3 x 4 x 5 block with two more on top, in 2, 3
+  // and 4 layers. One mesh runs through all nine layers and the interfaces
+  // share every node. A neighbour over half a face is refused, naming both faces.
+  {
+    const stackOf = async (name, boxes) => {
+      const model = path.join(dir, `${name}.stp`);
+      fs.copyFileSync(path.join(ROOT, "examples", "STP", "block.stp"), model);
+      await callWithCleanRetry("apply_edit_ops", { path: model, ops: boxes.map(([center, size]) => ({ op: "addBox", center, size })) }, () => {});
+      return model;
+    };
+    const meshOf = async (model, options) => {
+      const outputPath = model.replace(/\.stp$/, ".msh");
+      await call("export_mesh", { path: model, format: "msh", outputPath, options: { dimension: 3, ...options } });
+      return fs.readFileSync(outputPath, "utf8");
+    };
+    const stack = await stackOf("swept-stack", [[[0, 0, 3.5], [3, 4, 2]], [[0, 0, 6], [3, 4, 3]]]);
+    for (const [i, layers] of [2, 3, 4].entries()) await call("set_part", { path: stack, name: `S${i}`, volumes: [`solid-${i}`], meshSwept: { layers } });
+    const sweptText = await meshOf(stack, { sizeMax: 1 });
+    const cells = mshCellVolumes(sweptText);
+    const { coords, volumes } = mshVolumeNodes(sweptText);
+    const levels = new Set([...coords.values()].map((p) => p[2].toFixed(4)));
+    assert(cells.tet + cells.pyramid === 0 && cells.hex % 9 === 0 && levels.size === 10, `a stack of three solids meshes in nine layers of hexahedra (got ${JSON.stringify(cells)}, ${levels.size} levels)`);
+    assert(Math.abs(cells.volume - 120) < 1e-6 && cells.nonPositive === 0, `the stack's volume is exact (got ${cells.volume})`);
+    const used = [...volumes.values()].sort((a, b) => Math.min(...[...a].map((n) => coords.get(n)[2])) - Math.min(...[...b].map((n) => coords.get(n)[2])));
+    const perLevel = [...coords.values()].filter((p) => Math.abs(p[2] - 2.5) < 1e-6).length;
+    for (const k of [0, 1]) {
+      const shared = [...used[k]].filter((n) => used[k + 1].has(n)).length;
+      assert(shared === perLevel, `solids ${k} and ${k + 1} of the stack share every node of their interface (got ${shared} of ${perLevel})`);
+    }
+
+    const half = await stackOf("swept-half", [[[0, -1, 3.5], [1, 2, 2]]]);
+    await call("set_part", { path: half, name: "Both", volumes: ["solid-0", "solid-1"], meshSwept: { layers: 2 } });
+    const refused = await request("tools/call", { name: "generate_mesh", arguments: { path: half, options: { dimension: 3, sizeMax: 1 } } });
+    const refusal = refused.content?.[0]?.text ?? "";
+    assert(
+      refused.isError === true && /face-\d+ of solid-1 covers only part of (face-\d+).*Split \1 along face-\d+/.test(refusal),
+      `a swept solid on part of another's face is refused, naming both faces (got ${refusal.slice(0, 200)})`
+    );
+
+    // Gmsh alone leaves tetrahedra folded over their neighbours beside these
+    // hexahedra, which shows as too much volume.
+    const mixed = await stackOf("structured-beside", [[[0, 0, 3.5], [3, 4, 2]]]);
+    await call("set_part", { path: mixed, name: "S", volumes: ["solid-0"], meshStructured: { divisions: 5 } });
+    const beside = mshCellVolumes(await meshOf(mixed, { sizeMax: 0.5 }));
+    assert(beside.tet > 0 && beside.pyramid > 0 && Math.abs(beside.volume - 84) < 1e-6, `tetrahedra beside hexahedra do not overlap (volume 84, got ${JSON.stringify(beside)})`);
+  }
+
   // Consistent structured edge counts (roadmap 4.19): two touching boxes,
   // divisions 4 vs 6 — the shared face loop cannot carry both counts, so the
   // balancer changes some edges (named in warnings) and the generate stays
@@ -5304,7 +5373,9 @@ try {
     const a = fs.readFileSync(xcafDetOut, "latin1");
     const b = fs.readFileSync(xcafDetOut2, "latin1");
     const maskNumbers = (t) => t.replace(/-?\d+\.\d*(?:E[-+]?\d+)?/gi, "#");
-    assert(maskNumbers(a) === maskNumbers(b), "two deterministic named-Part STEP exports differ in numeric values at most (no timestamp, counter, id or structure drift)");
+    const [maskedA, maskedB] = [maskNumbers(a).split("\n"), maskNumbers(b).split("\n")];
+    const drift = maskedA.findIndex((line, i) => line !== maskedB[i]);
+    assert(maskNumbers(a) === maskNumbers(b), `two deterministic named-Part STEP exports differ in numeric values at most (no timestamp, counter, id or structure drift${drift < 0 ? "" : `; line ${drift + 1}: ${JSON.stringify([a.split("\n").slice(drift - 1, drift + 3), b.split("\n").slice(drift - 1, drift + 3)])}`})`);
     const la = a.split("\n");
     const lb = b.split("\n");
     let differing = 0;
@@ -10035,9 +10106,30 @@ try {
       const hexModel = path.join(dir, "hex.stp");
       fs.copyFileSync(path.join(ROOT, "examples", "STP", "block.stp"), hexModel);
       const plain = await call("check_hex_readiness", { path: hexModel });
+      assert(plain.solids[0].sweep.sweepable === true, `a box can also be swept (got ${JSON.stringify(plain.solids)})`);
       assert(plain.blocks === 1 && plain.edgeGroups.map((g) => g.length).join() === "4,4,4", `a box is a block with three groups of four edges (got ${JSON.stringify(plain)})`);
       await callWithCleanRetry("apply_edit_ops", { path: hexModel, ops: [{ op: "addHole", targets: ["solid-0"], position: [0, 0, -4], axis: [0, 0, 1], radius: 0.5, depth: 8 }] }, () => {});
       const drilled = await call("check_hex_readiness", { path: hexModel });
+      const { from, to, sweepable } = drilled.solids[0].sweep;
+      const holed = drilled.solids[0].reasons.filter((r) => r.includes("has a hole")).map((r) => r.split(" ")[0]);
+      assert(sweepable && [from, to].sort().join() === holed.sort().join(), `the drilled box is swept between its two holed faces (got ${JSON.stringify(drilled.solids)})`);
+      await call("set_part", { path: hexModel, name: "Body", volumes: ["solid-0"], meshSwept: { layers: 4 } });
+      const sweptMesh = await call("generate_mesh", { path: hexModel, options: { sizeMax: 1 } });
+      // A second box on top of the 3 x 4 x 5 block: over its whole top face, then over half of it.
+      const stacked = async (name, centerY, sizeY) => {
+        const model = path.join(dir, `${name}.stp`);
+        fs.copyFileSync(path.join(ROOT, "examples", "STP", "block.stp"), model);
+        await callWithCleanRetry("apply_edit_ops", { path: model, ops: [{ op: "addBox", center: [0, centerY, 3.5], size: [3, sizeY, 2] }] }, () => {});
+        return call("check_hex_readiness", { path: model });
+      };
+      const whole = await stacked("hex-whole", 0, 4);
+      const partial = await stacked("hex-partial", -1, 2);
+      assert(whole.blocks === 2, `a neighbour that matches the whole face leaves both as blocks (got ${JSON.stringify(whole.solids)})`);
+      assert(
+        partial.blocks === 1 && partial.solids.some((s) => s.reasons.join().includes("touches only part of")),
+        `a neighbour on half the face is named, because a conformal mesh divides the face (got ${JSON.stringify(partial.solids)})`
+      );
+      assert(/swept 4 hexahedral layer/.test(sweptMesh.warnings.join(" ")), `a hole along Z does not stop the sweep (got ${JSON.stringify(sweptMesh.warnings)})`);
       assert(drilled.blocks === 0 && drilled.solids[0].reasons.filter((r) => r.includes("has a hole")).length === 2, `a drilled box is refused and both holed faces are named (got ${JSON.stringify(drilled.solids)})`);
     }
     {

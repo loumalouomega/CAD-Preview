@@ -23,6 +23,7 @@
  */
 import * as fs from "fs";
 import * as path from "path";
+import { fileURLToPath } from "url";
 import { unzipSync, strFromU8 } from "fflate";
 import {
   ROOT,
@@ -4916,6 +4917,54 @@ test("Load area form: starts at the face's centre, shows the fields of the chose
   await sleep(300);
   const op = await lastOp(page);
   assert(op?.op === "addFaceArea" && op.shape === "rectangle" && /^face-\d+$/.test(op.face) && op.width === 10 && op.height === 5 && !("direction" in op) && !("radius" in op), `the op carries only its shape's fields (got ${JSON.stringify(op)})`);
+});
+
+test("Divided: a cylinder and a circle carry the pattern and the core; a core out of range says the limits; mesh files have no such option", async (page) => {
+  await populate(page);
+  const open = async (name) => {
+    await page.evaluate((n) => [...document.querySelectorAll(".op-btn")].find((b) => b.querySelector(".op-name")?.textContent === n)?.click(), name);
+    await sleep(200);
+  };
+  const apply = async () => {
+    await page.evaluate(() => [...document.querySelectorAll("#edits-params .compose-apply")].find((x) => ["Add", "Sketch"].includes(x.textContent)).click());
+    await sleep(300);
+  };
+  const shown = () => page.evaluate(() => document.querySelector('#edits-params input[data-name="core"]')?.offsetParent != null);
+  await open("Cylinder");
+  assert((await shown()) === false, "the core shows only once a pattern is chosen");
+  await apply();
+  const plain = await lastOp(page);
+  assert(plain?.op === "addCylinder" && !("divided" in plain) && !("core" in plain), `a plain cylinder carries neither field (got ${JSON.stringify(plain)})`);
+
+  await page.selectOption('#edits-params select[data-name="divided"]', "hexagonal");
+  assert(await shown(), "choosing a pattern shows its core");
+  if (process.env.DIVIDED_SHOT) await page.locator("#edits-params").screenshot({ path: process.env.DIVIDED_SHOT });
+  const setCore = (v) => page.evaluate((value) => {
+    const input = document.querySelector('#edits-params input[data-name="core"]');
+    input.value = value;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  }, v);
+  await setCore("0.95");
+  const before = await sentCount(page, "editsChanged");
+  await apply();
+  const error = await page.evaluate(() => document.body.textContent.includes("Core must be between 0.2 and 0.8."));
+  assert(error && (await sentCount(page, "editsChanged")) === before, "a core out of range is refused with its limits");
+  await setCore("0.4");
+  await apply();
+  const divided = await lastOp(page);
+  assert(divided?.op === "addCylinder" && divided.divided === "hexagonal" && divided.core === 0.4, `the cylinder carries the pattern and the core (got ${JSON.stringify(divided)})`);
+
+  await openProfileForm(page, "Circle");
+  await page.selectOption('#edits-params select[data-name="divided"]', "square");
+  await apply();
+  const circle = await lastOp(page);
+  assert(circle?.op === "addCircleProfile" && circle.divided === "square" && circle.core === 0.45, `a circle sketch too (got ${JSON.stringify(circle)})`);
+
+  await openStl(page);
+  await page.evaluate(() => { if (!document.querySelector('#edits-params input[data-name="height"]')) [...document.querySelectorAll(".op-btn")].find((b) => b.querySelector(".op-name")?.textContent === "Cylinder")?.click(); });
+  await sleep(200);
+  const meshForm = await page.evaluate(() => ({ radius: !!document.querySelector('#edits-params input[data-name="radius"]'), divided: !!document.querySelector('#edits-params select[data-name="divided"]') }));
+  assert(meshForm.radius && !meshForm.divided, `a mesh file's cylinder form has no Divided (got ${JSON.stringify(meshForm)})`);
 });
 
 test("command bar: $sel expands to the selection by field type; wrong kinds explain themselves", async (page) => {
@@ -12261,6 +12310,56 @@ test("FE Mesh Part sizes: Swept toggle expands, commits layers, rejects, and cle
     return parts.find((p) => p.name === firstName)?.meshSwept ?? null;
   });
   assert(cleared === null, `blank layers clears the sweep (got ${JSON.stringify(cleared)})`);
+});
+
+test("FE Mesh Struct row: Check asks the host, names each solid's verdict, selects the faces at fault, and an edit clears it", async (page) => {
+  await populate(page);
+  await post(page, { type: "parts", parts: [{ name: "Body", color: "#00ff00", volumes: ["solid-0"], surfaces: [], lines: [], points: [] }] });
+  await sleep(200);
+  await page.click("#meshing-part-sizes .meshing-part-struct-toggle");
+  await page.click("#meshing-part-sizes .meshing-part-hex-check");
+  const view = () => page.evaluate(() => ({
+    lines: [...document.querySelectorAll(".meshing-part-hex-result > div")].map((e) => [e.className, e.textContent]),
+    text: document.querySelector(".meshing-part-hex-result").textContent,
+    busy: document.querySelector(".meshing-part-hex-check").disabled,
+    shown: document.querySelector(".meshing-part-hex-check").offsetParent !== null,
+    counts: (window.__sent ?? []).findLast((m) => m.type === "selectionChanged")?.counts ?? null,
+  }));
+  const ask = () => page.evaluate(() => (window.__sent ?? []).findLast((m) => m.type === "hexReadinessRequest") ?? null);
+  const req = await ask();
+  let v = await view();
+  assert(req && v.shown && v.busy && /Checking/.test(v.text), `Check posts a hexReadinessRequest and waits (got ${JSON.stringify([req, v])})`);
+
+  const report = {
+    edgeGroups: [],
+    solids: [
+      { id: "solid-0", block: false, reasons: ["7 faces, not six", "face-0 has a hole", "face-1 has a hole"], faultFaces: ["face-0", "face-1"], neighbours: [], sweep: { sweepable: true, from: "face-1", to: "face-0", length: 5 } },
+      { id: "solid-1", block: false, reasons: ["5 faces, not six"], faultFaces: ["face-2"], neighbours: [], sweep: { sweepable: false, reason: "no pair" } },
+    ],
+  };
+  await post(page, { type: "hexReadinessResult", requestId: "stale", report });
+  await sleep(100);
+  assert(/Checking/.test((await view()).text), "a stale reply renders nothing");
+  await post(page, { type: "hexReadinessResult", requestId: req.requestId, report });
+  await sleep(200);
+  v = await view();
+  assert(
+    JSON.stringify(v.lines) === JSON.stringify([
+      ["is-refused", "solid-0: not a block. 7 faces, not six; face-0 has a hole; face-1 has a hole."],
+      ["is-ready", "solid-0: can be swept from face-1 to face-0."],
+    ]) && !v.busy,
+    `only the Part's own solid is reported, with the reasons and the sweep (got ${JSON.stringify(v)})`
+  );
+  assert(v.counts?.surface === 2, `both holed faces are selected, and not the other solid's (got ${JSON.stringify(v.counts)})`);
+
+  await page.click("#meshing-part-sizes .meshing-part-hex-check");
+  await post(page, { type: "hexReadinessError", requestId: (await ask()).requestId, message: "no kernel" });
+  await sleep(100);
+  v = await view();
+  assert(v.text === "no kernel" && !v.busy, `an error is shown and Check can be used again (got ${JSON.stringify(v)})`);
+  await post(page, fixture("geometry"));
+  await sleep(700);
+  assert((await view()).text === "", "new geometry clears the verdict");
 });
 
 test("FE Mesh Part sizes: Struct toggle expands, commits divisions, rejects, and clears", async (page) => {
